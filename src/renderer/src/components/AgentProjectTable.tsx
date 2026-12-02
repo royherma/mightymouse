@@ -1,9 +1,10 @@
 import type { JSX, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useMemo, useRef, useState } from 'react'
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Columns3, Rows3, Search } from 'lucide-react'
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Columns3, GanttChart, Rows3, Search } from 'lucide-react'
 import { MultiSelectDropdown } from './MultiSelectDropdown'
 import { formatCpu, formatMem, tone } from './session-load'
 import { SessionPanes } from './SessionPanes'
+import { SessionTimeline } from './SessionTimeline'
 import { TalkButton } from './TalkButton'
 import { deliverTask } from '../../../shared/task-route'
 import { Button } from './Button'
@@ -33,15 +34,18 @@ import {
 const L = CONFIG.UI_LABELS
 const VIEW_KEY = 'mm.agent-project.view.v1'
 
-function readView(): 'table' | 'panes' {
+type View = 'table' | 'panes' | 'timeline'
+
+function readView(): View {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'panes' ? 'panes' : 'table'
+    const saved = localStorage.getItem(VIEW_KEY)
+    return saved === 'panes' || saved === 'timeline' ? saved : 'table'
   } catch {
     return 'table'
   }
 }
 
-type SortKey = 'priority' | 'name' | 'project' | 'status' | 'agent' | 'cpu' | 'memory' | 'branch' | 'started' | 'active'
+type SortKey = 'priority' | 'name' | 'project' | 'status' | 'agent' | 'cpu' | 'memory' | 'branch' | 'started' | 'active' | 'stopped'
 type StatusFilter = 'all' | 'needs-you' | 'responding' | 'idle'
 
 const COLUMNS: { key: SortKey; label: string }[] = [
@@ -76,6 +80,19 @@ function agentName(entry: SessionEntry): string {
   return entry.row.name ?? entry.session.aiTitle?.trim() ?? ''
 }
 
+function neverMessaged(entry: SessionEntry): boolean {
+  const s = entry.session
+  return (
+    !agentName(entry) &&
+    !s.tldr &&
+    !s.waiting &&
+    s.busySince === undefined &&
+    s.lastActivityAt === undefined &&
+    s.lastTurnEndedAt === undefined &&
+    s.idleSince === undefined
+  )
+}
+
 function agentLabel(entry: SessionEntry): string {
   return [entry.row.agent, entry.row.model].filter(Boolean).join(' · ')
 }
@@ -102,14 +119,15 @@ function shortStarted(since: number | undefined, now: number): string {
 
 type Row = { entry: SessionEntry; group: AgentGroup }
 
-type GroupBy = 'none' | 'project' | 'model' | 'status' | 'started'
+type GroupBy = 'none' | 'project' | 'model' | 'status' | 'started' | 'stopped'
 const GROUP_KEY = 'mm.agent-project.group-by.v1'
 const GROUP_OPTIONS: { key: GroupBy; label: string }[] = [
   { key: 'none', label: L.CODE_AGENTS_GROUP_NONE },
   { key: 'project', label: L.CODE_AGENTS_GROUP_PROJECT },
   { key: 'model', label: L.CODE_AGENTS_GROUP_MODEL },
   { key: 'status', label: L.CODE_AGENTS_GROUP_STATUS },
-  { key: 'started', label: L.CODE_AGENTS_GROUP_STARTED }
+  { key: 'started', label: L.CODE_AGENTS_GROUP_STARTED },
+  { key: 'stopped', label: L.CODE_AGENTS_GROUP_STOPPED }
 ]
 const DAY_MS = 86_400_000
 
@@ -137,8 +155,8 @@ function bucket(row: Row, by: Exclude<GroupBy, 'none'>, now: number): { label: s
     const key = statusOf(row.entry)
     return { label: STATUS_FILTERS.find((f) => f.key === key)?.label ?? key, rank: STATUS_FILTERS.findIndex((f) => f.key === key) }
   }
-  const since = row.entry.session.since
-  if (!since) return { label: L.CODE_AGENTS_GROUP_UNKNOWN, rank: 4 }
+  const since = by === 'stopped' ? row.entry.session.lastTurnEndedAt : row.entry.session.since
+  if (!since) return { label: by === 'stopped' ? L.CODE_AGENTS_GROUP_NEVER_STOPPED : L.CODE_AGENTS_GROUP_UNKNOWN, rank: 4 }
   const midnight = new Date(now).setHours(0, 0, 0, 0)
   if (since >= midnight) return { label: L.CODE_AGENTS_GROUP_TODAY, rank: 0 }
   if (since >= midnight - DAY_MS) return { label: L.CODE_AGENTS_GROUP_YESTERDAY, rank: 1 }
@@ -152,7 +170,7 @@ type ColumnWidths = Partial<Record<SortKey, number>>
 type Loads = Record<string, SessionLoad>
 
 const HIDDEN_KEY = 'mm.agent-project.hidden-cols.v1'
-const DESC_FIRST = new Set<SortKey>(['started', 'active', 'priority', 'cpu', 'memory'])
+const DESC_FIRST = new Set<SortKey>(['started', 'stopped', 'active', 'priority', 'cpu', 'memory'])
 
 function readHidden(): Set<SortKey> {
   try {
@@ -215,6 +233,8 @@ function compareEntries(
       return (a.session.since ?? 0) - (b.session.since ?? 0)
     case 'active':
       return activeAt(a) - activeAt(b)
+    case 'stopped':
+      return (a.session.lastTurnEndedAt ?? 0) - (b.session.lastTurnEndedAt ?? 0)
   }
 }
 
@@ -315,7 +335,7 @@ export function AgentProjectTable({
   onNewSession?: () => Promise<string | null>
 }): JSX.Element {
   const [view, setViewState] = useState(readView)
-  const setView = (next: 'table' | 'panes'): void => {
+  const setView = (next: View): void => {
     setViewState(next)
     try {
       localStorage.setItem(VIEW_KEY, next)
@@ -324,6 +344,7 @@ export function AgentProjectTable({
     }
   }
   const panes = view === 'panes' && renderPane !== undefined
+  const timeline = view === 'timeline'
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
   const [pickedSort, setSortKey] = useState<SortKey>('active')
   const [sortDesc, setSortDesc] = useState(true)
@@ -355,15 +376,17 @@ export function AgentProjectTable({
   const liveLoads = loads ?? {}
 
   const ranked = priority.result !== null
-  const sortKey = pickedSort === 'priority' && !ranked ? 'active' : pickedSort
-  const multi = groups.length > 1
   const groupBy = pickedGroup
+  const paneSort: SortKey = groupBy === 'stopped' ? 'stopped' : 'started'
+  const sortKey = panes ? paneSort : pickedSort === 'priority' && !ranked ? 'active' : pickedSort
+  const descending = panes || sortDesc
+  const multi = groups.length > 1
   const byProject = groupBy === 'project' && multi
   const all = useMemo(
     () =>
       groups.flatMap((group) =>
         group.entries
-          .filter((entry) => entry.row.health !== 'ended')
+          .filter((entry) => entry.row.health !== 'ended' && !neverMessaged(entry))
           .map((entry) => ({
             entry: { ...entry, priority: priority.rows.get(priorityKey(entry.session)) },
             group
@@ -406,11 +429,13 @@ export function AgentProjectTable({
         (status === 'all' || statusOf(entry) === status) &&
         (!query.trim() || matchesSession(sessionHaystack(entry.session, entry.row), query))
     )
-    const dir = sortDesc ? -1 : 1
-    return filtered.sort(
-      (a, b) => dir * compare(a, b, sortKey, liveLoads) || activeAt(b.entry) - activeAt(a.entry)
-    )
-  }, [all, status, query, sortKey, sortDesc, liveLoads])
+    const dir = descending ? -1 : 1
+    const tiebreak = (x: Row, y: Row): number =>
+      panes
+        ? compareEntries(y.entry, x.entry, 'started') || agentName(x.entry).localeCompare(agentName(y.entry))
+        : activeAt(y.entry) - activeAt(x.entry)
+    return filtered.sort((a, b) => dir * compare(a, b, sortKey, liveLoads) || tiebreak(a, b))
+  }, [all, status, query, sortKey, descending, panes, liveLoads])
 
   const sections = useMemo((): Section[] => {
     if (groupBy === 'none') return [{ id: 'all', label: '', group: null, rows }]
@@ -644,7 +669,7 @@ export function AgentProjectTable({
         <div className="agent-project-table-filters">
           {renderPane && (
             <>
-              <Button variant="bare" className="agent-project-table-chip" aria-pressed={!panes} onClick={() => setView('table')}>
+              <Button variant="bare" className="agent-project-table-chip" aria-pressed={!panes && !timeline} onClick={() => setView('table')}>
                 <Rows3 size={12} strokeWidth={2.5} />
                 Table
               </Button>
@@ -660,7 +685,17 @@ export function AgentProjectTable({
               </Button>
             </>
           )}
-          {!panes && (
+          <Button
+            variant="bare"
+            className="agent-project-table-chip"
+            aria-pressed={timeline}
+            onClick={() => setView('timeline')}
+            title="Every session on one time line - click a row to open it"
+          >
+            <GanttChart size={12} />
+            Timeline
+          </Button>
+          {!panes && !timeline && (
             <MultiSelectDropdown
               options={available.filter((c) => c.key !== 'name').map((c) => ({ value: c.key, label: c.label }))}
               selected={new Set(available.filter((c) => !hidden.has(c.key)).map((c) => c.key))}
@@ -693,6 +728,20 @@ export function AgentProjectTable({
       </div>
       {all.length === 0 ? (
         <div className="agent-project-table-empty">No agents in this project.</div>
+      ) : timeline ? (
+        <SessionTimeline
+          now={now}
+          onOpen={onPick}
+          lanes={sections.flatMap((section) =>
+            section.rows.map(({ entry }) => ({
+              session: entry.session,
+              title: agentName(entry) || L.CODE_AGENTS_TABLE_UNTITLED,
+              agent: agentLabel(entry),
+              status: stateText(entry),
+              alert: sessionHasAlert(entry)
+            }))
+          )}
+        />
       ) : panes && renderPane ? (
         <div className="agent-project-panes">
           <SessionPanes

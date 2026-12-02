@@ -141,7 +141,7 @@ import type {
   StartedAgent
 } from '../../../shared/types'
 import { ALL_SESSIONS_TABLE, AgentProjectList, groupByProject, type AgentGroup } from './AgentProjectList'
-import { mightyProjectForCwd } from '../../../shared/relay-sessions'
+import { isScriptedRun, mightyProjectForCwd } from '../../../shared/relay-sessions'
 import { AgentDraftPane, type AgentDraft } from './AgentDraftPane'
 import { ProjectScopePicker } from './ProjectScopePicker'
 import { AgentProjectTable } from './AgentProjectTable'
@@ -314,7 +314,7 @@ export function CodePanel(props: {
   // "Your turn" is unread state, per surface: opening the sheet spends it.
   const [seenIdle, setSeenIdle] = useState<ReadonlyMap<string, number>>(() => new Map())
   const allSessions = useMemo(
-    () => (line?.names ?? []).map((s) => withSeenIdle(s, seenIdle.get(s.stated ?? s.label))),
+    () => (line?.names ?? []).filter((s) => !isScriptedRun(s)).map((s) => withSeenIdle(s, seenIdle.get(s.stated ?? s.label))),
     [line, seenIdle]
   )
   const archive = useSessionArchive(allSessions, status?.sessionMarks, {

@@ -12,7 +12,8 @@ import {
   Trash2,
   Undo2,
   X,
-  ExternalLink
+  ExternalLink,
+  ZoomIn
 } from 'lucide-react'
 import { Button } from '@shared/ui/Button'
 import {
@@ -46,6 +47,8 @@ const LIVE_RETRY_MS = 2000
 const POINT_DECIMALS = 1e4
 const SIZE_DOTS = [5, 8, 12, 17]
 const SIZE_LABELS = ['Fine', 'Medium', 'Thick', 'Extra thick']
+const MAX_ZOOM = 4
+const MAX_SHARP = 2.5
 
 interface DrawPrefs {
   tool: InkTool
@@ -104,10 +107,24 @@ interface Backdrop {
 
 type Toast = { text: string; ok: boolean }
 
-function sizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
-  const dpr = window.devicePixelRatio || 1
-  canvas.width = Math.round(width * dpr)
-  canvas.height = Math.round(height * dpr)
+interface Zoom {
+  z: number
+  tx: number
+  ty: number
+}
+
+const NO_ZOOM: Zoom = { z: 1, tx: 0, ty: 0 }
+
+const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, n))
+
+function canvasScale(zoom: number): number {
+  return (window.devicePixelRatio || 1) * Math.min(zoom, MAX_SHARP)
+}
+
+function sizeCanvas(canvas: HTMLCanvasElement, width: number, height: number, zoom: number): void {
+  const k = canvasScale(zoom)
+  canvas.width = Math.round(width * k)
+  canvas.height = Math.round(height * k)
 }
 
 const round = (n: number): number =>
@@ -138,6 +155,13 @@ export default function DrawPage(props: {
   const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null)
   const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
+  const layerRef = useRef<HTMLDivElement | null>(null)
+  const zoomRef = useRef<Zoom>(NO_ZOOM)
+  const [zoom, setZoom] = useState(1)
+  const [zoomMode, setZoomMode] = useState(false)
+  const zoomModeRef = useRef(false)
+  zoomModeRef.current = zoomMode
   const imgRef = useRef<HTMLImageElement | null>(null)
   const sceneRef = useRef<InkScene>({ surface: prefs.surface, strokes: [] })
   const prefsRef = useRef(prefs)
@@ -174,8 +198,8 @@ export default function DrawPage(props: {
     if (!canvasEl || !box) return
     const ctx = canvasEl.getContext('2d')
     if (!ctx) return
-    const dpr = window.devicePixelRatio || 1
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const k = canvasScale(zoomRef.current.z)
+    ctx.setTransform(k, 0, 0, k, 0, 0)
     drawInkScene(ctx, { ...sceneRef.current, surface: 'screen' }, box.width, box.height)
     const p = pointerRef.current
     if (p) {
@@ -272,9 +296,33 @@ export default function DrawPage(props: {
     return () => ro.disconnect()
   }, [stageEl, screenW, screenH])
 
+  const applyZoom = useCallback((next: Zoom) => {
+    zoomRef.current = next
+    const layer = layerRef.current
+    if (layer) layer.style.transform = `translate(${next.tx}px, ${next.ty}px) scale(${next.z})`
+  }, [])
+
+  const commitZoom = useCallback(() => {
+    const z = zoomRef.current.z
+    setZoom(z)
+    if (canvasEl && box) sizeCanvas(canvasEl, box.width, box.height, z)
+    redraw()
+  }, [canvasEl, box, redraw])
+
+  const resetZoom = (): void => {
+    hapticTick()
+    applyZoom(NO_ZOOM)
+    commitZoom()
+  }
+
+  useLayoutEffect(() => {
+    applyZoom(NO_ZOOM)
+    setZoom(1)
+  }, [box, applyZoom])
+
   useLayoutEffect(() => {
     if (!canvasEl || !box) return
-    sizeCanvas(canvasEl, box.width, box.height)
+    sizeCanvas(canvasEl, box.width, box.height, zoomRef.current.z)
     redraw()
   }, [canvasEl, box, redraw])
 
@@ -293,6 +341,9 @@ export default function DrawPage(props: {
     let strokeId = ''
     let pending: number[] = []
     let raf = 0
+    const touches = new Map<number, { x: number; y: number }>()
+    let pinch: { d0: number; z0: number; px: number; py: number } | null = null
+    let pinchCount = 0
 
     const flush = (): void => {
       raf = 0
@@ -336,21 +387,74 @@ export default function DrawPage(props: {
       redraw()
       if (raf === 0) raf = requestAnimationFrame(flush)
     }
+    const pinchFrame = (): { d: number; mx: number; my: number } | null => {
+      const sheet = sheetRef.current
+      const [a, b] = [...touches.values()]
+      if (!sheet || !a) return null
+      const r = sheet.getBoundingClientRect()
+      const c = b ?? a
+      return {
+        d: b ? Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) : 0,
+        mx: (a.x + c.x) / 2 - (r.left + r.width / 2),
+        my: (a.y + c.y) / 2 - (r.top + r.height / 2)
+      }
+    }
+    const startPinch = (): void => {
+      const f = pinchFrame()
+      if (!f) return
+      const { z, tx, ty } = zoomRef.current
+      pinchCount = touches.size
+      pinch = { d0: f.d, z0: z, px: (f.mx - tx) / z, py: (f.my - ty) / z }
+    }
+    const movePinch = (): void => {
+      if (touches.size !== pinchCount) startPinch()
+      const f = pinchFrame()
+      const sheet = sheetRef.current
+      if (!f || !pinch || !sheet) return
+      const z = pinch.d0 > 0 ? clamp((pinch.z0 * f.d) / pinch.d0, 1, MAX_ZOOM) : pinch.z0
+      const maxX = ((z - 1) * sheet.clientWidth) / 2
+      const maxY = ((z - 1) * sheet.clientHeight) / 2
+      applyZoom({
+        z,
+        tx: clamp(f.mx - z * pinch.px, -maxX, maxX),
+        ty: clamp(f.my - z * pinch.py, -maxY, maxY)
+      })
+    }
     const onDown = (e: PointerEvent): void => {
-      if (active !== null) return
       e.preventDefault()
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (zoomModeRef.current) {
+        canvasEl.setPointerCapture(e.pointerId)
+        startPinch()
+        return
+      }
+      if (active !== null || touches.size > 1) return
       active = e.pointerId
       canvasEl.setPointerCapture(e.pointerId)
       strokeId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
       add([e])
     }
     const onMove = (e: PointerEvent): void => {
+      if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (pinch) {
+        e.preventDefault()
+        movePinch()
+        return
+      }
       if (e.pointerId !== active) return
       e.preventDefault()
       const coalesced = e.getCoalescedEvents?.() ?? []
       add(coalesced.length > 0 ? coalesced : [e])
     }
     const onUp = (e: PointerEvent): void => {
+      touches.delete(e.pointerId)
+      if (pinch) {
+        if (touches.size > 0) startPinch()
+        else {
+          pinch = null
+          commitZoom()
+        }
+      }
       if (e.pointerId !== active) return
       active = null
       if (raf) cancelAnimationFrame(raf)
@@ -363,18 +467,21 @@ export default function DrawPage(props: {
         setStrokeCount(sceneRef.current.strokes.length)
       }
     }
+    const blockLongPress = (e: TouchEvent): void => e.preventDefault()
+    canvasEl.addEventListener('touchstart', blockLongPress, { passive: false })
     canvasEl.addEventListener('pointerdown', onDown)
     canvasEl.addEventListener('pointermove', onMove)
     canvasEl.addEventListener('pointerup', onUp)
     canvasEl.addEventListener('pointercancel', onUp)
     return () => {
       if (raf) cancelAnimationFrame(raf)
+      canvasEl.removeEventListener('touchstart', blockLongPress)
       canvasEl.removeEventListener('pointerdown', onDown)
       canvasEl.removeEventListener('pointermove', onMove)
       canvasEl.removeEventListener('pointerup', onUp)
       canvasEl.removeEventListener('pointercancel', onUp)
     }
-  }, [canvasEl, redraw, sendInk, sendLive])
+  }, [canvasEl, redraw, sendInk, sendLive, applyZoom, commitZoom])
 
   const undo = (): void => {
     hapticTick()
@@ -547,6 +654,22 @@ export default function DrawPage(props: {
     </div>
   )
 
+  const zoomBtn = (
+    <Button
+      variant="bare"
+      type="button"
+      className="drawRound drawZoomBtn"
+      aria-label="Zoom and move the picture"
+      aria-pressed={zoomMode}
+      onClick={() => {
+        hapticTick()
+        setZoomMode((m) => !m)
+      }}
+    >
+      <ZoomIn size={18} />
+    </Button>
+  )
+
   const undoBtn = (
     <Button
       variant="bare"
@@ -682,12 +805,10 @@ export default function DrawPage(props: {
     <div className="drawStage" ref={setStageEl}>
       {box && (
         <div
+          ref={sheetRef}
           className={`drawSheet${showShot ? '' : ' blank'}`}
           style={{ width: box.width, height: box.height }}
         >
-          {showShot && shot && (
-            <img ref={imgRef} className="drawShot" src={shot} alt="" draggable={false} />
-          )}
           {showShot && !shot && (
             <div className="drawShotState">
               {backdrop.loading ? (
@@ -713,13 +834,37 @@ export default function DrawPage(props: {
               {paused ? 'Paused' : 'Live'}
             </div>
           )}
-          <canvas
-            ref={setCanvasEl}
-            className="drawCanvas"
-            style={{ width: box.width, height: box.height }}
-          />
-          {empty && strokeTool && <div className="drawHint">Draw with your finger</div>}
-          {prefs.tool === 'pointer' && <div className="drawHint">Drag to point on your Mac</div>}
+          <div ref={layerRef} className="drawZoomLayer">
+            {showShot && shot && (
+              <img ref={imgRef} className="drawShot" src={shot} alt="" draggable={false} />
+            )}
+            <canvas
+              ref={setCanvasEl}
+              className="drawCanvas"
+              style={{ width: box.width, height: box.height }}
+            />
+          </div>
+          {zoom > 1.01 && (
+            <Button
+              variant="bare"
+              type="button"
+              className="drawZoomChip"
+              aria-label="Back to full size"
+              onClick={resetZoom}
+            >
+              {zoom.toFixed(1)}x · Fit
+            </Button>
+          )}
+          {zoomMode ? (
+            <div className="drawHint">Pinch to zoom, drag to move. Tap the zoom button to draw.</div>
+          ) : (
+            <>
+              {empty && strokeTool && <div className="drawHint">Draw with your finger</div>}
+              {prefs.tool === 'pointer' && (
+                <div className="drawHint">Drag to point on your Mac</div>
+              )}
+            </>
+          )}
         </div>
       )}
       {toast && <div className={`drawToast${toast.ok ? '' : ' bad'}`}>{toast.text}</div>}
@@ -734,6 +879,7 @@ export default function DrawPage(props: {
             {closeBtn}
             {surfaceSeg}
             {liveBtn}
+            {zoomBtn}
           </div>
           <div className="drawGroup">
             {toolsSeg}
@@ -783,6 +929,7 @@ export default function DrawPage(props: {
           {closeBtn}
           {surfaceSeg}
           {liveBtn}
+          {zoomBtn}
         </div>
         {stage}
       </div>

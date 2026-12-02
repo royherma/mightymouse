@@ -28,6 +28,8 @@ const WEB_ALLOWED_MESSAGES = new Set<PhoneRemoteMessage['type']>([
   'relayProjects',
   'relayProjectIdeas',
   'relayStartSession',
+  'modelsGet',
+  'modelsSet',
   'relayGetPushFilter',
   'relaySetPushFilter',
   'relaySetNotifyLevel',
@@ -41,7 +43,7 @@ const WEB_ALLOWED_MESSAGES = new Set<PhoneRemoteMessage['type']>([
 ])
 
 const WEB_EVENT_PREFIX = 'relay'
-const WEB_EXTRA_EVENTS = new Set<PhoneRemoteEvent['type']>(['pulseState'])
+const WEB_EXTRA_EVENTS = new Set<PhoneRemoteEvent['type']>(['pulseState', 'models'])
 
 const webSockets = new Set<WebSocket>()
 let onFirstWebClient: (() => void) | null = null

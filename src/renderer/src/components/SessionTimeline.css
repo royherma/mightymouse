@@ -1,0 +1,128 @@
+.session-timeline {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  --timeline-label: 260px;
+}
+
+.session-timeline-axis,
+.session-timeline-lane {
+  display: grid;
+  grid-template-columns: var(--timeline-label) 1fr;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0 28px 0 var(--space-xs);
+}
+
+.session-timeline-axis {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 28px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border-dark);
+}
+
+.session-timeline-lane {
+  min-height: 52px;
+  border-bottom: 1px solid var(--border-dark);
+  cursor: pointer;
+  transition: background 120ms var(--ease);
+}
+
+.session-timeline-lane:hover,
+.session-timeline-lane:focus-visible {
+  background: var(--surface-solid);
+  outline: none;
+}
+
+.session-timeline-lane[data-alert] .session-timeline-title {
+  color: var(--amber);
+}
+
+.session-timeline-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.session-timeline-title {
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--on-surface);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-timeline-meta {
+  font-size: var(--font-xs);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-timeline-track {
+  position: relative;
+  height: 100%;
+  min-height: 28px;
+}
+
+.session-timeline-tick {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: var(--font-micro);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.session-timeline-tick[data-now] {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.session-timeline-grid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-dark);
+  opacity: 0.6;
+}
+
+.session-timeline-span {
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: var(--text-muted-dark);
+  opacity: 0.35;
+  border-radius: var(--radius-full);
+}
+
+.session-timeline-dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--radius-full);
+  background: var(--text-muted-medium);
+  box-shadow: 0 0 0 2px var(--bg);
+  transition: transform 120ms var(--ease);
+}
+
+.session-timeline-dot[data-role='you'] {
+  background: var(--accent);
+}
+
+.session-timeline-dot:hover {
+  transform: translate(-50%, -50%) scale(1.5);
+  z-index: 1;
+}

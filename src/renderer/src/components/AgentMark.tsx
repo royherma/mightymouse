@@ -1,5 +1,5 @@
 import React from 'react'
-import { CalendarDays, Folder, GitBranch, Terminal } from 'lucide-react'
+import { CalendarDays, CircleStop, Folder, GitBranch, Terminal } from 'lucide-react'
 import { ProviderIcon, type ProviderIconId } from './ProviderIcon'
 
 /**
@@ -64,7 +64,7 @@ export function modelVendor(model: string | undefined): ProviderIconId | undefin
   return model ? MODEL_VENDORS.find(([re]) => re.test(model))?.[1] : undefined
 }
 
-export type GroupKind = 'model' | 'agent' | 'folder' | 'branch' | 'started' | 'status' | 'none'
+export type GroupKind = 'model' | 'agent' | 'folder' | 'branch' | 'started' | 'stopped' | 'status' | 'none'
 
 export function GroupMark({
   kind,
@@ -84,6 +84,7 @@ export function GroupMark({
   if (kind === 'folder') return <Folder size={size} strokeWidth={2} aria-hidden />
   if (kind === 'branch') return <GitBranch size={size} strokeWidth={2} aria-hidden />
   if (kind === 'started') return <CalendarDays size={size} strokeWidth={2} aria-hidden />
+  if (kind === 'stopped') return <CircleStop size={size} strokeWidth={2} aria-hidden />
   if (kind === 'status') return <span className="group-mark-status" data-status={status} aria-hidden />
   return null
 }

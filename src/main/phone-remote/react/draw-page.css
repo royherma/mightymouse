@@ -542,3 +542,24 @@
     opacity: 0.35;
   }
 }
+.drawZoomLayer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+}
+.drawZoomChip {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: var(--draw-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.drawZoomBtn[aria-pressed='true'] {
+  background: var(--draw-chip-on);
+  color: var(--draw-dark);
+}

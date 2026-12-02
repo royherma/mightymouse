@@ -282,10 +282,17 @@ export function sessionsWorthListing(
 ): AgentRelaySessionInfo[] {
   const now = Date.now()
   return sessions.filter((session) => {
+    if (isScriptedRun(session)) return false
     const mark = marks?.[sessionArchiveKey(session)]
     if (mark?.archived) return keepArchived
     return mark?.pinned === true || sessionSpoke({ session, row: sessionRow(session, now), activity: NO_ACTIVITY })
   })
+}
+
+const SCRIPTED_ENTRYPOINTS = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
+
+export function isScriptedRun(session: AgentRelaySessionInfo): boolean {
+  return SCRIPTED_ENTRYPOINTS.has(session.entrypoint ?? '')
 }
 
 export function sessionSpoke(entry: SessionEntry): boolean {
@@ -506,13 +513,17 @@ export function mightyProjectForCwd(
 
 const START_MATCH_SLACK_MS = 5000
 
+export function startedSessionKey(s: Pick<AgentRelaySessionInfo, 'sessionId' | 'label'>): string {
+  return s.sessionId ?? s.label
+}
+
 export function matchStartedSession(
-  start: { projectId: string; projectName: string; startedAt?: number } | null,
+  start: { projectId: string; projectName: string; startedAt?: number; before?: readonly string[] } | null,
   sessions: AgentRelaySessionInfo[]
 ): AgentRelaySessionInfo | undefined {
   if (!start?.startedAt) return undefined
   const since = start.startedAt - START_MATCH_SLACK_MS
   return sessions
-    .filter((s) => (start.projectId === '' ? !s.project : s.project?.name === start.projectName) && (s.since ?? 0) >= since && !s.stale)
+    .filter((s) => (start.projectId === '' ? !s.project : s.project?.name === start.projectName) && (s.since ?? 0) >= since && !s.stale && !start.before?.includes(startedSessionKey(s)))
     .sort((a, b) => (a.since ?? 0) - (b.since ?? 0))[0]
 }

@@ -303,6 +303,8 @@ export const buildUiLabels = (appName: string) => ({
   CODE_AGENTS_GROUP_MODEL: 'By model',
   CODE_AGENTS_GROUP_STATUS: 'By status',
   CODE_AGENTS_GROUP_STARTED: 'By start day',
+  CODE_AGENTS_GROUP_STOPPED: 'By last stop',
+  CODE_AGENTS_GROUP_NEVER_STOPPED: 'Still on first turn',
   CODE_AGENTS_GROUP_TODAY: 'Today',
   CODE_AGENTS_GROUP_YESTERDAY: 'Yesterday',
   CODE_AGENTS_GROUP_WEEK: 'This week',

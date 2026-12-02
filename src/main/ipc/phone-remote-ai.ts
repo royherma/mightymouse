@@ -17,6 +17,7 @@ import { projectImageBase64 } from './phone-remote-chat'
 import { takeReplyImagePath } from './phone-remote-share'
 import { startCodeSession } from './agent-relay'
 import { getAgentModel, isModelHarness, listAgentModels, setAgentModel } from '../voice-routing/agent-models'
+import type { AgentModelChoice } from '../../shared/types'
 
 type Msg<T extends PhoneRemoteMessage['type']> = Extract<PhoneRemoteMessage, { type: T }>
 
@@ -41,8 +42,9 @@ export function handleRelayStartSession(msg: Msg<'relayStartSession'>): void {
   const image = typeof msg.attachLabel === 'string' ? takeReplyImagePath(msg.attachLabel) : undefined
   if (!text && !image) return reply(false, 'Say what you want done first.')
   const startedAt = Date.now()
-  const asked = msg.harness === 'claude' || msg.harness === 'codex' ? msg.harness : undefined
-  void (asked ? Promise.resolve(null) : getAgentModel().catch(() => null)).then((choice) => {
+  const picked = pickedModel(msg.model)
+  const asked = picked ? undefined : msg.harness === 'claude' || msg.harness === 'codex' ? msg.harness : undefined
+  void (picked || asked ? Promise.resolve(picked) : getAgentModel().catch(() => null)).then((choice) => {
     const saved = choice?.model ? choice : null
     return startCodeSession({
       project: project?.name ?? '',
@@ -62,6 +64,13 @@ export function handleRelayStartSession(msg: Msg<'relayStartSession'>): void {
       })
     )
   })
+}
+
+function pickedModel(id: unknown): AgentModelChoice | null {
+  if (typeof id !== 'string') return null
+  const [harness, ...rest] = id.split(':')
+  const model = rest.join(':')
+  return isModelHarness(harness) && model ? { harness, model } : null
 }
 
 const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', ollama: 'Local' }

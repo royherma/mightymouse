@@ -497,6 +497,7 @@ export type PhoneRemoteMessage =
       projectId: string
       text: string
       harness?: 'claude' | 'codex'
+      model?: string
       attachLabel?: string
     }
   | { type: 'relayProjects' }
