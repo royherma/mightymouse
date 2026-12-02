@@ -50,7 +50,7 @@ export function createSoundWindow(): void {
  * Play a UI sound. Single choke point for the mute pref — callers don't check.
  */
 export function playSound(name: SoundName): void {
-  if (!PREFS.getSoundEnabled()) return
+  if (!PREFS.getSoundEnabled() && !name.startsWith('mighty-')) return
   if (soundWindow && !soundWindow.isDestroyed()) {
     soundWindow.webContents.send(CHANNELS.playSound, name)
   }

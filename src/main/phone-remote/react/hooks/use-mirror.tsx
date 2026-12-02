@@ -75,6 +75,7 @@ import { useMirrorDebugSinks } from './use-mirror-debug-sinks'
 import { mirrorStatsOverlayEnabled } from '../mirror-stats-flag'
 import { useAiSession } from '../ai/use-ai-session'
 import { useScreenShareLayout } from '../screen-share-layout'
+import { readLastTab, writeLastTab } from '../last-tab-pref'
 
 export function capToast(cap: RemoteCapState | null, now = Date.now()): string | null {
   if (!cap) return null
@@ -161,13 +162,14 @@ export function useMirror({ onReady }: AppProps = {}) {
   // Chat. A fresh session lands on the list; after that the sheet resumes
   // whatever thread you left open, since closing it is pocketing the phone,
   // not leaving the conversation.
-  const [chatOpen, setChatOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(() => readLastTab() === 'chat')
   const [talkOpen, setTalkOpen] = useState(false)
   // True from "composer mic released" until the transcript (or a failure) comes
   // back. Distinct from `recording`: the mic is already closed here, and what
   // the composer shows is a wait, not a live level meter.
   const [chatDictating, setChatDictating] = useState(false)
-  const [codeOpen, setCodeOpen] = useState(false)
+  const [codeOpen, setCodeOpen] = useState(() => readLastTab() === 'code')
+  useEffect(() => writeLastTab(codeOpen ? 'code' : chatOpen ? 'chat' : 'pad'), [chatOpen, codeOpen])
   // Off by default. Quality flag
   // only matters once mirroring is on, but it's kept independent so choosing
   // native/capped doesn't itself start/stop the stream.

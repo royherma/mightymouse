@@ -236,3 +236,35 @@
 .code-session-load[data-tone='busy'] .code-session-load-cpu {
   color: var(--amber);
 }
+
+.code-panel[data-variant='tab'] .code-session-head[data-density='panes'],
+.code-panel[data-variant='tab'] .code-session-tools[data-density='panes'] {
+  max-width: none;
+}
+
+.code-session-tools .code-session-select select {
+  appearance: none;
+  padding: 4px 24px 4px 10px;
+  border: none;
+  border-radius: 7px;
+  background: var(--surface2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;
+  font-weight: 560;
+}
+
+.code-session-tools .code-session-select select:hover {
+  background-color: var(--surface3);
+}
+
+.code-session-col-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.code-session-col-sort:hover,
+.code-session-col-sort[data-active] {
+  color: var(--text);
+}

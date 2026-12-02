@@ -74,9 +74,14 @@ export function ProofSection(props: {
   onToggle: () => void
 }): React.JSX.Element {
   const [all, setAll] = useState(false)
-  const shown = all ? props.moments : props.moments.slice(0, MOMENTS_SHOWN)
-  const count = props.moments.reduce((n, m) => n + m.media.length + m.links.length, 0)
-  const { open, viewer } = useMediaViewer(props.moments.flatMap((m) => m.media))
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const moments = props.moments
+    .map((m) => ({ ...m, media: m.media.filter((path) => !gone.has(path)) }))
+    .filter((m) => m.media.length > 0 || m.links.length > 0)
+  const drop = (path: string): void => setGone((prev) => new Set(prev).add(path))
+  const shown = all ? moments : moments.slice(0, MOMENTS_SHOWN)
+  const count = moments.reduce((n, m) => n + m.media.length + m.links.length, 0)
+  const { open, viewer } = useMediaViewer(moments.flatMap((m) => m.media))
   return (
     <RailSection
       title="Screenshots & links"
@@ -94,7 +99,7 @@ export function ProofSection(props: {
             {moment.media.length > 0 && (
               <div className="proof-moment-media">
                 {moment.media.map((path) => (
-                  <MediaTile key={path} path={path} onOpen={() => open(path)} />
+                  <MediaTile key={path} path={path} onOpen={() => open(path)} onFail={drop} />
                 ))}
               </div>
             )}
@@ -104,9 +109,9 @@ export function ProofSection(props: {
           </li>
         ))}
       </ol>
-      {props.moments.length > MOMENTS_SHOWN && (
+      {moments.length > MOMENTS_SHOWN && (
         <Button variant="bare" className="agent-rail-files-more" onClick={() => setAll((v) => !v)}>
-          {all ? 'Show fewer' : `Show all ${props.moments.length}`}
+          {all ? 'Show fewer' : `Show all ${moments.length}`}
         </Button>
       )}
       {viewer}

@@ -1235,6 +1235,7 @@ const api = {
     ipcRenderer.invoke(CHANNELS.agentRelayUndismiss, requestId),
   agentRelayRevealSession: (label: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelayRevealSession, label),
+  agentRelayRenameSession: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelayRenameSession, ref),
   agentRelaySuggest: (label: string, context: string, said?: string, fresh?: boolean) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySuggest, label, context, said, fresh),
   agentRelaySessionReply: (

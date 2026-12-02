@@ -1,0 +1,41 @@
+
+
+  Cursor Agent
+  [2mv2026.11.22-e9042b2
+[0m  [2mTip: Try Cursor Grok 4.7 via /model, frontier intelligence at a fraction of the cost.
+
+
+[0m [38;2;21;21;21m▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+[39m [48;2;21;21;21m → say hi                                                                                                                                      
+[49m [48;2;21;21;21m   [7m [0m[48;2;21;21;21m                                                                                                                                           
+[49m [38;2;21;21;21m▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+[39m  [2mDeepSeek V4.1 Flash 1017 Medium
+[0m  [2m~/Desktop/Development/ShowAndTell/.scratch-local/agent-screens/play · main
+
+[0m  [31mError: DeepSeek V4.1 Flash 1017 is not included in your weekly usage
+[39m  [2mBuy credits or switch to a Grok model to continue.
+[0m  [2mrateLimitReason: prepaid_balance_exhausted
+[0m  [2mprepaidWallet: personal
+[0m  [2munifiedSkuWeeklyLimit: true
+[0m  [2munifiedSkuLimitKind: third_party_model
+[0m  [2mchatMessage: *DeepSeek V4.1 Flash 1017 is not included in your weekly usage*
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

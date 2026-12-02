@@ -316,6 +316,7 @@ export const CHANNELS = Object.freeze({
   // this per-REQUEST since §6b; a session carries the same origin, so its card
   // can offer the jump without waiting for the agent to ask something first.
   agentRelayRevealSession: 'agent-relay-reveal-session',
+  agentRelayRenameSession: 'agent-relay-rename-session',
   // Suggested chips for an idle card -- the Mac deck's route to the same
   // generator the phone reaches over WS (`requestSuggestions`).
   agentRelaySuggest: 'agent-relay-suggest',

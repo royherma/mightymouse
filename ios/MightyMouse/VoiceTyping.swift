@@ -280,6 +280,41 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
+struct SpokenPhrases {
+    private var committed = ""
+    private var current = ""
+
+    var text: String { [committed, current].filter { !$0.isEmpty }.joined(separator: " ") }
+
+    // iOS restarts formattedString after a pause, so the final result can hold only the last phrase.
+    mutating func take(_ raw: String) {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        let lower = t.lowercased()
+        if !committed.isEmpty, lower.hasPrefix(committed.lowercased()) {
+            current = String(t.dropFirst(committed.count)).trimmingCharacters(in: .whitespaces)
+        } else if current.isEmpty, committed.lowercased().hasSuffix(lower) {
+            return
+        } else if current.isEmpty || lower.hasPrefix(current.lowercased()) {
+            current = t
+        } else {
+            committed = text
+            current = t
+        }
+    }
+
+    mutating func endPhrase() {
+        guard !current.isEmpty else { return }
+        committed = text
+        current = ""
+    }
+
+    mutating func take(_ result: SFSpeechRecognitionResult) {
+        take(result.bestTranscription.formattedString)
+        if result.speechRecognitionMetadata != nil { endPhrase() }
+    }
+}
+
 enum SpeechToText {
     enum Failure: Error {
         case notAllowed
@@ -319,6 +354,7 @@ enum SpeechToText {
             let lock = NSLock()
             var resumed = false
             var task: SFSpeechRecognitionTask?
+            var phrases = SpokenPhrases()
             let finish: (String?) -> Void = { value in
                 lock.lock()
                 let first = !resumed
@@ -329,10 +365,12 @@ enum SpeechToText {
                 continuation.resume(returning: value)
             }
             task = recognizer.recognitionTask(with: request) { result, error in
-                if let result, result.isFinal {
-                    finish(result.bestTranscription.formattedString)
-                } else if error != nil {
-                    finish(result?.bestTranscription.formattedString)
+                lock.lock()
+                if let result { phrases.take(result) }
+                let soFar = phrases.text
+                lock.unlock()
+                if result?.isFinal == true || error != nil {
+                    finish(soFar.isEmpty ? nil : soFar)
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { finish(nil) }

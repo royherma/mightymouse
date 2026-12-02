@@ -24,18 +24,39 @@ export function reportClientError(kind: string, message: string, stack?: string,
   }).catch(() => {})
 }
 
-// Safari hides a cross-origin script's error as "Script error." - the foreign origins are the only lead.
-function errorWhere(e: ErrorEvent): string {
-  const at = `${e.filename || '?'}:${e.lineno}:${e.colno}`
-  const foreign = [...new Set(performance.getEntriesByType('resource')
+function foreignScriptOrigins(): string[] {
+  return [...new Set(performance.getEntriesByType('resource')
     .filter((r) => (r as PerformanceResourceTiming).initiatorType === 'script')
     .map((r) => { try { return new URL(r.name).origin } catch { return '' } })
     .filter((origin) => origin && origin !== location.origin))]
+}
+
+// Safari hides a cross-origin script's error as "Script error." - the foreign origins are the only lead.
+function errorWhere(e: ErrorEvent): string {
+  const at = `${e.filename || '?'}:${e.lineno}:${e.colno}`
+  const foreign = foreignScriptOrigins()
   return `${at} visible=${document.visibilityState}${foreign.length ? ` foreign=${foreign.join(',')}` : ''}`
+}
+
+// Muted with no cross-origin script on the page = a Safari extension's content script, not ours.
+function mutedWithoutForeignScript(e: ErrorEvent): boolean {
+  return !e.filename && !e.lineno && !e.error && foreignScriptOrigins().length === 0
+}
+
+// Line 1 of the page is the doctype, so an error there is a script the browser injected (Brave iOS wallet).
+function injectedByBrowser(e: ErrorEvent): boolean {
+  if (e.lineno !== 1 || !e.filename) return false
+  try {
+    const url = new URL(e.filename)
+    return url.origin === location.origin && url.pathname === location.pathname
+  } catch {
+    return false
+  }
 }
 
 export function installClientErrorHooks(): void {
   window.addEventListener('error', (e) => {
+    if (injectedByBrowser(e) || mutedWithoutForeignScript(e)) return
     reportClientError('window.onerror', e.message, (e.error as Error | undefined)?.stack, errorWhere(e))
   })
   window.addEventListener('unhandledrejection', (e) => {

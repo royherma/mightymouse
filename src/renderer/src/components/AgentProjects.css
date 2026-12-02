@@ -386,11 +386,11 @@
 }
 
 .agent-project-col-status {
-  width: 150px;
+  width: 140px;
 }
 
 .agent-project-col-agent {
-  width: 150px;
+  width: 240px;
 }
 
 .agent-project-col-branch {
@@ -403,6 +403,14 @@
 
 .agent-project-col-active {
   width: 100px;
+}
+
+.agent-project-col-cpu {
+  width: 80px;
+}
+
+.agent-project-col-memory {
+  width: 90px;
 }
 
 .agent-project-sort {
@@ -512,6 +520,12 @@ th[aria-sort='descending'] .agent-project-sort {
   color: var(--on-surface);
 }
 
+.agent-project-name[data-untitled] {
+  font-weight: 400;
+  font-style: italic;
+  color: var(--text-muted-medium);
+}
+
 .agent-project-doing,
 .agent-project-cell {
   font-size: var(--font-micro);
@@ -520,6 +534,7 @@ th[aria-sort='descending'] .agent-project-sort {
 }
 
 .agent-project-cell {
+  vertical-align: middle;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

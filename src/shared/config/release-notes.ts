@@ -4,6 +4,132 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.59.7',
+    date: '2026-12-02',
+    changes: [
+      {
+        icon: '🎙️',
+        title: 'Talk over Hey Mighty and it listens.',
+        detail:
+          'Say stop or no and it goes quiet mid-word. A follow-up said while it works runs NEXT instead of cancelling the job.'
+      },
+      {
+        icon: '🤖',
+        title: 'Sort and group your agents your way.',
+        detail:
+          'Click a column to sort, or group by project, model, status or start day. CPU and Memory columns show which agent is BUSIEST.'
+      },
+      {
+        icon: '⚡',
+        title: 'Long messages reach your agents in a blink.',
+        detail:
+          'Messages paste in one go instead of typing key by key, so 2,500 characters land in 0.3 seconds. Long pastes no longer get cut off.'
+      },
+      {
+        icon: '🔌',
+        title: 'An update that stalls offers a direct download.',
+        detail:
+          'If the download stops for good, the menu bar and Settings give you a download button, so you are never stuck on an old version.'
+      }
+    ]
+  },
+  {
+    version: '0.59.6',
+    date: '2026-12-01',
+    changes: [
+      {
+        icon: '🔒',
+        title: 'Remove a phone and it is cut off at once.',
+        detail:
+          'Removing a phone in Settings closes EVERYTHING it had open, even a second phone watching your screen. Pairing codes also stop working after 10 wrong tries.'
+      },
+      {
+        icon: '🤖',
+        title: 'Replies reach your agents exactly as typed.',
+        detail:
+          'A reply ending in a semicolon keeps it, and one starting with a dash SENDS instead of failing. Pasted text keeps its last semicolon too.'
+      }
+    ]
+  },
+  {
+    version: '0.59.5',
+    date: '2026-11-30',
+    changes: [
+      {
+        icon: '🤖',
+        title: 'Follow your agents in plain words.',
+        detail:
+          "Steps read like ran a command or read 2 files, and if an agent stops without replying you see why. OpenCode's questions show up as buttons you can TAP."
+      },
+      {
+        icon: '🎙️',
+        title: 'Say send it and it sends.',
+        detail:
+          'Turn it on in Settings, then end a dictation with send it, press enter or hit enter. Your words paste and Enter gets pressed for you.'
+      },
+      {
+        icon: '📱',
+        title: 'Your phone opens right where you left it.',
+        detail:
+          'Back on the remote, or the Code or Chat tab you had open. A new agent opens straight away with your message and a Starting bubble.'
+      }
+    ]
+  },
+  {
+    version: '0.59.4',
+    date: '2026-11-29',
+    changes: [
+      {
+        icon: '🎙️',
+        title: 'Say Hey Mighty mid-sentence and it answers.',
+        detail:
+          'Works with the TV on in the background too. Saying stop when nothing is running no longer piles up No and Stopped bubbles, and repeats show ONCE.'
+      },
+      {
+        icon: '💬',
+        title: 'Open your files right from your messages.',
+        detail:
+          'Click a file path or image thumbnail in a message you sent and it opens in the Browser next to your chat.'
+      }
+    ]
+  },
+  {
+    version: '0.59.3',
+    date: '2026-11-28',
+    changes: [
+      {
+        icon: '🤖',
+        title: 'Your Antigravity chats pick up where they left off.',
+        detail:
+          "Finished chats keep their messages and Resume WORKS. Replies go through again, and the project list shows each agent's logo, title and model."
+      },
+      {
+        icon: '🎙️',
+        title: 'Hey Mighty lets you finish your sentence.',
+        detail:
+          "Long requests after the name no longer get cut off, and the pill stays on screen until you're done talking."
+      },
+      {
+        icon: '🗒️',
+        title: 'Your phone voice notes get their own spot.',
+        detail:
+          'Find them under Voice notes in Chat and the Library. Start a chat on one and its words are ready to send.'
+      },
+      {
+        icon: '🔌',
+        title: 'Quitting MightyMouse never hangs.',
+        detail:
+          'Quit, Cmd+Q and shutting down your computer close it right away, even if you press a key while it closes.'
+      },
+      {
+        icon: '📱',
+        title: 'Send photos to your agents from your phone.',
+        detail:
+          'Paste an image into a reply and see the photos you sent in the chat. Projects show in the same order as on your computer.'
+      }
+    ]
+  },
+  {
     version: '0.59.2',
     date: '2026-11-26',
     changes: [

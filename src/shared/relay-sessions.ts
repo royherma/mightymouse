@@ -20,7 +20,7 @@ import { sessionActiveAt, sessionRow } from './relay-status'
 import type { SessionRow } from './relay-status'
 import type { RelayRequestWire } from './phone-remote-protocol'
 
-export const SESSION_GROUPS = ['folder', 'branch', 'agent', 'none'] as const
+export const SESSION_GROUPS = ['folder', 'model', 'started', 'branch', 'agent', 'none'] as const
 export type SessionGroup = (typeof SESSION_GROUPS)[number]
 
 export const SESSION_SORTS = ['recent', 'waiting', 'age', 'name', 'priority'] as const
@@ -37,6 +37,8 @@ export type SessionFilter = (typeof SESSION_FILTERS)[number]
 
 export const SESSION_GROUP_LABELS: Record<SessionGroup, string> = {
   folder: 'Folder',
+  model: 'Model',
+  started: 'Start day',
   branch: 'Branch',
   agent: 'App',
   none: 'None'
@@ -140,7 +142,20 @@ export function groupKeyFor(entry: SessionEntry, group: SessionGroup): string {
   if (group === 'none') return ''
   if (group === 'folder') return entry.row.repo?.trim() ?? ''
   if (group === 'branch') return entry.row.branch?.trim() ?? ''
+  if (group === 'model') return entry.row.model?.trim() || entry.row.agent?.trim() || ''
+  if (group === 'started') return startDay(entry.session.since)
   return entry.row.agent?.trim() ?? ''
+}
+
+const DAY_MS = 86_400_000
+
+function startDay(since: number | undefined, now = Date.now()): string {
+  if (!since) return ''
+  const midnight = new Date(now).setHours(0, 0, 0, 0)
+  if (since >= midnight) return 'Today'
+  if (since >= midnight - DAY_MS) return 'Yesterday'
+  if (since >= midnight - 6 * DAY_MS) return 'This week'
+  return 'Older'
 }
 
 /**
@@ -193,6 +208,38 @@ export function sortEntries(entries: SessionEntry[], sort: SessionSort): Session
     )
   }
   return sorted.sort(byRecent)
+}
+
+export const SESSION_COLUMNS = ['name', 'project', 'model', 'state', 'load', 'activity'] as const
+export type SessionColumn = (typeof SESSION_COLUMNS)[number]
+export type ColumnSort = { col: SessionColumn; desc: boolean }
+export const COLUMN_DESC_FIRST: ReadonlySet<SessionColumn> = new Set(['load', 'activity'])
+
+const HEALTH_ORDER = ['waiting', 'your-turn', 'working', 'connected', 'ended']
+
+export function sortByColumn(
+  entries: SessionEntry[],
+  { col, desc }: ColumnSort,
+  cpuOf: (e: SessionEntry) => number
+): SessionEntry[] {
+  const text = (e: SessionEntry): string =>
+    col === 'name' ? sessionTitle(e) : col === 'project' ? e.row.repo ?? '' : e.row.model ?? ''
+  const rank = (e: SessionEntry): number => {
+    const i = HEALTH_ORDER.indexOf(e.row.health)
+    return i === -1 ? HEALTH_ORDER.length : i
+  }
+  const cmp = (a: SessionEntry, b: SessionEntry): number => {
+    if (col === 'load') return cpuOf(a) - cpuOf(b)
+    if (col === 'activity') return lastEventAt(a) - lastEventAt(b)
+    if (col === 'state') return rank(a) - rank(b)
+    return text(a).localeCompare(text(b), undefined, { sensitivity: 'base' })
+  }
+  const blank = (e: SessionEntry): number =>
+    col === 'name' || col === 'project' || col === 'model' ? Number(!text(e)) : 0
+  const dir = desc ? -1 : 1
+  return [...entries].sort(
+    (a, b) => blank(a) - blank(b) || dir * cmp(a, b) || lastEventAt(b) - lastEventAt(a)
+  )
 }
 
 /** The card's headline, and the `name` sort's key. Mirrors what SessionCard

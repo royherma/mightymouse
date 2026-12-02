@@ -692,14 +692,14 @@ enum ClipTranscriber {
             // partials off (an error can follow a final result), so the
             // continuation is guarded -- resuming twice is a crash.
             var resumed = false
+            var phrases = SpokenPhrases()
             recognizer.recognitionTask(with: request) { result, error in
                 guard !resumed else { return }
-                if let result, result.isFinal {
+                if let result { phrases.take(result) }
+                if result?.isFinal == true || error != nil {
                     resumed = true
-                    continuation.resume(returning: result.bestTranscription.formattedString)
-                } else if error != nil {
-                    resumed = true
-                    continuation.resume(returning: nil)
+                    let text = phrases.text
+                    continuation.resume(returning: text.isEmpty ? nil : text)
                 }
             }
         }

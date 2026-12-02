@@ -186,6 +186,7 @@ export function useSettingsState({
   const [feedbackEnabled, setFeedbackEnabled] = useState(true)
   const [listenAutoPaste, setListenAutoPaste] = useState(true)
   const [transcriptFormats, setTranscriptFormats] = useState<Record<string, boolean>>({})
+  const [sendPhrases, setSendPhrases] = useState('')
   const [contextLog, setContextLog] = useState(false)
   const [agentPhotos, setAgentPhotos] = useState(false)
   const [decisionCards, setDecisionCards] = useState(false)
@@ -354,6 +355,7 @@ export function useSettingsState({
     setWebAccess(s.webAccess)
     setCodeOwnCopy(s.codeOwnCopy)
     setTranscriptFormats(s.transcriptFormats)
+    setSendPhrases(s.sendPhrases)
   }, [])
 
   const apply = useCallback(
@@ -990,6 +992,11 @@ export function useSettingsState({
   const toggleTranscriptFormat = async (id: string, next: boolean): Promise<void> => {
     const s = await window.api.settingsSave({ [`${TRANSCRIPT_FORMAT_KEY}${id}`]: next })
     setTranscriptFormats(s.transcriptFormats)
+  }
+
+  const saveSendPhrases = async (): Promise<void> => {
+    const s = await window.api.settingsSave({ sendPhrases })
+    setSendPhrases(s.sendPhrases)
   }
 
   const toggleAdvancedMode = async (next: boolean): Promise<void> => {
@@ -1675,6 +1682,9 @@ export function useSettingsState({
     toggleAwayMode,
     toggleSiriScreenAnswer,
     toggleTranscriptFormat,
+    sendPhrases,
+    setSendPhrases,
+    saveSendPhrases,
     toggleAdvancedMode,
     toggleSmallPanel,
     toggleHoldForSmart,

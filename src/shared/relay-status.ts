@@ -319,7 +319,9 @@ const AGENT_LABELS: Record<string, string> = {
   cursor: 'Cursor',
   vscode: 'VS Code',
   windsurf: 'Windsurf',
-  aider: 'Aider'
+  aider: 'Aider',
+  antigravity: 'Antigravity',
+  opencode: 'OpenCode'
 }
 
 export function agentLabel(agent: string | undefined): string | undefined {
@@ -358,7 +360,9 @@ export function agentVendor(agent: string | undefined): string | undefined {
 const AGENT_VENDORS: Record<string, string> = {
   claude: 'claude',
   'claude-code': 'claude',
-  codex: 'codex'
+  codex: 'codex',
+  antigravity: 'gemini',
+  opencode: 'opencode'
 }
 
 /**
@@ -472,7 +476,8 @@ function buildSessionRow(session: AgentRelaySessionInfo, now: number): SessionRo
   const placeholder = isPlaceholderName(chosen, branch ?? repo) ? chosen : undefined
   // Line 1 is the short name that tells rows apart; the recap is a sentence and
   // belongs on line 2. Only when nothing named the session does the recap rise.
-  const named = (placeholder ? undefined : readableName(chosen)) || session.tldr?.trim() || placeholder
+  const named =
+    (placeholder ? undefined : readableName(chosen)) || session.aiTitle?.trim() || session.tldr?.trim() || placeholder
   // A tag the shim generated is not a name -- it is the LAST resort, kept only
   // because two unnamed panes in one checkout are otherwise identical. The pid
   // serves the same purpose and is the more useful of the two when both exist.
@@ -594,7 +599,7 @@ export function sessionMatchesFrom(
  *  qualifies for the same reason a hex head does: nobody chose it. */
 export function isGeneratedTag(detail: string | undefined): boolean {
   if (detail === undefined) return false
-  return SESSION_ID.test(detail) || /^pid \d+$/.test(detail)
+  return SESSION_ID.test(detail) || /^(?:pid |agy-)\d+$/.test(detail)
 }
 
 // The naming hook's no-topic fallback: "<branch>-HHMM", "-b".."-z" for same-minute panes.

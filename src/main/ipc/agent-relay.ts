@@ -23,9 +23,11 @@ import {
   projectIdeas,
   sessionFirstAsk,
   sessionAiTitle,
+  transcriptPath,
   type ProjectIdeasMode
 } from '../agent-relay/project-ideas'
 import { continueConductorWorkspace, listConductorWorkspaces } from '../agent-relay/conductor-import'
+import { antigravityFacts } from '../agent-relay/antigravity-transcript'
 import { agentMessageBody, browserPageTag, cleanAttachmentPaths } from '../../shared/attachments'
 import type { AgentHarness, AgentRelayStatus, AgentRelaySessionInfo, ChangeScope, McpClientId, SessionMark } from '../../shared/types'
 import { importSessionArchive, markSession, rememberedSession, withRememberedSessions } from '../agent-relay/session-archive'
@@ -83,7 +85,6 @@ import {
   defaultCodeUiHarness,
   showHiddenSession,
   startNewAgent,
-  type NewAgentFailure,
   type NewAgentSink
 } from '../voice-routing/new-agent-sink'
 import { checklistProgress, readSessionChecklist } from '../agent-relay/session-checklist'
@@ -131,6 +132,7 @@ import { getMightyWindow } from '../mighty/mighty-window'
 import { sendToCompanion } from '../companion-window'
 import { startRelayHud, dismissRelayHud } from '../hud-window'
 import type { RelayResponseWire } from '../../shared/phone-remote-protocol'
+import { reasonText } from './voice-routing'
 
 
 /** The shim packs "repo/branch - tag" into one string, and when it had nothing
@@ -155,12 +157,6 @@ export function rowName(s: AgentSession): string | undefined {
 function pastNamingWait(s: AgentSession): { cwd: string; sessionId: string } | undefined {
   if (!s.cwd || !s.sessionId || Date.now() - s.since < CONFIG.AGENT_RELAY.NAMING_WAIT_MS) return undefined
   return { cwd: s.cwd, sessionId: s.sessionId }
-}
-
-function reasonText(result: { reason: NewAgentFailure; detail: string }, harness: string): string {
-  if (result.reason === 'cli-missing') return `${result.detail || harness} isn't installed`
-  if (result.reason === 'no-terminal') return 'no terminal to open it in'
-  return "the terminal didn't start"
 }
 
 function isAgentHarness(value: unknown): value is AgentHarness {
@@ -208,6 +204,7 @@ export function currentStatus(): AgentRelayStatus {
       warmTabName(s.origin, onOriginResolved)
       const hostApp = cachedHostApp(hostBundleId)
       const project = mightyProjectForCwd(s.cwd, openProjects)
+      const agy = s.staleSince === undefined ? antigravityFacts(s, homedir()) : undefined
       return {
         label: s.label,
         project: project
@@ -217,7 +214,7 @@ export function currentStatus(): AgentRelayStatus {
         // Mac -- recovering it here is what turns a row of hex back into
         // "mm-look-last-commits-repo" without waiting for the agent to restart.
         stated: rowName(s),
-        aiTitle: s.cwd && s.sessionId ? sessionAiTitle(s.cwd, s.sessionId) : undefined,
+        aiTitle: (s.cwd && s.sessionId ? sessionAiTitle(s.cwd, s.sessionId) : undefined) ?? agy?.title,
         stale: s.staleSince !== undefined,
         // Both, not one: `stale` is what every surface branches on today, while
         // the raw stamp is what lets a card age the word ("Ended 3m ago").
@@ -230,7 +227,7 @@ export function currentStatus(): AgentRelayStatus {
         // agent is running" -- no protocol change, no shim republish.
         agent: s.facts?.agent,
         effort: s.facts?.effort,
-        model: s.facts?.model,
+        model: s.facts?.model ?? agy?.model,
         entrypoint: s.facts?.entrypoint,
         sessionId: s.sessionId,
         origin: s.origin,
@@ -742,6 +739,25 @@ export function registerAgentRelayHandlers(): void {
   // acts on must come from the listener's copy, never from a wire payload any
   // renderer could shape. Returns which strategy worked so the sheet can say
   // "couldn't find it" instead of silently doing nothing.
+  ipcMain.handle(CHANNELS.agentRelayRenameSession, async (_e, ref: string) => {
+    const session = typeof ref === 'string' ? resolveSessionRef(ref) : undefined
+    const transcript = session?.cwd && session.sessionId ? transcriptPath(session.cwd, session.sessionId) : undefined
+    const namer = join(homedir(), '.claude', 'session-name-ai.sh')
+    if (!session?.sessionId || !transcript || !existsSync(namer)) return { ok: false as const }
+    const input = JSON.stringify({ session_id: session.sessionId, transcript_path: transcript, cwd: '/' })
+    await new Promise<void>((done) => {
+      const child = execFile('bash', [namer, '--now'], { timeout: 60_000 }, () => done())
+      child.stdin?.end(input)
+    })
+    let name = ''
+    try {
+      name = readFileSync(join(homedir(), '.claude', '.session-names', session.sessionId), 'utf8').trim()
+    } catch {
+      return { ok: false as const }
+    }
+    return name ? { ok: true as const, name } : { ok: false as const }
+  })
+
   ipcMain.handle(CHANNELS.agentRelayRevealSession, async (_e, ref: string) => {
     const session = resolveSessionRef(ref)
     if (!session?.origin) return { ok: false as const }
@@ -762,7 +778,7 @@ export function registerAgentRelayHandlers(): void {
     CHANNELS.agentRelaySessionReply,
     async (_e, ref: string, text: string, paths?: string[], expected?: SuggestedReply['evidence'], page?: { url?: unknown; title?: unknown }) => {
       if (typeof ref !== 'string' || typeof text !== 'string') return { ok: false as const }
-      const said = text.trim().slice(0, CONFIG.PHONE_REMOTE.CHAT_MESSAGE_MAX_CHARS)
+      const said = text.trim().slice(0, CONFIG.AGENT_RELAY.REPLY_MAX_CHARS)
       const files = cleanAttachmentPaths(paths)
       // An attachment IS a message, so the empty-text guard runs after the files
       // are counted -- phone-remote-chat.ts:549 refuses only when both are empty.

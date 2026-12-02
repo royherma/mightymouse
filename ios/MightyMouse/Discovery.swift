@@ -31,6 +31,9 @@ final class Discovery {
     /// site reports straight through instead of probing the same host again.
     private var tunnelFallbackSpent = false
 
+    /// Cloudflare answers 530 when the Mac's tunnel has no live connector: asleep, off, or MightyMouse closed.
+    private var tunnelSaysMacOffline = false
+
     /// How long a sweep may run before it counts as "no Mac here". Bonjour
     /// never reports "finished, found nothing" — blocked and empty both stay
     /// quiet — so without a deadline the likeliest failure emits no event.
@@ -54,6 +57,7 @@ final class Discovery {
     func startWithCachedHost(_ cached: URL, tunnelHost: String? = nil) {
         MMLog.discovery.log("cached host probe → \(cached.absoluteString, privacy: .public)")
         stopped = false
+        tunnelSaysMacOffline = false
         rememberTunnelFallback(tunnelHost)
         probe(cached, label: "cached host") { [weak self] hit in
             guard let self else { return }
@@ -68,6 +72,7 @@ final class Discovery {
     func startWithTunnelHost(_ tunnelHost: String?) {
         guard let tunnelHost, !tunnelHost.isEmpty,
               let url = URL(string: "https://\(tunnelHost)/") else {
+            tunnelSaysMacOffline = false
             start()
             return
         }
@@ -114,8 +119,9 @@ final class Discovery {
         let era = generation
         var request = URLRequest(url: url.appendingPathComponent("whoami"))
         request.timeoutInterval = Self.cachedProbeTimeout
-        LanSession.shared.dataTask(with: request) { [weak self] data, _, error in
+        LanSession.shared.dataTask(with: request) { [weak self] data, response, error in
             guard let self, era == self.generation else { return }
+            if (response as? HTTPURLResponse)?.statusCode == 530 { self.tunnelSaysMacOffline = true }
             let app = data
                 .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
                 .flatMap { $0["app"] as? String }
@@ -192,7 +198,8 @@ final class Discovery {
         timeoutTimer?.invalidate()
         timeoutTimer = Timer.scheduledTimer(withTimeInterval: Self.sweepTimeout, repeats: false) { [weak self] _ in
             MMLog.discovery.error("bonjour sweep TIMED OUT — no Mac found")
-            self?.reportOutcome(DiscoveryOutcome.notFound)
+            guard let self else { return }
+            self.reportOutcome(self.tunnelSaysMacOffline ? DiscoveryOutcome.macOffline : DiscoveryOutcome.notFound)
         }
     }
 
@@ -283,6 +290,12 @@ final class Discovery {
 
     /// Incremented by `stop()`. Any callback captured under an older value is a
     /// result for a sweep nobody is waiting for any more, and drops itself.
+    /// Quiet re-probe of the tunnel while the lobby says the Mac is offline; a hit fires `onFound`.
+    func recheckTunnel(_ tunnelHost: String) {
+        guard let url = URL(string: "https://\(tunnelHost)/") else { return }
+        probe(url, label: "tunnel recheck") { _ in }
+    }
+
     private var generation: UInt = 0
 
     /// True between `stop()` and the next `start()`. Distinct from

@@ -576,7 +576,7 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
       run_dir: runDir
     })
 
-    const browserTools = opts.source === 'chat' && process.platform === 'darwin' ? await chatBrowserTools() : null
+    const browserTools = (opts.source === 'chat' || opts.source === 'voice') && process.platform === 'darwin' ? await chatBrowserTools() : null
     const endBrowserRun = browserTools ? chatBrowserRun(() => void abortRun(runId)) : undefined
 
     void runBackend({

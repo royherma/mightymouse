@@ -1,0 +1,45 @@
+ ? Color choice prompt           +                                                                                                          
+                                                                                                                                            
+  ┃                                                                                                 Color choice prompt                     
+  ┃  Before doing anything, use your question tool to ask me which of these I want: A) red, B)                                              
+  ┃  green, C) blue. Do nothing else.                                                               Context                                 
+  ┃                                                                                                 $0.00 spent                             
+                                                                                                                                            
+     Error: This API key has expired. Create a new API key in OpenCode Console and replace it in                                            
+     your client or secret store. Signing in again will not renew this key. Manage your API keys                                            
+     at https://opencode.ai/console/account#api-keys.                                                                                       
+                                                                                                                                            
+     Build · Seaglass Alpha Free · 575ms                                                                                                    
+                                                                                                                                            
+     Switched model to Claude Haiku 5.5                                                                                                     
+                                                                                                                                            
+  ┃                                                                                                                                         
+  ┃  Use your question tool to ask me which colour I want: red, green, or blue. Do nothing                                                  
+  ┃  else.                                                                                                                                  
+  ┃                                                                                                                                         
+                                                                                                                                            
+     → Asked 1 question                                                                                                                     
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+  ┃                                                                                                                                         
+  ┃  Questions                                                                                                                              
+  ┃                                                                                                                                         
+  ┃  Which colour do you want?                                                                                                              
+  ┃                                                                                                                                         
+  ┃  1. A) Red                                                                                                                              
+  ┃     Choose red                                                                                                                          
+  ┃  2. B) Green                                                                                                                            
+  ┃     Choose green                                                                                                                        
+  ┃  3. C) Blue                                                                                                                             
+  ┃     Choose blue                                                                                                                         
+  ┃  4. Type your own answer                                                                                                                
+  ┃                                                                                                                                         
+  ┃  ↑↓ select  enter submit  esc dismiss                                                                                                   
+  ┃                                                                                                 …/.scratch-lo…/agent-screens/play:main  
+                                                                                                                                            

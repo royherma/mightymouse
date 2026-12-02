@@ -18,13 +18,17 @@ export function MultiSelectDropdown({
   options,
   selected,
   onChange,
-  summary
+  summary,
+  triggerClassName,
+  alignEnd
 }: {
   options: MultiSelectOption[]
   selected: Set<string>
   onChange: (value: string) => void
   /** Label shown on the closed button, e.g. "All" or "2 selected". */
-  summary: string
+  summary: React.ReactNode
+  triggerClassName?: string
+  alignEnd?: boolean
 }): JSX.Element {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -48,7 +52,10 @@ export function MultiSelectDropdown({
   return (
     <div className="relative inline-block" ref={ref}>
       <Button
-        variant="secondary" size="lg"
+        variant={triggerClassName ? 'bare' : 'secondary'}
+        size={triggerClassName ? undefined : 'lg'}
+        className={triggerClassName}
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         {summary}
@@ -58,7 +65,7 @@ export function MultiSelectDropdown({
         <div
           role="listbox"
           aria-multiselectable="true"
-          className="absolute z-10 mt-1 min-w-[9rem] bg-surface2 rounded-lg shadow-focus py-1 border border-white/10"
+          className={`absolute z-10 mt-1 min-w-[9rem] ${alignEnd ? 'right-0' : ''} bg-surface2 rounded-lg shadow-focus py-1 border border-white/10`}
         >
           {options.map((opt) => {
             const isOn = selected.has(opt.value)

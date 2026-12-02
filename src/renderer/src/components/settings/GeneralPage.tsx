@@ -7,7 +7,7 @@ import { KokoroVoiceCard } from '../KokoroVoiceCard'
 import { SECTIONS, BUCKETS, SECTION_ANCHOR_ID } from './registry'
 import { Section, SettingRow } from './sections'
 import { TRANSCRIPT_FORMATS } from '../../../../shared/transcript-format'
-import { cardCls, bucketCls } from './settings-consts'
+import { cardCls, bucketCls, inputCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
 
 export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
@@ -37,7 +37,10 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     toggleDockIcon,
     toggleFnListen,
     toggleTranscriptFormat,
-    toggleListenAutoPaste
+    toggleListenAutoPaste,
+    sendPhrases,
+    setSendPhrases,
+    saveSendPhrases
   } = s
   return (
     <>
@@ -247,6 +250,17 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
               }
             >
               <div className="text-muted text-sm">{f.hint}</div>
+              {f.endSubmit && (transcriptFormats[f.id] ?? f.defaultOn) && (
+                <input
+                  className={`${inputCls} mt-2`}
+                  value={sendPhrases}
+                  aria-label="Words that send"
+                  placeholder="send it, press enter"
+                  onChange={(e) => setSendPhrases(e.target.value)}
+                  onBlur={() => void saveSendPhrases()}
+                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                />
+              )}
             </SettingRow>
           ))}
         </div>

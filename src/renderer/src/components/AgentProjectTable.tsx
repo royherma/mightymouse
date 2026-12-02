@@ -1,6 +1,8 @@
 import type { JSX, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useMemo, useRef, useState } from 'react'
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Rows3, Search } from 'lucide-react'
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Columns3, Rows3, Search } from 'lucide-react'
+import { MultiSelectDropdown } from './MultiSelectDropdown'
+import { formatCpu, formatMem, tone } from './session-load'
 import { SessionPanes } from './SessionPanes'
 import { TalkButton } from './TalkButton'
 import { deliverTask } from '../../../shared/task-route'
@@ -16,6 +18,7 @@ import {
   type AgentGroup
 } from './AgentProjectList'
 import { ProjectAvatar } from './ProjectIcon'
+import { AgentMark, GroupMark } from './AgentMark'
 import { matchesSession, recapLine, sessionHaystack } from '../../../shared/relay-status'
 import { startedAt, shortWhen } from './session-facts'
 import { PriorityToolbar } from './SessionPriority'
@@ -38,7 +41,7 @@ function readView(): 'table' | 'panes' {
   }
 }
 
-type SortKey = 'priority' | 'name' | 'project' | 'status' | 'agent' | 'branch' | 'started' | 'active'
+type SortKey = 'priority' | 'name' | 'project' | 'status' | 'agent' | 'cpu' | 'memory' | 'branch' | 'started' | 'active'
 type StatusFilter = 'all' | 'needs-you' | 'responding' | 'idle'
 
 const COLUMNS: { key: SortKey; label: string }[] = [
@@ -47,6 +50,8 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'project', label: L.CODE_AGENTS_TABLE_COL_PROJECT },
   { key: 'status', label: L.CODE_AGENTS_TABLE_COL_STATUS },
   { key: 'agent', label: L.CODE_AGENTS_TABLE_COL_AGENT },
+  { key: 'cpu', label: L.CODE_AGENTS_TABLE_COL_CPU },
+  { key: 'memory', label: L.CODE_AGENTS_TABLE_COL_MEMORY },
   { key: 'branch', label: L.CODE_AGENTS_TABLE_COL_BRANCH },
   { key: 'started', label: L.CODE_AGENTS_TABLE_COL_STARTED },
   { key: 'active', label: L.CODE_AGENTS_TABLE_COL_ACTIVE }
@@ -68,12 +73,15 @@ const HEALTH_RANK: Record<SessionRow['health'], number> = {
 }
 
 function agentName(entry: SessionEntry): string {
-  const row = entry.row
-  return row.name ?? row.agent ?? row.repo ?? row.tldr ?? ''
+  return entry.row.name ?? entry.session.aiTitle?.trim() ?? ''
 }
 
 function agentLabel(entry: SessionEntry): string {
   return [entry.row.agent, entry.row.model].filter(Boolean).join(' · ')
+}
+
+function stateText(entry: SessionEntry): string {
+  return entry.row.health === 'connected' ? L.CODE_AGENTS_TABLE_IDLE : entry.row.state_text
 }
 
 const activeAt = lastEventAt
@@ -94,7 +102,68 @@ function shortStarted(since: number | undefined, now: number): string {
 
 type Row = { entry: SessionEntry; group: AgentGroup }
 
+type GroupBy = 'none' | 'project' | 'model' | 'status' | 'started'
+const GROUP_KEY = 'mm.agent-project.group-by.v1'
+const GROUP_OPTIONS: { key: GroupBy; label: string }[] = [
+  { key: 'none', label: L.CODE_AGENTS_GROUP_NONE },
+  { key: 'project', label: L.CODE_AGENTS_GROUP_PROJECT },
+  { key: 'model', label: L.CODE_AGENTS_GROUP_MODEL },
+  { key: 'status', label: L.CODE_AGENTS_GROUP_STATUS },
+  { key: 'started', label: L.CODE_AGENTS_GROUP_STARTED }
+]
+const DAY_MS = 86_400_000
+
+function readGroupBy(): GroupBy {
+  try {
+    const saved = localStorage.getItem(GROUP_KEY)
+    return GROUP_OPTIONS.some((o) => o.key === saved) ? (saved as GroupBy) : 'project'
+  } catch {
+    return 'project'
+  }
+}
+
+function subFolder({ entry, group }: Row): string {
+  const root = group.repoFolder?.replace(/\/+$/, '')
+  const cwd = entry.session.cwd
+  if (!root || !cwd?.startsWith(`${root}/`)) return group.name
+  const first = cwd.slice(root.length + 1).split('/')[0]
+  return first && !first.startsWith('.') ? first : group.name
+}
+
+function bucket(row: Row, by: Exclude<GroupBy, 'none'>, now: number): { label: string; rank: number } {
+  if (by === 'project') return { label: subFolder(row), rank: 0 }
+  if (by === 'model') return { label: row.entry.row.model || row.entry.row.agent || L.CODE_AGENTS_GROUP_UNKNOWN, rank: 0 }
+  if (by === 'status') {
+    const key = statusOf(row.entry)
+    return { label: STATUS_FILTERS.find((f) => f.key === key)?.label ?? key, rank: STATUS_FILTERS.findIndex((f) => f.key === key) }
+  }
+  const since = row.entry.session.since
+  if (!since) return { label: L.CODE_AGENTS_GROUP_UNKNOWN, rank: 4 }
+  const midnight = new Date(now).setHours(0, 0, 0, 0)
+  if (since >= midnight) return { label: L.CODE_AGENTS_GROUP_TODAY, rank: 0 }
+  if (since >= midnight - DAY_MS) return { label: L.CODE_AGENTS_GROUP_YESTERDAY, rank: 1 }
+  if (since >= midnight - 6 * DAY_MS) return { label: L.CODE_AGENTS_GROUP_WEEK, rank: 2 }
+  return { label: L.CODE_AGENTS_GROUP_OLDER, rank: 3 }
+}
+
+type Section = { id: string; label: string; group: AgentGroup | null; rows: Row[] }
+
 type ColumnWidths = Partial<Record<SortKey, number>>
+type Loads = Record<string, SessionLoad>
+
+const HIDDEN_KEY = 'mm.agent-project.hidden-cols.v1'
+const DESC_FIRST = new Set<SortKey>(['started', 'active', 'priority', 'cpu', 'memory'])
+
+function readHidden(): Set<SortKey> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]') as SortKey[])
+  } catch {
+    return new Set()
+  }
+}
+
+const loadOf = (entry: SessionEntry, loads: Loads): SessionLoad | undefined =>
+  entry.session.sessionId ? loads[entry.session.sessionId] : undefined
 
 const WIDTHS_KEY = 'agent-project-table-widths'
 const MIN_COL_WIDTH = 60
@@ -116,9 +185,11 @@ function saveWidths(widths: ColumnWidths): void {
   }
 }
 
-function compare(a: Row, b: Row, key: SortKey): number {
+function compare(a: Row, b: Row, key: SortKey, loads: Loads): number {
   if (key === 'project') return a.group.name.localeCompare(b.group.name)
   if (key === 'priority') return comparePriority(a.entry.priority, b.entry.priority)
+  if (key === 'cpu') return (loadOf(a.entry, loads)?.cpuPct ?? -1) - (loadOf(b.entry, loads)?.cpuPct ?? -1)
+  if (key === 'memory') return (loadOf(a.entry, loads)?.memMb ?? -1) - (loadOf(b.entry, loads)?.memMb ?? -1)
   return compareEntries(a.entry, b.entry, key)
 }
 
@@ -129,7 +200,7 @@ function comparePriority(a?: SessionPriorityRow, b?: SessionPriorityRow): number
 function compareEntries(
   a: SessionEntry,
   b: SessionEntry,
-  key: Exclude<SortKey, 'project' | 'priority'>
+  key: Exclude<SortKey, 'project' | 'priority' | 'cpu' | 'memory'>
 ): number {
   switch (key) {
     case 'name':
@@ -258,18 +329,36 @@ export function AgentProjectTable({
   const [sortDesc, setSortDesc] = useState(true)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
-  const [grouped, setGrouped] = useState(true)
+  const [pickedGroup, setPickedGroup] = useState(readGroupBy)
+  const setGroupBy = (next: GroupBy): void => {
+    setPickedGroup(next)
+    try {
+      localStorage.setItem(GROUP_KEY, next)
+    } catch {
+      return
+    }
+  }
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [widths, setWidths] = useState<ColumnWidths>(readWidths)
   const [resizing, setResizing] = useState<SortKey | null>(null)
+  const [hidden, setHidden] = useState(readHidden)
+  const toggleColumn = (key: string): void => {
+    const next = new Set(hidden)
+    if (!next.delete(key as SortKey)) next.add(key as SortKey)
+    setHidden(next)
+    try {
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]))
+    } catch {
+      return
+    }
+  }
+  const liveLoads = loads ?? {}
 
   const ranked = priority.result !== null
   const sortKey = pickedSort === 'priority' && !ranked ? 'active' : pickedSort
   const multi = groups.length > 1
-  const byProject = multi && grouped
-  const columns = COLUMNS.filter(
-    (c) => (c.key !== 'project' || (multi && !byProject)) && (c.key !== 'priority' || ranked)
-  )
+  const groupBy = pickedGroup
+  const byProject = groupBy === 'project' && multi
   const all = useMemo(
     () =>
       groups.flatMap((group) =>
@@ -282,6 +371,16 @@ export function AgentProjectTable({
       ),
     [groups, priority.rows]
   )
+
+  const anyBranch = all.some(({ entry }) => entry.row.branch)
+  const available = COLUMNS.filter(
+    (c) =>
+      (c.key !== 'project' || (multi && !byProject)) &&
+      (c.key !== 'priority' || ranked) &&
+      (c.key !== 'branch' || anyBranch)
+  )
+  const columns = available.filter((c) => !hidden.has(c.key))
+  const show = (key: SortKey): boolean => columns.some((c) => c.key === key)
 
   const places = useMemo(() => {
     const scored = all
@@ -309,16 +408,42 @@ export function AgentProjectTable({
     )
     const dir = sortDesc ? -1 : 1
     return filtered.sort(
-      (a, b) => dir * compare(a, b, sortKey) || activeAt(b.entry) - activeAt(a.entry)
+      (a, b) => dir * compare(a, b, sortKey, liveLoads) || activeAt(b.entry) - activeAt(a.entry)
     )
-  }, [all, status, query, sortKey, sortDesc])
+  }, [all, status, query, sortKey, sortDesc, liveLoads])
 
-  const sections = useMemo(() => {
-    if (!byProject) return [{ group: null, rows }]
-    return groups
-      .map((group) => ({ group, rows: rows.filter((r) => r.group.id === group.id) }))
-      .filter((section) => section.rows.length > 0)
-  }, [byProject, groups, rows])
+  const sections = useMemo((): Section[] => {
+    if (groupBy === 'none') return [{ id: 'all', label: '', group: null, rows }]
+    if (byProject)
+      return groups
+        .map((group) => ({ id: `project:${group.id}`, label: group.name, group, rows: rows.filter((r) => r.group.id === group.id) }))
+        .filter((section) => section.rows.length > 0)
+    const found = new Map<string, { rank: number; rows: Row[] }>()
+    for (const row of rows) {
+      const { label, rank } = bucket(row, groupBy, now)
+      const into = found.get(label) ?? { rank, rows: [] }
+      into.rows.push(row)
+      found.set(label, into)
+    }
+    return [...found]
+      .sort(([a, x], [b, y]) => x.rank - y.rank || y.rows.length - x.rows.length || a.localeCompare(b))
+      .map(([label, { rows: bucketRows }]) => ({ id: `${groupBy}:${label}`, label, group: null, rows: bucketRows }))
+  }, [groupBy, byProject, groups, rows, now])
+
+  const sectionMark = (section: Section): ReactNode => {
+    const first = section.rows[0]
+    if (!first || groupBy === 'none') return null
+    if (section.group) return <ProjectAvatar icon={section.group.icon} imagePath={section.group.imagePath} size={14} />
+    const kind = groupBy === 'project' ? 'folder' : groupBy
+    return <GroupMark kind={kind} model={first.entry.row.model} vendor={first.entry.row.vendor} status={statusOf(first.entry)} />
+  }
+  const sectionOf = new Map(sections.flatMap((s) => s.rows.map((r) => [r.entry.session, s] as const)))
+
+  const paneBucket = useMemo(() => {
+    if (groupBy === 'none') return undefined
+    const of = new Map(sections.flatMap((s) => s.rows.map((r) => [r.entry.session, s.label] as const)))
+    return (session: AgentRelaySessionInfo): string => of.get(session) ?? L.CODE_AGENTS_GROUP_UNKNOWN
+  }, [groupBy, sections])
 
   const sortBy = (key: SortKey): void => {
     if (key === sortKey) {
@@ -326,7 +451,7 @@ export function AgentProjectTable({
       return
     }
     setSortKey(key)
-    setSortDesc(key === 'started' || key === 'active' || key === 'priority')
+    setSortDesc(DESC_FIRST.has(key))
   }
 
   const startResize = (left: SortKey, right: SortKey, down: ReactPointerEvent<HTMLElement>): void => {
@@ -372,7 +497,7 @@ export function AgentProjectTable({
   const rank = (): void => {
     setSortKey('priority')
     setSortDesc(true)
-    setGrouped(false)
+    setPickedGroup('none')
     void priority.rank()
   }
 
@@ -382,6 +507,7 @@ export function AgentProjectTable({
     const recap = recapLine(entry.row)
     const responding = respondingWithoutNumber(session, entry.row.health)
     const lastAt = activeAt(entry)
+    const load = loadOf(entry, liveLoads)
     const open = (): void => onPick(session)
     const onKey = (event: KeyboardEvent<HTMLTableRowElement>): void => {
       if (event.key !== 'Enter' && event.key !== ' ') return
@@ -394,16 +520,18 @@ export function AgentProjectTable({
         className="agent-project-row"
         data-alert={sessionHasAlert(entry) || undefined}
         tabIndex={0}
-        aria-label={responding ? `${name}, Responding…` : name}
+        aria-label={`${name || L.CODE_AGENTS_TABLE_UNTITLED}${responding ? ', Responding…' : ''}`}
         onClick={open}
         onKeyDown={onKey}
       >
-        {ranked && <PriorityCell row={entry.priority} place={places.get(session)} of={places.size} />}
+        {show('priority') && <PriorityCell row={entry.priority} place={places.get(session)} of={places.size} />}
         <td className="agent-project-main">
-          <span className="agent-project-name">{name}</span>
+          <span className="agent-project-name" data-untitled={name ? undefined : ''}>
+            {name || L.CODE_AGENTS_TABLE_UNTITLED}
+          </span>
           {recap && <span className="agent-project-doing">{recap}</span>}
         </td>
-        {multi && !byProject && (
+        {show('project') && (
           <td className="agent-project-cell">
             <span className="agent-project-state-inner">
               <ProjectAvatar icon={group.icon} imagePath={group.imagePath} size={14} />
@@ -411,22 +539,40 @@ export function AgentProjectTable({
             </span>
           </td>
         )}
-        <td className="agent-project-cell">
+        {show('status') && <td className="agent-project-cell">
           <span className="agent-project-state-inner">
             {sessionHasAlert(entry) && <span className="agent-projects-dot" />}
             {entry.row.health === 'working' ? (
-              <AgentWorkingMark session={session} health={entry.row.health} />
+              <>
+                <AgentWorkingMark session={session} health={entry.row.health} />
+                {responding && stateText(entry)}
+              </>
             ) : (
-              entry.row.state_text
+              stateText(entry)
             )}
           </span>
-        </td>
-        <td className="agent-project-cell">{agentLabel(entry)}</td>
-        <td className="agent-project-cell">{entry.row.branch ?? ''}</td>
-        <td className="agent-project-cell" title={startedAt(session.since)}>
-          {shortStarted(session.since, now)}
-        </td>
-        <td className="agent-project-cell">{lastAt ? shortWhen(lastAt, now) : ''}</td>
+        </td>}
+        {show('agent') && <td className="agent-project-cell" title={entry.row.model ? undefined : `${entry.row.agent ?? 'This agent'} did not say which model it is using`}>
+          <span className="agent-project-state-inner">
+            <AgentMark vendor={entry.row.vendor} size={13} />
+            {agentLabel(entry) || '-'}
+          </span>
+        </td>}
+        {show('cpu') && (
+          <td className="agent-project-cell" title={load ? `The agent itself: ${formatCpu(load.agentCpuPct)}` : undefined}>
+            <span className="code-session-load" data-tone={load ? tone(load.cpuPct) : undefined}>
+              <span className="code-session-load-cpu">{load ? formatCpu(load.cpuPct) : '-'}</span>
+            </span>
+          </td>
+        )}
+        {show('memory') && <td className="agent-project-cell">{load ? formatMem(load.memMb) : '-'}</td>}
+        {show('branch') && <td className="agent-project-cell">{entry.row.branch ?? ''}</td>}
+        {show('started') && (
+          <td className="agent-project-cell" title={startedAt(session.since)}>
+            {shortStarted(session.since, now)}
+          </td>
+        )}
+        {show('active') && <td className="agent-project-cell">{lastAt ? shortWhen(lastAt, now) : ''}</td>}
       </tr>
     )
   }
@@ -514,16 +660,35 @@ export function AgentProjectTable({
               </Button>
             </>
           )}
-          {multi && !panes && (
-            <Button
-              variant="bare"
-              className="agent-project-table-chip"
-              aria-pressed={grouped}
-              onClick={() => setGrouped(!grouped)}
-            >
-              {L.CODE_AGENTS_TABLE_GROUP}
-            </Button>
+          {!panes && (
+            <MultiSelectDropdown
+              options={available.filter((c) => c.key !== 'name').map((c) => ({ value: c.key, label: c.label }))}
+              selected={new Set(available.filter((c) => !hidden.has(c.key)).map((c) => c.key))}
+              onChange={toggleColumn}
+              triggerClassName="agent-project-table-chip"
+              alignEnd
+              summary={
+                <>
+                  <Columns3 size={12} />
+                  {L.CODE_AGENTS_TABLE_COLUMNS}
+                </>
+              }
+            />
           )}
+          <label className="session-pane-status" title={L.CODE_AGENTS_TABLE_GROUP}>
+            <select
+              value={groupBy}
+              onChange={(e) => setGroupBy(e.target.value as GroupBy)}
+              aria-label={L.CODE_AGENTS_TABLE_GROUP}
+            >
+              {GROUP_OPTIONS.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={12} strokeWidth={2.5} aria-hidden="true" />
+          </label>
         </div>
       </div>
       {all.length === 0 ? (
@@ -531,7 +696,12 @@ export function AgentProjectTable({
       ) : panes && renderPane ? (
         <div className="agent-project-panes">
           <SessionPanes
-            sessions={rows.map((r) => r.entry.session)}
+            sessions={sections.flatMap((s) => s.rows.map((r) => r.entry.session))}
+            bucketOf={paneBucket}
+            bucketMark={(session) => {
+              const section = sectionOf.get(session)
+              return section ? sectionMark(section) : null
+            }}
             loads={loads ?? {}}
             onOpen={onPick}
             renderDetail={renderPane}
@@ -592,27 +762,28 @@ export function AgentProjectTable({
                 </tr>
               </tbody>
             ) : (
-              sections.map(({ group, rows: sectionRows }) => {
-                const shut = group ? collapsed[group.id] === true : false
+              sections.map(({ id, label, group, rows: sectionRows }) => {
+                const headed = groupBy !== 'none'
+                const shut = headed && collapsed[id] === true
                 const alerts = sectionRows.filter((r) => sessionHasAlert(r.entry)).length
                 return (
-                  <tbody key={group?.id ?? 'all'}>
-                    {group && (
+                  <tbody key={id}>
+                    {headed && (
                       <tr className="agent-project-group-row">
                         <td colSpan={columns.length}>
                           <Button
                             variant="bare"
                             className="agent-project-group-head"
                             aria-expanded={!shut}
-                            onClick={() => setCollapsed((prev) => ({ ...prev, [group.id]: !shut }))}
+                            onClick={() => setCollapsed((prev) => ({ ...prev, [id]: !shut }))}
                           >
                             {shut ? (
                               <ChevronRight size={13} strokeWidth={2.5} />
                             ) : (
                               <ChevronDown size={13} strokeWidth={2.5} />
                             )}
-                            <ProjectAvatar icon={group.icon} imagePath={group.imagePath} size={16} />
-                            <span className="agent-project-group-name">{group.name}</span>
+                            {sectionMark({ id, label, group, rows: sectionRows })}
+                            <span className="agent-project-group-name">{label}</span>
                             <span className="agent-project-table-chip-count">{sectionRows.length}</span>
                             {alerts > 0 && <span className="agent-project-group-alerts">{alerts}</span>}
                           </Button>

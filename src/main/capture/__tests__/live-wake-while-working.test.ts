@@ -86,6 +86,23 @@ describe('talking to a running turn without the name', () => {
     expect(await first).toMatchObject({ ok: false, error: 'stopped' })
   })
 
+  it('"Hey Mighty, put the link in there" while it works runs after it instead of killing it', async () => {
+    let finishFirst: (v: unknown) => void = () => {}
+    h.ask.mockReturnValueOnce(new Promise((r) => (finishFirst = r)))
+    const first = say('Hey Mighty, rewrite this post')
+    await vi.waitFor(() => expect(h.ask).toHaveBeenCalledTimes(1))
+
+    const abortsBefore = h.abort.mock.calls.length
+    const second = say('Hey Mighty, put the open source link in there. Hey Mighty.')
+    await Promise.resolve()
+    expect(h.abort).toHaveBeenCalledTimes(abortsBefore)
+    finishFirst({ ok: true, reply: 'Rewrote it.', sessionId: 's1' })
+
+    expect(await first).toMatchObject({ ok: true, reply: 'Rewrote it.' })
+    expect(await second).toMatchObject({ ok: true })
+    expect(h.ask.mock.calls.at(-1)?.[0]).toBe('put the open source link in there')
+  })
+
   it('the same words with nothing running are ignored', async () => {
     expect(await say('no, the other tab')).toMatchObject({ ignored: true, error: 'not addressed' })
     expect(h.ask).not.toHaveBeenCalled()
@@ -104,6 +121,14 @@ describe('talking to a running turn without the name', () => {
 })
 
 describe('follow-up window opens when the spoken reply ends', () => {
+  it('"Okay, okay" after a reply closes the conversation instead of starting a new job', async () => {
+    await say('Hey Mighty, what is open right now')
+    h.ask.mockClear()
+    expect(await say('Okay, okay')).toMatchObject({ ignored: true, error: 'acknowledged' })
+    expect(h.ask).not.toHaveBeenCalled()
+    expect(wakeEvents().at(-1)).toBe(WAKE_EVENT.stop)
+  })
+
   it('keeps listening for a follow-up through a long spoken reply', async () => {
     h.speak.mockResolvedValue({ audio: 'b64', mimeType: 'audio/mpeg', words: [{ w: 'Sure', s: 0, e: 20 }] })
     await say('Hey Mighty, read me the news')

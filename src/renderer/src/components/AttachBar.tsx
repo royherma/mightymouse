@@ -39,11 +39,13 @@ export function AttachButton({
 // (via main); audio/files show a kind icon. Hover reveals the × remove button.
 function AttachCard({
   attachment,
-  onRemove
+  onRemove,
+  onOpen
 }: {
   attachment: MediaAttachment
   /** Absent on a turn already sent: there is nothing left to take back. */
   onRemove?: (path: string) => void
+  onOpen?: (path: string) => void
 }): JSX.Element {
   const [thumb, setThumb] = useState<string | null>(null)
   const label = attachment.name || basename(attachment.path)
@@ -68,6 +70,14 @@ function AttachCard({
       className="group relative h-16 w-16 shrink-0 rounded-md overflow-hidden border border-surface3 bg-surface2"
       title={attachment.path}
     >
+      {onOpen && (
+        <Button
+          variant="bare"
+          onClick={() => onOpen(attachment.path)}
+          aria-label={`Open ${label}`}
+          className="absolute inset-0 cursor-pointer hover:bg-white/10 transition"
+        />
+      )}
       {thumb ? (
         <img src={thumb} alt={label} className="h-full w-full object-cover" />
       ) : (
@@ -94,16 +104,18 @@ function AttachCard({
  *  callers can mount it unconditionally. */
 export function AttachBar({
   attachments,
-  onRemove
+  onRemove,
+  onOpen
 }: {
   attachments: MediaAttachment[]
   onRemove?: (path: string) => void
+  onOpen?: (path: string) => void
 }): JSX.Element | null {
   if (attachments.length === 0) return null
   return (
     <div className="flex flex-wrap gap-2">
       {attachments.map((a) => (
-        <AttachCard key={a.path} attachment={a} onRemove={onRemove} />
+        <AttachCard key={a.path} attachment={a} onRemove={onRemove} onOpen={onOpen} />
       ))}
     </div>
   )

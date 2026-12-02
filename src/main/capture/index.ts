@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'fs'
 import { PATHS } from '../store/paths'
 import { HUD_MODE, HUD_CAPTURE, SETTINGS_SECTION } from '../../shared/types'
 import { CONFIG } from '../../shared/config'
+import { SEND_PHRASES_DEFAULT, takeEndSubmit } from '../../shared/transcript-format'
 import { showSettingsWindow } from '../settings-window'
 import { startCaptureHotkey, stopCaptureHotkey, isCaptureHotkeyAvailable } from './capture-hotkey'
 import { fireScreenshot } from './screenshot'
@@ -513,7 +514,7 @@ async function stopListenAndCopy(): Promise<void> {
   smartMode = false
   const routeNow = routeThisListen
   routeThisListen = false
-  const submitNow = submitThisListen
+  let submitNow = submitThisListen
   submitThisListen = false
   listenTranscribing = false
   listenTranscribingHudId = null
@@ -528,6 +529,15 @@ async function stopListenAndCopy(): Promise<void> {
       console.error('listen transcript read failed:', err)
     }
   }
+  const st = SETTINGS.get()
+  const spoken = takeEndSubmit(
+    text,
+    st.whisperLang || CONFIG.WHISPER_LANG,
+    st.transcriptFormats,
+    st.sendPhrases ?? SEND_PHRASES_DEFAULT
+  )
+  text = spoken.text
+  submitNow = submitNow || spoken.submit
 
   // Smart dictation (double-tapped): hand the transcript to the screen-aware flow
   // instead of the plain copy/paste below. It owns the HUD from here (pastes an

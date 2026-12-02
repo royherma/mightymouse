@@ -38,7 +38,7 @@ import {
   LocalModel,
   LocalSetupState
 } from '../../shared/types'
-import { TRANSCRIPT_FORMATS, TRANSCRIPT_FORMAT_KEY, isFormatOn } from '../../shared/transcript-format'
+import { SEND_PHRASES_DEFAULT, TRANSCRIPT_FORMATS, TRANSCRIPT_FORMAT_KEY, isFormatOn } from '../../shared/transcript-format'
 import { CONFIG } from '../../shared/config'
 import { parakeetCanTranscribe } from '../../shared/whisper-languages'
 import { spendableCents } from '../../shared/billing-math'
@@ -168,7 +168,8 @@ async function buildSettingsState(): Promise<SettingsState> {
     codeOwnCopy: s.codeOwnCopy === true,
     transcriptFormats: Object.fromEntries(
       TRANSCRIPT_FORMATS.map((f) => [f.id, isFormatOn(f, s.transcriptFormats)])
-    )
+    ),
+    sendPhrases: s.sendPhrases ?? SEND_PHRASES_DEFAULT
   }
 }
 
@@ -532,7 +533,8 @@ export function registerSettingsHandlers(): void {
       whisperModel: 'whisperModelPath',
       whisperLang: 'whisperLang',
       videoDevice: 'videoDevice',
-      audioDevice: 'audioDevice'
+      audioDevice: 'audioDevice',
+      sendPhrases: 'sendPhrases'
     }
     const next: Partial<StoredSettings> = {}
     for (const [key, field] of Object.entries(FIELDS)) {

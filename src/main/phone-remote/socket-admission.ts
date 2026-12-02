@@ -94,10 +94,20 @@ export function decideObserver(input: {
   tunnelHostname: string | null
 }): boolean {
   if (!input.observeRequested || !input.isDev || !input.isLoopback) return false
-  if (!input.tunnelHostname) return true
   // Port-stripped: the tunnel forwards Host verbatim, local clients send :17771.
-  const host = (input.requestHost ?? '').toLowerCase().split(':')[0]
-  return host !== input.tunnelHostname.toLowerCase()
+  const host = (input.requestHost ?? '').toLowerCase().replace(/:\d+$/, '')
+  // Fails closed when tunnel status is stale: an orphaned or still-starting cloudflared reads as no tunnel.
+  if (!isLocalMachineHost(host)) return false
+  return !input.tunnelHostname || host !== input.tunnelHostname.toLowerCase()
+}
+
+function isLocalMachineHost(host: string): boolean {
+  return (
+    host === 'localhost' ||
+    host === '[::1]' ||
+    host.endsWith('.local') ||
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(host)
+  )
 }
 
 /** Messages an observer may send. Enforced here, not in the React app: a
@@ -456,7 +466,8 @@ export function admitSocket(ws: WebSocket, req: IncomingMessage, port: Admission
   }
 
   const pending = createPendingFrame()
-  ws.on('message', (data, isBinary) =>
+  ws.on('message', (data, isBinary) => {
+    if (ws.readyState !== WebSocket.OPEN) return
     handleSocketMessage(data, isBinary, {
       ws,
       callbacks: port.callbacks,
@@ -479,7 +490,7 @@ export function admitSocket(ws: WebSocket, req: IncomingMessage, port: Admission
       labelForSocket,
       isIdleMessage: (type) => IDLE_MESSAGE_TYPES.has(type)
     })
-  )
+  })
 
   let alive = true
   ws.on('pong', () => {

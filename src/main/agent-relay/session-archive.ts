@@ -13,6 +13,7 @@ import {
 } from '../../shared/session-archive'
 import { PATHS } from '../store/paths'
 import { sessionsWorthListing } from '../../shared/relay-sessions'
+import { agentVendor } from '../../shared/relay-status'
 
 // Every status broadcast carries these rows to each surface, the phone included.
 const ENDED_SHOWN = 80
@@ -41,6 +42,21 @@ function keepNewest(entries: ArchiveEntries, limit: number): ArchiveEntries {
   )
 }
 
+const ENDED_PER_FOLDER_AGENT = 10
+
+function shown(all: ArchiveEntries): ArchiveEntries {
+  const newest = keepNewest(all, ENDED_SHOWN)
+  const perShelf = new Map<string, number>()
+  for (const [key, entry] of newestFirst(all)) {
+    const shelf = `${entry.session.cwd ?? ''}\u001f${agentVendor(entry.session.agent) ?? entry.session.agent ?? ''}`
+    const count = perShelf.get(shelf) ?? 0
+    if (count >= ENDED_PER_FOLDER_AGENT) continue
+    perShelf.set(shelf, count + 1)
+    newest[key] = entry
+  }
+  return newest
+}
+
 function listable(all: ArchiveEntries): ArchiveEntries {
   const worth = new Set(sessionsWorthListing(Object.values(all).map((e) => e.session), marksOf(all), true))
   return Object.fromEntries(Object.entries(all).filter(([, e]) => worth.has(e.session)))
@@ -62,7 +78,7 @@ export function withRememberedSessions(listed: AgentRelaySessionInfo[]): {
   const next = rememberSessions(worthKeeping, entries(), Date.now())
   if (next) save(next)
   const all = entries()
-  return { sessions: mergeSessionArchive(listed, keepNewest(listable(all), ENDED_SHOWN)), marks: marksOf(all) }
+  return { sessions: mergeSessionArchive(listed, shown(listable(all))), marks: marksOf(all) }
 }
 
 export function rememberedSession(ref: string): AgentSession | undefined {

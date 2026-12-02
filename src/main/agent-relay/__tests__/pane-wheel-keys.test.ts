@@ -20,7 +20,7 @@ vi.mock('../../platform', () => ({
 
 vi.mock('../origin-resolver', () => ({ resolveOrigin: async () => 'tmux' }))
 
-import { sendPaneKeys } from '../picker-keys'
+import { literalKeys, sendPaneKeys } from '../picker-keys'
 
 const origin = { tmuxPane: '%5' } as never
 
@@ -81,5 +81,45 @@ describe('sendPaneKeys wheel passthrough', () => {
     await sendPaneKeys({ tmuxPane: '%5', tmuxSocket: '/tmp/s' } as never, [{ wheel: 'down', col: 0, row: 0 }])
     expect(h.calls[0]).toEqual(['/opt/homebrew/bin/tmux', '-S', '/tmp/s', 'display-message', '-p', '-t', '%5', '#{mouse_any_flag}#{mouse_sgr_flag}'])
     expect(h.calls[1].slice(0, 3)).toEqual(['/opt/homebrew/bin/tmux', '-S', '/tmp/s'])
+  })
+})
+
+describe('literalKeys', () => {
+  it('sends a reply of only semicolons as hex, with no empty literal send', () => {
+    expect(literalKeys('%5', ';;')).toEqual([['send-keys', '-t', '%5', '-H', '3b', '3b']])
+  })
+
+  it('leaves a semicolon inside the text in the literal send', () => {
+    expect(literalKeys('%5', 'a;b')).toEqual([['send-keys', '-t', '%5', '-l', '--', 'a;b']])
+  })
+
+  it('sends nothing for empty text', () => {
+    expect(literalKeys('%5', '')).toEqual([])
+  })
+})
+
+describe('sendPaneKeys text with a trailing semicolon', () => {
+  it('chains the literal text, the hex semicolon and the next key into one tmux call', async () => {
+    await expect(sendPaneKeys(origin, [{ text: '-N ls;' }, { key: 'Enter' }])).resolves.toBe(true)
+    expect(sends()).toEqual([
+      [
+        '/opt/homebrew/bin/tmux',
+        'send-keys', '-t', '%5', '-l', '--', '-N ls',
+        ';', 'send-keys', '-t', '%5', '-H', '3b',
+        ';', 'send-keys', '-t', '%5', 'Enter'
+      ]
+    ])
+  })
+})
+
+describe('sendPaneKeys paste with a trailing semicolon', () => {
+  it('escapes the last semicolon so tmux keeps it in the buffer', async () => {
+    await sendPaneKeys(origin, [{ paste: 'paste;' }, { key: 'Enter' }])
+    expect(sends()[0].slice(1, 6)).toEqual(['set-buffer', '-b', 'mm-paste', '--', `paste${String.fromCharCode(92)};`])
+  })
+
+  it('leaves paste text without a trailing semicolon untouched', async () => {
+    await sendPaneKeys(origin, [{ paste: 'mid;dle' }])
+    expect(sends()[0][5]).toBe('mid;dle')
   })
 })

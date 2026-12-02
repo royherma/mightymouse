@@ -155,6 +155,7 @@ export function registerWindowHandlers(): void {
   // longer enough — the run keeps operating the Mac until the process dies, so
   // the user watches the thing they just told to stop carry on regardless.
   ipcMain.on(CHANNELS.companionAbortTurn, () => {
+    console.log('[voice-turn] stopped from the companion (stop button or typed turn)')
     stopLiveTurn()
   })
 

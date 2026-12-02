@@ -67,9 +67,22 @@ function collectTalkSinks(): TalkSink[] {
   return [...agents, ...fresh]
 }
 
-export async function routeTalk(text: string): Promise<TalkRoute> {
+const NAMES_AN_AGENT = /\b(agents?|claude|codex|(?<!\b(?:the|my|your|mouse|text)\s)cursor|opencode|terminal)\b/i
+
+const saysWord = (said: string, name: string): boolean =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(said)
+
+// Voice is talking to Mighty about the screen; a coding agent only gets it when the user names one.
+function mentionedSinks(text: string, sinks: TalkSink[]): TalkSink[] {
+  if (NAMES_AN_AGENT.test(text)) return sinks
+  const said = text.toLowerCase()
+  return sinks.filter((s) => [s.project, s.label].some((name) => name.length >= 3 && saysWord(said, name)))
+}
+
+export async function routeTalk(text: string, onlyIfNamed = false): Promise<TalkRoute> {
   warmJev()
-  const sinks = collectTalkSinks()
+  const all = collectTalkSinks()
+  const sinks = onlyIfNamed ? mentionedSinks(text, all) : all
   const byId = new Map(sinks.map((s) => [s.id, s]))
   const candidates = sinks.map(candidateOf)
   const screen = await readScreenContext().catch(() => null)

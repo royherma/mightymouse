@@ -99,7 +99,7 @@
 
 .session-detail .agent-rail-fact {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space3);
   padding: var(--space-xs) var(--space3);
@@ -111,7 +111,7 @@
   align-items: center;
   gap: var(--space-xs);
   min-width: 0;
-  overflow-wrap: break-word;
+  white-space: nowrap;
 }
 
 .session-detail .agent-rail-fact-label > svg {
@@ -252,8 +252,10 @@
   justify-content: center;
   gap: var(--space2);
   padding: 0 var(--space3);
-  border-color: var(--border-subtle);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+  background: var(--surface1);
+  font-size: var(--font-xs);
   color: var(--on-surface);
   font-weight: 500;
   white-space: nowrap;
@@ -267,6 +269,7 @@
 
 .session-detail .agent-rail .session-detail-action:hover:not(:disabled) {
   border-color: var(--surface3);
+  background: var(--surface2);
 }
 
 .session-detail .agent-rail .session-detail-action:active:not(:disabled) {
@@ -420,12 +423,24 @@
   min-height: 240px;
 }
 .agent-rail-chat .session-detail-suggest {
-  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: var(--space-xs);
 }
 .agent-rail-chat .session-detail-suggest-row {
+  order: 1;
+  flex: 1 0 100%;
   flex-direction: column;
   align-items: stretch;
   overflow: visible;
+}
+.agent-rail-chat .session-detail-suggest .session-detail-suggest-again {
+  height: 24px;
+  box-shadow: none;
+  background: transparent;
+}
+.agent-rail-chat .session-detail-suggest .session-detail-suggest-again:hover {
+  background: var(--surface2);
 }
 .agent-rail-chat .session-detail-suggest .session-detail-suggest-chip:not(.session-detail-suggest-again) {
   height: auto;

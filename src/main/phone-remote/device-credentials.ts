@@ -19,7 +19,8 @@ import {
   clearPairingCode,
   getActiveSocket,
   getActiveSocketCredential,
-  clearActiveSocket
+  clearActiveSocket,
+  closeRevokedViewer
 } from './server-runtime'
 
 type DeviceRecord = {
@@ -228,6 +229,7 @@ export function forgetPairedDevices(): number {
   creds.clear()
   saveDeviceCredentials()
   clearPairingCode()
+  closeRevokedViewer(null)
   if (getActiveSocket()) {
     getActiveSocket()!.close(4401, CONFIG.PHONE_REMOTE.CLOSE_REASON_REVOKED)
     clearActiveSocket()
@@ -294,6 +296,7 @@ export function revokePairedDevice(deviceId: string): boolean {
   if (!match) return false
   creds.delete(match)
   saveDeviceCredentials()
+  closeRevokedViewer(match)
   if (getActiveSocket() && getActiveSocketCredential() === match) {
     getActiveSocket()!.close(4401, CONFIG.PHONE_REMOTE.CLOSE_REASON_REVOKED)
     clearActiveSocket()

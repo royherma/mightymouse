@@ -125,7 +125,7 @@ function transcriptDirs(cwd: string): string[] {
 
 const askBySession = new Map<string, string>()
 
-function transcriptPath(cwd: string, sessionId: string): string | undefined {
+export function transcriptPath(cwd: string, sessionId: string): string | undefined {
   return transcriptDirs(cwd).map((dir) => join(dir, `${sessionId}.jsonl`)).find((f) => existsSync(f))
 }
 

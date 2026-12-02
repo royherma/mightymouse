@@ -1,0 +1,525 @@
+{
+ "made": "2026-11-28T17:47:58.501Z",
+ "engine": "parakeet-tdt-0.6b-v3",
+ "levels": [
+  0,
+  0.3,
+  0.6,
+  1
+ ],
+ "rows": [
+  {
+   "clip": "Samantha-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Mighty, open slack.",
+   "wakeModelPeak": 0.8743
+  },
+  {
+   "clip": "Samantha-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty six at the end of one slap giving them all they would want.",
+   "wakeModelPeak": 0.6745
+  },
+  {
+   "clip": "Samantha-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of one.",
+   "wakeModelPeak": 0.6725
+  },
+  {
+   "clip": "Samantha-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty six at the end of one years have given them all they would want.",
+   "wakeModelPeak": 0.6878
+  },
+  {
+   "clip": "Samantha-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey mighty, what time is it?",
+   "wakeModelPeak": 0.8743
+  },
+  {
+   "clip": "Samantha-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty six at the end of oney, what time is it?",
+   "wakeModelPeak": 0.6873
+  },
+  {
+   "clip": "Samantha-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of oney, what time is it?",
+   "wakeModelPeak": 0.6817
+  },
+  {
+   "clip": "Samantha-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty six at the end of oney, the what time is it have given them all they would want.",
+   "wakeModelPeak": 0.6941
+  },
+  {
+   "clip": "Samantha-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey mighty.",
+   "wakeModelPeak": 0.8747
+  },
+  {
+   "clip": "Samantha-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one.",
+   "wakeModelPeak": 0.6513
+  },
+  {
+   "clip": "Samantha-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one.",
+   "wakeModelPeak": 0.6703
+  },
+  {
+   "clip": "Samantha-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one.",
+   "wakeModelPeak": 0.6744
+  },
+  {
+   "clip": "Samantha-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Mighty, play some music.",
+   "wakeModelPeak": 0.8743
+  },
+  {
+   "clip": "Samantha-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one.",
+   "wakeModelPeak": 0.6872
+  },
+  {
+   "clip": "Samantha-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one, play some music.",
+   "wakeModelPeak": 0.6819
+  },
+  {
+   "clip": "Samantha-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one. Hey mighty play some music.",
+   "wakeModelPeak": 0.6941
+  },
+  {
+   "clip": "Samantha-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey mighty, turn up the volume.",
+   "wakeModelPeak": 0.8745
+  },
+  {
+   "clip": "Samantha-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty six at the end of oney, turn up the volume.",
+   "wakeModelPeak": 0.6877
+  },
+  {
+   "clip": "Samantha-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of one. Turn up the volume.",
+   "wakeModelPeak": 0.6816
+  },
+  {
+   "clip": "Samantha-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one of the volume.",
+   "wakeModelPeak": 0.6941
+  },
+  {
+   "clip": "Daniel-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Mighty, open slack.",
+   "wakeModelPeak": 0.8094
+  },
+  {
+   "clip": "Daniel-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one hey mighty the open slag giving them all they would want and",
+   "wakeModelPeak": 0.7198
+  },
+  {
+   "clip": "Daniel-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one. Hey mighty the weapon slam giving them all they would want in",
+   "wakeModelPeak": 0.6998
+  },
+  {
+   "clip": "Daniel-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one year given them all they would want in",
+   "wakeModelPeak": 0.6434
+  },
+  {
+   "clip": "Daniel-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Mighty, what time is it?",
+   "wakeModelPeak": 0.8094
+  },
+  {
+   "clip": "Daniel-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one, the w what time is it?",
+   "wakeModelPeak": 0.7289
+  },
+  {
+   "clip": "Daniel-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of one, the one time is it?",
+   "wakeModelPeak": 0.7024
+  },
+  {
+   "clip": "Daniel-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one. Hey mighty the war given them all they would want in this",
+   "wakeModelPeak": 0.6459
+  },
+  {
+   "clip": "Daniel-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Mighty",
+   "wakeModelPeak": 0.7699
+  },
+  {
+   "clip": "Daniel-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one.",
+   "wakeModelPeak": 0.7144
+  },
+  {
+   "clip": "Daniel-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one. Hey mighty the warriors have given them",
+   "wakeModelPeak": 0.6677
+  },
+  {
+   "clip": "Daniel-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one hey mighty the warriors have given them",
+   "wakeModelPeak": 0.5814
+  },
+  {
+   "clip": "Daniel-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Mighty, play some music.",
+   "wakeModelPeak": 0.8094
+  },
+  {
+   "clip": "Daniel-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty six at the end of oney, the wall play some music.",
+   "wakeModelPeak": 0.7289
+  },
+  {
+   "clip": "Daniel-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one play some music.",
+   "wakeModelPeak": 0.7024
+  },
+  {
+   "clip": "Daniel-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one. Hey mighty the wall play some music.",
+   "wakeModelPeak": 0.6459
+  },
+  {
+   "clip": "Daniel-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Mighty, turn up the volume.",
+   "wakeModelPeak": 0.8094
+  },
+  {
+   "clip": "Daniel-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one Hey mighty the w turn up the volume.",
+   "wakeModelPeak": 0.7288
+  },
+  {
+   "clip": "Daniel-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of one Hey mighty the wall.",
+   "wakeModelPeak": 0.7023
+  },
+  {
+   "clip": "Daniel-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one.",
+   "wakeModelPeak": 0.6458
+  },
+  {
+   "clip": "Karen-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Marty, open slack.",
+   "wakeModelPeak": 0.3592
+  },
+  {
+   "clip": "Karen-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty six at the end of one slack.",
+   "wakeModelPeak": 0.0032
+  },
+  {
+   "clip": "Karen-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of one slab giving them all they would want to know.",
+   "wakeModelPeak": 0.0103
+  },
+  {
+   "clip": "Karen-0",
+   "said": "Hey Mighty, open Slack.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty six at the end of one.",
+   "wakeModelPeak": 0.0375
+  },
+  {
+   "clip": "Karen-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Marty, what time is it?",
+   "wakeModelPeak": 0.3654
+  },
+  {
+   "clip": "Karen-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0.3,
+   "heard": "Hey Marty, the water what time is it?",
+   "wakeModelPeak": 0.0041
+  },
+  {
+   "clip": "Karen-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one. Hey Marty, the world is it?",
+   "wakeModelPeak": 0.0118
+  },
+  {
+   "clip": "Karen-1",
+   "said": "Hey Mighty, what time is it?",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one. Hey Marty, the warrior time is in the world.",
+   "wakeModelPeak": 0.0427
+  },
+  {
+   "clip": "Karen-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Marty.",
+   "wakeModelPeak": 0.2168
+  },
+  {
+   "clip": "Karen-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one.",
+   "wakeModelPeak": 0.0072
+  },
+  {
+   "clip": "Karen-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one",
+   "wakeModelPeak": 0.0169
+  },
+  {
+   "clip": "Karen-2",
+   "said": "Hey Mighty.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one",
+   "wakeModelPeak": 0.0228
+  },
+  {
+   "clip": "Karen-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Marty, play some music.",
+   "wakeModelPeak": 0.364
+  },
+  {
+   "clip": "Karen-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one Hey Marty, play some music.",
+   "wakeModelPeak": 0.0041
+  },
+  {
+   "clip": "Karen-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of one Hey Marty, the one play some music giving them all they would want in the",
+   "wakeModelPeak": 0.0118
+  },
+  {
+   "clip": "Karen-3",
+   "said": "Hey Mighty, play some music.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one. Hey Marty, the one play some music giving them all they would want in the",
+   "wakeModelPeak": 0.0428
+  },
+  {
+   "clip": "Karen-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0,
+   "heard": "Hey Marty, turn up the volume.",
+   "wakeModelPeak": 0.3735
+  },
+  {
+   "clip": "Karen-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0.3,
+   "heard": "And they led by twenty-six at the end of one. Turn up the volume.",
+   "wakeModelPeak": 0.0039
+  },
+  {
+   "clip": "Karen-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 0.6,
+   "heard": "And they led by twenty-six at the end of one up the volume.",
+   "wakeModelPeak": 0.0115
+  },
+  {
+   "clip": "Karen-4",
+   "said": "Hey Mighty, turn up the volume.",
+   "real": false,
+   "tv": 1,
+   "heard": "And they led by twenty-six at the end of one year giving them all they would want in this.",
+   "wakeModelPeak": 0.043
+  },
+  {
+   "clip": "2026-11-25T03:57:54Z-listen-ye",
+   "said": "(real recording)",
+   "real": true,
+   "tv": 0,
+   "heard": "Yeah, it doesn't seem working. I said hey mighty, hey mighty. When I say hey mighty I don't see anything.",
+   "wakeModelPeak": 0.0013
+  },
+  {
+   "clip": "2026-11-25T03:57:54Z-listen-ye",
+   "said": "(real recording)",
+   "real": true,
+   "tv": 0.3,
+   "heard": "Yeah, it doesn't seem working. I said hey mighty hey mighty all they when I say hey mighty I don't see anything.",
+   "wakeModelPeak": 0.0019
+  },
+  {
+   "clip": "2026-11-25T03:57:54Z-listen-ye",
+   "said": "(real recording)",
+   "real": true,
+   "tv": 0.6,
+   "heard": "And they led by twenty six at the end of one.",
+   "wakeModelPeak": 0.0014
+  },
+  {
+   "clip": "2026-11-25T03:57:54Z-listen-ye",
+   "said": "(real recording)",
+   "real": true,
+   "tv": 1,
+   "heard": "And they led by twenty six at the end of one yeah it doesn't seem more than a lot of people. But such a big money.",
+   "wakeModelPeak": 0.0009
+  }
+ ],
+ "wakeModel": "src/renderer/public/wake/hey_mighty.onnx, threshold 0.5, off in the app (CONFIG.COMPANION.WAKE_MODEL null)"
+}

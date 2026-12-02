@@ -186,3 +186,10 @@ export function friendlyStep(event: RunEvent, n = 0): string | null {
   if (name === 'Task' || name === 'Agent') return pick(SAY.helper, n)
   return null
 }
+
+export function looksAtScreen(event: RunEvent): boolean {
+  if (event.kind !== RUN_EVENT.tool_start) return false
+  const name = event.name.replace(/^mcp__.+?__/, '')
+  if (name === 'Bash') return /\bscreencapture\b|mm-shot/.test(commandOf(event.input) ?? '')
+  return /screenshot/i.test(name)
+}

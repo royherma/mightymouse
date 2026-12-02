@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { casual, formatTranscript, isFormatOn, stripFillers, TRANSCRIPT_FORMATS } from '../transcript-format'
+import { casual, formatTranscript, isFormatOn, stripFillers, takeEndSubmit, TRANSCRIPT_FORMATS } from '../transcript-format'
 
 describe('stripFillers', () => {
   it('drops a leading filler and capitalises the next word', () => {
@@ -103,5 +103,31 @@ describe('formatTranscript', () => {
 
   it('runs fillers and bro mode together', () => {
     expect(formatTranscript('Um, Hey, uh, bro mode, What Is Up.', 'en', undefined)).toBe('hey what is up')
+  })
+})
+
+describe('takeEndSubmit', () => {
+  const on = { pressEnter: true }
+  const phrases = 'send it, press enter, hit enter'
+  const cases: [string, string, boolean][] = [
+    ['Fix the login bug. Press enter.', 'Fix the login bug', true],
+    ['Fix it, hit enter', 'Fix it', true],
+    ['Press enter twice then save the file.', 'Press enter twice then save the file.', false],
+    ['Fix the bug press enter', 'Fix the bug', true],
+    ['Looks good, send it.', 'Looks good', true],
+    ['Can you send it to Bob?', 'Can you send it to Bob?', false],
+    ['Fix the bug. Then press Enter.', 'Fix the bug', true],
+    ['Fix the bug and press enter', 'Fix the bug', true],
+    ['Fix the bug, now press enter.', 'Fix the bug', true],
+    ['Fix the bug and then press enter', 'Fix the bug', true],
+    ['Do this then that, press enter', 'Do this then that', true],
+    ['Check it now and send it', 'Check it now', true],
+    ['First this, then that. Then press enter.', 'First this, then that', true]
+  ]
+  for (const [input, text, submit] of cases) {
+    it(input, () => expect(takeEndSubmit(input, 'en', on, phrases)).toEqual({ text, submit }))
+  }
+  it('does nothing when the setting is off', () => {
+    expect(takeEndSubmit('Fix it. Send it.', 'en', undefined, 'send it')).toEqual({ text: 'Fix it. Send it.', submit: false })
   })
 })

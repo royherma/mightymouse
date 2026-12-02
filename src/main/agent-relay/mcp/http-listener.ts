@@ -372,8 +372,12 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
 
   // A reconnect SUPERSEDES the dropped socket's row: same terminal, so leaving
   // the old row to fade out next to the new one rendered as a duplicate.
+  const interimAgyId = facts?.agentPid ? `agy-${facts.agentPid}` : undefined
+  let interimSince: number | undefined
   for (const [k, s] of sessions) {
-    if ((s.staleSince !== undefined || closing.has(k)) && reclaimKeyFor(s) === reclaimKey) {
+    const replacedInterim = !!interimAgyId && sessionId !== interimAgyId && s.sessionId === interimAgyId
+    if (replacedInterim) interimSince = s.since
+    if (replacedInterim || ((s.staleSince !== undefined || closing.has(k)) && reclaimKeyFor(s) === reclaimKey)) {
       sessions.delete(k)
     }
   }
@@ -381,7 +385,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   // The in-memory reclaim only spans GRACE_MS, which an app restart always
   // exceeds -- so the disk cache is what carries `since` across one. Ordered
   // after it because a live blip has the fresher answer of the two.
-  const known = reclaimed?.since ?? recallSessionStart(reclaimKey)
+  const known = reclaimed?.since ?? interimSince ?? recallSessionStart(reclaimKey)
   if (known === undefined) AGENT_SESSIONS.started()
   const since = known ?? Date.now()
   rememberSessionStart(reclaimKey, since)
@@ -676,6 +680,12 @@ function isLoopbackHost(host: string | undefined, server: Server): boolean {
   return match !== null && (match[2] === undefined || Number(match[2]) === port)
 }
 
+// Terminal hooks and the shim send neither header; any browser sends at least one.
+function sentByWebPage(req: IncomingMessage): boolean {
+  const site = req.headers['sec-fetch-site']
+  return req.headers.origin !== undefined || (site !== undefined && site !== 'none')
+}
+
 /** `port` is for tests only — a real run must use the port the shim hard codes,
  *  and 0 asks the OS for a free one so a test never fights the running app. */
 export async function startAgentRelayMcp(
@@ -710,6 +720,10 @@ export async function startAgentRelayMcp(
         return
       }
       if (handlePageReply(req, res)) return
+      if (sentByWebPage(req)) {
+        res.writeHead(403).end()
+        return
+      }
       if (req.method === 'GET' && req.url === CONFIG.AGENT_RELAY.PRESENCE_ROUTE) {
         registerPresence(req, res)
         return

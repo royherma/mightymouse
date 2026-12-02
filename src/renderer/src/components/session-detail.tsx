@@ -36,6 +36,7 @@ import type { RelayRequestWire, RelayResponseWire } from '../../../shared/phone-
 import type { RosterAgent } from '../../../shared/coordination-roster'
 import { AgentContextRail, FolderActions } from './agent-context-rail'
 import { GitActions } from './git-actions'
+import { CopyButton } from './CopyButton'
 import { AgentScreen } from './agent-screen'
 import { cmuxCommand, usePanePrefixKeys } from '../mighty/pane-prefix-keys'
 import { SessionThread } from './session-thread'
@@ -211,7 +212,12 @@ export function SessionDetail(props: {
   const canStepIn = Boolean(session.origin?.tmuxPane) && !ended
   const terminal = terminalView && canStepIn
   const vendor = agentVendor(session.agent)
-  const resumeHarness = vendor === 'claude' || vendor === 'codex' ? vendor : null
+  const resumeHarness =
+    vendor === 'claude' || vendor === 'codex'
+      ? vendor
+      : session.agent === 'antigravity' && !session.sessionId?.startsWith('agy-')
+        ? 'antigravity'
+        : null
   const canResume = ended && resumeHarness !== null && Boolean(session.sessionId) && Boolean(session.cwd)
   const continueSession = async (message: string, paths: string[]): Promise<string | null> => {
     if (!canResume || !resumeHarness || !session.sessionId || !session.cwd) return null
@@ -286,6 +292,9 @@ export function SessionDetail(props: {
           {props.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
           {props.archived ? 'Restore' : 'Archive'}
         </Button>
+      )}
+      {session.sessionId && !session.sessionId.startsWith('agy-') && (
+        <CopyButton showLabel className="session-detail-action" label="Copy link" text={`${CONFIG.PROTOCOL_SCHEME}://code?session=${encodeURIComponent(session.sessionId)}`} />
       )}
       {session.cwd && <GitActions sessionRef={sessionRef} canAsk={!ended} />}
     </div>

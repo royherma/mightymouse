@@ -14,8 +14,8 @@
 // a project is only offered when something is running there, so there is always
 // a real cwd to inherit and nothing has to be configured up front.
 import { execFile } from 'child_process'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
+import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { resolveBinary } from '../platform'
 import { cmuxPath } from '../agent-relay/origin-resolver'
@@ -148,10 +148,16 @@ function run(cmd: string, args: string[], cwd: string): Promise<boolean> {
 /** Same spawn, but the stdout is the answer: the new window's pane id, which is
  *  the only handle back to the session 'goto' has to focus. */
 function capture(cmd: string, args: string[], cwd: string): Promise<string | null> {
+  return captureOrError(cmd, args, cwd).then((r) => (r.ok ? r.out : null))
+}
+
+function captureOrError(cmd: string, args: string[], cwd: string): Promise<{ ok: true; out: string } | { ok: false; error: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout: SPAWN_TIMEOUT_MS }, (err, stdout) => {
-      if (err) devLog.warn(`[routing] new-agent spawn failed: ${cmd}`, err.message)
-      resolve(err ? null : stdout)
+    execFile(cmd, args, { cwd, timeout: SPAWN_TIMEOUT_MS }, (err, stdout, stderr) => {
+      if (!err) return resolve({ ok: true, out: stdout })
+      devLog.warn(`[routing] new-agent spawn failed: ${cmd}`, err.message)
+      const said = String(stderr).trim().split('\n')[0]
+      resolve({ ok: false, error: said || (err.killed ? 'timed out' : err.message.split('\n')[0]) })
     })
   })
 }
@@ -247,6 +253,36 @@ function addAntigravityRelay(bin: string, home: string): Promise<void> {
   })
 }
 
+// tmux refuses a command over ~16 KB ("command too long"), so a long prompt rides in a file.
+const TMUX_ARGV_MAX = 8000
+
+function tooLongForTmux(text: string): boolean {
+  return Buffer.byteLength(text) >= TMUX_ARGV_MAX
+}
+
+function promptFile(text: string): string {
+  const file = join(tmpdir(), `mm-prompt-${Date.now().toString(36)}-${process.pid}.txt`)
+  writeFileSync(file, text, { mode: 0o600 })
+  return file
+}
+
+function fitTmuxCommand(command: string[], lastIsPrompt: boolean): string[] {
+  if (!lastIsPrompt || !tooLongForTmux(command.join(' '))) return command
+  const file = promptFile(command[command.length - 1])
+  return ['/bin/sh', '-c', 'p=$(cat "$1"); rm -f "$1"; shift; exec "$@" "$p"', 'sh', file, ...command.slice(0, -1)]
+}
+
+async function typeIntoPane(tmux: string, pane: string, text: string, cwd: string): Promise<void> {
+  if (!tooLongForTmux(text)) {
+    await run(tmux, ['send-keys', '-t', pane, '-l', text], cwd)
+    return
+  }
+  const buffer = `mm-${pane.replace(/\W/g, '')}`
+  const file = promptFile(text)
+  if (await run(tmux, ['load-buffer', '-b', buffer, file], cwd)) await run(tmux, ['paste-buffer', '-p', '-d', '-b', buffer, '-t', pane], cwd)
+  rmSync(file, { force: true })
+}
+
 export async function startNewAgent(
   sink: NewAgentSink,
   text: string,
@@ -297,17 +333,23 @@ export async function startNewAgent(
   // The text goes as one argv entry — never interpolated into a shell string,
   // which would let a dictated quote or backtick run as a command.
   const spawnArgs = ['new-session', '-d', '-s', session, '-c', sink.cwd, '-P', '-F', '#{pane_id}']
-  const pane = await capture(tmux, [...spawnArgs, ...command], sink.cwd)
-  if (pane === null) return { ok: false, reason: 'spawn-failed', detail: 'tmux' }
+  let fitted: string[]
+  try {
+    fitted = fitTmuxCommand(command, prompt.length > 0)
+  } catch (err) {
+    return { ok: false, reason: 'spawn-failed', detail: `couldn't save the message to hand over (${(err as Error).message})` }
+  }
+  const spawned = await captureOrError(tmux, [...spawnArgs, ...fitted], sink.cwd)
+  if (!spawned.ok) return { ok: false, reason: 'spawn-failed', detail: spawned.error }
 
-  const paneId = pane.trim()
+  const paneId = spawned.out.trim()
 
   // A plain shell got no argv to carry the text, so it is typed into the pane
   // instead — with `-l` (literal) and NO Enter, because this window is a shell
   // prompt: submitting would run the dictation as a command. The words sit
   // there as an editable line, which is the point of choosing Terminal.
   if (binary === '' && paneId !== '') {
-    await run(tmux, ['send-keys', '-t', paneId, '-l', text], sink.cwd)
+    await typeIntoPane(tmux, paneId, text, sink.cwd)
   }
 
   if (opts?.reveal === false) {

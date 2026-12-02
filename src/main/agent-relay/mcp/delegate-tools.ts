@@ -121,7 +121,9 @@ async function check(task: HelperTask): Promise<void> {
   }
   if (!session) return
   const reply = finishedReply(task.agent, session, task.startedAt)
-  if (reply !== undefined) finish(task, reply)
+  if (reply === undefined) return
+  // An empty finish is a usage limit or crash; the window says which.
+  finish(task, reply.trim() || ((await capturePaneTail(session.origin ?? { tmuxPane: task.pane }, SCREEN_LINES, ANSWER_MAX)) ?? ''))
 }
 
 function watch(): void {

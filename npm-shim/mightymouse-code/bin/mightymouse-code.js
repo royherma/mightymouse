@@ -402,7 +402,7 @@ function agySessionId() {
     for (const line of open.split('\n')) {
       const log = AGY_LOG.exec(line)?.[1]
       const text = log ? readFileSync(log, 'utf8') : ''
-      const id = text.includes(`process with pid ${pid}\n`) && /Created conversation ([0-9a-f-]{36})/.exec(text)?.[1]
+      const id = text.includes(`process with pid ${pid}\n`) && /(?:Created|Resuming) conversation ([0-9a-f-]{36})/.exec(text)?.[1]
       if (id) return (agyId = id)
     }
   } catch {}

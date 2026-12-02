@@ -1,4 +1,5 @@
 export const TRANSCRIPT_FORMAT_KEY = 'transcriptFormat:'
+export const SEND_PHRASES_DEFAULT = 'send it, press enter, hit enter'
 
 export interface TranscriptFormat {
   id: string
@@ -7,6 +8,8 @@ export interface TranscriptFormat {
   defaultOn: boolean
   /** Spoken phrases that switch it on for one dictation. Absent = runs on every dictation. */
   triggers?: string[]
+  /** Its phrases, spoken as the last words, are removed and the app presses Enter after pasting. */
+  endSubmit?: boolean
   englishOnly?: boolean
   apply: (text: string) => string
 }
@@ -57,6 +60,15 @@ export const TRANSCRIPT_FORMATS: TranscriptFormat[] = [
     hint: 'A single sentence pastes without the period at the end. Question marks and exclamation points stay.',
     defaultOn: true,
     apply: dropLonePeriod
+  },
+  {
+    id: 'pressEnter',
+    title: 'Say "send it" to send',
+    hint: 'End with "send it" and it pastes, then presses Enter for you. Handy when one hand is busy.',
+    defaultOn: false,
+    englishOnly: true,
+    endSubmit: true,
+    apply: (text) => text
   }
 ]
 
@@ -85,7 +97,7 @@ export function formatTranscript(
   let out = text
   const fired: TranscriptFormat[] = []
   for (const f of TRANSCRIPT_FORMATS) {
-    if (!isFormatOn(f, saved) || (f.englishOnly && lang !== 'en')) continue
+    if (!isFormatOn(f, saved) || (f.englishOnly && lang !== 'en') || f.endSubmit) continue
     if (!f.triggers) {
       out = f.apply(out)
       continue
@@ -96,4 +108,26 @@ export function formatTranscript(
   }
   for (const f of fired) out = f.apply(out)
   return fired.length ? tidy(out) : out
+}
+
+export function takeEndSubmit(
+  text: string,
+  lang: string,
+  saved: Record<string, boolean> | undefined,
+  phrases: string
+): { text: string; submit: boolean } {
+  for (const f of TRANSCRIPT_FORMATS) {
+    if (!f.endSubmit || !isFormatOn(f, saved) || (f.englishOnly && lang !== 'en')) continue
+    for (const phrase of phrases.split(',')) {
+      const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
+      if (!parts.length) continue
+      const words = parts.join(String.raw`[\s\-]*`)
+      const end = new RegExp(String.raw`,*\s*(?:\b(?:and\s+then|and\s+now|then|and|now),?\s+)?\b${words}[\s,.!?]*$`, 'i')
+      if (!end.test(text)) continue
+      const body = tidy(text.replace(end, ''))
+      const lone = TRANSCRIPT_FORMATS.find((g) => g.id === 'lonePeriod')
+      return { text: lone && isFormatOn(lone, saved) ? dropLonePeriod(body) : body, submit: true }
+    }
+  }
+  return { text, submit: false }
 }

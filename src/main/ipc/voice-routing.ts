@@ -191,7 +191,7 @@ const HARNESS_NAME: Record<AgentHarness, string> = { claude: 'Claude', codex: 'C
 export function reasonText(result: { reason: NewAgentFailure; detail: string }, harness: string): string {
   if (result.reason === 'cli-missing') return `${result.detail || harness} isn't installed`
   if (result.reason === 'no-terminal') return 'no terminal to open it in'
-  return "the terminal didn't start"
+  return result.detail ? `the terminal didn't start: ${result.detail}` : "the terminal didn't start"
 }
 
 function pickRoute(payload: VoiceRoutePickPayload): void {

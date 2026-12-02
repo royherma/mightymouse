@@ -12382,6 +12382,15 @@ button.codeSender:active .codeSenderName {
   align-items: center;
   gap: 7px;
 }
+.codeSessionThinking {
+  margin: 0 0 10px;
+}
+.codeSessionThinking .sessionFullThinkingBubble {
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--surface2);
+  font-size: 13px;
+}
 .sessionFullThinkingText {
   color: var(--text-muted-medium);
   animation: codeSessionResponding 1.6s ease-in-out infinite;

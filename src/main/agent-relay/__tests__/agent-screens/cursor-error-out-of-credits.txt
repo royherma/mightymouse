@@ -1,0 +1,41 @@
+
+
+  Cursor Agent
+  v2026.11.22-e9042b2
+  Tip: Try Cursor Grok 4.7 via /model, frontier intelligence at a fraction of the cost.
+
+
+ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+  → say hi                                                                                                                                      
+                                                                                                                                                
+ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  DeepSeek V4.1 Flash 1017 Medium
+  ~/Desktop/Development/ShowAndTell/.scratch-local/agent-screens/play · main
+
+  Error: DeepSeek V4.1 Flash 1017 is not included in your weekly usage
+  Buy credits or switch to a Grok model to continue.
+  rateLimitReason: prepaid_balance_exhausted
+  prepaidWallet: personal
+  unifiedSkuWeeklyLimit: true
+  unifiedSkuLimitKind: third_party_model
+  chatMessage: *DeepSeek V4.1 Flash 1017 is not included in your weekly usage*
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

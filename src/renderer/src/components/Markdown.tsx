@@ -12,13 +12,16 @@
 // via the preload bridge; never in-window (would nav the renderer away).
 import { useMemo, type ReactElement, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Brain } from 'lucide-react'
 import { splitThinkBlocks } from '../think-blocks'
 import { findPaths, hrefToPath, LocalPathLink, PathLabel } from './local-path'
 import { WebLink } from './link-card'
 import { CopyButton } from './CopyButton'
+
+const keepFileUrls = (url: string): string =>
+  url.startsWith('file:///') ? url : defaultUrlTransform(url)
 
 function codeText(node: ReactNode): string {
   if (typeof node === 'string') return node
@@ -141,7 +144,7 @@ export function Markdown({ children, cwd }: { children: string; cwd?: string }):
           <div className="think-body">{reasoning}</div>
         </details>
       )}
-      <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} components={components} urlTransform={keepFileUrls}>
         {answer}
       </ReactMarkdown>
     </div>

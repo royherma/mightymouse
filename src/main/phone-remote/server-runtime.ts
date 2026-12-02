@@ -262,6 +262,14 @@ export function getMirrorPeerSocket(): WebSocket | null {
  *  the new controller's credential is no longer reachable from anywhere else. */
 const socketCredentials = new WeakMap<WebSocket, string>()
 
+/** Close the viewer seat if it holds `credential`, or whatever it holds when null. */
+export function closeRevokedViewer(credential: string | null): void {
+  const viewer = viewerSocket
+  if (!viewer) return
+  if (credential !== null && socketCredentials.get(viewer) !== credential) return
+  viewer.close(4401, CONFIG.PHONE_REMOTE.CLOSE_REASON_REVOKED)
+}
+
 
 // Held at module scope because serveStatic() runs per-request and isn't handed
 // the callbacks object the way the WS handlers are.

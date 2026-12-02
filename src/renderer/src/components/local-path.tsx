@@ -29,13 +29,14 @@ function stripLine(raw: string): string {
 export function findPaths(text: string, cwd?: string): FoundPath[] {
   const found: FoundPath[] = []
   const taken = (at: number): boolean => found.some((f) => at >= f.start && at < f.end)
-  for (const m of text.matchAll(ABSOLUTE)) {
+  const unwrapped = text.replace(/file:\/\/(?=\/)/g, '       ')
+  for (const m of unwrapped.matchAll(ABSOLUTE)) {
     const raw = m[0].replace(/[.,:]+$/, '')
     found.push({ start: m.index, end: m.index + raw.length, path: stripLine(raw) })
   }
   if (cwd) {
     const base = cwd.endsWith('/') ? cwd : `${cwd}/`
-    for (const m of text.matchAll(RELATIVE)) {
+    for (const m of unwrapped.matchAll(RELATIVE)) {
       if (taken(m.index)) continue
       const raw = m[0].replace(/[.,:]+$/, '')
       found.push({
@@ -226,11 +227,11 @@ export function LocalPathLink(props: {
   onOpen?: () => void
 }): ReactElement {
   const { anchor, show, hide, keep, dismiss } = useHoverCard()
-  const inRail = !props.onOpen && hasRail() && isFilePath(props.path)
+  const inRail = (): boolean => !props.onOpen && hasRail() && isFilePath(props.path)
   const open = (e: React.MouseEvent): void => {
     dismiss()
     if (props.onOpen) props.onOpen()
-    else if (!inRail || e.metaKey || !openFileInRail(props.path)) void window.api.openPath(props.path)
+    else if (!inRail() || e.metaKey || !openFileInRail(props.path)) void window.api.openPath(props.path)
   }
   return (
     <>
@@ -256,7 +257,7 @@ export function LocalPathLink(props: {
             onEnter={keep}
             onLeave={hide}
             onOpen={open}
-            hint={inRail ? 'Click to open it - ⌘-click for Finder' : 'Click to show it in Finder'}
+            hint={inRail() ? 'Click to open it - ⌘-click for Finder' : 'Click to show it in Finder'}
           />,
           document.body
         )}
@@ -264,20 +265,24 @@ export function LocalPathLink(props: {
   )
 }
 
-export function MediaTile(props: { path: string; onOpen?: () => void }): ReactElement | null {
+export function MediaTile(props: { path: string; onOpen?: () => void; onFail?: (path: string) => void }): ReactElement | null {
   const [failed, setFailed] = useState(false)
+  const fail = (): void => {
+    setFailed(true)
+    props.onFail?.(props.path)
+  }
   if (failed) return null
   const src = window.api.mediaUrl(props.path)
   return (
     <LocalPathLink path={props.path} className="local-media-tile" onOpen={props.onOpen}>
       {VIDEO.test(props.path) ? (
-        <video src={src} muted playsInline preload="metadata" onError={() => setFailed(true)} />
+        <video src={src} muted playsInline preload="metadata" onError={fail} />
       ) : (
         <img
           src={src}
           alt={splitPath(props.path).name}
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={fail}
         />
       )}
     </LocalPathLink>
@@ -317,4 +322,25 @@ export function FileRow(props: { path: string; inGroup?: boolean }): ReactElemen
       {!props.inGroup && <span className="local-path-row-folder">{readableFolder(folder)}</span>}
     </LocalPathLink>
   )
+}
+
+export function openLocal(path: string): void {
+  if (!hasRail() || !openFileInRail(path)) void window.api.openPath(path)
+}
+
+export function PathText(props: { text: string; cwd?: string }): ReactElement {
+  const parts: ReactNode[] = []
+  let at = 0
+  for (const f of findPaths(props.text, props.cwd)) {
+    if (f.start < at) continue
+    parts.push(props.text.slice(at, f.start))
+    parts.push(
+      <LocalPathLink key={f.start} path={f.path}>
+        {props.text.slice(f.start, f.end)}
+      </LocalPathLink>
+    )
+    at = f.end
+  }
+  parts.push(props.text.slice(at))
+  return <>{parts}</>
 }

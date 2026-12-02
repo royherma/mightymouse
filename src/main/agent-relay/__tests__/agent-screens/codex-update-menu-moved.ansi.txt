@@ -1,0 +1,41 @@
+ 
+  [1mUpdate available[0;2m · 0.169.0 → 0.172.0
+[0m  [2mRelease notes: [4m]8;;https://github.com/openai/codex/releases/latest\https://github.com/openai/codex/releases/latest[0m]8;;\        
+ 
+  1. Update now (runs `npm install -g @openai/codex`)                                                                                            
+[1;7m› 2. Skip                                                                                                                                        
+[0m  3. Skip until next version
+ 
+  [1menter[0;2m continue · [0;1mesc[0;2m skip
+[0m 
+ 
+ 
+                                                                         
+                                                                                  
+                                                                                    
+                                                                                     
+                                                                                      
+                                                                                      
+                                                                                       
+                                                                                        
+                                                                                        
+                                                                                         
+                                                                                        
+                                                                                        
+                                                                                       
+                                                                                     
+                                                                                  
+                                                                                 
+                                                                               
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+                          
+ 
+                 

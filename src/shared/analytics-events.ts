@@ -126,6 +126,7 @@ export type RelaySessionArchiveSource = 'phone' | 'mac';
 export type IosDiscoveryOutcome =
   | 'found'
   | 'not_found'
+  | 'mac_offline'
   /** Resolved a service but couldn't reach the address. */
   | 'unresolved'
   /** Local Network permission denied, or the browser itself failed to start. */
@@ -137,6 +138,7 @@ export type IosDiscoveryOutcome =
 export const IOS_DISCOVERY_OUTCOME = {
   found: 'found',
   not_found: 'not_found',
+  mac_offline: 'mac_offline',
   unresolved: 'unresolved',
   blocked: 'blocked',
   left: 'left'

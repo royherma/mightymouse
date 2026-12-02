@@ -319,6 +319,28 @@ function showActingGlow(): void {
   actingGlow = win
 }
 
+const LOOK_FLASH_MS = 450
+const LOOK_FLASH_JS = `(() => { const f = document.createElement('div'); f.style.cssText = 'position:fixed;inset:0;border-radius:12px;pointer-events:none;box-shadow:inset 0 0 0 3px #fff,inset 0 0 36px 4px rgba(255,255,255,.4);opacity:0;transition:opacity 120ms ease-out'; document.body.appendChild(f); requestAnimationFrame(() => { f.style.opacity = '1'; setTimeout(() => { f.style.transition = 'opacity 330ms ease-in'; f.style.opacity = '0' }, 120); setTimeout(() => f.remove(), ${LOOK_FLASH_MS}) }) })()`
+
+// Edge-only light so a screenshot taken mid-flash still shows the page untouched.
+export function flashScreenLook(): void {
+  if (actingGlow && !actingGlow.isDestroyed()) {
+    void actingGlow.webContents.executeJavaScript(LOOK_FLASH_JS).catch(() => {})
+    return
+  }
+  const b = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds
+  const win = new BrowserWindow({ ...b, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, show: false, resizable: false, focusable: false, hasShadow: false, enableLargerThanScreen: true })
+  win.setIgnoreMouseEvents(true, { forward: false })
+  win.setAlwaysOnTop(true, 'screen-saver')
+  win.loadURL('data:text/html,' + encodeURIComponent('<html><body style="margin:0;background:transparent;overflow:hidden"></body></html>'))
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return
+    win.showInactive()
+    void win.webContents.executeJavaScript(LOOK_FLASH_JS).catch(() => {})
+    setTimeout(() => !win.isDestroyed() && win.close(), LOOK_FLASH_MS + 100)
+  })
+}
+
 function hideActingGlow(): void {
   if (actingGlow && !actingGlow.isDestroyed()) actingGlow.close()
   actingGlow = null

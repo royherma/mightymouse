@@ -99,7 +99,7 @@ export async function offerTalk(id: string, text: string, start: TalkStart): Pro
     runId: ''
   }
   remember(id, turn)
-  const route = await routeTalk(text).catch((err: unknown) => {
+  const route = await routeTalk(text, start.source === 'voice').catch((err: unknown) => {
     devLog.warn('[talk] routing failed, doing it on the computer', err)
     return null
   })

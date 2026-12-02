@@ -17,7 +17,7 @@ import { ProviderIcon, type ProviderIconId } from '../ProviderIcon'
 
 const DAY_MS = 24 * 60 * 60_000
 const AGY_SIGN_IN_POLL_MS = 5000
-const COLS = 'grid grid-cols-[minmax(0,1fr)_104px_104px_32px] items-center gap-x-4'
+const COLS = 'grid grid-cols-[minmax(0,1fr)_120px_120px_32px] items-center gap-x-4'
 const WINDOWS: PlanWindowName[] = ['five_hour', 'week']
 const MENU_WIDTH = 180
 
@@ -34,13 +34,14 @@ function barColor(pct: number): string {
 
 function UsageCell({ w }: { w?: PlanWindow }): JSX.Element {
   if (!w) return <span className="text-xs text-muted">-</span>
+  const left = Math.max(0, PLAN_LOGINS.FULL_PCT - w.usedPct)
   return (
-    <div className="min-w-0" title={`${w.usedPct}% used · resets ${when(w.resetsAt)}`}>
-      <div className="flex justify-between gap-1 text-xs mb-1">
-        <span className="font-semibold">{w.usedPct}%</span>
-        <span className="text-muted truncate">{when(w.resetsAt)}</span>
+    <div className="min-w-0" title={`${w.usedPct}% used, ${left}% left · resets ${when(w.resetsAt)}`}>
+      <div className="text-xs mb-1 truncate" style={{ color: left === 0 ? 'var(--red-light)' : undefined }}>
+        <span className="font-semibold">{left === 0 ? 'Used up' : `${left}% left`}</span>
       </div>
-      <ProgressBar pct={Math.min(w.usedPct, PLAN_LOGINS.FULL_PCT)} color={barColor(w.usedPct)} height="h-1.5" />
+      <ProgressBar pct={left} color={barColor(w.usedPct)} height="h-1.5" />
+      <div className="text-[11px] text-muted mt-1 truncate">resets {when(w.resetsAt)}</div>
     </div>
   )
 }
@@ -267,8 +268,8 @@ export function PlanLogins(): JSX.Element {
       {(logins.length > 0 || agyRows.length > 0) && (
         <div className={`${COLS} text-xs text-muted pb-1`}>
           <span />
-          <span>5-hour</span>
-          <span>Weekly</span>
+          <span>Left this 5 hours</span>
+          <span>Left this week</span>
           <span />
         </div>
       )}

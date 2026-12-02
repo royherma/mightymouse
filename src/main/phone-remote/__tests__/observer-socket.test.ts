@@ -60,6 +60,27 @@ describe('decideObserver', () => {
     ).toBe(true)
   })
 
+  it('refuses a public Host even when the Mac does not think the tunnel is up', () => {
+    expect(decideObserver({ ...BASE, requestHost: TUNNEL, tunnelHostname: null })).toBe(false)
+    expect(decideObserver({ ...BASE, requestHost: `${TUNNEL}:443`, tunnelHostname: null })).toBe(false)
+    expect(decideObserver({ ...BASE, requestHost: null, tunnelHostname: null })).toBe(false)
+  })
+
+  it('refuses public names that only look local', () => {
+    for (const requestHost of ['localhost.attacker.example', '127.0.0.1.nip.io:17771', 'attacker.example:17771', '[2001:db8::1]:17771']) {
+      expect(decideObserver({ ...BASE, requestHost, tunnelHostname: null }), requestHost).toBe(false)
+    }
+  })
+
+  it('admits the Bonjour name and a LAN address whatever their case', () => {
+    expect(decideObserver({ ...BASE, requestHost: 'MightyMouse.LOCAL:17771', tunnelHostname: null })).toBe(true)
+    expect(decideObserver({ ...BASE, requestHost: '192.168.1.20:17771', tunnelHostname: null })).toBe(true)
+  })
+
+  it('admits the IPv6 loopback Host', () => {
+    expect(decideObserver({ ...BASE, requestHost: '[::1]:17771', tunnelHostname: TUNNEL })).toBe(true)
+  })
+
   it('ignores case and port when matching the tunnel host', () => {
     expect(
       decideObserver({ ...BASE, requestHost: TUNNEL.toUpperCase() + ':443', tunnelHostname: TUNNEL })

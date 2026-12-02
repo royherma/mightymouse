@@ -36,6 +36,7 @@ const PROGRESS_NUDGE_INTERVAL_MS = 1000
 // tick; if it fires, treat the download as failed so the tray clears the row.
 let stallWatchdog: ReturnType<typeof setTimeout> | null = null
 const STALL_TIMEOUT_MS = 5 * 60 * 1000
+export const UPDATE_STALLED_MESSAGE = 'Update download stalled'
 let activeDownload: { cancel: () => void; settled: Promise<void> } | null = null
 let retriedAfterStall = false
 
@@ -66,7 +67,7 @@ function armStallWatchdog(): void {
       message: `Update download stalled — no progress for ${STALL_TIMEOUT_MS / 60_000}min`,
       source: 'updater'
     })
-    broadcastUpdateStatus({ state: 'error', message: 'Update download stalled' })
+    broadcastUpdateStatus({ state: 'error', message: UPDATE_STALLED_MESSAGE })
   }, STALL_TIMEOUT_MS)
 }
 

@@ -866,6 +866,7 @@ interface CustomAPI {
    *  reported no address we can act on, which the sheet must say out loud
    *  rather than leaving a button that appears to do nothing. */
   agentRelayRevealSession: (label: string) => Promise<{ ok: true; via: string } | { ok: false }>
+  agentRelayRenameSession: (ref: string) => Promise<{ ok: true; name: string } | { ok: false }>
   /** Suggested chips for an idle card. Empty array is a real answer ("keep the
    *  canned three") -- every failure path resolves that way, never rejects. */
   agentRelaySuggest: (

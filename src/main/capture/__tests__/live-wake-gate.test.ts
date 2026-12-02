@@ -129,7 +129,7 @@ describe('fast actions run before the agent', () => {
     const result = await say('Hey Mighty, open Safari and open Notes')
     expect(h.ask).not.toHaveBeenCalled()
     expect(result).toMatchObject({ ok: true, reply: 'Opened Safari · Opened Notes' })
-    expect(h.sound).toHaveBeenCalledWith('success')
+    expect(h.sound).toHaveBeenCalledWith('mighty-done')
   })
 
   it('a clause the fast path cannot do goes to the agent with what was already done', async () => {
@@ -159,10 +159,10 @@ describe('live words while talking', () => {
     expect(await runLiveDraft(WAV)).toEqual({ text: 'hey Mighty open', addressed: true })
     await runLiveDraft(WAV)
     expect(h.prime).toHaveBeenCalledWith('voice')
-    expect(h.sound.mock.calls.filter(([n]) => n === 'record-start')).toHaveLength(1)
+    expect(h.sound.mock.calls.filter(([n]) => n === 'mighty-heard')).toHaveLength(1)
     later(CONFIG.COMPANION.WAKE_ARM_MS + 1000)
     await runLiveDraft(WAV)
-    expect(h.sound.mock.calls.filter(([n]) => n === 'record-start')).toHaveLength(2)
+    expect(h.sound.mock.calls.filter(([n]) => n === 'mighty-heard')).toHaveLength(2)
   })
 
   it('unaddressed words warm nothing', async () => {

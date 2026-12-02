@@ -124,7 +124,8 @@ describe('matchWakePhrase', () => {
     ['Okay M, play music.', 'play music.'],
     ["Hey I'm open chat GPT.", 'open chat GPT.'],
     ['Hey am open chat GPT', 'open chat GPT'],
-    ['Hey Em, open mail', 'open mail']
+    ['Hey Em, open mail', 'open mail'],
+    ['That is a mighty fine plan, hey mighty', '']
   ])('hears %s', (text, request) => {
     expect(matchWakePhrase(text)).toEqual({ addressed: true, request })
   })
@@ -134,7 +135,7 @@ describe('matchWakePhrase', () => {
     'I was mighty tired today',
     'Mighty tired today honestly',
     'Marty, can you pass the salt',
-    'That is a mighty fine plan, hey mighty',
+    'That is a mighty fine plan',
     'We went to MIT open house',
     "Hey, I'm going home",
     'I am open to it',

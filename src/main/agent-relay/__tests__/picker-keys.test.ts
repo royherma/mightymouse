@@ -10,6 +10,7 @@ let sendOk = true
 let psOut: string | null = 'ttys016'
 let writeErr: Error | null = null
 let writes: { path: string; data: string }[] = []
+let stdins: string[] = []
 
 vi.mock('child_process', () => ({
   execFile: (
@@ -32,6 +33,7 @@ vi.mock('child_process', () => ({
       return
     }
     cb(sendOk ? null : new Error('send-keys refused'), '')
+    return { stdin: { end: (data: string) => stdins.push(data) } }
   }
 }))
 
@@ -207,12 +209,17 @@ describe('sendPaneText', () => {
     expect(writes).toEqual([])
   })
 
-  it('types the text then Enter into that pane, never the frontmost window', async () => {
+  it('pastes the text then Enter into that pane in one tmux call, never the frontmost window', async () => {
+    stdins = []
     await expect(sendPaneText({ tmuxPane: '%7' }, 'ship it')).resolves.toBe('tmux')
-    const sent = calls.filter((a) => a.includes('send-keys'))
-    expect(sent).toHaveLength(2)
-    expect(sent[0]).toEqual(expect.arrayContaining(['-t', '%7', '-l', 'ship it']))
-    expect(sent[1]).toEqual(expect.arrayContaining(['-t', '%7', 'Enter']))
+    const sent = calls.filter((a) => a.includes('paste-buffer'))
+    expect(sent).toHaveLength(1)
+    expect(sent[0].slice(1)).toEqual([
+      'load-buffer', '-b', 'mm-send%7', '-', ';',
+      'paste-buffer', '-p', '-d', '-b', 'mm-send%7', '-t', '%7', ';',
+      'send-keys', '-t', '%7', 'Enter'
+    ])
+    expect(stdins).toEqual(['ship it'])
   })
 
   it('skips rather than falling back when tmux refuses', async () => {
@@ -355,5 +362,25 @@ describe('sendPickerAnswer — multi-question burst', () => {
     captureOut = REVIEW
     await expect(sendPickerAnswer(burst(typed))).resolves.toBe('tmux')
     expect(calls.some((a) => a.includes('-l') && a.includes('Soy, actually'))).toBe(true)
+  })
+})
+
+describe('sendPaneText hands tmux the exact words', () => {
+  beforeEach(() => {
+    calls = []
+    sendOk = true
+  })
+
+  it('keeps a reply that starts with a dash from reading as a send-keys flag', async () => {
+    stdins = []
+    await sendPaneText({ tmuxPane: '%3' }, '-N 3 then run it')
+    expect(stdins).toEqual(['-N 3 then run it'])
+    expect(calls.some((a) => a.includes('-N 3 then run it'))).toBe(false)
+  })
+
+  it('keeps a trailing semicolon, since the paste body never goes through tmux command parsing', async () => {
+    stdins = []
+    await sendPaneText({ tmuxPane: '%3' }, 'run ls;;')
+    expect(stdins).toEqual(['run ls;;'])
   })
 })

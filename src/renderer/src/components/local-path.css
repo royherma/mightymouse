@@ -188,7 +188,7 @@
   flex-direction: column;
   gap: var(--space2);
   margin: 0;
-  padding: 0 0 0 var(--space3);
+  padding: var(--space2) var(--space2) var(--space3) var(--space3);
   border-left: 1px solid var(--surface3);
   list-style: none;
 }

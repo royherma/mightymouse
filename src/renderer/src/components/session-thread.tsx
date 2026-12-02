@@ -7,13 +7,13 @@ import { ArrowUp, Check, ChevronRight, ListChecks, MessageCircleQuestion, Pencil
 import { CONFIG } from '../../../shared/config'
 import { suggestContext, type Suggestion } from '../../../shared/swipe-suggest'
 import { agentVendor, isInterruptMarker, sessionCanReply } from '../../../shared/relay-status'
-import { foldSteps, toolParts, waitingWords, type StepRow } from '../../../shared/session-steps'
+import { foldSteps, screenError, stepDoing, stepsSummary, toolParts, waitingWords, type StepRow } from '../../../shared/session-steps'
 import { cardSummary, formatDuration, resolvedOutcome } from '../../../shared/relay-cards'
 import type { AgentHelper, AgentRelaySessionInfo, AgentTranscriptTurn, TurnUndoState } from '../../../shared/types'
 import { agentMessageKey, toAttachment } from '../../../shared/attachments'
 import type { RelayRequestWire, RelayResponseWire } from '../../../shared/phone-remote-protocol'
 import { Markdown } from './Markdown'
-import { InlineMedia } from './local-path'
+import { InlineMedia, openLocal, PathText } from './local-path'
 import { InlineLinks } from './link-card'
 import { RelayCard } from './relay-card'
 import { shortWhen } from './session-facts'
@@ -63,7 +63,7 @@ function recentRows(rows: Row[]): Row[] {
 
 function SentFiles(props: { files?: string[] }): React.JSX.Element | null {
   if (!props.files?.length) return null
-  return <AttachBar attachments={props.files.map(toAttachment)} />
+  return <AttachBar attachments={props.files.map(toAttachment)} onOpen={openLocal} />
 }
 
 function MessageActions(props: { text: string; onEdit?: () => void; onResend?: () => void; onUndo?: () => void }): React.JSX.Element {
@@ -105,7 +105,7 @@ function UndoneLine(props: { error?: string; onPutBack?: () => void }): React.JS
 
 function StepGroup(props: { texts: string[] }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  const names = [...new Set(props.texts.map((text) => toolParts(text).name))]
+  const summary = stepsSummary(props.texts.map((text) => toolParts(text).name))
   return (
     <>
       <Button
@@ -116,7 +116,7 @@ function StepGroup(props: { texts: string[] }): React.JSX.Element {
       >
         <ChevronRight size={12} strokeWidth={2.5} data-open={open || undefined} />
         <span>
-          <b>{props.texts.length} steps</b> <span>{names.join(', ')}</span>
+          <b>{summary}</b>
         </span>
       </Button>
       {open &&
@@ -175,7 +175,7 @@ function ToolTurn(props: { text: string; nested?: boolean }): React.JSX.Element 
     >
       <ChevronRight size={12} strokeWidth={2.5} data-open={open || undefined} />
       <span>
-        <b>{name}</b>
+        <b>{stepsSummary([name])}</b>
         {open && detail && <span>{detail}</span>}
       </span>
     </Button>
@@ -539,13 +539,20 @@ function useRunningHelpers(sessionRef: string, active: boolean): AgentHelper[] {
   return helpers
 }
 
+function helperStep(doing: string | undefined): string {
+  if (!doing) return 'Starting'
+  const { name, detail } = toolParts(doing)
+  const words = stepDoing(name)
+  return words ? words.charAt(0).toLowerCase() + words.slice(1) : `${name} ${detail.split('\n').pop() ?? ''}`.trim()
+}
+
 function HandedOff(props: { helper: AgentHelper; now: number }): React.JSX.Element {
   const { helper } = props
   return (
     <div className="session-detail-thinking max-w-full" title={helper.doing}>
       <AgentMark vendor={helper.agent} size={13} />
       <b className="shrink-0 font-medium text-fg">{helper.task}</b>
-      <span className="min-w-0 truncate">{helper.doing}</span>
+      <span className="min-w-0 truncate">{helperStep(helper.doing)}</span>
       <span className="shrink-0 tabular-nums">{formatDuration(Math.max(0, props.now - helper.since))}</span>
       <span className="session-detail-thinking-dots" aria-hidden="true">
         <i />
@@ -562,11 +569,10 @@ function RunningHelpers(props: { helpers: AgentHelper[] }): React.JSX.Element | 
   return (
     <div className="flex max-w-full flex-col gap-1 self-start text-xs text-muted">
       <span>
-        {count === 1 ? '1 background agent working' : `${count} background agents working`}
+        {count === 1 ? '1 helper working' : `${count} helpers working`}
       </span>
       {props.helpers.map((helper) => {
-        const { name, detail } = toolParts(helper.doing)
-        const step = helper.doing ? `${name} ${detail.split('\n').pop() ?? ''}`.trim() : 'Starting'
+        const step = helperStep(helper.doing)
         return (
           <span className="flex min-w-0 gap-1.5" key={`${helper.since}-${helper.task}`}>
             <b className="shrink-0 font-medium text-fg">{helper.task}</b>
@@ -757,6 +763,20 @@ export function SessionThread(props: {
   const showBtwHint = askCount % BTW_HINT_EVERY === 1
   const helpers = useRunningHelpers(sessionRef, thinking)
   const agentSpokeLast = !thinking && last?.kind === 'said' && last.role === 'agent'
+  const unanswered = !thinking && (last?.kind === 'sent' || (last?.kind === 'said' && last.role === 'you'))
+  const [failure, setFailure] = useState<string>()
+  useEffect(() => {
+    setFailure(undefined)
+    if (!unanswered) return
+    let alive = true
+    void window.api
+      .agentRelaySessionScreen(sessionRef)
+      .then((screen) => alive && setFailure(screen ? screenError(screen.text) : undefined))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [unanswered, sessionRef, turns.length])
 
   // Pinned to the newest turn, or you scroll to find what the agent just said.
   useEffect(() => {
@@ -812,7 +832,7 @@ export function SessionThread(props: {
 
   const appendDraft = useCallback(
     (text: string) =>
-      setDraft((prev) => (prev + text).slice(0, CONFIG.PHONE_REMOTE.CHAT_MESSAGE_MAX_CHARS)),
+      setDraft((prev) => (prev + text).slice(0, CONFIG.AGENT_RELAY.REPLY_MAX_CHARS)),
     []
   )
   usePasteToComposer(inputRef, att.paste, appendDraft, canReply)
@@ -994,7 +1014,7 @@ export function SessionThread(props: {
                 >
                   {turn.role === 'you' ? (
                     <>
-                      {turn.text}
+                      <PathText text={turn.text} cwd={session.cwd} />
                       <SentFiles files={turn.files} />
                       <MessageActions
                         text={turn.text}
@@ -1020,7 +1040,7 @@ export function SessionThread(props: {
                 </div>
             ) : turn.kind === 'sent' ? (
               <div className="session-detail-said" key={`sent-${turn.at}`}>
-                {turn.text}
+                <PathText text={turn.text} cwd={session.cwd} />
                 <SentFiles files={turn.files} />
                 <MessageActions text={turn.text} onEdit={canReply ? () => fillDraft(turn.text) : undefined} />
               </div>
@@ -1077,10 +1097,17 @@ export function SessionThread(props: {
         </div>
       )}
 
-      {ended && !onResume ? (
-        <p className="session-detail-empty" id={replyWhyId}>
-          {CONFIG.UI_LABELS.CODE_SESSION_ENDED}
+      {failure && (
+        <p className="session-detail-empty session-detail-failed" role="alert">
+          {CONFIG.UI_LABELS.CODE_SESSION_FAILED} {failure}
         </p>
+      )}
+      {ended && !onResume ? (
+        !failure && (
+          <p className="session-detail-empty" id={replyWhyId}>
+            {CONFIG.UI_LABELS.CODE_SESSION_ENDED}
+          </p>
+        )
       ) : !canReply && !ended && !booting ? (
         <p className="session-detail-empty" id={replyWhyId}>
           {CONFIG.UI_LABELS.CODE_SESSION_NO_PANE}
@@ -1169,7 +1196,7 @@ export function SessionThread(props: {
           ref={inputRef}
           className="session-detail-input"
           value={draft}
-          maxLength={CONFIG.PHONE_REMOTE.CHAT_MESSAGE_MAX_CHARS}
+          maxLength={CONFIG.AGENT_RELAY.REPLY_MAX_CHARS}
           rows={1}
           disabled={!canReply}
           aria-describedby={canReply ? undefined : replyWhyId}

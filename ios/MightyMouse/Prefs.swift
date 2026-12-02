@@ -19,6 +19,7 @@ enum Prefs {
         case localNetworkPrimed = "mm.localNetworkPrimed"
         case advancedMode = "mm.advancedMode"
         case chatUnlocked = "mm.chatUnlocked"
+        case lastOnDeck = "mm.lastOnDeck"
     }
 
     private static let store = UserDefaults.standard
@@ -87,6 +88,11 @@ enum Prefs {
     static var chatUnlocked: Bool {
         get { store.bool(forKey: Key.chatUnlocked.rawValue) }
         set { store.set(newValue, forKey: Key.chatUnlocked.rawValue) }
+    }
+
+    static var lastOnDeck: Bool {
+        get { store.bool(forKey: Key.lastOnDeck.rawValue) }
+        set { store.set(newValue, forKey: Key.lastOnDeck.rawValue) }
     }
 
     // MARK: - Primitives

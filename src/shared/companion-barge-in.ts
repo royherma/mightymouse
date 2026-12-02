@@ -41,13 +41,34 @@ export function isStopUtterance(transcript: string): boolean {
   return cleaned !== '' && STOP_WORDS.has(cleaned)
 }
 
+const ACK_WORDS = new Set([
+  'ok', 'okay', 'k', 'cool', 'thanks', 'thank', 'you', 'got', 'it', 'alright', 'all', 'right', 'nice',
+  'perfect', 'great', 'awesome', 'sweet', 'good', 'fine', 'thats', 'sounds', 'oh', 'ah', 'mm', 'hmm'
+])
+const ACK_MAX_WORDS = 5
+
+// "Okay", "cool thanks", "got it": a nod to the reply, never a new job. "Yes" stays a real answer.
+export function isAcknowledgement(transcript: string): boolean {
+  const words = transcript.toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean)
+  return words.length > 0 && words.length <= ACK_MAX_WORDS && words.every((w) => ACK_WORDS.has(w))
+}
+
+// Said over a spoken reply: worth cutting the audio for at once, before the sentence is even finished.
+export function cutsReplyShort(draft: string): boolean {
+  return isStopUtterance(draft) || isAcknowledgement(draft) || isCorrection(draft) || matchWakePhrase(draft).addressed
+}
+
 const CORRECTION_LEADS = new Set(['no', 'nope', 'wait', 'actually', 'stop', 'instead', 'cancel', 'dont', 'not'])
 
 // "No, the other tab" said while a turn runs: aimed at it even without the name.
 export function isCorrection(transcript: string): boolean {
   const words = transcript.toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean)
   if (words.length < 2) return false
-  return CORRECTION_LEADS.has(words[0]) || (words[0] === 'hold' && words[1] === 'on')
+  return (
+    CORRECTION_LEADS.has(words[0]) ||
+    (words[0] === 'hold' && words[1] === 'on') ||
+    (words[0] === 'i' && (words[1] === 'meant' || words[1] === 'mean'))
+  )
 }
 
 const ASK_LEADS = /^(can|could|would|will) (you|u)\b|^(please|pls)\b|^(write|draft|compose|fill|reply|respond|generate|come up|help|make|create|tweet|post)\b/
@@ -109,6 +130,19 @@ export function matchWakePhrase(transcript: string): WakeMatch {
       (exact && i === 0 && (words.length === 1 || pausedAfter))
     if (!addressed) continue
     const request = words.slice(rest).join(' ').replace(/^[\s,.!?-]+/, '').trim()
+    return { addressed: true, request }
+  }
+  return matchLateGreeting(words)
+}
+
+// TV or a room talking over you glues "hey mighty" mid-sentence; arm unless a command follows it.
+function matchLateGreeting(words: string[]): WakeMatch {
+  for (let i = WAKE_SEARCH_WORDS; i < words.length; i++) {
+    if (!WAKE_NAMES.has(normalizeWord(words[i])) || !WAKE_GREETINGS.has(normalizeWord(words[i - 1]))) continue
+    let rest = i + 1
+    if (normalizeWord(words[rest] ?? '') === 'mouse') rest++
+    const commandNext = COMMAND_WORDS.has(normalizeWord(words[rest] ?? ''))
+    const request = commandNext ? words.slice(rest).join(' ').replace(/^[\s,.!?-]+/, '').trim() : ''
     return { addressed: true, request }
   }
   return { addressed: false, request: '' }

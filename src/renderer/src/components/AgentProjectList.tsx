@@ -312,6 +312,10 @@ export function AgentProjectList({
     }
   }, [groups, only, onlyAlerts, onlyRunning, openedWhileFiltering, keyFor, showQuiet, query, archived, pinnedHere])
 
+  const liveKeys = new Set(groups.flatMap((g) => g.entries.filter((e) => e.row.health !== 'ended').map((e) => keyFor(e.session))))
+  const isSelected = (entry: SessionEntry): boolean =>
+    keyFor(entry.session) === selectedKey && !(entry.row.health === 'ended' && liveKeys.has(selectedKey))
+
   const groupView = (
     group: AgentGroup
   ): {
@@ -327,7 +331,7 @@ export function AgentProjectList({
     const live = folding ? group.entries.filter((e) => e.row.health !== 'ended') : group.entries
     const ended = folding ? group.entries.filter((e) => e.row.health === 'ended') : []
     const endedShown =
-      endedOpen[group.id] ?? ended.some((e) => keyFor(e.session) === selectedKey)
+      endedOpen[group.id] ?? ended.some(isSelected)
     const shown = showAll ? live : live.slice(0, CAP)
     return { shut, showAll, live, ended, endedShown, shown }
   }
@@ -401,8 +405,8 @@ export function AgentProjectList({
       <Button variant="bare"
         type="button"
         role="treeitem"
-        aria-selected={showSelected && key === selectedKey}
-        data-active={(showSelected && key === selectedKey) || isOnScreen?.(session) || undefined}
+        aria-selected={showSelected && isSelected(entry)}
+        data-active={(showSelected && isSelected(entry)) || (!(row.health === 'ended' && liveKeys.has(key)) && isOnScreen?.(session)) || undefined}
         className="agent-projects-row"
         aria-label={responding ? `${name}, Responding…` : undefined}
         title={responding ? 'Responding…' : undefined}

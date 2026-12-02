@@ -19,6 +19,7 @@ export interface VoiceTurn {
 const STEPS_SHOWN = 3
 const TURNS_MAX = 30
 const CHAT_HOLD_MS = 8_000
+export const STOPPED_REPLY = 'Stopped'
 
 export function useVoiceTurns(): {
   turns: VoiceTurn[]
@@ -47,13 +48,18 @@ export function useVoiceTurns(): {
   const finishTurn = useCallback(
     (turn: Pick<VoiceTurn, 'heard' | 'reply' | 'failed'>) => {
       const reply = turn.reply ?? ''
+      if (turn.reply === STOPPED_REPLY && stepsRef.current.length === 0) return clearSteps()
       idRef.current += 1
       const done: VoiceTurn = {
         ...turn,
         id: idRef.current,
         steps: stepsRef.current.filter((s) => !reply.startsWith(s.replace(/…$/, '')))
       }
-      setTurns((prev) => [...prev, done].slice(-TURNS_MAX))
+      setTurns((prev) => {
+        const last = prev[prev.length - 1]
+        const repeat = last && last.heard === done.heard && last.reply === done.reply && done.steps.length === 0
+        return repeat ? prev : [...prev, done].slice(-TURNS_MAX)
+      })
       clearSteps()
       setRecent(true)
       if (recentTimer.current) clearTimeout(recentTimer.current)

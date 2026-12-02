@@ -107,6 +107,31 @@ const trailSessions = trailTitles.map((label, i) => ({
   ...(i === 0 && new URLSearchParams(location.search).has('busy') ? { busySince: Date.now() - 30_000, pid: 4242 } : {})
 }))
 
+const tableSessions = [
+  { stated: 'Motion canvas video tests', busy: true, ago: 0 },
+  { stated: 'Remote video processing', tldr: 'Moving app video cuts to remote hosting', busy: true, progress: 0.33, ago: 1 },
+  { stated: 'Nimbus agent tracking admin', tldr: 'Tracking agent volume in the admin dashboard', ago: 6 },
+  { stated: 'Help with ongoing items', tldr: 'Help with timing issues on these clips', handedBack: true, ago: 12 },
+  { ago: 24 },
+  { agent: 'antigravity', aiTitle: 'Watch Testament brand sharing', model: 'Gemini 4 Neon (High)', ago: 23 },
+  { agent: 'antigravity', ago: 28 },
+  { agent: 'codex', stated: 'Instagram duplicate user spacing', model: 'GPT-6.1', ago: 24 }
+].map((row, i) => ({
+  label: `shop - ${(0x3f2a91bc + i).toString(16)}`,
+  stated: row.stated,
+  tldr: row.tldr,
+  aiTitle: row.aiTitle,
+  sessionId: `table-${i + 1}`,
+  cwd: '/Users/me/shop',
+  since: Date.now() - (row.ago + 30) * 60_000,
+  lastActivityAt: Date.now() - row.ago * 60_000,
+  agent: row.agent ?? 'claude-code',
+  model: row.agent ? row.model : 'Opus 5.5',
+  progress: row.progress,
+  ...(row.handedBack ? { handedBackAt: Date.now() - row.ago * 60_000 } : {}),
+  ...(row.busy ? { busySince: Date.now() - 30_000, pid: 4242 + i } : {})
+}))
+
 const delegating = state === 'delegate'
 const delegateDone = delegating && new URLSearchParams(location.search).has('done')
 const delegateSessions = [
@@ -186,6 +211,20 @@ const helperTurns = [
 ]
 const delegateHelpers = delegateDone ? [] : [{ task: 'Codex', doing: 'Review the checkout page for bugs and send back what you find', since: Date.now() - 40_000, agent: 'codex' }]
 
+const pasted = state === 'pasted'
+const SHOT = '/Users/harness/.cache/clipaste/shot-sha256-3903e43f.png'
+const pastedTurns = [
+  { role: 'you', at: Date.now() - 60_000, text: `${SHOT}\nalso for this now`, files: [SHOT] },
+  { role: 'agent', at: Date.now() - 30_000, text: 'On it.' }
+]
+const swatch = (): string => {
+  const c = document.createElement('canvas')
+  c.width = c.height = 64
+  const g = c.getContext('2d')!
+  g.fillStyle = '#e4572e'
+  g.fillRect(0, 0, 64, 64)
+  return c.toDataURL()
+}
 const explicit: Record<string, unknown> = {
   settingsGetPrefs: async () => prefs,
   getRecoveredRecordings: async () => ({ working: false, items: [] }),
@@ -199,7 +238,9 @@ const explicit: Record<string, unknown> = {
   agentRelayGetStatus: async () =>
     delegating
       ? { enabled: true, running: true, agentSessions: delegateSessions }
-      : state === 'trail' || state === 'home'
+      : state === 'table'
+      ? { enabled: true, running: true, agentSessions: tableSessions }
+      : state === 'trail' || state === 'home' || pasted
       ? { enabled: true, running: true, agentSessions: trailSessions }
       : { enabled: false, running: false, agentSessions: [] },
   agentRelayListClients: async () => [],
@@ -213,7 +254,7 @@ const explicit: Record<string, unknown> = {
   agentRelaySessionBtw: (_ref: string, question: string) =>
     new Promise((done) => setTimeout(() => done({ ok: true, answer: /url/i.test(question) ? 'The shop runs at http://shop.localhost:4821 - open it now, the login fix is not in yet.' : 'Still on the login fix.' }), 900)),
   skillsList: async () => [],
-  agentRelaySessionTranscript: async (ref: string) => (delegating && ref === 'trail-1' ? delegateTurns : delegating && ref === 'trail-2' ? helperTurns : []),
+  agentRelaySessionTranscript: async (ref: string) => (pasted && ref === 'trail-1' ? pastedTurns : delegating && ref === 'trail-1' ? delegateTurns : delegating && ref === 'trail-2' ? helperTurns : []),
   agentRelaySessionChecklist: async () => null,
   agentRelaySessionLoads: async () => ({
     'trail-1': { cpuPct: 31.4, memMb: 1840, agentCpuPct: 2.1, started: 4, top: [{ name: 'esbuild', count: 3, cpuPct: 27.9, memMb: 610 }, { name: 'node', count: 1, cpuPct: 1.4, memMb: 220 }] },
@@ -240,6 +281,8 @@ const explicit: Record<string, unknown> = {
   built: { list: async () => [] },
   infra: { list: async () => [] },
   sideBrowser: { recent: async () => [], topSites: async () => [] },
+  attachmentThumb: async () => swatch(),
+  mediaUrl: () => swatch(),
   mcp: { list: async () => [], health: async () => [] },
   agentRelayGetRequests: async () => ({ pending: [], resolved: [], dismissed: [] }),
   mighty: {
@@ -267,7 +310,7 @@ const explicit: Record<string, unknown> = {
     getZoomLevel: async () => 0,
     getSidebarWidth: async () => 260,
     getSidebarShown: async () => true,
-    getContextRailShown: async () => false,
+    getContextRailShown: async () => pasted,
     getWorkspaces: async () => [],
     foundProjects: async () => []
   }
@@ -288,6 +331,6 @@ const layer = (base: unknown, over: unknown): unknown =>
   })
 
 Object.assign(window, { api: layer(undefined, explicit) })
-history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}`)
+history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || state === 'pasted' || state === 'table' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}`)
 if (modelPreview) await import('./project-scope-harness.local')
 else await import('./main')

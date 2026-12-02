@@ -132,7 +132,7 @@ import { ANALYTICS_EVENT } from '../shared/analytics-events'
 import { PREFS } from './store/prefs'
 import { SETTINGS } from './store/settings'
 import { installCrashHandlers } from './crash'
-import { setupAutoUpdater, getUpdateState, onUpdateStateChange, updaterIpc } from './updater'
+import { setupAutoUpdater, getUpdateState, onUpdateStateChange, updaterIpc, UPDATE_STALLED_MESSAGE } from './updater'
 import { handleDeepLink } from './deeplink'
 import { CONFIG } from '../shared/config'
 import { startPhoneRemoteServerDefault, applyEnvSwitch } from './ipc/phone-remote'
@@ -773,7 +773,12 @@ function buildTrayMenu(): Menu {
             },
             { type: 'separator' as const }
           ]
-        : []
+        : upd.state === 'error' && upd.message === UPDATE_STALLED_MESSAGE
+          ? [
+              { label: '⬇ Download update manually…', click: () => void updaterIpc.openReleasePage() },
+              { type: 'separator' as const }
+            ]
+          : []
 
   // Advanced ▸ — feature destinations + the two live toggles. Everyone sees this.
   const { STEP: zoomStep, DEFAULT_LEVEL: zoomDefault } = CONFIG.MIGHTY.ZOOM

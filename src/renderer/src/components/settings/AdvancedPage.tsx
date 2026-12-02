@@ -461,7 +461,7 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
             <Button variant="ghost" disabled={checking} onClick={checkForUpdates}>
               {checking ? 'Checking…' : 'Check for updates'}
             </Button>
-            {update.state === 'available' && (
+            {(update.state === 'available' || update.state === 'error') && (
               <Button variant="ghost" onClick={() => window.api.update.openReleasePage()}>
                 Get update manually
               </Button>

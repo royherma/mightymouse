@@ -9,6 +9,11 @@ import doneUrl from './sounds/done.wav'
 import successUrl from './sounds/success.wav'
 import errorUrl from './sounds/error.wav'
 import thinkingUrl from './sounds/thinking.wav'
+import mightyHeardUrl from './sounds/mighty-heard.wav'
+import mightyWorkingUrl from './sounds/mighty-working.wav'
+import mightyDoneUrl from './sounds/mighty-done.wav'
+import mightyFailedUrl from './sounds/mighty-failed.wav'
+import mightyStoppedUrl from './sounds/mighty-stopped.wav'
 
 const URLS: Record<SoundName, string> = {
   screenshot: screenshotUrl,
@@ -17,7 +22,12 @@ const URLS: Record<SoundName, string> = {
   done: doneUrl,
   success: successUrl,
   error: errorUrl,
-  thinking: thinkingUrl
+  thinking: thinkingUrl,
+  'mighty-heard': mightyHeardUrl,
+  'mighty-working': mightyWorkingUrl,
+  'mighty-done': mightyDoneUrl,
+  'mighty-failed': mightyFailedUrl,
+  'mighty-stopped': mightyStoppedUrl
 }
 
 /**

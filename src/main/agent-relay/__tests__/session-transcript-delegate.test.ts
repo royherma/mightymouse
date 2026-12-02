@@ -57,11 +57,11 @@ describe('a delegate step shows which agent was asked, not the raw tool name', (
 
   it('an agent with no friendly name is shown as given; a tool that only ends in "delegate" keeps its name', () => {
     const root = claudeRoot(ID, [
-      claudeTool('mcp__mightymouse__delegate', { agent: 'opencode', task: 'x' }),
+      claudeTool('mcp__mightymouse__delegate', { agent: 'zed-agent', task: 'x' }),
       claudeTool('mcp__other__undelegate', { agent: 'codex' }),
       claudeTool('mcp__mightymouse__delegate', { task: 'no agent named' })
     ])
-    expect(steps(readSessionTranscript({ cwd: '/cwd', sessionId: ID }, root))).toEqual(['Asked opencode', 'mcp__other__undelegate', 'mcp__mightymouse__delegate'])
+    expect(steps(readSessionTranscript({ cwd: '/cwd', sessionId: ID }, root))).toEqual(['Asked zed-agent', 'mcp__other__undelegate', 'mcp__mightymouse__delegate'])
   })
 })
 

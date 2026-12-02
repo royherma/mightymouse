@@ -36,4 +36,11 @@ describe('local paths in agent text', () => {
     expect(html.match(/<img/g)?.length).toBe(1)
     expect(html.match(/<video/g)?.length).toBe(1)
   })
+
+  it('shows a video an agent linked as a file:/// URL', () => {
+    const html = renderToStaticMarkup(
+      <InlineMedia text={'[cut.mp4](file:///Users/roy/Dev/App/out/cut.mp4)'} cwd={CWD} />
+    )
+    expect(html.match(/<video/g)?.length).toBe(1)
+  })
 })

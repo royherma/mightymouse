@@ -33,6 +33,25 @@ function tmuxPath(): string | null {
   return resolveBinary('tmux')
 }
 
+// `--` keeps a leading "-" from parsing as a flag; trailing ";" go as hex since tmux eats them as a separator.
+export function literalKeys(pane: string, text: string): string[][] {
+  const body = text.replace(/;+$/, '')
+  const semicolons = text.length - body.length
+  return [
+    ...(body ? [['send-keys', '-t', pane, '-l', '--', body]] : []),
+    ...(semicolons ? [['send-keys', '-t', pane, '-H', ...Array<string>(semicolons).fill('3b')]] : [])
+  ]
+}
+
+export function keepTrailingSemicolon(arg: string): string {
+  return arg.endsWith(';') ? `${arg.slice(0, -1)}\\;` : arg
+}
+
+async function runLiteral(cmd: string, socket: string[], pane: string, text: string): Promise<boolean> {
+  for (const step of literalKeys(pane, text)) if (!(await run(cmd, [...socket, ...step]))) return false
+  return true
+}
+
 function run(cmd: string, args: string[]): Promise<boolean> {
   return new Promise((resolve) => {
     execFile(cmd, args, { timeout: SEND_TIMEOUT_MS }, (err) => {
@@ -238,7 +257,7 @@ export async function sendPickerAnswer(
     if (sent && plan.text) {
       // -l is literal: without it tmux reads an answer like "Enter" or "C-c" as
       // a key name instead of the words the human typed.
-      sent = await run(tmux, [...socket, 'send-keys', '-t', origin.tmuxPane, '-l', plan.text])
+      sent = await runLiteral(tmux, socket, origin.tmuxPane, plan.text)
       if (sent) sent = await run(tmux, [...socket, 'send-keys', '-t', origin.tmuxPane, 'Enter'])
     }
     if (sent) return 'tmux'
@@ -337,6 +356,23 @@ export async function capturePaneTail(
   return tail.length > maxChars ? `…${tail.slice(-maxChars)}` : tail
 }
 
+// Body goes in on stdin: tmux rejects a set-buffer argument over ~16 KB ("command too long").
+function pasteAndEnter(tmux: string, socket: string[], pane: string, body: string): Promise<boolean> {
+  const buffer = `mm-send${pane}`
+  return new Promise((resolve) => {
+    const child = execFile(
+      tmux,
+      [...socket, 'load-buffer', '-b', buffer, '-', ';', 'paste-buffer', '-p', '-d', '-b', buffer, '-t', pane, ';', 'send-keys', '-t', pane, 'Enter'],
+      { timeout: SEND_TIMEOUT_MS },
+      (err) => {
+        if (err) devLog.warn('[agent-relay] tmux paste failed', err.message)
+        resolve(!err)
+      }
+    )
+    child.stdin?.end(body)
+  })
+}
+
 /** tmux pane first; else the shim pid's pty. Never the frontmost window. */
 export async function sendPaneText(
   origin: AgentOrigin | undefined,
@@ -348,10 +384,7 @@ export async function sendPaneText(
   const tmux = origin?.tmuxPane ? tmuxPath() : null
   if (tmux && origin?.tmuxPane) {
     const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
-    const typed = await run(tmux, [...socket, 'send-keys', '-t', origin.tmuxPane, '-l', body])
-    if (!typed) return 'skipped'
-    const entered = await run(tmux, [...socket, 'send-keys', '-t', origin.tmuxPane, 'Enter'])
-    return entered ? 'tmux' : 'skipped'
+    return (await pasteAndEnter(tmux, socket, origin.tmuxPane, body)) ? 'tmux' : 'skipped'
   }
   const device = pid === undefined ? null : await ptyOf(pid)
   if (!device) return 'skipped'
@@ -408,7 +441,7 @@ async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped
         sent = (await run(tmux, [...socket, 'send-keys', '-t', pane, key])) && sent
       }
       if (sent && plan.text) {
-        sent = await run(tmux, [...socket, 'send-keys', '-t', pane, '-l', plan.text])
+        sent = await runLiteral(tmux, socket, pane, plan.text)
         if (sent) sent = await run(tmux, [...socket, 'send-keys', '-t', pane, 'Enter'])
       }
     }
@@ -460,7 +493,7 @@ async function submitIfReviewing(
 }
 
 const PANE_ID = /^%\d+$/
-const PROMPT_FOOTER = /(?:press )?enter to (confirm|select|continue)|esc to cancel . tab to amend|↑\/↓ navigate . tab amend/i
+const PROMPT_FOOTER = /(?:press )?enter (?:to )?(confirm|select|continue|submit)\b|esc to cancel . tab to amend|↑\/↓ navigate . tab amend/i
 const HOOKS_MENU_FOOTER = /Press t to trust all; enter to review hooks; esc to close/i
 const HOOKS_MENU_TITLE = 'Hooks'
 const OPTION_MARK = /^[❯›>▶]\s*/
@@ -471,14 +504,25 @@ const DASHED_RULE = /^╌{8,}/
 const indentOf = (line: string): number => line.replace(/[❯›>▶]/, ' ').search(/\S/)
 const KEY_HINT = /^\[\w\]\s+/
 
+const SGR = /\x1b\[[0-9;]*m/g
+
+function colourOddOneOut(rawRows: string[]): number {
+  if (rawRows.length < 3) return -1
+  const looks = rawRows.map((l) => (l.match(SGR) ?? []).join(''))
+  const counts = new Map<string, number>()
+  for (const look of looks) counts.set(look, (counts.get(look) ?? 0) + 1)
+  const odd = looks.filter((look) => counts.get(look) === 1)
+  return odd.length === 1 && counts.size === 2 ? looks.indexOf(odd[0]) : -1
+}
+
 function unbox(line: string): string {
   if (/^\s*[╭╰┌└][─━]+[╮╯┐┘]\s*$/.test(line)) return '─'.repeat(8)
-  const inner = /^\s*[│┃|](.*)[│┃|]\s*$/.exec(line)
+  const inner = /^\s*[│┃|](.*)[│┃|]\s*$/.exec(line) ?? /^\s*┃(.*)$/.exec(line)
   return inner ? inner[1].replace(/\s+$/, '') : line
 }
 
 export function parseStartupPrompt(screen: string[]): StartupPrompt | null {
-  const lines = screen.map(unbox)
+  const lines = screen.map((l) => unbox(l.replace(SGR, '')))
   const hooksFooter = lines.findIndex((line) => HOOKS_MENU_FOOTER.test(line))
   if (hooksFooter !== -1) {
     const title = lines.findIndex((line) => line.trim() === HOOKS_MENU_TITLE)
@@ -498,6 +542,8 @@ export function parseStartupPrompt(screen: string[]): StartupPrompt | null {
   while (i >= 0 && lines[i].trim() === '') i--
   const block: string[] = []
   for (; i >= 0 && lines[i].trim() !== '' && !RULE.test(lines[i].trim()); i--) block.unshift(lines[i])
+  const blockTop = i + 1
+  const rawRows: string[] = []
   const isNumbered = (l: string): boolean => NUMBER.test(l.trim().replace(OPTION_MARK, ''))
   const firstNumbered = block.findIndex(isNumbered)
   const marked = block.findIndex((l) => OPTION_MARK.test(l.trim()))
@@ -505,7 +551,10 @@ export function parseStartupPrompt(screen: string[]): StartupPrompt | null {
   if (block.filter(isNumbered).length >= 2) {
     rows = []
     for (const l of block.slice(firstNumbered)) {
-      if (isNumbered(l)) rows.push(l.trim())
+      if (isNumbered(l)) {
+        rows.push(l.trim())
+        rawRows.push(screen[blockTop + block.indexOf(l)] ?? '')
+      }
       else if (rows.length && indentOf(l) < indentOf(block[firstNumbered])) rows[rows.length - 1] += ` ${l.trim()}`
     }
     i += firstNumbered
@@ -522,21 +571,22 @@ export function parseStartupPrompt(screen: string[]): StartupPrompt | null {
     rows = block.filter((l) => indentOf(l) === indent).map((l) => l.trim())
   }
   if (rows.length < 2) return null
-  const selected = Math.max(0, rows.findIndex((l) => OPTION_MARK.test(l)))
+  const marker = rows.findIndex((l) => OPTION_MARK.test(l))
+  const selected = Math.max(0, marker !== -1 ? marker : colourOddOneOut(rawRows))
   const options = rows.map((l) => l.replace(OPTION_MARK, '').replace(NUMBER, '').replace(KEY_HINT, '').trim())
 
   const paragraphs: string[] = []
   let para: string[] = []
   for (; i >= -1; i--) {
     const line = i >= 0 ? lines[i].replace(/^[\s│|]+/, '').trim() : ''
-    if (line.startsWith('Tip:')) continue
+    if (line.startsWith('Tip:') || /^[→■]/.test(line)) continue
     if (i === -1 || line === '' || RULE.test(line) || DASHED_RULE.test(line)) {
       if (para.length > 0) paragraphs.unshift(para.join(' '))
       para = []
       if (i === -1 || RULE.test(line)) break
     } else para.unshift(line)
   }
-  const askingAt = paragraphs.findIndex((p) => p.includes('?'))
+  const askingAt = paragraphs.findLastIndex((p) => p.includes('?'))
   // The title scrolled off the top: a mid-sentence fragment is not the question.
   if (askingAt === -1 && i === -1 && lines[0]?.trim()) return { question: '', detail: paragraphs.join(' '), options, selected }
   const asking = Math.max(0, askingAt)
@@ -550,10 +600,10 @@ export function parseStartupPrompt(screen: string[]): StartupPrompt | null {
 export async function peekStartup(pane: string): Promise<StartupPeek> {
   const tmux = tmuxPath()
   if (!tmux || !PANE_ID.test(pane)) return { alive: false, prompt: null, tail: [] }
-  const screen = await capture(tmux, ['capture-pane', '-p', '-J', '-t', pane])
+  const screen = await capture(tmux, ['capture-pane', '-p', '-J', '-e', '-t', pane])
   if (screen === null) return { alive: false, prompt: null, tail: [] }
   const lines = screen.split('\n').map((l) => l.replace(/\s+$/g, ''))
-  const tail = lines.filter((l) => l.trim() !== '' && !/^[─━]+$/.test(l.trim())).slice(-6)
+  const tail = lines.map((l) => l.replace(SGR, '').replace(/\s+$/g, '')).filter((l) => l.trim() !== '' && !/^[─━]+$/.test(l.trim())).slice(-6)
   return { alive: true, prompt: parseStartupPrompt(lines), tail }
 }
 
@@ -646,11 +696,11 @@ export async function sendPaneKeys(origin: AgentOrigin | undefined, keys: PaneKe
       'wheel' in k
         ? ['send-keys', '-t', origin.tmuxPane, '-H', ...wheelBytes(k.wheel, k.col, k.row)]
         : 'text' in k && typeof k.text === 'string' && k.text !== ''
-        ? ['send-keys', '-t', origin.tmuxPane, '-l', k.text]
+        ? literalKeys(origin.tmuxPane, k.text).flatMap((part, i) => (i ? [';', ...part] : part))
         : 'key' in k && (PANE_KEY_NAMES.has(k.key) || CTRL_KEY.test(k.key))
           ? ['send-keys', '-t', origin.tmuxPane, k.key]
           : 'paste' in k && typeof k.paste === 'string' && k.paste !== ''
-            ? ['set-buffer', '-b', 'mm-paste', '--', k.paste, ';', 'paste-buffer', '-p', '-d', '-b', 'mm-paste', '-t', origin.tmuxPane]
+            ? ['set-buffer', '-b', 'mm-paste', '--', keepTrailingSemicolon(k.paste), ';', 'paste-buffer', '-p', '-d', '-b', 'mm-paste', '-t', origin.tmuxPane]
             : null
     if (!step) return false
     if (args.length > (origin.tmuxSocket ? 2 : 0)) args.push(';')

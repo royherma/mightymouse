@@ -435,6 +435,11 @@ export interface HudActionPayload {
 export type SoundName =
   | 'screenshot'
   | 'record-start'
+  | 'mighty-heard'
+  | 'mighty-working'
+  | 'mighty-done'
+  | 'mighty-failed'
+  | 'mighty-stopped'
   | 'record-stop'
   | 'done'
   | 'success'
@@ -558,6 +563,7 @@ export interface SettingsState {
   webAccess: boolean
   codeOwnCopy: boolean
   transcriptFormats: Record<string, boolean>
+  sendPhrases: string
 }
 
 /** What the Settings window may send to `settingsSave`. Was `Record<string, string>`
@@ -1104,6 +1110,7 @@ export interface StoredSettings {
   webAccess?: boolean
   codeOwnCopy?: boolean
   transcriptFormats?: Record<string, boolean>
+  sendPhrases?: string
   replyWindowShowOver?: string[]
   replyWindowAutoSwitch?: boolean
   replyPagePicks?: Record<string, string>

@@ -84,7 +84,7 @@ final class AppModel: ObservableObject {
                 self.remoteURL = url
                 self.searchOutcome = nil
                 self.deckMountedUnproven = false
-                if self.wantsDeck || self.connectingMac || (!Prefs.advancedMode && self.isPaired) { self.openDeck() }
+                if self.wantsDeck || self.connectingMac || ((!Prefs.advancedMode || Prefs.lastOnDeck) && self.isPaired) { self.openDeck() }
             }
         }
         discovery.onOutcome = { [weak self] outcome in
@@ -92,6 +92,7 @@ final class AppModel: ObservableObject {
                 guard let self, outcome != DiscoveryOutcome.found else { return }
                 MMLog.phase.log("→ dead end (\(outcome, privacy: .public))")
                 self.searchOutcome = outcome
+                if outcome == DiscoveryOutcome.macOffline { self.startOfflineRecheck() }
                 self.serveUnprovenDeckFromCache()
             }
         }
@@ -113,7 +114,7 @@ final class AppModel: ObservableObject {
             if credentials.value(for: Credentials.webKeyPrefix + AppConfig.deviceCredentialKey) != nil {
                 remoteURL = Prefs.lastRemoteURL
                 deckMountedUnproven = remoteURL != nil
-                showingDeck = remoteURL != nil && !Prefs.advancedMode
+                showingDeck = remoteURL != nil && (!Prefs.advancedMode || Prefs.lastOnDeck)
             }
             beginDiscovery()
         }
@@ -331,6 +332,10 @@ final class AppModel: ObservableObject {
             Prefs.lastRemoteURL = URL(string: "https://10.0.0.1:17771")
             localNetworkAsked = true
             searchOutcome = DiscoveryOutcome.notFound
+        case "lobby-offline":
+            Prefs.lastRemoteURL = URL(string: "https://10.0.0.1:17771")
+            localNetworkAsked = true
+            searchOutcome = DiscoveryOutcome.macOffline
         case "lobby-blocked":
             Prefs.lastRemoteURL = URL(string: "https://10.0.0.1:17771")
             localNetworkAsked = true
@@ -414,6 +419,7 @@ final class AppModel: ObservableObject {
         // has to take the dead-end screen down, or "Try again" leaves it up
         // over a search that is genuinely running.
         searchOutcome = nil
+        offlineRecheck?.invalidate()
         let tunnelHost = knownTunnelHost()
         if let cached = Prefs.lastRemoteURL {
             discovery.startWithCachedHost(cached, tunnelHost: tunnelHost)
@@ -421,6 +427,20 @@ final class AppModel: ObservableObject {
             discovery.startWithTunnelHost(tunnelHost)
         } else {
             discovery.start()
+        }
+    }
+
+    private var offlineRecheck: Timer?
+
+    /// Reconnects by itself once the Mac wakes, without flashing the lobby back to "Looking…".
+    private func startOfflineRecheck() {
+        offlineRecheck?.invalidate()
+        guard let host = knownTunnelHost() else { return }
+        offlineRecheck = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] timer in
+            Task { @MainActor in
+                guard let self, self.searchOutcome == DiscoveryOutcome.macOffline else { return timer.invalidate() }
+                self.discovery.recheckTunnel(host)
+            }
         }
     }
 
@@ -572,6 +592,7 @@ final class AppModel: ObservableObject {
 
     func hideDeck() {
         showingDeck = false
+        Prefs.lastOnDeck = false
         deckParked = true
         if chatOffered {
             connectingMac = false
@@ -586,6 +607,7 @@ final class AppModel: ObservableObject {
 
     func openChat() {
         guard chatOffered else { return }
+        Prefs.lastOnDeck = false
         chatBehindLobby = false
         connectingMac = false
         showingChat = true
@@ -602,6 +624,7 @@ final class AppModel: ObservableObject {
         }
         guard chatOffered, url.host == AppConfig.portalChatURL.host else { return }
         showingDeck = false
+        Prefs.lastOnDeck = false
         connectingMac = false
         showingChat = true
         chatLink = url
@@ -613,6 +636,7 @@ final class AppModel: ObservableObject {
         if chatBehindLobby, chatOffered { showingChat = true }
         chatBehindLobby = false
         showingDeck = true
+        Prefs.lastOnDeck = true
     }
 
     /// The app came back to the foreground, where the Local Network permission
@@ -787,6 +811,8 @@ struct LobbyView: View {
 
     private var firstRun: Bool { !hasConnectedBefore && !blocked }
 
+    private var macOffline: Bool { model.searchOutcome == DiscoveryOutcome.macOffline }
+
     private var ready: Bool { model.remoteURL != nil }
 
     private var heading: String {
@@ -794,6 +820,7 @@ struct LobbyView: View {
         if searching { return "Looking for your Mac…" }
         if firstRun { return "Use your phone as your Mac's remote" }
         if blocked { return "Allow MightyMouse to find your Mac" }
+        if macOffline { return "Your Mac is asleep or off" }
         return hasConnectedBefore ? "Can't find your Mac" : "MightyMouse runs on your Mac"
     }
 
@@ -811,6 +838,7 @@ struct LobbyView: View {
             // can see and change in Settings.
             return "Turn on Local Network for MightyMouse in Settings."
         }
+        if macOffline { return "Wake it up and make sure MightyMouse is open. This phone connects by itself once it's back." }
         return hasConnectedBefore
             ? "Make sure MightyMouse is open on your Mac and you're on the same Wi-Fi."
             : "Set it up once. After that it connects on its own."

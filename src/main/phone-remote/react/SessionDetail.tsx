@@ -273,12 +273,9 @@ function SessionDetail(props: SessionDetailProps): React.JSX.Element {
 
   // Re-peeked on an interval while open: the agent keeps typing after the
   // sheet mounts, and a one-shot peek shows a snapshot that only gets staler.
-  // Every peek spins the button, not just the tapped one -- the automatic ones
-  // fetch the same pane, so a still icon during them reads as "nothing loading".
   useEffect(() => {
     if (!session.origin?.tmuxPane) return
     const peek = (): void => {
-      setPeekingSince((prev) => prev ?? Date.now())
       onPeek?.(session.label)
     }
     peek()
@@ -541,6 +538,21 @@ function SessionDetail(props: SessionDetailProps): React.JSX.Element {
               <span className="codeSessionLastWhen">{shortWhen(lastAt, now)}</span>
             )}
           </div>
+          {row.health === 'working' && !stopHeld && (
+            <div className="sessionFullThinking codeSessionThinking">
+              <span className="sessionFullThinkingFace" aria-hidden="true">
+                <ProjectMark project={session.project} />
+              </span>
+              <span className="sessionFullThinkingBubble">
+                <span className="sessionFullThinkingText">{row.state_text}</span>
+                <span className="sessionFullThinkingDots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </span>
+            </div>
+          )}
 
           {row.health === 'ended' ? (
             <p className="codeSessionNote" id="codeSessionReplyWhy">

@@ -9,7 +9,7 @@ import {
   WAKE_EVENT,
   type CompanionStageEvent
 } from '../../shared/companion-debug'
-import { decideBargeIn, echoTail, loudMs } from '../../shared/companion-barge-in'
+import { cutsReplyShort, decideBargeIn, echoTail, loudMs } from '../../shared/companion-barge-in'
 import { useVoiceActivity, encodeVoiceSegmentToWav, type VoiceActivitySegment } from './hooks/useVoiceActivity'
 import { WAKE_THRESHOLD } from './lib/wake-word'
 import { useAudioPlayback } from './hooks/useAudioPlayback'
@@ -32,7 +32,7 @@ import {
   type CompanionSize
 } from '../../shared/companion-size'
 import { Button } from './components/Button'
-import { VoiceChat, companionChatCss, useVoiceTurns, type VoiceTurn } from './companion-chat'
+import { VoiceChat, companionChatCss, useVoiceTurns, STOPPED_REPLY, type VoiceTurn } from './companion-chat'
 import { CompanionPill, companionPillCss, PILL_DONE_MS, PILL_FAILED_MS, type PillOutcome } from './companion-pill'
 
 // Live Voice Companion overlay (?window=companion) — Phase 2 of the design
@@ -331,7 +331,15 @@ export default function CompanionApp(): JSX.Element {
         .then((draft) => {
           if (seq !== draftSeqRef.current || !draft.text) return
           if (replyPlayingRef.current) bargeInRef.current()
+          if (replyPlayingRef.current && draft.addressed && cutsReplyShort(draft.text)) wakeCutRef.current()
           if (draft.addressed) setCalled(true)
+          if (draft.addressed && wakeArmedRef.current && stateRef.current === 'listening') {
+            if (settleTimer.current) clearTimeout(settleTimer.current)
+            settleTimer.current = setTimeout(() => {
+              wakeArmedRef.current = false
+              setState('idle')
+            }, CONFIG.COMPANION.WAKE_ARM_MS)
+          }
           showCaption({ heard: draft.text, forMe: draft.addressed })
         })
         .catch(() => {})
@@ -597,7 +605,7 @@ export default function CompanionApp(): JSX.Element {
           setState('idle')
           const stopped = result.error === 'stopped'
           if (result.transcript) {
-            finishTurn({ heard: result.transcript, reply: stopped ? 'Stopped' : "Couldn't do that", failed: !stopped })
+            finishTurn({ heard: result.transcript, reply: stopped ? STOPPED_REPLY : "Couldn't do that", failed: !stopped })
             setCaption(null)
           } else clearSteps()
           if (result.transcript && !stopped) flashOutcome('failed')

@@ -6,7 +6,7 @@ import {
   type CompanionAskResult
 } from '../companion-orchestrator'
 import { recordTalkTurn, runTalk } from '../talk/talk-turn'
-import { isAskNotDictation, isComposeAsk, isCorrection, isStopUtterance, matchHeardWake, matchWakePhrase, splitCommands, stripEcho } from '../../shared/companion-barge-in'
+import { isAcknowledgement, isAskNotDictation, isComposeAsk, isCorrection, isStopUtterance, matchHeardWake, matchWakePhrase, splitCommands, stripEcho } from '../../shared/companion-barge-in'
 import { CONFIG } from '../../shared/config'
 import { WAKE_EVENT, type WakeEventKind } from '../../shared/companion-debug'
 import { transcribeSegment, transcribeDraftSegment } from './segmented-listen'
@@ -177,6 +177,7 @@ async function handleLiveTurn(
   // the old run and becomes the next instruction.
   if (isStopUtterance(heard)) {
     stopLiveTurn()
+    playSound('mighty-stopped')
     sendWakeEvent(WAKE_EVENT.stop)
     return { ok: false, transcript: heard, reply: '', error: 'stopped' }
   }
@@ -196,11 +197,16 @@ async function handleLiveTurn(
     return { ok: false, ignored: true, transcript: heard, reply: '', error: 'not addressed' }
   }
   wakeArmedUntil = 0
-  const request = wake.addressed ? wake.request : heard.trim()
+  const request = stripTrailingWake(wake.addressed ? wake.request : heard.trim())
   if (isStopUtterance(request)) {
     stopLiveTurn()
+    playSound('mighty-stopped')
     sendWakeEvent(WAKE_EVENT.stop)
     return { ok: false, transcript: heard, reply: '', error: 'stopped' }
+  }
+  if (isAcknowledgement(request)) {
+    if (turnsInFlight === 0) sendWakeEvent(WAKE_EVENT.stop)
+    return { ok: false, ignored: true, transcript: heard, reply: '', error: 'acknowledged' }
   }
   if (!request) {
     wakeArmedUntil = Date.now() + CONFIG.COMPANION.WAKE_ARM_MS
@@ -208,7 +214,42 @@ async function handleLiveTurn(
     return { ok: false, ignored: true, transcript: heard, reply: '', error: WAKE_EVENT.armed }
   }
 
+  if (turnsInFlight > 0 && !isCorrection(request)) return queueFollowUp(request)
+  stopCount++
   abortCompanionTurn()
+  turnTail = Promise.resolve()
+  return enqueueTurn(() => startTurn(request))
+}
+
+const TRAILING_WAKE = /[\s,.!?]*\b(hey|hi|ok|okay)\s+(mighty|mitey|marty)[\s,.!?]*$/i
+
+function stripTrailingWake(request: string): string {
+  return request.replace(TRAILING_WAKE, '').trim() || request
+}
+
+let turnTail: Promise<unknown> = Promise.resolve()
+let turnsInFlight = 0
+let stopCount = 0
+let followUpWaiting = false
+
+function enqueueTurn(run: () => Promise<LiveTurnResult>): Promise<LiveTurnResult> {
+  turnsInFlight++
+  const next = turnTail.catch(() => {}).then(run)
+  turnTail = next
+  return next.finally(() => turnsInFlight--)
+}
+
+// Talking while it works adds to the job; only "stop" or a correction ("no, …", "I meant …") kills it.
+function queueFollowUp(request: string): Promise<LiveTurnResult> {
+  const stopAt = stopCount
+  followUpWaiting = true
+  sendStep(`Got it, after this: ${request}`)
+  console.log(`[voice-turn] follow-up queued behind running turn said=${JSON.stringify(request)}`)
+  return enqueueTurn(() => (stopAt === stopCount ? startTurn(request) : Promise.resolve(stoppedTurn(request))))
+}
+
+async function startTurn(request: string): Promise<LiveTurnResult> {
+  followUpWaiting = false
   sendWakeEvent(WAKE_EVENT.request)
   replyMs = 0
   const result = await runLiveTurnFromText(request)
@@ -220,7 +261,9 @@ export async function runLiveDraft(wavBytes: Uint8Array, echoTail = ''): Promise
   const raw = await transcribeDraftSegment(wavBytes)
   const heardName = matchWakePhrase(raw).addressed
   const text = heardName ? raw : stripEcho(raw, echoTail)
-  const addressed = heardName || Date.now() < wakeArmedUntil
+  const armed = Date.now() < wakeArmedUntil
+  if (armed) wakeArmedUntil = Date.now() + CONFIG.COMPANION.WAKE_ARM_MS
+  const addressed = heardName || armed
   if (addressed) {
     primeActions('voice')
     warmJev()
@@ -228,7 +271,7 @@ export async function runLiveDraft(wavBytes: Uint8Array, echoTail = ''): Promise
   }
   if (heardName && Date.now() - lastChimeAt > CONFIG.COMPANION.WAKE_ARM_MS) {
     lastChimeAt = Date.now()
-    playSound('record-start')
+    playSound('mighty-heard')
   }
   return { text, addressed }
 }
@@ -240,6 +283,8 @@ let workingGen = 0
 let replyMs = 0
 
 export function stopLiveTurn(): void {
+  stopCount++
+  followUpWaiting = false
   turnGen++
   workingGen = 0
   abortCompanionTurn()
@@ -369,6 +414,7 @@ async function answerTurn(said: string, ack: Ack, gen: number): Promise<LiveTurn
   if (askResult.sessionId) liveSessionId = askResult.sessionId
 
   if (!askResult.ok) {
+    playSound('mighty-failed')
     showHideoutTurn(said, "That didn't work. Say it again to retry.", [])
     return {
       ok: false,
@@ -389,6 +435,7 @@ function firstSentences(text: string, n: number): string {
 
 async function voicedReply(said: string, reply: string, sessionId?: string, sentences?: number): Promise<LiveTurnResult> {
   showHideoutTurn(said, reply, [], true)
+  if (followUpWaiting) return { ok: true, transcript: said, reply, sessionId }
   const spokenText = sentences ? firstSentences(reply, sentences) : reply
   const spoken = await speakCompanionReply(spokenText)
   const voice = voiceHop(spoken.provider, spoken.tookMs)
@@ -407,6 +454,7 @@ async function voicedReply(said: string, reply: string, sessionId?: string, sent
 type FastDone = { line: string; answer: boolean }
 
 async function runFastAction(said: string, ack: Ack): Promise<FastDone | null> {
+  if (ELSEWHERE.test(said)) return null
   const quick = await quickOpenApp(said)
   if (quick) {
     sendStep(`Opening ${quick.app}`)
@@ -430,6 +478,8 @@ async function runFastAction(said: string, ack: Ack): Promise<FastDone | null> {
 }
 
 const TYPE_ACTION_ID = 'input.type'
+// Quick actions work on the page in front; these asks want a different place.
+const ELSEWHERE = /\b(new|another|separate|different) tab\b|\bin the background\b|\bheadless\b/i
 // Past this, a quick action only covers the opening of the request ("open Drive and make a doc with...").
 const FAST_CLAUSE_MAX_WORDS = 12
 
@@ -511,7 +561,7 @@ function sendStep(detail: string): void {
 
 // A done action is shown and chimed, not read aloud: speech synthesis costs ~2s.
 function actionDone(said: string, line: string): LiveTurnResult {
-  playSound('success')
+  playSound('mighty-done')
   markFirstSound()
   return { ok: true, transcript: said, reply: line }
 }

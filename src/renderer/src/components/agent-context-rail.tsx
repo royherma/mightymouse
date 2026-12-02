@@ -35,6 +35,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { ProviderIcon, type ProviderIconId } from './ProviderIcon'
+import { modelVendor } from './AgentMark'
 import { CONFIG } from '../../../shared/config'
 import { agentVendor } from '../../../shared/relay-status'
 import { planName } from '../../../shared/model-label'
@@ -198,16 +199,6 @@ function GoalEmpty(props: { sessionRef: string }): React.JSX.Element {
       )}
     </div>
   )
-}
-
-const MODEL_VENDORS: ReadonlyArray<[RegExp, ProviderIconId]> = [
-  [/claude|opus|sonnet|haiku|fable/i, 'claude'],
-  [/gpt|codex|\bo\d/i, 'codex'],
-  [/gemini/i, 'gemini']
-]
-
-function modelVendor(model: string | undefined): ProviderIconId | undefined {
-  return model ? MODEL_VENDORS.find(([re]) => re.test(model))?.[1] : undefined
 }
 
 function vendorMark(vendor: string | undefined): React.ReactNode {
@@ -380,7 +371,7 @@ export function FolderActions(props: { cwd: string; title?: string }): React.JSX
         <FolderOpen size={12} strokeWidth={2.5} />
         Open folder
       </Button>
-      <CopyButton showLabel label="Copy path" text={props.cwd} />
+      <CopyButton showLabel label="Copy path" text={props.cwd} className="session-detail-action" />
     </>
   )
 }

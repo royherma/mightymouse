@@ -120,6 +120,8 @@ export const buildPhoneRemote = (supabaseUrl: string) => ({
   // guessing it inside the TTL is hopeless once rate-limiting applies,
   // short enough to read off a screen and type without a mistake.
   PAIR_CODE_LENGTH: 6,
+  // Wrong guesses one code survives across ALL addresses; the per-IP limiter alone falls to many IPs.
+  PAIR_CODE_MAX_FAILURES: 10,
   RATE_LIMIT_COOLDOWN_MS: 30_000,
   // Query param the QR embeds the pairing code under, so a scan runs the
   // same /pair exchange as typing. Never authorizes a socket -- unlike the

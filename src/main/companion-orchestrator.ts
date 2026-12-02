@@ -4,8 +4,8 @@ import { PREFS } from './store/prefs'
 import { runMighty } from './mighty/run-mighty'
 import { abortRun, resolveRunModel } from './backend/runner'
 import { speak, resolvedTtsProvider } from './audio/tts'
-import { sendCompanionStageEvent, setCompanionRunActive } from './companion-window'
-import { actStepLabel, friendlyStep } from '../shared/act-step-label'
+import { flashScreenLook, sendCompanionStageEvent, setCompanionRunActive } from './companion-window'
+import { actStepLabel, friendlyStep, looksAtScreen } from '../shared/act-step-label'
 import { runLabel } from '../shared/model-label'
 import { fireScreenshot } from './capture/screenshot'
 import { looksLikeScreenReference } from '../shared/companion-vision-trigger'
@@ -162,6 +162,7 @@ async function maybeAttachScreenshot(transcript: string): Promise<MediaAttachmen
     }
 
     visionAttachTimestamps.push(startedAt)
+    flashScreenLook()
     sendCompanionStageEvent({
       stage: 'vision',
       provider: VISION_STAGE_PROVIDER,
@@ -231,6 +232,7 @@ export async function runCompanionAskTurn(
 
   const turn = ++askTurn
   setCompanionRunActive(true, screenControl, () => {
+    console.log('[voice-turn] stopped by Esc')
     abortCompanionTurn()
     setCompanionRunActive(false, false, () => {})
     sendCompanionStageEvent({ stage: 'wake', provider: 'esc', state: 'ok', detail: WAKE_EVENT.stop, ts: Date.now() })
@@ -255,6 +257,7 @@ export async function runCompanionAskTurn(
     // failure that makes every click after it land in the wrong place, and it
     // is invisible from the labels alone.
     onScreenshot: (screenshotPath) => {
+      flashScreenLook()
       sendCompanionStageEvent({
         stage: 'step',
         provider,
@@ -272,6 +275,7 @@ export async function runCompanionAskTurn(
     onEvent: (event) => {
       const label = actStepLabel(event)
       const say = friendlyStep(event, stepCount++) ?? undefined
+      if (looksAtScreen(event)) flashScreenLook()
       if (!label && !say) return
       sendCompanionStageEvent({
         stage: 'step',

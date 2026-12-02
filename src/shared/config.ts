@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.59.2',
+  APP_VERSION: '0.59.7',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -224,6 +224,7 @@ export const CONFIG = {
     { id: 'google/gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', tier: 'mid' as const },
     { id: 'z-ai/glm-5.3', label: 'GLM 5.3', tier: 'cheap' as const },
     { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro', tier: 'cheap' as const },
+    { id: 'deepseek/deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash', tier: 'cheap' as const },
     { id: 'moonshotai/kimi-k3', label: 'Kimi K3', tier: 'premium' as const },
     { id: 'qwen/qwen3.8-max-0902', label: 'Qwen 3.8 Max', tier: 'mid' as const },
     { id: 'x-ai/grok-4.7', label: 'Grok 4.7', tier: 'mid' as const },
@@ -1506,6 +1507,7 @@ export const CONFIG = {
   // agent (pointed at this port directly) and `npx mightymouse-code` (a stdio
   // shim that proxies here) are the same server, never a forked copy.
   AGENT_RELAY: {
+    REPLY_MAX_CHARS: 100_000,
     // Loopback-only; distinct from PHONE_REMOTE.PORT so toggling one server
     // never contends with the other's port-retry ladder.
     MCP_PORT: instancePort(17781),
@@ -1985,6 +1987,7 @@ SCREEN ANNOTATION — draw the user's attention to a spot on their REAL screen:
 - Coordinates are pixels MEASURED ON THE ATTACHED SCREENSHOT, top-left origin. Read the screenshot first, locate the target, then act on its center.
 - This is a LOOP. After each action that changes the screen (scroll, click, navigate), TAKE A FRESH SCREENSHOT with \`{{SHOTBIN}} /tmp/mm-shot.png\` and READ it before the next action. Never act twice in a row off a stale image.
 - To switch apps/tabs use \`key cmd+tab\` (apps) or click the tab; the real focus follows.
+- "In a new tab": press \`key cmd+t\` first and do the whole job in that new tab; never change the page the user already had open. "In the background", "headless" or "don't touch my screen": skip mm-input entirely and use the browser_open / browser_read / browser_fill / browser_type / browser_press tools (MightyMouse's own Browser tab, the user's logins, nothing moves on screen).
 - Be deliberate and minimal: do exactly what was asked, verify via screenshot, then stop. Do not click anything destructive (delete, send, pay) unless the instruction explicitly says to.
 - The current screenshot is at: {{SHOT}}`,
 

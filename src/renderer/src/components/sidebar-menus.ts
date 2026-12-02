@@ -42,6 +42,11 @@ const folderEntries = <C extends { cwd?: string }>(): MenuEntry<C>[] => [
 export const SESSION_MENU: MenuEntry<SessionMenuContext>[] = [
   { label: 'Open', run: (c) => c.open() },
   { label: (c) => (c.pinned ? 'Unpin' : 'Pin to top'), when: (c) => Boolean(c.pin) && !c.archived, run: (c) => c.pin?.() },
+  {
+    label: 'Rename automatically',
+    when: (c) => Boolean(c.session.sessionId) && Boolean(c.session.agent?.startsWith('claude')),
+    run: async (c) => void (await window.api.agentRelayRenameSession(sessionRef(c.session)))
+  },
   SEPARATOR,
   {
     label: 'Open terminal',

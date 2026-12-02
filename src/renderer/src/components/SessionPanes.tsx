@@ -147,6 +147,36 @@ function ordered(sessions: AgentRelaySessionInfo[], order: string[]): AgentRelay
     .map((x) => x.s)
 }
 
+type Page = { label: string; title: string; items: AgentRelaySessionInfo[]; total?: number; mark?: ReactNode }
+
+function paginate(
+  sessions: AgentRelaySessionInfo[],
+  perPage: number,
+  bucketOrder: string[],
+  bucketOf?: (session: AgentRelaySessionInfo) => string,
+  bucketMark?: (session: AgentRelaySessionInfo) => ReactNode
+): Page[] {
+  const buckets = bucketOf
+    ? bucketOrder.map((label) => ({ label, items: sessions.filter((s) => bucketOf(s) === label) }))
+    : [{ label: '', items: sessions }]
+  return buckets.flatMap(({ label, items }) => {
+    const pages: Page[] = []
+    for (let i = 0; i < items.length; i += perPage) {
+      const chunk = items.slice(i, i + perPage)
+      const range = chunk.length === 1 ? `${i + 1}` : `${i + 1}-${i + chunk.length}`
+      const part = i / perPage + 1
+      pages.push({
+        label: !label ? range : part > 1 ? `${part}` : label,
+        title: label ? `${label}: sessions ${range} of ${items.length}` : `Sessions ${range}`,
+        items: chunk,
+        total: label && part === 1 ? items.length : undefined,
+        mark: label && part === 1 ? bucketMark?.(chunk[0]) : undefined
+      })
+    }
+    return pages
+  })
+}
+
 function focusPane(pane: Element | null | undefined): void {
   if (!pane) return
   const input = pane.querySelector<HTMLElement>(PANE_INPUT_SELECTOR)
@@ -292,6 +322,8 @@ export function SessionPanes(props: {
   renderDetail: (session: AgentRelaySessionInfo, headActions: ReactNode) => ReactNode
   barSlot?: HTMLElement | null
   onNewSession?: () => Promise<string | null>
+  bucketOf?: (session: AgentRelaySessionInfo) => string
+  bucketMark?: (session: AgentRelaySessionInfo) => ReactNode
 }): React.JSX.Element {
   const [starting, setStarting] = useState<'idle' | 'busy' | string>('idle')
   const startNew = async (): Promise<void> => {
@@ -327,8 +359,9 @@ export function SessionPanes(props: {
 
   const rows = Math.max(1, Math.min(MAX_ROWS, Math.floor(((fit ?? 0) - (props.barSlot ? 0 : 36)) / ROW_MIN_PX)))
   const perGroup = COLS * rows
-  const groups: AgentRelaySessionInfo[][] = []
-  for (let i = 0; i < sessions.length; i += perGroup) groups.push(sessions.slice(i, i + perGroup))
+  const bucketOrder = props.bucketOf ? [...new Set(all.map(props.bucketOf))] : []
+  const pages = paginate(sessions, perGroup, bucketOrder, props.bucketOf, props.bucketMark)
+  const groups = pages.map((p) => p.items)
   const active = Math.min(picked, Math.max(0, groups.length - 1))
   const shown = groups[active] ?? []
   const cols = shown.length === 4 && rows > 1 ? 2 : Math.min(COLS, Math.max(1, shown.length))
@@ -382,21 +415,22 @@ export function SessionPanes(props: {
   const barInner = (
     <>
         <div className="session-pane-groups" role="tablist" aria-label="Groups of sessions">
-          {groups.length > 1 &&
-            groups.map((group, i) => {
-              const from = i * perGroup + 1
+          {(pages.length > 1 || props.bucketOf) &&
+            pages.map((page, i) => {
               return (
                 <Button
-                  key={from}
+                  key={`${i}:${page.label}`}
                   variant="bare"
                   role="tab"
                   className="session-pane-group"
                   aria-selected={i === active}
                   onClick={() => setPicked(i)}
-                  title={`Sessions ${from} to ${from + group.length - 1}`}
+                  title={page.title}
                 >
-                  {group.length === 1 ? `${from}` : `${from}-${from + group.length - 1}`}
-                  {group.some(needsYou) && <span className="session-pane-group-dot" title="Something here needs you" />}
+                  {page.mark}
+                  {page.label}
+                  {page.total !== undefined && <span className="session-pane-group-count">{page.total}</span>}
+                  {page.items.some(needsYou) && <span className="session-pane-group-dot" title="Something here needs you" />}
                 </Button>
               )
             })}

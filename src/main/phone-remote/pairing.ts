@@ -31,6 +31,7 @@ import {
  *  from an abandoned attempt can't be reused later. */
 let pairingCode: string | null = null
 let pairingCodeIssuedAt = 0
+let pairingCodeFailures = 0
 
 /** Mint a fresh pairing code for the user to read off the Mac. Replaces any
  *  outstanding code. Digits only -- it gets typed on a phone keypad. */
@@ -39,6 +40,7 @@ export function issuePairingCode(): string {
   // randomInt is rejection-sampled, so no modulo bias across the digit range.
   pairingCode = String(randomInt(0, max)).padStart(CONFIG.PHONE_REMOTE.PAIR_CODE_LENGTH, '0')
   pairingCodeIssuedAt = Date.now()
+  pairingCodeFailures = 0
   return pairingCode
 }
 
@@ -72,6 +74,7 @@ export function currentPairingCodeExpiresAt(): number {
 export function clearPairingCode(): void {
   pairingCode = null
   pairingCodeIssuedAt = 0
+  pairingCodeFailures = 0
 }
 
 export function isPairingCodeValid(candidate: string): boolean {
@@ -170,6 +173,10 @@ export function handlePair(req: IncomingMessage, res: ServerResponse): void {
     }
     if (typeof code !== 'string' || !isPairingCodeValid(code)) {
       recordFailedAttempt(pairAttempts, remoteIp)
+      if (pairingCode && ++pairingCodeFailures >= CONFIG.PHONE_REMOTE.PAIR_CODE_MAX_FAILURES) {
+        clearPairingCode()
+        recordJournal('rejected', { detail: 'pair code burned after too many wrong guesses' })
+      }
       devLog.warn('[phone-remote] pair rejected: invalid/expired code', { from: remoteIp })
       recordJournal('rejected', { detail: 'pair-code-invalid (wrong, expired, or already used)' })
       reply(401, { error: 'invalid-code' })

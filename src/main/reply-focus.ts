@@ -15,6 +15,7 @@ import { isOwnBundleId } from '../shared/app-context'
 import { followFrontApp, switchReplyWindow, tellReplyWindow } from './reply-window'
 import { devLog } from '../shared/env'
 import { cachedBuilt } from './built/scan'
+import { mentionCounts } from './mention-counts'
 
 const POLL_MS = 700
 const CMUX_POLL_MS = 2000
@@ -206,19 +207,6 @@ function conversationFiles(session: AgentSession): string[] {
   const claude = session.cwd ? claudeTranscriptPaths(home, session.cwd, session.sessionId) : []
   const codex = (session.facts?.agent ?? '').toLowerCase().includes('codex') ? [codexTranscriptPath(home, session.sessionId)] : []
   return [...claude, ...codex].filter((path) => path && existsSync(path))
-}
-
-function mentionCounts(needle: string, files: string[]): Promise<Map<string, number>> {
-  return new Promise((resolve) => {
-    execFile('grep', ['-c', '-H', '-F', '--', needle, ...files], { maxBuffer: 1024 * 1024 }, (_err, stdout) => {
-      const counts = new Map<string, number>()
-      for (const line of stdout.split('\n')) {
-        const at = line.lastIndexOf(':')
-        if (at > 0) counts.set(line.slice(0, at), Number(line.slice(at + 1)) || 0)
-      }
-      resolve(counts)
-    })
-  })
 }
 
 async function fromMentions(url: string, live: AgentSession[], least: number): Promise<string | undefined> {

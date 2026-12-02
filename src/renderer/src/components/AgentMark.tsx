@@ -1,5 +1,5 @@
 import React from 'react'
-import { Terminal } from 'lucide-react'
+import { CalendarDays, Folder, GitBranch, Terminal } from 'lucide-react'
 import { ProviderIcon, type ProviderIconId } from './ProviderIcon'
 
 /**
@@ -49,6 +49,45 @@ const PROVIDER_ICON_IDS = new Set<string>([
   'openrouter'
 ])
 
+const MODEL_VENDORS: ReadonlyArray<[RegExp, ProviderIconId]> = [
+  [/claude|opus|sonnet|haiku|fable/i, 'claude'],
+  [/gpt|codex|\bo\d/i, 'codex'],
+  [/gemini/i, 'gemini'],
+  [/grok/i, 'grok'],
+  [/deepseek/i, 'deepseek'],
+  [/kimi|moonshot/i, 'kimi'],
+  [/qwen/i, 'qwen'],
+  [/glm|zhipu/i, 'glm']
+]
+
+export function modelVendor(model: string | undefined): ProviderIconId | undefined {
+  return model ? MODEL_VENDORS.find(([re]) => re.test(model))?.[1] : undefined
+}
+
+export type GroupKind = 'model' | 'agent' | 'folder' | 'branch' | 'started' | 'status' | 'none'
+
+export function GroupMark({
+  kind,
+  model,
+  vendor,
+  status,
+  size = 13
+}: {
+  kind: GroupKind
+  model?: string
+  vendor?: string
+  status?: 'needs-you' | 'responding' | 'idle'
+  size?: number
+}): React.ReactElement | null {
+  if (kind === 'model') return <AgentMark vendor={modelVendor(model) ?? vendor} size={size} />
+  if (kind === 'agent') return <AgentMark vendor={vendor} size={size} />
+  if (kind === 'folder') return <Folder size={size} strokeWidth={2} aria-hidden />
+  if (kind === 'branch') return <GitBranch size={size} strokeWidth={2} aria-hidden />
+  if (kind === 'started') return <CalendarDays size={size} strokeWidth={2} aria-hidden />
+  if (kind === 'status') return <span className="group-mark-status" data-status={status} aria-hidden />
+  return null
+}
+
 function isProviderIconId(v: string): v is ProviderIconId {
-  return PROVIDER_ICON_IDS.has(v)
+  return PROVIDER_ICON_IDS.has(v) || /^letter:[A-Z]$/.test(v)
 }

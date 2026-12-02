@@ -14,7 +14,8 @@ function call(
   method: string,
   path: string,
   host: string,
-  body?: string
+  body?: string,
+  extra: Record<string, string> = {}
 ): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const req = request(
@@ -25,6 +26,7 @@ function call(
         method,
         headers: {
           Host: host,
+          ...extra,
           ...(body ? { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' } : {})
         }
       },
@@ -71,5 +73,36 @@ describe('agent relay MCP listener Host guard', () => {
   it('refuses a rebound read of the session list', async () => {
     const res = await call('GET', CONFIG.AGENT_RELAY.SESSIONS_ROUTE, `evil.example:${port}`)
     expect(res.status).toBe(403)
+  })
+
+  it('refuses a request a web page made, even with a loopback Host', async () => {
+    const host = `127.0.0.1:${port}`
+    const fromPage = { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'no-cors' }
+    for (const path of [
+      CONFIG.AGENT_RELAY.SESSIONS_ROUTE,
+      `${CONFIG.AGENT_RELAY.ACTIVE_ROUTE}?session=abc`,
+      `${CONFIG.AGENT_RELAY.COMPACT_ROUTE}?session=abc&on=1`,
+      `${CONFIG.AGENT_RELAY.SUGGEST_ROUTE}?label=x`
+    ]) {
+      const res = await call('GET', path, host, undefined, fromPage)
+      expect(res.status, path).toBe(403)
+    }
+    const withOrigin = await call('GET', CONFIG.AGENT_RELAY.SESSIONS_ROUTE, host, undefined, { Origin: 'https://evil.example' })
+    expect(withOrigin.status).toBe(403)
+  })
+
+  it('still serves a terminal hook that sends no browser headers', async () => {
+    const res = await call('GET', CONFIG.AGENT_RELAY.SESSIONS_ROUTE, `127.0.0.1:${port}`)
+    expect(res.status).toBe(200)
+  })
+
+  it('serves an address-bar visit but refuses same-site and same-origin page requests', async () => {
+    const host = `127.0.0.1:${port}`
+    const typed = await call('GET', CONFIG.AGENT_RELAY.SESSIONS_ROUTE, host, undefined, { 'Sec-Fetch-Site': 'none' })
+    expect(typed.status).toBe(200)
+    for (const site of ['same-site', 'same-origin']) {
+      const res = await call('GET', CONFIG.AGENT_RELAY.SESSIONS_ROUTE, host, undefined, { 'Sec-Fetch-Site': site })
+      expect(res.status, site).toBe(403)
+    }
   })
 })

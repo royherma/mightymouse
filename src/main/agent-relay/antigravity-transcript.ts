@@ -119,7 +119,7 @@ function runsAgy(session: TranscriptSession): boolean {
   return agy
 }
 
-const CREATED = /Created conversation ([0-9a-f-]{36})/
+const CREATED = /(?:Created|Resuming) conversation ([0-9a-f-]{36})/
 const OPEN_CONV = /\/antigravity-cli\/conversations\/([0-9a-f-]{36})\.db/
 const convByPid = new Map<string, string>()
 function holds(path: string, prompt: string): boolean {
@@ -181,14 +181,23 @@ function newestDbForCwd(dir: string, cwd: string, since: number, prompt: string)
 
 const cache = new Map<string, { mtime: number; turns: AgentTranscriptTurn[] }>()
 
-export function readAntigravityTranscript(session: TranscriptSession, home: string): AgentTranscriptTurn[] | undefined {
+const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+function pathFor(session: TranscriptSession, dir: string): string | undefined {
+  const own = session.sessionId && CONVERSATION_ID.test(session.sessionId) ? join(dir, `${session.sessionId}.db`) : ''
+  if (own && existsSync(own)) return own
   if (!runsAgy(session)) return undefined
-  const dir = join(home, '.gemini', 'antigravity-cli', 'conversations')
-  if (!existsSync(dir)) return []
   const pid = session.facts?.agentPid as number
   const key = `${pid}:${session.since ?? 0}`
   const id = conversationFromLog(pid, key, dir)
-  const path = id ? join(dir, `${id}.db`) : session.cwd ? newestDbForCwd(dir, session.cwd, session.since ?? 0, promptByPid.get(key) ?? '') : ''
+  return id ? join(dir, `${id}.db`) : session.cwd ? newestDbForCwd(dir, session.cwd, session.since ?? 0, promptByPid.get(key) ?? '') : ''
+}
+
+export function readAntigravityTranscript(session: TranscriptSession, home: string): AgentTranscriptTurn[] | undefined {
+  const dir = join(home, '.gemini', 'antigravity-cli', 'conversations')
+  if (!existsSync(dir)) return runsAgy(session) ? [] : undefined
+  const path = pathFor(session, dir)
+  if (path === undefined) return undefined
   if (!path || !existsSync(path)) return []
   const stamp = Math.max(statSync(path).mtimeMs, existsSync(`${path}-wal`) ? statSync(`${path}-wal`).mtimeMs : 0)
   const hit = cache.get(path)
@@ -199,5 +208,80 @@ export function readAntigravityTranscript(session: TranscriptSession, home: stri
     return turns
   } catch {
     return hit?.turns ?? []
+  }
+}
+
+const MODEL_LINE = /Propagating selected model override to backend: label="([^"]{1,60})"/g
+const FACTS_TTL_MS = 5000
+const factsCache = new Map<string, { at: number; facts: AntigravityFacts }>()
+const logByPid = new Map<string, string>()
+
+export type AntigravityFacts = { title?: string; model?: string }
+
+function logPathFor(pid: number, key: string): string {
+  const hit = logByPid.get(key)
+  if (hit) return hit
+  try {
+    const open = execFileSync('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000 })
+    const log = open.split('\n').find((l) => /^n.*\/antigravity-cli\/log\/cli-.*\.log$/.test(l))?.slice(1) ?? ''
+    if (log && readFileSync(log, 'utf8').includes(`process with pid ${pid}\n`)) logByPid.set(key, log)
+    return logByPid.get(key) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function lastModel(log: string): string | undefined {
+  if (!log) return undefined
+  try {
+    const all = [...readFileSync(log, 'utf8').matchAll(MODEL_LINE)]
+    return all.at(-1)?.[1]
+  } catch {
+    return undefined
+  }
+}
+
+function titleOf(home: string, conversation: string): string | undefined {
+  try {
+    const db = new Database(join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db'), { readonly: true, fileMustExist: true })
+    try {
+      const row = db.prepare('select title from conversation_summaries where conversation_id = ?').get(conversation) as { title?: string } | undefined
+      return row?.title?.trim() || undefined
+    } finally {
+      db.close()
+    }
+  } catch {
+    return undefined
+  }
+}
+
+export function antigravityFacts(session: TranscriptSession, home: string): AntigravityFacts | undefined {
+  if (session.facts?.agent?.toLowerCase() !== 'antigravity' || !runsAgy(session)) return undefined
+  const pid = session.facts.agentPid as number
+  const key = `${pid}:${session.since ?? 0}`
+  const cached = factsCache.get(key)
+  if (cached && Date.now() - cached.at < FACTS_TTL_MS) return cached.facts
+  const dir = join(home, '.gemini', 'antigravity-cli', 'conversations')
+  const own = session.sessionId && CONVERSATION_ID.test(session.sessionId) ? session.sessionId : ''
+  const conversation = own || argConversation(pid) || (existsSync(dir) ? conversationFromLog(pid, key, dir) : '')
+  const facts: AntigravityFacts = {
+    title: conversation ? titleOf(home, conversation) : undefined,
+    model: lastModel(logPathFor(pid, key))
+  }
+  factsCache.set(key, { at: Date.now(), facts })
+  return facts
+}
+
+const convArgByPid = new Map<number, string>()
+function argConversation(pid: number): string {
+  const hit = convArgByPid.get(pid)
+  if (hit !== undefined) return hit
+  try {
+    const args = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })
+    const id = /--conversation ([0-9a-f-]{36})/.exec(args)?.[1] ?? ''
+    convArgByPid.set(pid, id)
+    return id
+  } catch {
+    return ''
   }
 }

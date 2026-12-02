@@ -384,6 +384,7 @@ enum PairFailReason {
 enum DiscoveryOutcome {
     static let found = "found"
     static let notFound = "not_found"
+    static let macOffline = "mac_offline"
     static let unresolved = "unresolved"
     static let blocked = "blocked"
     /// Not a sweep result: the user tapped back off the connect screen. It exists

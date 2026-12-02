@@ -4,6 +4,8 @@ export const LEGACY_ARCHIVE_STORAGE_KEY = 'mm.relay.sessions.archive.v1'
 const REMEMBER_MS = 14 * 24 * 60 * 60 * 1000
 const SEEN_REFRESH_MS = 60 * 60 * 1000
 const ACTIVITY_REFRESH_MS = 60 * 1000
+// Antigravity's placeholder id until its conversation exists; the real id re-registers seconds later.
+const INTERIM_AGY_ID = /^agy-\d+$/
 
 export type ArchiveEntry = {
   archived: boolean
@@ -83,7 +85,8 @@ export function rememberSessions(
   let changed = false
   const next: ArchiveEntries = {}
   for (const [key, entry] of Object.entries(entries)) {
-    if (
+    if (!entry.archived && !entry.pinned && INTERIM_AGY_ID.test(entry.session.sessionId ?? '')) changed = true
+    else if (
       !entry.archived &&
       !entry.pinned &&
       entry.seenAt !== undefined &&
@@ -96,7 +99,7 @@ export function rememberSessions(
     } else next[key] = entry
   }
   for (const session of live) {
-    if (!session.sessionId || session.stale) continue
+    if (!session.sessionId || session.stale || INTERIM_AGY_ID.test(session.sessionId)) continue
     const key = sessionArchiveKey(session)
     const previous = next[key]
     const snapshot = stored(session)

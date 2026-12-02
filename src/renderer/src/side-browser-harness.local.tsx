@@ -1,12 +1,16 @@
 import './index.css'
 import { createRoot } from 'react-dom/client'
 import { RailModeSwitch, SideBrowser } from './components/side-browser'
+import { Markdown } from './components/Markdown'
+import { RAIL_BROWSER_EVENT, useRailHost } from './hooks/useRailMode'
 import { injectTheme } from './theme'
 
 const params = new URLSearchParams(location.search)
 const width = Number(params.get('w') ?? 360)
 const state = params.get('state') ?? 'page'
 const key = `harness-${state}`
+const video = params.get('video') ?? '/Users/roy/acme/out/cut.mp4'
+const VIDEO_ANSWER = `**Clean Master MP4 (57.7s, 58 MB):** [${video.slice(video.lastIndexOf('/') + 1)}](file://${encodeURI(video)})`
 
 const TABS = [
   { url: 'http://localhost:5173/dashboard', title: 'Dashboard - Acme' },
@@ -15,7 +19,7 @@ const TABS = [
 ]
 localStorage.setItem(
   'mm.sideBrowser.' + key,
-  JSON.stringify({ urls: state === 'empty' ? [] : TABS, active: 0 })
+  JSON.stringify({ urls: state === 'empty' || state === 'chat-video' ? [] : TABS, active: 0 })
 )
 
 let next = 0
@@ -67,6 +71,9 @@ Object.assign(window, {
   api: stubbed({
     ...base,
     ...relay,
+    mediaUrl: (p: string) => 'file://' + encodeURI(p),
+    markupList: async () => [],
+    openPath: async (p: string) => Object.assign(window, { __openedInFinder: p }),
     sideBrowser: stubbed({
       open: async (url: string) => ({
         id: `v${next++}`,
@@ -106,10 +113,15 @@ Object.assign(window, {
 const click = params.get('click')
 if (click) setTimeout(() => (document.querySelector(click) as HTMLElement | null)?.click(), 800)
 
+function Chat(): React.ReactElement {
+  useRailHost(() => requestAnimationFrame(() => window.dispatchEvent(new Event(RAIL_BROWSER_EVENT))))
+  return <div style={{ flex: 1, padding: 16 }}>{state === 'chat-video' ? <Markdown>{VIDEO_ANSWER}</Markdown> : 'Chat'}</div>
+}
+
 injectTheme()
 createRoot(document.getElementById('root') as HTMLElement).render(
   <div className="mighty-chat-layout" style={{ display: 'flex', height: '100vh', background: 'var(--bg)' }}>
-    <div style={{ flex: 1, padding: 16 }}>Chat</div>
+    <Chat />
     <div className="chat-rail" data-mode="browser" style={{ width }}>
       <SideBrowser
         conversationKey={key}

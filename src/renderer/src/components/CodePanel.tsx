@@ -32,7 +32,9 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Folder,
   GitBranch,
   Layers,
@@ -50,7 +52,7 @@ import {
   X
 } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
-import { AgentMark } from './AgentMark'
+import { AgentMark, GroupMark } from './AgentMark'
 import { RelayCard, SenderChip, type SenderProject } from './relay-card'
 import { AgentFace } from '../../../shared/agent-face-view'
 import { ProgressMeter, MAC_METER_CLASSES } from '../../../shared/progress-ring'
@@ -114,14 +116,18 @@ import {
   SESSION_SORT_LABELS,
   SESSION_LIST_THRESHOLD,
   passesFilters,
-  lastEventAt
+  lastEventAt,
+  sortByColumn,
+  COLUMN_DESC_FIRST
 } from '../../../shared/relay-sessions'
 import type {
   SessionGroup,
   SessionSort,
   SessionFilter,
   SessionDensity,
-  SessionEntry
+  SessionEntry,
+  SessionColumn,
+  ColumnSort
 } from '../../../shared/relay-sessions'
 import { pruneDrafts } from '../../../shared/relay-drafts'
 import type { RelayRequestWire, RelayResponseWire } from '../../../shared/phone-remote-protocol'
@@ -393,6 +399,7 @@ export function CodePanel(props: {
   // first", and neither should move when the other changes.
   const [sessionGroup, setSessionGroup] = useState<SessionGroup>(readSessionGroup)
   const [sessionSort, setSessionSort] = useState<SessionSort>(readSessionSort)
+  const [columnSort, setColumnSort] = useState<ColumnSort | null>(null)
   // Opens on Handed back: that is what you come to the list for. With nothing
   // handed back the chip stays off and the list shows everything.
   const [sessionFilters, setSessionFilters] = useState<SessionFilter[] | null>(null)
@@ -432,7 +439,18 @@ export function CodePanel(props: {
     sessionGroup,
     sessionSort,
     onBoard ? [] : activeFilters
+  ).map((g) =>
+    columnSort && effectiveDensity === 'list'
+      ? { ...g, entries: sortByColumn(g.entries, columnSort, (e) => (e.session.sessionId ? loads[e.session.sessionId]?.cpuPct ?? 0 : 0)) }
+      : g
   )
+  const sortColumn = (col: SessionColumn): void =>
+    setColumnSort(columnSort?.col === col ? { col, desc: !columnSort.desc } : { col, desc: COLUMN_DESC_FIRST.has(col) })
+  const paneTitles = new Map(sessionGroupViews.flatMap((g) => g.entries.map((e) => [e.session, g.ended ? 'Ended' : g.title] as const)))
+  const paneBucket = sessionGroup === 'none' ? undefined : (session: AgentRelaySessionInfo): string => paneTitles.get(session) ?? ''
+  const groupMark = (entry: SessionEntry | undefined): React.ReactNode =>
+    entry && <GroupMark kind={sessionGroup} model={entry.row.model} vendor={entry.row.vendor} />
+  const paneEntries = new Map(entries.map((e) => [e.session, e] as const))
   if (ranked) {
     const rankedEntries = sessionGroupViews.flatMap((group) => group.entries).filter((entry) => entry.priority?.heat != null)
     rankedEntries.forEach((entry, index) => {
@@ -457,6 +475,7 @@ export function CodePanel(props: {
     writeSessionGroup(next)
   }
   const changeSessionSort = (next: SessionSort): void => {
+    setColumnSort(null)
     setSessionSort(next)
     writeSessionSort(next)
   }
@@ -1956,6 +1975,8 @@ export function CodePanel(props: {
               ) : effectiveDensity === 'panes' ? (
                 <SessionPanes
                   sessions={sessionGroupViews.flatMap((group) => group.entries.map((entry) => entry.session))}
+                  bucketOf={paneBucket}
+                  bucketMark={(session) => groupMark(paneEntries.get(session))}
                   loads={loads}
                   onOpen={(session) => openSession(session.sessionId || session.label)}
                   renderDetail={renderPane}
@@ -2039,6 +2060,7 @@ export function CodePanel(props: {
                               size={12}
                               strokeWidth={3}
                             />
+                            {!group.ended && groupMark(group.entries[0])}
                             <span className="code-session-group-name">{group.title}</span>
                             <span className="code-session-group-count">{group.entries.length}</span>
                             {/* Visible while collapsed: a folded group must
@@ -2057,14 +2079,39 @@ export function CodePanel(props: {
                             role="list"
                           >
                             {effectiveDensity === 'list' && (
-                              <div className="code-session-cols" aria-hidden="true">
-                                <span>{L.CODE_SESSIONS_COL_SESSION}</span>
-                                <span>{L.CODE_SESSIONS_COL_PROJECT}</span>
-                                <span>{L.CODE_SESSIONS_COL_MODEL}</span>
-                                <span>{L.CODE_SESSIONS_COL_STATE}</span>
-                                <span>{L.CODE_SESSIONS_COL_PULSE}</span>
-                                <span>{L.CODE_SESSIONS_COL_LOAD}</span>
-                                <span>{L.CODE_SESSIONS_COL_ACTIVITY}</span>
+                              <div className="code-session-cols">
+                                {(
+                                  [
+                                    ['name', L.CODE_SESSIONS_COL_SESSION],
+                                    ['project', L.CODE_SESSIONS_COL_PROJECT],
+                                    ['model', L.CODE_SESSIONS_COL_MODEL],
+                                    ['state', L.CODE_SESSIONS_COL_STATE],
+                                    [null, L.CODE_SESSIONS_COL_PULSE],
+                                    ['load', L.CODE_SESSIONS_COL_LOAD],
+                                    ['activity', L.CODE_SESSIONS_COL_ACTIVITY]
+                                  ] as const
+                                ).map(([col, label]) =>
+                                  col === null ? (
+                                    <span key={label}>{label}</span>
+                                  ) : (
+                                    <span key={label}>
+                                      <Button
+                                        variant="bare"
+                                        className="code-session-col-sort"
+                                        data-active={columnSort?.col === col || undefined}
+                                        onClick={() => sortColumn(col)}
+                                      >
+                                        {label}
+                                        {columnSort?.col === col &&
+                                          (columnSort.desc ? (
+                                            <ChevronDown size={11} />
+                                          ) : (
+                                            <ChevronUp size={11} />
+                                          ))}
+                                      </Button>
+                                    </span>
+                                  )
+                                )}
                               </div>
                             )}
                             {group.entries.map((entry) => (

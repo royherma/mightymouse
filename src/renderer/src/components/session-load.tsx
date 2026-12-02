@@ -30,11 +30,11 @@ export function formatMem(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`
 }
 
-function formatCpu(pct: number): string {
+export function formatCpu(pct: number): string {
   return pct < 1 ? '<1%' : `${Math.round(pct)}%`
 }
 
-function tone(pct: number): 'busy' | 'warm' | 'idle' {
+export function tone(pct: number): 'busy' | 'warm' | 'idle' {
   return pct >= BUSY_PCT ? 'busy' : pct >= WARM_PCT ? 'warm' : 'idle'
 }
 
