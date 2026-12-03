@@ -609,6 +609,14 @@ const Row = memo(function Row({
           </Button>
         </div>
       )}
+      {item.transcript && (
+        <span
+          onClick={(e) => e.stopPropagation()}
+          className="shrink-0 self-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+        >
+          <CopyButton text={item.transcript} label="Copy text" />
+        </span>
+      )}
       <Button
         variant="bare"
         onClick={(e) => {

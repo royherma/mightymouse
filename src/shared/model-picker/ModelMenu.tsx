@@ -1,6 +1,6 @@
 import { createContext, JSX, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Brain, Check, ChevronDown, Download } from 'lucide-react'
+import { Brain, Check, ChevronDown, Download, Star } from 'lucide-react'
 import { Button, type ButtonVariant } from '../ui/Button'
 import { ProviderIcon as BaseProviderIcon, type ProviderIconId } from '../provider-icon'
 import './model-picker.css'
@@ -98,6 +98,8 @@ export function usePopover(width: number, maxH: number, align: 'left' | 'right',
 }
 
 const COLLAPSED_KEY = 'mm.picker.collapsed'
+const FAVORITES_KEY = 'mm.picker.favorites'
+const FAVORITES_GROUP = 'favorites'
 
 const GROUP_HOVER = 'group\u0000'
 export const groupHoverId = (group: string, section?: string): string => `${GROUP_HOVER}${group}\u0000${section ?? ''}`
@@ -107,9 +109,9 @@ export function parseGroupHover(id: string): { group: string; section?: string }
   return { group, section: section || undefined }
 }
 
-function readCollapsed(): Set<string> {
+function readIdSet(key: string): Set<string> {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]')
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return new Set(Array.isArray(saved) ? saved.filter((k): k is string => typeof k === 'string') : [])
   } catch {
     return new Set()
@@ -140,7 +142,43 @@ function GroupHead({ open, count, onToggle, onHover, sub = false, children }: {
   )
 }
 
-function MenuRow({ item, on, onPick, onHover }: { item: MenuItem; on: boolean; onPick: (id: string) => void; onHover?: (id: string) => void }): JSX.Element {
+function writeIdSet(key: string, ids: Set<string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify([...ids]))
+  } catch {
+    return
+  }
+}
+
+function MenuRow({ item, on, onPick, onHover, fav }: {
+  item: MenuItem
+  on: boolean
+  onPick: (id: string) => void
+  onHover?: (id: string) => void
+  fav?: { on: boolean; toggle: (id: string) => void }
+}): JSX.Element {
+  const row = <MenuRowButton item={item} on={on} onPick={onPick} onHover={onHover} />
+  if (!fav || item.hero) return row
+  const label = fav.on ? `Remove ${item.label} from favorites` : `Add ${item.label} to favorites`
+  return (
+    <div className="mm-pick-favwrap">
+      {row}
+      <Button
+        variant="bare"
+        className="mm-pick-star"
+        data-on={fav.on || undefined}
+        aria-pressed={fav.on}
+        aria-label={label}
+        title={fav.on ? 'Remove from favorites' : 'Add to favorites'}
+        onClick={() => fav.toggle(item.id)}
+      >
+        <Star size={13} strokeWidth={2} fill={fav.on ? 'currentColor' : 'none'} />
+      </Button>
+    </div>
+  )
+}
+
+function MenuRowButton({ item, on, onPick, onHover }: { item: MenuItem; on: boolean; onPick: (id: string) => void; onHover?: (id: string) => void }): JSX.Element {
   const ProviderIcon = useContext(PickerIcon)
   return (
     <Button
@@ -171,7 +209,9 @@ export function MenuList({
   onPick,
   setupRows = [],
   searchable = true,
-  onHover
+  onHover,
+  favorites: sharedFavorites,
+  onFavorite
 }: {
   groups: MenuGroup[]
   items: MenuItem[]
@@ -180,29 +220,40 @@ export function MenuList({
   setupRows?: MenuSetupRow[]
   searchable?: boolean
   onHover?: (id: string | null) => void
+  favorites?: string[]
+  onFavorite?: (id: string, on: boolean) => void
 }): JSX.Element {
   const ProviderIcon = useContext(PickerIcon)
   const [query, setQuery] = useState('')
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  const [collapsed, setCollapsed] = useState(() => readIdSet(COLLAPSED_KEY))
+  const [localFavorites, setLocalFavorites] = useState(() => readIdSet(FAVORITES_KEY))
+  const favorites = sharedFavorites ? new Set(sharedFavorites) : localFavorites
   const q = query.trim().toLowerCase()
   const searching = q !== ''
   const toggle = (key: string): void => {
     const next = new Set(collapsed)
     if (!next.delete(key)) next.add(key)
     setCollapsed(next)
-    try {
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]))
-    } catch {
-      return
-    }
+    writeIdSet(COLLAPSED_KEY, next)
   }
+  const toggleFavorite = (id: string): void => {
+    if (onFavorite) return onFavorite(id, !favorites.has(id))
+    const next = new Set(favorites)
+    if (!next.delete(id)) next.add(id)
+    setLocalFavorites(next)
+    writeIdSet(FAVORITES_KEY, next)
+  }
+  const favFor = (id: string): { on: boolean; toggle: (id: string) => void } => ({ on: favorites.has(id), toggle: toggleFavorite })
   useEffect(() => () => onHover?.(null), [onHover])
   const groupName = (key: string): string => groups.find((g) => g.key === key)?.name ?? key
   const shown =
     q === ''
       ? items
       : items.filter((o) => !o.hero && `${groupName(o.group)} ${o.label} ${o.id}`.toLowerCase().includes(q))
-  const shownGroups = groups.filter((g) => shown.some((o) => o.group === g.key))
+  const favoriteItems = searching ? [] : items.filter((o) => !o.hero && favorites.has(o.id))
+  const grouped = favoriteItems.length ? shown.filter((o) => !favoriteItems.includes(o)) : shown
+  const shownGroups = groups.filter((g) => grouped.some((o) => o.group === g.key))
+  const favoritesOpen = !collapsed.has(FAVORITES_GROUP)
   const setupShown = setupRows.filter(
     (r) => q === '' || `${r.name} ${r.key} local`.toLowerCase().includes(q)
   )
@@ -224,8 +275,23 @@ export function MenuList({
         {shown.length === 0 && setupShown.length === 0 && (
           <div className="px-3 py-3 text-sm text-muted">No model matches "{query}"</div>
         )}
+        {favoriteItems.length > 0 && (
+          <div>
+            <div className="mm-pick-headrow">
+              <GroupHead open={favoritesOpen} count={favoriteItems.length} onToggle={() => toggle(FAVORITES_GROUP)}>
+                <Star size={11} strokeWidth={2.25} fill="currentColor" />
+                Favorites
+              </GroupHead>
+            </div>
+            {favoritesOpen && (
+              <div className="mm-pick-grid">
+                {favoriteItems.map((o) => <MenuRow key={`fav:${o.id}`} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} fav={favFor(o.id)} />)}
+              </div>
+            )}
+          </div>
+        )}
         {shownGroups.map((g) => {
-          const rows = shown.filter((o) => o.group === g.key)
+          const rows = grouped.filter((o) => o.group === g.key)
           const rest = rows.filter((o) => !o.hero)
           return (
             <div key={g.key}>
@@ -257,7 +323,7 @@ export function MenuList({
                         )}
                         {open && (
                           <div className="mm-pick-grid">
-                            {inSection.map((o) => <MenuRow key={o.id} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} />)}
+                            {inSection.map((o) => <MenuRow key={o.id} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} fav={favFor(o.id)} />)}
                           </div>
                         )}
                       </div>
@@ -342,6 +408,8 @@ export interface ModelMenuProps {
   footer?: React.ReactNode
   side?: React.ReactNode
   onHover?: (id: string | null) => void
+  favorites?: string[]
+  onFavorite?: (id: string, on: boolean) => void
 }
 
 export function ModelMenu({
@@ -360,7 +428,9 @@ export function ModelMenu({
   wide = false,
   footer,
   side,
-  onHover
+  onHover,
+  favorites,
+  onFavorite
 }: ModelMenuProps): JSX.Element {
   const { open, setOpen, btnRef, menuRef, pos } = usePopover(
     (wide ? WIDE_MENU_W : MENU_W) + (side ? SIDE_W : 0),
@@ -396,6 +466,8 @@ export function ModelMenu({
             setupRows={setupRows}
             searchable={searchable}
             onHover={onHover}
+            favorites={favorites}
+            onFavorite={onFavorite}
           />
           {footer && <div className="mm-pick-foot">{footer}</div>}
         </PickerPop>

@@ -196,7 +196,7 @@ export function normalizeAddress(raw: string): string {
   const input = raw.trim()
   if (!input) return 'about:blank'
   if (/^(https?:|about:)/i.test(input) || isLocalPage(input)) return input
-  if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[::1\])(:\d+)?(\/|$)/i.test(input))
+  if (/^((?:[\w-]+\.)*localhost|\d{1,3}(\.\d{1,3}){3}|\[::1\])(:\d+)?(\/|$)/i.test(input))
     return `http://${input}`
   if (!/\s/.test(input) && /^[^/]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(input))
     return `https://${input}`

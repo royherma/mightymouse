@@ -66,10 +66,10 @@ import type { TaskCandidate } from '../../shared/task-route'
 import { setPageReplyHost } from '../agent-relay/page-reply'
 import { computeAttention } from '../agent-relay/coordination/attention'
 import { MIGHTY } from '../store/mighty'
-import { projectImageBase64 } from './phone-remote-chat'
+import { modelEfforts, modelFavorites, projectImageBase64, setModelEffort, setModelFavorite } from './phone-remote-chat'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
-import { resolveOrigin, cachedWhereLabel, warmTabName, livesInApp, fitHiddenPane } from '../agent-relay/origin-resolver'
-import { watchPane } from '../agent-relay/pane-stream'
+import { resolveOrigin, cachedWhereLabel, warmTabName, livesInApp, fitHiddenPane, growUserWindow, restoreUserWindow, restoreStrayWindows } from '../agent-relay/origin-resolver'
+import { paneImage, watchPane } from '../agent-relay/pane-stream'
 import { sessionLoads } from '../agent-relay/session-load'
 import { cachedHostApp, warmHostApp } from '../agent-relay/host-app-icon'
 import { endAgentDriving } from '../side-browser'
@@ -560,6 +560,7 @@ export async function startCodeSession(
 }
 
 export function registerAgentRelayHandlers(): void {
+  void restoreStrayWindows()
   // Hooks run this copy, not the bundled one, so a stale copy silently runs old code.
   if (getCoordinationService().isEnabled()) {
     try { refreshCoordinationScript() } catch { /* A read-only data dir must not stop startup. */ }
@@ -836,6 +837,12 @@ export function registerAgentRelayHandlers(): void {
     return session && session.staleSince === undefined ? capturePaneScreen(session.origin, lines) : null
   })
 
+  ipcMain.handle(CHANNELS.agentRelaySessionImage, (_e, ref: string, id: number) => {
+    if (typeof ref !== 'string' || !Number.isInteger(id)) return null
+    const image = paneImage(resolveSessionRef(ref)?.origin?.tmuxPane, id)
+    return image ? { src: `data:image/png;base64,${image.png.toString('base64')}`, cols: image.cols, rows: image.rows } : null
+  })
+
   ipcMain.handle(CHANNELS.agentRelaySessionKeys, async (_e, ref: string, keys: PaneKey[]) => {
     if (typeof ref !== 'string' || !Array.isArray(keys) || keys.length > 200) return false
     const session = resolveSessionRef(ref)
@@ -847,10 +854,18 @@ export function registerAgentRelayHandlers(): void {
     return sent
   })
 
-  ipcMain.handle(CHANNELS.agentRelaySessionFit, (_e, ref: string, cols: number, rows: number) => {
+  ipcMain.handle(CHANNELS.agentRelaySessionFit, async (_e, ref: string, cols: number, rows: number, grow?: boolean) => {
     if (typeof ref !== 'string' || !Number.isFinite(cols) || !Number.isFinite(rows)) return false
     const session = resolveSessionRef(ref)
-    return session && session.staleSince === undefined ? fitHiddenPane(session.origin, cols, rows) : false
+    if (!session || session.staleSince !== undefined) return false
+    if (await fitHiddenPane(session.origin, cols, rows)) return true
+    return grow === true && growUserWindow(session.origin, cols, rows)
+  })
+
+  ipcMain.handle(CHANNELS.agentRelaySessionReturn, async (_e, ref: string) => {
+    if (typeof ref !== 'string') return false
+    const session = resolveSessionRef(ref)
+    return !!session && restoreUserWindow(session.origin)
   })
 
   const screenWatches = new Map<string, { count: number; end: () => void }>()
@@ -993,6 +1008,15 @@ export function registerAgentRelayHandlers(): void {
     const c = choice !== null && typeof choice === 'object' ? (choice as Record<string, unknown>) : {}
     if (!isModelHarness(c.harness) || typeof c.model !== 'string') return false
     return setAgentModel({ harness: c.harness, model: c.model })
+  })
+
+  ipcMain.handle(CHANNELS.codeModelPrefs, () => ({ favorites: modelFavorites('code'), efforts: modelEfforts() }))
+
+  ipcMain.handle(CHANNELS.codeSetModelPref, (_e, pref: unknown) => {
+    const p = pref !== null && typeof pref === 'object' ? (pref as Record<string, unknown>) : {}
+    if (typeof p.id !== 'string') return
+    if (typeof p.favorite === 'boolean') setModelFavorite('code', p.id, p.favorite)
+    if (typeof p.effort === 'string') setModelEffort(p.id, p.effort)
   })
 
   ipcMain.handle(CHANNELS.chatModelPicks, () => ({

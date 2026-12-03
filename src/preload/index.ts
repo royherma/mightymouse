@@ -1287,10 +1287,12 @@ const api = {
   agentRelaySessionLoads: () => ipcRenderer.invoke(CHANNELS.agentRelaySessionLoads),
   agentRelaySessionScreen: (ref: string, back?: number) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySessionScreen, ref, back),
+  agentRelaySessionImage: (ref: string, id: number) => ipcRenderer.invoke(CHANNELS.agentRelaySessionImage, ref, id),
   agentRelaySessionKeys: (ref: string, keys: ({ text: string } | { key: string } | { paste: string } | { wheel: 'up' | 'down'; col: number; row: number })[]) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySessionKeys, ref, keys),
-  agentRelaySessionFit: (ref: string, cols: number, rows: number) =>
-    ipcRenderer.invoke(CHANNELS.agentRelaySessionFit, ref, cols, rows),
+  agentRelaySessionFit: (ref: string, cols: number, rows: number, adopt?: boolean) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySessionFit, ref, cols, rows, adopt),
+  agentRelaySessionReturn: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionReturn, ref),
   agentRelaySessionWatch: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionWatch, ref),
   agentRelaySessionUnwatch: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionUnwatch, ref),
   onAgentRelaySessionScreenChanged: (cb: (ref: string) => void) => {
@@ -1332,6 +1334,9 @@ const api = {
   codeAgentModels: () => ipcRenderer.invoke(CHANNELS.codeAgentModels),
   codeSetAgentModel: (choice: AgentModelChoice) =>
     ipcRenderer.invoke(CHANNELS.codeSetAgentModel, choice),
+  codeModelPrefs: () => ipcRenderer.invoke(CHANNELS.codeModelPrefs),
+  codeSetModelPref: (pref: { id: string; favorite?: boolean; effort?: string }) =>
+    ipcRenderer.invoke(CHANNELS.codeSetModelPref, pref),
   chatModelPicks: () => ipcRenderer.invoke(CHANNELS.chatModelPicks),
   chatSetModelPick: (backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity', model: string) =>
     ipcRenderer.invoke(CHANNELS.chatSetModelPick, backend, model),

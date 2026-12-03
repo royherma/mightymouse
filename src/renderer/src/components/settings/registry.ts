@@ -73,6 +73,7 @@ export const SECTIONS = {
     title: CONFIG.UI_LABELS.SCREEN_RECORDING,
     keywords: 'record recording max length minutes auto stop screen video capture'
   },
+  darkMode: { title: 'Themes', keywords: 'dark mode light theme appearance black night color terminal colours paper midnight ocean' },
   sound: { title: 'Sound effects', keywords: 'sound chime audio noise beep' },
   captureHud: {
     title: CONFIG.UI_LABELS.CAPTURE_HUD,
@@ -208,7 +209,7 @@ export const BUCKETS = {
     'suggestions'
   ],
   // Everyday app behavior — how it looks and sounds, not what it captures.
-  general: ['sound', 'island', 'voice', 'dockIcon', 'fnListen', 'autoPaste'],
+  general: ['darkMode', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'autoPaste'],
   // What gets remembered, logged, or written to disk.
   privacy: ['feedback', 'agentPhotos', 'decisionCards', 'incognito', 'privacy'],
   advanced: [

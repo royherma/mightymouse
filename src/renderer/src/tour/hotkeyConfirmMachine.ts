@@ -60,14 +60,13 @@ export function isChordDown(mods: Mods): boolean {
   return mods.meta && mods.alt && mods.shift
 }
 
-/** A correct press landed. Always flips to `confirmed` — the caller is
- *  responsible for latching so this isn't called twice per arm. */
 export function applyHit(s: HotkeyConfirmMachineState): HotkeyConfirmMachineState {
+  if (s.state === TOUR.CONFIRM_STATE.confirmed) return s
   return { ...s, state: TOUR.CONFIRM_STATE.confirmed }
 }
 
-/** A wrong chord fired while armed. */
 export function applyWrong(s: HotkeyConfirmMachineState): HotkeyConfirmMachineState {
+  if (s.state === TOUR.CONFIRM_STATE.confirmed) return s
   return { ...s, state: TOUR.CONFIRM_STATE.wrong }
 }
 

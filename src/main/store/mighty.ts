@@ -145,14 +145,20 @@ function sessionsById(): Map<string, MightySession> {
 }
 
 let sessionsWritten: (() => void) | null = null
-export function onSessionsWritten(listener: () => void): void {
+export function onSessionsWritten(listener: () => void): () => void {
   sessionsWritten = listener
+  return () => {
+    if (sessionsWritten === listener) sessionsWritten = null
+  }
 }
 
 const projectsListeners = new Set<() => void>()
 const projectsWritten = (): void => projectsListeners.forEach((listener) => listener())
-export function onProjectsWritten(listener: () => void): void {
+export function onProjectsWritten(listener: () => void): () => void {
   projectsListeners.add(listener)
+  return () => {
+    projectsListeners.delete(listener)
+  }
 }
 
 export const MIGHTY = {

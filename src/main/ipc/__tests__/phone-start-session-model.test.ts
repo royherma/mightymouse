@@ -25,7 +25,7 @@ vi.mock('../../agent-relay/session-transcript', () => ({
 }))
 vi.mock('../../agent-relay/project-ideas', () => ({ projectIdeas: async () => null }))
 vi.mock('../mcp-connections', () => ({ listMcpConnections: async () => [] }))
-vi.mock('../phone-remote-chat', () => ({ projectImageBase64: () => undefined }))
+vi.mock('../phone-remote-chat', () => ({ projectImageBase64: () => undefined, modelEfforts: () => ({}), modelFavorites: () => [] }))
 vi.mock('../phone-remote-share', () => ({ takeReplyImagePath: () => undefined }))
 vi.mock('../agent-relay', () => ({
   startCodeSession: async (input: Record<string, unknown>) => {
@@ -34,6 +34,7 @@ vi.mock('../agent-relay', () => ({
   }
 }))
 vi.mock('../../voice-routing/agent-models', () => ({
+  agentReasoningEfforts: () => [],
   getAgentModel: async () => {
     h.askedForSaved++
     if (h.savedFails) throw new Error('models list failed')

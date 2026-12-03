@@ -2066,8 +2066,7 @@ class MMPhoneDemo extends HTMLElement {
   async boot(skin = 'proII') {
     if (!this.html) {
       const res = await fetch(`${this.bundleUrl}index.html`).catch(() => null)
-      if (!res) return false
-      if (!res.ok) throw new Error(`no bundle at ${this.bundleUrl} — build:phone-remote`)
+      if (!res?.ok) return false
       // The <base> keeps every relative asset resolving once the document is
       // loaded into a srcdoc iframe whose own URL is this page; "./" src/href
       // attributes are also made absolute because Chrome's speculative preload

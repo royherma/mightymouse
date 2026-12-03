@@ -1,11 +1,15 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'child_process'
+import { nativeImage } from 'electron'
 import type { AgentOrigin } from '../../shared/types'
 import { resolveBinary } from '../platform/macos/resolve-binary'
+import { KittyPane, decodeControlOutput, type KittyImage } from './kitty-images'
 
 const LOOKUP_TIMEOUT_MS = 3000
 const COMMAND_TIMEOUT_MS = 3000
 const RECONNECT_MS = 1000
 const MAX_RECONNECTS = 5
+// tmux < 3.8 segfaults if a pane-changed notice hits a control client mid-attach (tmux 93169e2e6), so attach rarely.
+const CLOSE_LINGER_MS = 30_000
 
 type Reply = { resolve: (out: string | null) => void; timer: ReturnType<typeof setTimeout> }
 
@@ -24,7 +28,7 @@ class ControlClient {
     tmux: string,
     socket: string[],
     session: string,
-    private on: { output: (pane: string) => void; layout: () => void; exit: () => void }
+    private on: { output: (pane: string, payload: string) => void; layout: () => void; exit: () => void }
   ) {
     // ignore-size: without it this hidden client would resize the panes the user has open in cmux.
     this.proc = spawn(tmux, [...socket, '-C', 'attach-session', '-t', session, '-f', 'ignore-size'])
@@ -59,7 +63,10 @@ class ControlClient {
     }
     // Flag 1 marks a reply to our own command; the attach answers with flag 0.
     if (/^%begin \d+ \d+ 1$/.test(line)) this.block = []
-    else if (line.startsWith('%output ')) this.on.output(line.slice(8, line.indexOf(' ', 8)))
+    else if (line.startsWith('%output ')) {
+      const space = line.indexOf(' ', 8)
+      this.on.output(line.slice(8, space), line.slice(space + 1))
+    }
     else if (line.startsWith('%layout-change ') || line.startsWith('%window-pane-changed ')) this.on.layout()
     else if (line === '%exit' || line.startsWith('%exit ')) this.close()
   }
@@ -98,12 +105,46 @@ type Watched = {
 }
 
 const clients = new Map<string, ControlClient>()
+const closing = new Map<string, ReturnType<typeof setTimeout>>()
 const watched = new Map<string, Watched>()
 
 const socketArgs = (origin: AgentOrigin): string[] => (origin.tmuxSocket ? ['-S', origin.tmuxSocket] : [])
 
+const kittyPanes = new Map<string, KittyPane>()
+
+function toPng(raw: Buffer, width: number, height: number, channels: 3 | 4): Buffer | null {
+  const bgra = Buffer.alloc(width * height * 4)
+  for (let i = 0, o = 0; o < bgra.length; i += channels, o += 4) {
+    bgra[o] = raw[i + 2]
+    bgra[o + 1] = raw[i + 1]
+    bgra[o + 2] = raw[i]
+    bgra[o + 3] = channels === 4 ? raw[i + 3] : 255
+  }
+  const image = nativeImage.createFromBitmap(bgra, { width, height })
+  return image.isEmpty() ? null : image.toPNG()
+}
+
 function notify(pane: string): void {
   watched.get(pane)?.fns.forEach((fn) => fn())
+}
+
+function onOutput(pane: string, payload: string): void {
+  if (!watched.has(pane)) return
+  let kitty = kittyPanes.get(pane)
+  if (!kitty) kittyPanes.set(pane, (kitty = new KittyPane(toPng)))
+  kitty.feed(decodeControlOutput(payload))
+  notify(pane)
+}
+
+/** Picture id -> version for every Kitty graphics picture this pane has sent while watched. */
+export function paneImageVersions(pane: string | undefined): Record<number, number> | undefined {
+  const images = pane ? kittyPanes.get(pane)?.images : undefined
+  if (!images?.size) return undefined
+  return Object.fromEntries([...images].map(([id, image]) => [id, image.version]))
+}
+
+export function paneImage(pane: string | undefined, id: number): KittyImage | undefined {
+  return pane ? kittyPanes.get(pane)?.images.get(id) : undefined
 }
 
 function panesOn(key: string): string[] {
@@ -123,11 +164,13 @@ function sessionOf(tmux: string, origin: AgentOrigin): Promise<string | null> {
 
 function clientFor(tmux: string, origin: AgentOrigin, session: string): string {
   const key = `${origin.tmuxSocket ?? ''}|${session}`
+  clearTimeout(closing.get(key))
+  closing.delete(key)
   if (clients.get(key)?.closed === false) return key
   clients.set(
     key,
     new ControlClient(tmux, socketArgs(origin), session, {
-      output: notify,
+      output: onOutput,
       layout: () => panesOn(key).forEach(notify),
       exit: () => {
         if (clients.get(key)?.closed) clients.delete(key)
@@ -178,11 +221,19 @@ export function watchPane(origin: AgentOrigin | undefined, onChange: () => void)
     if (w.fns.size > 0 || watched.get(pane) !== w) return
     clearTimeout(w.retry)
     watched.delete(pane)
-    if (w.key && panesOn(w.key).length === 0) {
-      const client = clients.get(w.key)
-      clients.delete(w.key)
-      client?.close()
-    }
+    kittyPanes.delete(pane)
+    const key = w.key
+    if (!key || panesOn(key).length > 0 || closing.has(key)) return
+    closing.set(
+      key,
+      setTimeout(() => {
+        closing.delete(key)
+        if (panesOn(key).length > 0) return
+        const client = clients.get(key)
+        clients.delete(key)
+        client?.close()
+      }, CLOSE_LINGER_MS)
+    )
   }
 }
 

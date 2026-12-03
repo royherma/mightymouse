@@ -4,6 +4,41 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.0',
+    date: '2026-12-03',
+    changes: [
+      {
+        icon: '🎨',
+        title: 'MightyMouse goes dark, your way.',
+        detail:
+          'Dark mode is on from the start. Hover the settings gear to try 8 themes and 7 fonts LIVE, and give every agent window its own colours and font.'
+      },
+      {
+        icon: '🪟',
+        title: 'Agents in your split windows fill their space.',
+        detail:
+          'Agents you run in your own split windows keep your text size and fill the whole pane. Open one big and it gets its own full view. Cmd plus and minus zoom ONLY the one you are in.'
+      },
+      {
+        icon: '🤖',
+        title: "See every agent's day on one timeline.",
+        detail:
+          'Timeline puts each agent on its own lane with every message as a dot, so you see who did what and when. Panes also keep their order instead of shuffling.'
+      },
+      {
+        icon: '📱',
+        title: 'Start an agent from your phone on any model.',
+        detail:
+          'Pick Claude, Codex, OpenCode, Cursor or a local model and the NEW agent opens right away. Long lists get a search box with your last 3 picks on top.'
+      },
+      {
+        icon: '🖍️',
+        title: 'Pinch to zoom into your drawing.',
+        detail: 'Tap the zoom button, then pinch and drag up to 4x for sharper lines. Tap it again to keep drawing.'
+      }
+    ]
+  },
+  {
     version: '0.59.7',
     date: '2026-12-02',
     changes: [

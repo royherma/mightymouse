@@ -143,9 +143,10 @@ function subscribe(userId: string): void {
     .subscribe()
 }
 
-async function reconcile(): Promise<boolean> {
+async function reconcile(gen: number): Promise<boolean> {
   if (PREFS.getIncognito()) return true
   const userId = await signedInUserId()
+  if (gen !== syncGen || interval === null) return true
   if (!userId) return true
   subscribe(userId)
 
@@ -233,13 +234,14 @@ async function run(): Promise<void> {
     rerun = true
     return
   }
+  const gen = syncGen
   running = true
   let ok = true
   try {
     do {
       rerun = false
-      ok = await reconcile()
-    } while (rerun)
+      ok = await reconcile(gen)
+    } while (rerun && gen === syncGen && interval !== null)
   } catch (error) {
     console.warn('[web-projects-sync] sync failed:', error)
     ok = false
@@ -250,7 +252,7 @@ async function run(): Promise<void> {
     clearTimeout(retryTimer)
     retryTimer = null
   }
-  if (!ok && interval !== null) {
+  if (!ok && gen === syncGen && interval !== null) {
     retryTimer = setTimeout(() => {
       retryTimer = null
       void run()
@@ -268,11 +270,15 @@ export function scheduleProjectsSync(): void {
 }
 
 let authSubscription: { unsubscribe: () => void } | null = null
+let unsubProjectsWritten: (() => void) | null = null
+let syncGen = 0
 
 export function startWebProjectsSync(): void {
   if (interval !== null) return
+  syncGen++
   interval = setInterval(() => void run(), FALLBACK_INTERVAL_MS)
-  onProjectsWritten(() => {
+  unsubProjectsWritten?.()
+  unsubProjectsWritten = onProjectsWritten(() => {
     if (applyingRemote) return
     broadcastProjectsChanged()
     scheduleProjectsSync()
@@ -286,12 +292,19 @@ export function startWebProjectsSync(): void {
 
 export function stopWebProjectsSync(): void {
   if (interval === null) return
+  syncGen++
   clearInterval(interval)
   interval = null
+  if (debounce) {
+    clearTimeout(debounce)
+    debounce = null
+  }
   if (retryTimer) {
     clearTimeout(retryTimer)
     retryTimer = null
   }
+  unsubProjectsWritten?.()
+  unsubProjectsWritten = null
   void channel?.unsubscribe()
   channel = null
   channelUserId = null

@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { resolveBinary } from '../platform'
+import { isAgentMarkerEnv } from '../platform/macos/shell'
 import { cmuxPath } from '../agent-relay/origin-resolver'
 import { devLog } from '../../shared/env'
 import { projectIdentityPhrase, type AgentSink } from './agent-sinks'
@@ -316,7 +317,9 @@ export async function startNewAgent(
   const prompt = text === '' ? [] : harness === 'opencode' ? ['--prompt', text] : harness === 'antigravity' ? ['-i', text] : [text]
   const resume = resumeArgs(harness, opts?.resume ?? '')
   const envArgs = Object.entries(opts?.env ?? {}).map(([k, v]) => `${k}=${v}`)
-  const launcher = envArgs.length > 0 ? ['/usr/bin/env', ...envArgs] : []
+  const tmux = resolveBinary('tmux')
+  const unset = tmux && binary !== '' ? (await inheritedAgentVars(tmux, sink.cwd)).flatMap((name) => ['-u', name]) : []
+  const launcher = envArgs.length + unset.length > 0 ? ['/usr/bin/env', ...unset, ...envArgs] : []
   const effort = harness === 'tmux' ? [] : reasoningArgs(harness, opts?.effort, opts?.think)
   const relay = harness === 'codex' ? codexRelayArgs() : harness === 'cursor' ? ['--approve-mcps'] : []
   const plan = opts?.plan === true && harness !== 'tmux' ? PLAN_ARGS[harness] ?? [] : []
@@ -325,7 +328,6 @@ export async function startNewAgent(
   const readable = readDirs.length > 0 ? ['--settings', JSON.stringify({ permissions: { additionalDirectories: readDirs } })] : []
   const command = binary === '' ? [] : [...launcher, binary, ...relay, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
 
-  const tmux = resolveBinary('tmux')
   if (!tmux) return startInTerminal(sink, command, opts)
 
   // Its OWN session: a bare `new-window` lands in whichever session tmux used last, on top of another agent.
@@ -441,6 +443,13 @@ async function openInDefaultTerminal(script: string, cwd: string): Promise<boole
   const osa = `tell application "Terminal" to do script ${JSON.stringify(script)}
 tell application "Terminal" to activate`
   return run('osascript', ['-e', osa], cwd)
+}
+
+// A tmux server started from inside another agent hands every new pane that agent's session id.
+async function inheritedAgentVars(tmux: string, cwd: string): Promise<string[]> {
+  const global = (await capture(tmux, ['show-environment', '-g'], cwd)) ?? ''
+  const names = [...Object.keys(process.env), ...global.split('\n').map((line) => line.split('=')[0])]
+  return [...new Set(names.filter((name) => isAgentMarkerEnv(name) && name !== 'CLAUDE_CODE_OAUTH_TOKEN'))]
 }
 
 function resumeArgs(harness: AgentHarness, sessionId: string): string[] {

@@ -256,7 +256,7 @@ export type MirrorStopCause =
 
 /** Flat discriminated union keeps every handler exhaustive. */
 export type ModelScope = 'chat' | 'code'
-export type ModelOptionWire = { id: string; label: string; icon: string }
+export type ModelOptionWire = { id: string; label: string; icon: string; efforts?: string[]; thinks?: boolean }
 
 export type PhoneRemoteMessage =
   | { type: 'move'; dx: number; dy: number }
@@ -447,6 +447,9 @@ export type PhoneRemoteMessage =
   | { type: 'talkIdeasGet' }
   | { type: 'modelsGet'; scope: ModelScope }
   | { type: 'modelsSet'; scope: ModelScope; id: string }
+  | { type: 'modelsFavorite'; scope: ModelScope; id: string; on: boolean }
+  | { type: 'modelsEffort'; id: string; effort: string }
+  | { type: 'modelsThink'; on: boolean }
   // Code agent relay: answer a pending
   // notify/ask/approve/show card from the phone's Code sheet.
   | { type: 'relayRespond'; requestId: string; response: RelayResponseWire }
@@ -836,7 +839,7 @@ export type PhoneRemoteEvent =
   | { type: 'chatChunk'; sessionId: string; phase?: string; detail?: string; chunk?: string }
   | { type: 'chatTurnDone'; sessionId: string; ok: boolean; reply: string }
   | { type: 'chatSessionChanged'; sessionId: string }
-  | { type: 'models'; scope: ModelScope; current: string; options: ModelOptionWire[] }
+  | { type: 'models'; scope: ModelScope; current: string; options: ModelOptionWire[]; favorites?: string[]; effort?: Record<string, string>; think?: boolean }
   /** The phase a running session is on right now, for the thread LIST.
    *  Separate from `chatChunk` because that one is gated to the open thread by
    *  design (a background run must not bleed into the thread on screen), and

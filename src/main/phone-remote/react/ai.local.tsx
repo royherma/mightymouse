@@ -594,11 +594,16 @@ function Harness(): React.JSX.Element {
             models={{
               current: 'opus',
               options: [
-                { id: 'opus', label: 'Opus 5', icon: 'claude' },
+                { id: 'opus', label: 'Opus 5', icon: 'claude', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
                 { id: 'gpt', label: 'GPT-5', icon: 'codex' },
                 { id: 'gemini', label: 'Gemini 3', icon: 'gemini' }
-              ]
+              ],
+              favorites: ['gpt'],
+              effort: { opus: 'high' }
             }}
+            onFavorite={NOOP}
+            onEffort={NOOP}
+            onThink={NOOP}
             title="Model"
             note="Your Mac chats use this model too"
             onPick={NOOP}

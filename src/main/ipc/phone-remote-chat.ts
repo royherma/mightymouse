@@ -7,7 +7,7 @@
  */
 import { randomUUID } from 'crypto'
 import { execFileSync } from 'child_process'
-import { rmSync } from 'fs'
+import { readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { nativeImage } from 'electron'
@@ -32,6 +32,8 @@ import { resolveOrigin, setTmuxZoom } from '../agent-relay/origin-resolver'
 import { resolveSessionRef, startSessionWrap } from '../agent-relay/session-control'
 import { abortRun, resolveRunModel, runBackend } from '../backend/runner'
 import { BACKENDS } from '../backend/adapters'
+import { openRouterThinks } from '../backend/openrouter'
+import { isReasoningEffort } from '../../shared/model-sources'
 import { runLabel } from '../../shared/model-label'
 import type { BackendId, MightySession } from '../../shared/types'
 import { probeBackend, switchBackend } from './settings'
@@ -536,6 +538,52 @@ const readyBackends = new Set<BackendId>()
 
 const AUTO_CHAT_MODEL = 'auto'
 
+const PHONE_MODEL_PREFS_FILE = join(PATHS.ROOT, 'phone-model-prefs.json')
+type PhoneModelPrefs = { chat: string[]; code: string[]; efforts: Record<string, string> }
+
+function readPhoneModelPrefs(): PhoneModelPrefs {
+  const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : [])
+  try {
+    const saved = JSON.parse(readFileSync(PHONE_MODEL_PREFS_FILE, 'utf-8')) as Record<string, unknown>
+    const efforts = saved.efforts && typeof saved.efforts === 'object' ? saved.efforts as Record<string, unknown> : {}
+    return {
+      chat: ids(saved.chat),
+      code: ids(saved.code),
+      efforts: Object.fromEntries(Object.entries(efforts).filter((e): e is [string, string] => typeof e[1] === 'string'))
+    }
+  } catch {
+    return { chat: [], code: [], efforts: {} }
+  }
+}
+
+function writePhoneModelPrefs(prefs: PhoneModelPrefs): void {
+  try {
+    writeFileSync(PHONE_MODEL_PREFS_FILE, JSON.stringify(prefs, null, 2), 'utf-8')
+  } catch (err) {
+    console.error('[phone-remote] saving model prefs failed:', err)
+  }
+}
+
+export const modelFavorites = (scope: 'chat' | 'code'): string[] => readPhoneModelPrefs()[scope]
+export const modelEfforts = (): Record<string, string> => readPhoneModelPrefs().efforts
+
+export function setModelFavorite(scope: 'chat' | 'code', id: string, on: boolean): void {
+  const prefs = readPhoneModelPrefs()
+  const rest = prefs[scope].filter((x) => x !== id)
+  writePhoneModelPrefs({ ...prefs, [scope]: on ? [...rest, id] : rest })
+}
+
+export function setModelEffort(id: string, effort: string): void {
+  if (effort !== 'default' && !isReasoningEffort(effort)) return
+  const prefs = readPhoneModelPrefs()
+  writePhoneModelPrefs({ ...prefs, efforts: { ...prefs.efforts, [id]: effort } })
+}
+
+export function handleChatSetThink(on: boolean): void {
+  PREFS.setThinkingEnabled(on === true)
+  sendChatModels()
+}
+
 function sendChatModels(): void {
   const current = PREFS.getBackend()
   const ids = (Object.keys(BACKENDS) as BackendId[]).filter((id) => id === current || readyBackends.has(id))
@@ -544,7 +592,17 @@ function sendChatModels(): void {
     type: 'models',
     scope: 'chat',
     current: current === 'mightymouse' && PREFS.getSelectedModel() === '' ? AUTO_CHAT_MODEL : current,
-    options: [...auto, ...ids.map((id) => ({ id, label: runLabel(id, resolveRunModel(id)), icon: id }))]
+    options: [
+      ...auto,
+      ...ids.map((id) => ({
+        id,
+        label: runLabel(id, resolveRunModel(id)),
+        icon: id,
+        thinks: id === 'openrouter' && openRouterThinks(resolveRunModel(id))
+      }))
+    ],
+    favorites: modelFavorites('chat'),
+    think: PREFS.getThinkingEnabled()
   })
 }
 

@@ -13,6 +13,7 @@ import { Sheet } from './Sheet'
 import { Composer, type ComposerMic } from './Composer'
 import { ProviderIcon, type ProviderIconId } from '@shared/provider-icon'
 import type { IdeasState, Models } from './use-ai-session'
+import { FavoriteStar, ModelTune, favoritesFirst } from '@shared/model-picker/model-sheet'
 import { capabilities } from '../host-capabilities'
 import { nativeBridge } from '../native-bridge'
 import { PREVIEW_MODE } from '../hooks/use-mirror'
@@ -273,39 +274,64 @@ export function ModelPicker(props: {
   title: string
   note: string
   onPick: (id: string) => void
+  onFavorite: (id: string, on: boolean) => void
+  onEffort: (id: string, effort: string) => void
+  onThink: (on: boolean) => void
   onClose: () => void
 }): React.JSX.Element {
+  const options = props.models?.options ?? []
+  const current = options.find((o) => o.id === props.models?.current)
+  const { starred, rest } = favoritesFirst(options, props.models?.favorites)
+  const row = (o: (typeof options)[number]): React.JSX.Element => {
+    const fav = starred.includes(o)
+    return (
+      <div key={o.id} className="aiFavRow">
+        <Button
+          variant="bare"
+          type="button"
+          className="aiRow"
+          aria-pressed={o.id === props.models?.current}
+          onClick={() => {
+            hapticTick()
+            props.onPick(o.id)
+          }}
+        >
+          <Avatar>
+            <ProviderLogo icon={o.icon} size={18} />
+          </Avatar>
+          <div className="aiRowText">
+            <b>{o.label}</b>
+          </div>
+          {o.id === props.models?.current && <Check size={18} strokeWidth={2.5} />}
+        </Button>
+        <FavoriteStar label={o.label} on={fav} onToggle={(on) => { hapticTick(); props.onFavorite(o.id, on) }} />
+      </div>
+    )
+  }
   return (
     <Sheet label={props.title} onClose={props.onClose}>
       <h1>{props.title}</h1>
       {!props.models ? (
         <div className="aiEmpty">Checking what your Mac can use…</div>
-      ) : props.models.options.length === 0 ? (
+      ) : options.length === 0 ? (
         <div className="aiEmpty">Nothing set up on your Mac yet</div>
       ) : (
-        <div className="aiPick">
-          {props.models.options.map((o) => (
-            <Button
-              variant="bare"
-              key={o.id}
-              type="button"
-              className="aiRow"
-              aria-pressed={o.id === props.models?.current}
-              onClick={() => {
-                hapticTick()
-                props.onPick(o.id)
-              }}
-            >
-              <Avatar>
-                <ProviderLogo icon={o.icon} size={18} />
-              </Avatar>
-              <div className="aiRowText">
-                <b>{o.label}</b>
-              </div>
-              {o.id === props.models?.current && <Check size={18} strokeWidth={2.5} />}
-            </Button>
-          ))}
-        </div>
+        <>
+          <ModelTune
+            models={props.models}
+            label={current?.label ?? ''}
+            onEffort={(id, effort) => { hapticTick(); props.onEffort(id, effort) }}
+            onThink={(on) => { hapticTick(); props.onThink(on) }}
+          />
+          {starred.length > 0 && (
+            <>
+              <div className="aiFavHead">Favorites</div>
+              <div className="aiPick">{starred.map(row)}</div>
+              {rest.length > 0 && <div className="aiFavHead">More</div>}
+            </>
+          )}
+          <div className="aiPick">{rest.map(row)}</div>
+        </>
       )}
       <div className="aiEmpty">{props.note}</div>
     </Sheet>

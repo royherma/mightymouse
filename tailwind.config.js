@@ -111,7 +111,7 @@ export default {
         display: 'var(--font-display)'
       },
       fontFamily: {
-        sans: ['-apple-system', 'SF Pro Display', 'system-ui', 'sans-serif', 'Apple Color Emoji'],
+        sans: ["var(--app-font, -apple-system, 'SF Pro Display', system-ui, sans-serif, 'Apple Color Emoji')"],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace']
       },
       boxShadow: {

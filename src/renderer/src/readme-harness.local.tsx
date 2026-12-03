@@ -299,6 +299,7 @@ const readmeApi: Record<string, unknown> = {
   agentRelaySessionScreen: async () => ({ text: readmeScreen, cols: 96, rows: 40, history: 0, alt: false, streamed: true }),
   agentRelaySessionWatch: async () => true,
   agentRelaySessionFit: async () => true,
+  agentRelaySessionReturn: async () => false,
   agentRelaySessionUsage: async () => ({ output: 18_400, context: 61_000, contextWindow: 200_000 }),
   agentRelaySessionTranscript: async () => readmeTranscript,
   agentRelaySessionChecklist: async () => ({

@@ -4,6 +4,7 @@ import { Switch } from '../Switch'
 import { SegmentedControl } from '../SegmentedControl'
 import { Button } from '../Button'
 import { KokoroVoiceCard } from '../KokoroVoiceCard'
+import { ThemeOptions } from '../ThemePicker'
 import { SECTIONS, BUCKETS, SECTION_ANCHOR_ID } from './registry'
 import { Section, SettingRow } from './sections'
 import { TRANSCRIPT_FORMATS } from '../../../../shared/transcript-format'
@@ -45,6 +46,27 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
   return (
     <>
       {showBucketHeader(BUCKETS.general) && <div className={bucketCls}>General</div>}
+
+      <Section
+        sectionKey="darkMode"
+        title={SECTIONS.darkMode.title}
+        keywords={SECTIONS.darkMode.keywords}
+        query={query}
+        collapse={collapse}
+      >
+        <div className={cardCls}>
+          <div className="flex flex-col gap-5">
+            <div>
+              <div className="mb-2 text-sm font-semibold text-on-surface">App</div>
+              <ThemeOptions kind="app" />
+            </div>
+            <div>
+              <div className="mb-2 text-sm font-semibold text-on-surface">Terminals</div>
+              <ThemeOptions kind="terminal" />
+            </div>
+          </div>
+        </div>
+      </Section>
 
       <Section
         sectionKey="sound"

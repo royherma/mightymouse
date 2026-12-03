@@ -171,3 +171,203 @@ export const THEME_TOKENS = {
   shadowInset: 'inset 0 1px 2px rgba(28, 26, 24, 0.06)',
   focusRing: '0 0 0 2px rgba(246, 245, 243, 1.00), 0 0 0 4px rgba(194, 80, 26, 0.90)'
 }
+
+export const THEME_APPEARANCE_PARAM = 'appearance'
+
+// Dark glass: low-alpha surfaces so the window's macOS blur shows through.
+export const DARK_THEME_TOKENS: Partial<Record<keyof typeof THEME_TOKENS, string>> = {
+  bg: 'rgba(20, 20, 23, 0.62)',
+  surface1: 'rgba(32, 32, 36, 0.94)',
+  surfaceSolid: 'rgba(32, 32, 36, 1.00)',
+  surface2: 'rgba(44, 44, 49, 0.94)',
+  surface3: 'rgba(58, 58, 64, 1.00)',
+  accentWash: 'rgba(242, 140, 63, 0.14)',
+  onSurface: 'rgba(237, 237, 240, 1.00)',
+  muted: 'rgba(158, 158, 166, 1.00)',
+  textMutedDark: 'rgba(196, 196, 204, 1.00)',
+  textMutedMedium: 'rgba(158, 158, 166, 1.00)',
+  textMutedLight: 'rgba(158, 158, 166, 1.00)',
+
+  accent: 'rgba(240, 118, 48, 1.00)',
+  accentBgSubtle: 'rgba(242, 140, 63, 0.16)',
+  accentBorderSubtle: 'rgba(242, 140, 63, 0.42)',
+  accentRgb: '240, 118, 48',
+  accentText: 'rgba(255, 164, 100, 1.00)',
+
+  green: 'rgba(84, 204, 134, 1.00)',
+  greenBgSubtle: 'rgba(84, 204, 134, 0.14)',
+  greenBgSubtleAlt: 'rgba(84, 204, 134, 0.20)',
+  greenBorderSubtle: 'rgba(84, 204, 134, 0.38)',
+  greenLight: 'rgba(116, 224, 158, 1.00)',
+  greenRgb: '84, 204, 134',
+
+  red: 'rgba(255, 112, 102, 1.00)',
+  redBgSubtle: 'rgba(255, 112, 102, 0.14)',
+  redBgSubtleActive: 'rgba(255, 112, 102, 0.22)',
+  redBgSubtleAlt: 'rgba(255, 112, 102, 0.18)',
+  redBorderSubtle: 'rgba(255, 112, 102, 0.40)',
+  redLight: 'rgba(255, 142, 132, 1.00)',
+  redRgb: '255, 112, 102',
+
+  violet: 'rgba(172, 144, 255, 1.00)',
+  violetBgSubtle: 'rgba(172, 144, 255, 0.16)',
+  violetBorderSubtle: 'rgba(172, 144, 255, 0.40)',
+
+  cyan: 'rgba(84, 212, 196, 1.00)',
+  cyanBgSubtle: 'rgba(84, 212, 196, 0.14)',
+  cyanBorderSubtle: 'rgba(84, 212, 196, 0.38)',
+
+  amber: 'rgba(242, 182, 72, 1.00)',
+  amberBgSubtle: 'rgba(242, 182, 72, 0.14)',
+  amberBorderSubtle: 'rgba(242, 182, 72, 0.38)',
+
+  blue: 'rgba(104, 162, 255, 1.00)',
+  blueBgSubtle: 'rgba(104, 162, 255, 0.15)',
+  blueBorderSubtle: 'rgba(104, 162, 255, 0.40)',
+  blueRgb: '104, 162, 255',
+
+  rose: 'rgba(255, 112, 172, 1.00)',
+  roseBgSubtle: 'rgba(255, 112, 172, 0.14)',
+  roseBorderSubtle: 'rgba(255, 112, 172, 0.38)',
+  roseRgb: '255, 112, 172',
+
+  magenta: 'rgba(255, 112, 102, 1.00)',
+  magentaBgSubtle: 'rgba(255, 112, 102, 0.14)',
+  magentaBorderSubtle: 'rgba(255, 112, 102, 0.40)',
+  grayMuted: 'rgba(158, 158, 166, 1.00)',
+  orangeBgSubtle: 'rgba(242, 140, 63, 0.16)',
+
+  bgDark: 'rgba(0, 0, 0, 0.30)',
+  windowBg: 'rgba(16, 16, 18, 1.00)',
+  terminalBg: 'rgba(11, 11, 13, 1.00)',
+  terminalFg: 'rgba(222, 222, 226, 1.00)',
+  borderDark: 'rgba(255, 255, 255, 0.12)',
+  borderSubtle: 'rgba(255, 255, 255, 0.075)',
+  surface1Hover: 'rgba(42, 42, 47, 0.95)',
+  surface1Alt: 'rgba(40, 40, 45, 0.94)',
+  surfaceBorderAlt: 'rgba(255, 255, 255, 0.12)',
+  bgHover: 'rgba(255, 255, 255, 0.08)',
+
+  bgRgb: '20, 20, 23',
+  shadowRgb: '0, 0, 0',
+
+  shadowPopover: '0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08)',
+  shadowPanel: '0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08)',
+  shadowCard: '0 0 0 1px rgba(255, 255, 255, 0.07), 0 1px 2px rgba(0, 0, 0, 0.30)',
+  shadowBubble: '0 0 0 1px rgba(255, 255, 255, 0.06), 0 4px 12px rgba(0, 0, 0, 0.30)',
+  shadowInset: 'inset 0 1px 2px rgba(0, 0, 0, 0.30)',
+  focusRing: '0 0 0 2px rgba(20, 20, 23, 1.00), 0 0 0 4px rgba(240, 118, 48, 0.90)'
+}
+
+type TokenOverrides = Partial<Record<keyof typeof THEME_TOKENS, string>>
+
+const MIDNIGHT: TokenOverrides = {
+  bg: 'rgba(0, 0, 0, 0.78)',
+  surface1: 'rgba(14, 14, 16, 0.96)',
+  surfaceSolid: 'rgba(14, 14, 16, 1.00)',
+  surface2: 'rgba(26, 26, 29, 0.96)',
+  surface3: 'rgba(40, 40, 44, 1.00)',
+  windowBg: 'rgba(0, 0, 0, 1.00)',
+  terminalBg: 'rgba(0, 0, 0, 1.00)',
+  bgRgb: '0, 0, 0'
+}
+
+const OCEAN: TokenOverrides = {
+  bg: 'rgba(10, 20, 34, 0.66)',
+  surface1: 'rgba(18, 32, 50, 0.94)',
+  surfaceSolid: 'rgba(18, 32, 50, 1.00)',
+  surface2: 'rgba(27, 44, 66, 0.94)',
+  surface3: 'rgba(40, 60, 86, 1.00)',
+  muted: 'rgba(146, 166, 190, 1.00)',
+  accent: 'rgba(78, 160, 255, 1.00)',
+  accentRgb: '78, 160, 255',
+  accentText: 'rgba(130, 190, 255, 1.00)',
+  accentBgSubtle: 'rgba(78, 160, 255, 0.16)',
+  accentBorderSubtle: 'rgba(78, 160, 255, 0.42)',
+  windowBg: 'rgba(10, 20, 34, 1.00)',
+  terminalBg: 'rgba(8, 17, 28, 1.00)',
+  bgRgb: '10, 20, 34',
+  focusRing: '0 0 0 2px rgba(10, 20, 34, 1.00), 0 0 0 4px rgba(78, 160, 255, 0.90)'
+}
+
+const DUSK: TokenOverrides = {
+  bg: 'rgba(30, 22, 18, 0.66)',
+  surface1: 'rgba(42, 32, 26, 0.94)',
+  surfaceSolid: 'rgba(42, 32, 26, 1.00)',
+  surface2: 'rgba(56, 43, 35, 0.94)',
+  surface3: 'rgba(74, 58, 47, 1.00)',
+  onSurface: 'rgba(244, 234, 222, 1.00)',
+  muted: 'rgba(184, 164, 146, 1.00)',
+  windowBg: 'rgba(30, 22, 18, 1.00)',
+  terminalBg: 'rgba(24, 18, 14, 1.00)',
+  bgRgb: '30, 22, 18'
+}
+
+const PAPER: TokenOverrides = {
+  bg: 'rgba(242, 236, 224, 0.97)',
+  surface1: 'rgba(250, 246, 238, 0.94)',
+  surfaceSolid: 'rgba(250, 246, 238, 1.00)',
+  surface2: 'rgba(236, 228, 214, 0.94)',
+  surface3: 'rgba(224, 214, 198, 1.00)',
+  onSurface: 'rgba(52, 42, 32, 1.00)',
+  muted: 'rgba(120, 104, 86, 1.00)',
+  windowBg: 'rgba(242, 236, 224, 1.00)',
+  borderDark: 'rgba(214, 202, 184, 1.00)',
+  borderSubtle: 'rgba(226, 216, 200, 1.00)',
+  bgRgb: '242, 236, 224'
+}
+
+const MATRIX: TokenOverrides = {
+  bg: 'rgba(4, 22, 10, 0.80)',
+  surface1: 'rgba(14, 16, 15, 0.96)',
+  surfaceSolid: 'rgba(14, 16, 15, 1.00)',
+  surface2: 'rgba(24, 28, 26, 0.96)',
+  surface3: 'rgba(38, 44, 40, 1.00)',
+  onSurface: 'rgba(232, 240, 234, 1.00)',
+  muted: 'rgba(146, 164, 151, 1.00)',
+  accent: 'rgba(52, 214, 104, 1.00)',
+  accentRgb: '52, 214, 104',
+  onAccent: 'rgba(0, 18, 6, 1.00)',
+  accentText: 'rgba(110, 236, 146, 1.00)',
+  accentBgSubtle: 'rgba(52, 214, 104, 0.15)',
+  accentBorderSubtle: 'rgba(52, 214, 104, 0.40)',
+  windowBg: 'rgba(4, 22, 10, 1.00)',
+  terminalBg: 'rgba(0, 0, 0, 1.00)',
+  bgRgb: '4, 22, 10',
+  focusRing: '0 0 0 2px rgba(14, 16, 15, 1.00), 0 0 0 4px rgba(52, 214, 104, 0.90)'
+}
+
+const AMBER: TokenOverrides = {
+  bg: 'rgba(30, 18, 2, 0.80)',
+  surface1: 'rgba(18, 16, 14, 0.96)',
+  surfaceSolid: 'rgba(18, 16, 14, 1.00)',
+  surface2: 'rgba(30, 27, 23, 0.96)',
+  surface3: 'rgba(46, 41, 35, 1.00)',
+  onSurface: 'rgba(242, 236, 226, 1.00)',
+  muted: 'rgba(170, 156, 136, 1.00)',
+  accent: 'rgba(255, 170, 50, 1.00)',
+  accentRgb: '255, 170, 50',
+  onAccent: 'rgba(24, 14, 0, 1.00)',
+  accentText: 'rgba(255, 196, 110, 1.00)',
+  accentBgSubtle: 'rgba(255, 170, 50, 0.15)',
+  accentBorderSubtle: 'rgba(255, 170, 50, 0.40)',
+  windowBg: 'rgba(30, 18, 2, 1.00)',
+  terminalBg: 'rgba(0, 0, 0, 1.00)',
+  bgRgb: '30, 18, 2',
+  focusRing: '0 0 0 2px rgba(18, 16, 14, 1.00), 0 0 0 4px rgba(255, 170, 50, 0.90)'
+}
+
+export const APP_THEMES = {
+  light: { label: 'Light', dark: false, tokens: {} as TokenOverrides, swatch: ['rgb(246,245,243)', 'rgb(255,255,255)', 'rgb(194,80,26)'] },
+  paper: { label: 'Paper', dark: false, tokens: PAPER, swatch: ['rgb(242,236,224)', 'rgb(250,246,238)', 'rgb(194,80,26)'] },
+  dark: { label: 'Dark', dark: true, tokens: DARK_THEME_TOKENS, swatch: ['rgb(20,20,23)', 'rgb(32,32,36)', 'rgb(240,118,48)'] },
+  midnight: { label: 'Midnight', dark: true, tokens: { ...DARK_THEME_TOKENS, ...MIDNIGHT }, swatch: ['rgb(0,0,0)', 'rgb(14,14,16)', 'rgb(240,118,48)'] },
+  ocean: { label: 'Ocean', dark: true, tokens: { ...DARK_THEME_TOKENS, ...OCEAN }, swatch: ['rgb(10,20,34)', 'rgb(18,32,50)', 'rgb(78,160,255)'] },
+  dusk: { label: 'Dusk', dark: true, tokens: { ...DARK_THEME_TOKENS, ...DUSK }, swatch: ['rgb(30,22,18)', 'rgb(42,32,26)', 'rgb(240,118,48)'] },
+  matrix: { label: 'Matrix', dark: true, tokens: { ...DARK_THEME_TOKENS, ...MATRIX }, swatch: ['rgb(4,22,10)', 'rgb(14,16,15)', 'rgb(52,214,104)'] },
+  amber: { label: 'Amber', dark: true, tokens: { ...DARK_THEME_TOKENS, ...AMBER }, swatch: ['rgb(30,18,2)', 'rgb(18,16,14)', 'rgb(255,170,50)'] }
+}
+
+export type AppThemeId = keyof typeof APP_THEMES
+export const DEFAULT_APP_THEME: AppThemeId = 'dark'
+export const isAppThemeId = (v: unknown): v is AppThemeId => typeof v === 'string' && Object.hasOwn(APP_THEMES, v)

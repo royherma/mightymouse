@@ -1,8 +1,10 @@
-import { JSX, useCallback, useEffect, useState } from 'react'
+import { JSX, useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { FolderOpen, X } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Row, Stack } from '../components/Layout'
 import { Modal } from '../components/Modal'
+import { usePostNotice } from '../components/SidebarNotices'
 import { isKeepableProject, type ProjectFolderScan } from '../../../shared/types'
 
 function detail(scan: ProjectFolderScan): string {
@@ -139,5 +141,55 @@ export function ImportProjectsModal({
         </Button>
       </Row>
     </Modal>
+  )
+}
+
+export function AgentImportNotice(): JSX.Element | null {
+  const [count, setCount] = useState(0)
+  const [version, setVersion] = useState('')
+  const [open, setOpen] = useState(false)
+
+  const refresh = useCallback((): void => {
+    void Promise.all([window.api.mighty.listProjects(), window.api.mighty.foundProjects()]).then(
+      ([projects, scans]) => {
+        if (projects.some((p) => !p.archived)) return setCount(0)
+        const keep = scans.filter((s) => isKeepableProject(s.name) && s.liveAgents > 0)
+        setCount(keep.length)
+        setVersion(keep.map((s) => s.agentProjectId).sort().join(','))
+      },
+      () => setCount(0)
+    )
+  }, [])
+
+  useEffect(() => {
+    refresh()
+    return window.api.mighty.onProjectsChanged(refresh)
+  }, [refresh])
+
+  const notice = useMemo(
+    () =>
+      count === 0
+        ? null
+        : {
+            id: 'agent-import',
+            version,
+            title: `Bring in your Claude Code and Codex projects (${count})`,
+            detail: 'They show up here, ready to pick up where you left off.',
+            action: { label: 'Bring them in', run: () => setOpen(true) }
+          },
+    [count, version]
+  )
+  usePostNotice(notice)
+
+  if (!open) return null
+  return createPortal(
+    <ImportProjectsModal
+      onClose={() => setOpen(false)}
+      onImported={() => {
+        setOpen(false)
+        refresh()
+      }}
+    />,
+    document.body
   )
 }

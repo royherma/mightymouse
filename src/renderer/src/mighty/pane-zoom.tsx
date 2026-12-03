@@ -35,7 +35,19 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
+export const TERM_ZOOM_EVENT = 'mm-term-zoom'
+
+function terminalInUse(): HTMLElement | null {
+  const focused = document.activeElement?.closest<HTMLElement>('[data-term-zoom]')
+  return focused ?? [...document.querySelectorAll<HTMLElement>('[data-term-zoom]')].find((el) => el.matches(':hover')) ?? null
+}
+
 async function applyZoomKey(key: ZoomKey): Promise<void> {
+  const terminal = terminalInUse()
+  if (terminal) {
+    terminal.dispatchEvent(new CustomEvent(TERM_ZOOM_EVENT, { detail: key }))
+    return
+  }
   const delta = key === 'in' ? STEP : key === 'out' ? -STEP : null
   const panesShowing = [...document.querySelectorAll<HTMLElement>('[data-pane-zoom]')].some(
     (el) => el.offsetParent

@@ -46,7 +46,7 @@ function readView(): View {
 }
 
 type SortKey = 'priority' | 'name' | 'project' | 'status' | 'agent' | 'cpu' | 'memory' | 'branch' | 'started' | 'active' | 'stopped'
-type StatusFilter = 'all' | 'needs-you' | 'responding' | 'idle'
+type StatusFilter = 'all' | 'needs-you' | 'responding' | 'idle' | 'finished'
 
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: 'priority', label: L.CODE_AGENTS_TABLE_COL_PRIORITY },
@@ -65,7 +65,8 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
   { key: 'all', label: L.CODE_AGENTS_TABLE_ALL },
   { key: 'needs-you', label: L.CODE_AGENTS_ONLY_ALERTS },
   { key: 'responding', label: L.CODE_AGENTS_TABLE_RESPONDING },
-  { key: 'idle', label: L.CODE_AGENTS_TABLE_IDLE }
+  { key: 'idle', label: L.CODE_AGENTS_TABLE_IDLE },
+  { key: 'finished', label: L.CODE_AGENTS_TABLE_FINISHED }
 ]
 
 const HEALTH_RANK: Record<SessionRow['health'], number> = {
@@ -104,6 +105,7 @@ function stateText(entry: SessionEntry): string {
 const activeAt = lastEventAt
 
 function statusOf(entry: SessionEntry): Exclude<StatusFilter, 'all'> {
+  if (entry.row.health === 'ended') return 'finished'
   if (sessionHasAlert(entry)) return 'needs-you'
   if (entry.row.health === 'working') return 'responding'
   return 'idle'
@@ -386,7 +388,7 @@ export function AgentProjectTable({
     () =>
       groups.flatMap((group) =>
         group.entries
-          .filter((entry) => entry.row.health !== 'ended' && !neverMessaged(entry))
+          .filter((entry) => !neverMessaged(entry))
           .map((entry) => ({
             entry: { ...entry, priority: priority.rows.get(priorityKey(entry.session)) },
             group
@@ -414,19 +416,21 @@ export function AgentProjectTable({
 
   const counts = useMemo(() => {
     const c: Record<StatusFilter, number> = {
-      all: all.length,
+      all: 0,
       'needs-you': 0,
       responding: 0,
-      idle: 0
+      idle: 0,
+      finished: 0
     }
     for (const { entry } of all) c[statusOf(entry)] += 1
+    c.all = all.length - c.finished
     return c
   }, [all])
 
   const rows = useMemo(() => {
     const filtered = all.filter(
       ({ entry }) =>
-        (status === 'all' || statusOf(entry) === status) &&
+        (status === 'all' ? statusOf(entry) !== 'finished' : statusOf(entry) === status) &&
         (!query.trim() || matchesSession(sessionHaystack(entry.session, entry.row), query))
     )
     const dir = descending ? -1 : 1
@@ -611,7 +615,7 @@ export function AgentProjectTable({
         </Button>
         <h2 className="agent-project-table-title">
           {title}
-          <span className="agent-project-table-chip-count">{all.length}</span>
+          <span className="agent-project-table-chip-count">{counts.all}</span>
         </h2>
         <label className="agent-project-table-search">
           <Search size={12} className="shrink-0" />
@@ -665,7 +669,7 @@ export function AgentProjectTable({
         </div>
         )}
         {panes && <div className="agent-project-table-slot" ref={setBarSlot} />}
-        <PriorityToolbar priority={priority} onRank={rank} onSettings={onSettings} />
+        {!panes && <PriorityToolbar priority={priority} onRank={rank} onSettings={onSettings} />}
         <div className="agent-project-table-filters">
           {renderPane && (
             <>

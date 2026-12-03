@@ -63,6 +63,24 @@ export interface SupportInboxThread {
   unread: boolean
   plan: string
   receipt: SupportReceipt | null
+  internal?: boolean
+}
+
+export interface SupportSentEmail {
+  id: number
+  email: string
+  subject: string
+  body: string
+  sentAt: string
+  openedAt: string | null
+  clickedAt: string | null
+  repliedAt: string | null
+  threadId: number | null
+  failed: boolean
+}
+
+export interface SupportSentList {
+  sent: SupportSentEmail[]
 }
 
 export interface SupportInboxList {

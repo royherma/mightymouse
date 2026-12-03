@@ -76,6 +76,7 @@ import { getSupabase } from './supabase'
 import { startWebMacPresence, stopWebMacPresence } from './web-mac-presence'
 import { startWebProjectsSync, stopWebProjectsSync } from './web-projects-sync'
 import { startWebChatSync, stopWebChatSync } from './web-chat-sync'
+import { disposeSpares } from './backend/spare-pool'
 import { closeOnboardingWindow, configureOnboarding } from './onboarding-window'
 import { showOnboardingOneScreenPreview } from './onboarding-one-screen-window'
 import { route, configureRouting, markOnboardingAbandoned } from './routing'
@@ -452,6 +453,7 @@ function stopAppTail(): void {
   stopCloudAnswerPolling()
   stopActiveCopy()
   stopAgentRelayMcp()
+  disposeSpares()
   closeOnboardingWindow()
   refreshTrayMenu()
   showAuthWindow()
@@ -1500,6 +1502,7 @@ if (!gotTheLock) {
     // its pending history row on the way out.
     const killed = abortAllRuns()
     if (killed > 0) console.log(`Aborted ${killed} in-flight run(s) on quit.`)
+    disposeSpares(true)
     // Skips Node teardown: uiohook's exit-time stop joins a hook thread that dispatch_syncs to main on any keypress, hanging quit forever.
     ;(process as unknown as { reallyExit: (code: number) => never }).reallyExit(0)
   })

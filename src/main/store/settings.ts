@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { PATHS } from './paths'
 import { CONFIG } from '../../shared/config'
+import { APP_THEMES, DEFAULT_APP_THEME, isAppThemeId, type AppThemeId } from '../../shared/config/theme-tokens'
 import { IS_DEVTEST } from '../../shared/env'
 import { StoredSettings } from '../../shared/types'
 import { resolveBinary } from '../platform'
@@ -69,6 +70,16 @@ export const SETTINGS = {
     const existingUser = Boolean(PREFS.getOnboardingComplete()) || existsSync(PATHS.HISTORY)
     this.set({ advancedMode: existingUser })
     return existingUser
+  },
+
+  appTheme(): AppThemeId {
+    const s = this.get()
+    if (isAppThemeId(s.appTheme)) return s.appTheme
+    return s.darkMode === false ? 'light' : DEFAULT_APP_THEME
+  },
+
+  darkMode(): boolean {
+    return APP_THEMES[this.appTheme()].dark
   },
 
   set(patch: Partial<StoredSettings>): StoredSettings {

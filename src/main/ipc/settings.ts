@@ -69,6 +69,8 @@ import { isAwayModeHeld } from '../phone-remote/away-mode'
 import { startContextLogging, stopContextLogging } from '../capture/context-logger'
 import { setFnListenEnabled } from '../capture/capture-hotkey'
 import { sendToSettingsRenderer, takePendingSettingsFocus } from '../settings-window'
+import { applyMightyAppearance } from '../mighty/mighty-window'
+import { isAppThemeId } from '../../shared/config/theme-tokens'
 import { sendToPanelRenderer } from '../panel-window'
 import { PATHS } from '../store/paths'
 import { PREFS } from '../store/prefs'
@@ -162,6 +164,7 @@ async function buildSettingsState(): Promise<SettingsState> {
     // read of it, so an absent value and an explicit true are the same answer.
     siriScreenAnswer: s.siriScreenAnswer !== false,
     smallPanel: s.smallPanel === true,
+    appTheme: SETTINGS.appTheme(),
     holdForSmartDictation: s.holdForSmartDictation === true,
     advancedMode: SETTINGS.advancedMode(),
     webAccess: s.webAccess !== false,
@@ -547,6 +550,7 @@ export function registerSettingsHandlers(): void {
       next.siriScreenAnswer = patch.siriScreenAnswer
     }
     if (typeof patch.smallPanel === 'boolean') next.smallPanel = patch.smallPanel
+    if (isAppThemeId(patch.appTheme)) next.appTheme = patch.appTheme
     if (typeof patch.holdForSmartDictation === 'boolean') {
       next.holdForSmartDictation = patch.holdForSmartDictation
     }
@@ -564,6 +568,7 @@ export function registerSettingsHandlers(): void {
     }
     SETTINGS.set(next)
     if (next.webAccess === false) closeWebClients('off')
+    if (next.appTheme !== undefined) applyMightyAppearance()
     if (next.webAccess !== undefined) scheduleChatSync()
     for (const key of Object.keys(patch)) {
       track(ANALYTICS_EVENT.setting_saved, { key })

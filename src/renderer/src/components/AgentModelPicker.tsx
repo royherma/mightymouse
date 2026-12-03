@@ -14,7 +14,7 @@ import {
   type PlanLogin,
   type PlanLoginPicks
 } from '../../../shared/plan-logins'
-import { MODEL_SOURCES, PLAN_ARGS, isReasoningEffort, type ReasoningEffort } from '../../../shared/model-sources'
+import { EFFORT_LABELS, MODEL_SOURCES, PLAN_ARGS, isReasoningEffort, type ReasoningChoice, type ReasoningEffort } from '../../../shared/model-sources'
 import { ThinkingDial, type DialLevel } from '../../../shared/model-picker/ThinkingDial'
 import {
   MenuList,
@@ -62,7 +62,6 @@ const harnessIcon = (h: Harness): ProviderIconId => (h === 'ollama' || h === 'cu
 const CODE_THINK_KEY = 'mm.code.think'
 const CODE_EFFORT_KEY = 'mm.code.efforts'
 const CODE_PLAN_KEY = 'mm.code.plan'
-type ReasoningChoice = ReasoningEffort | 'default'
 
 function readCodeThink(): boolean | undefined {
   try {
@@ -91,18 +90,6 @@ function readCodeEfforts(): Record<string, ReasoningChoice> {
   }
 }
 
-const EFFORT_LABELS: Record<ReasoningChoice, { label: string; hint: string }> = {
-  default: { label: 'Default', hint: 'Your CLI setting' },
-  none: { label: 'None', hint: 'Quickest replies' },
-  minimal: { label: 'Minimal', hint: 'Less thinking' },
-  low: { label: 'Low', hint: 'Quick tasks' },
-  medium: { label: 'Medium', hint: 'Everyday work' },
-  high: { label: 'High', hint: 'Hard problems' },
-  xhigh: { label: 'Extra high', hint: 'Deeper reasoning' },
-  max: { label: 'Max', hint: 'Hardest problems' },
-  ultra: { label: 'Ultra', hint: 'With delegation' }
-}
-
 export function ReasoningChip({ value, choices, onChange }: {
   value: ReasoningChoice
   choices: ReasoningEffort[]
@@ -128,6 +115,39 @@ export function ReasoningChip({ value, choices, onChange }: {
   )
 }
 
+export function useCodeModelPrefs(): {
+  favorites: string[]
+  efforts: Record<string, ReasoningChoice>
+  setFavorite: (id: string, on: boolean) => void
+  setEffort: (id: string, effort: ReasoningChoice) => void
+} {
+  const [favorites, setFavorites] = useState<string[]>([])
+  const [efforts, setEfforts] = useState<Record<string, ReasoningChoice>>(readCodeEfforts)
+  useEffect(() => {
+    void window.api.codeModelPrefs().then((p) => {
+      setFavorites(p.favorites)
+      const saved = Object.fromEntries(Object.entries(p.efforts).filter((e): e is [string, ReasoningChoice] => e[1] === 'default' || isReasoningEffort(e[1])))
+      const local = readCodeEfforts()
+      for (const [id, effort] of Object.entries(local)) {
+        if (!(id in saved)) void window.api.codeSetModelPref({ id, effort })
+      }
+      setEfforts({ ...local, ...saved })
+    })
+  }, [])
+  return {
+    favorites,
+    efforts,
+    setFavorite: (id, on) => {
+      setFavorites((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)))
+      void window.api.codeSetModelPref({ id, favorite: on })
+    },
+    setEffort: (id, effort) => {
+      setEfforts((cur) => ({ ...cur, [id]: effort }))
+      void window.api.codeSetModelPref({ id, effort })
+    }
+  }
+}
+
 export function useAgentModels(): {
   options: AgentModelOption[]
   selected: AgentModelChoice | null
@@ -141,9 +161,11 @@ export function useAgentModels(): {
   canPlan: boolean
   plan: boolean
   setPlan: (on: boolean) => void
+  prefs: ReturnType<typeof useCodeModelPrefs>
 } {
   const [planOn, setPlanOn] = useState(readCodePlan)
-  const [savedEfforts, setSavedEfforts] = useState(readCodeEfforts)
+  const prefs = useCodeModelPrefs()
+  const savedEfforts = prefs.efforts
   const [legacyThink] = useState(readCodeThink)
   const [options, setOptions] = useState<AgentModelOption[]>([])
   const [selected, setSelected] = useState<AgentModelChoice | null>(null)
@@ -165,13 +187,7 @@ export function useAgentModels(): {
   }
   const setEffort = (choice: ReasoningChoice): void => {
     if (!selected || (choice !== 'default' && !efforts.includes(choice))) return
-    const next = { ...savedEfforts, [key]: choice }
-    setSavedEfforts(next)
-    try {
-      localStorage.setItem(CODE_EFFORT_KEY, JSON.stringify(next))
-    } catch {
-      return
-    }
+    prefs.setEffort(key, choice)
   }
   const load = (): Promise<void> =>
     window.api.codeAgentModels().then((r) => {
@@ -199,7 +215,7 @@ export function useAgentModels(): {
       })
     })
   }
-  return { options, selected, choose, needsSetup, setup, setUp, effort, efforts, setEffort, canPlan, plan, setPlan }
+  return { options, selected, choose, needsSetup, setup, setUp, effort, efforts, setEffort, canPlan, plan, setPlan, prefs }
 }
 
 export function triggerLabel(options: AgentModelOption[], value: AgentModelChoice): string {
@@ -387,10 +403,13 @@ export function AgentModelPicker({
   setup?: Partial<Record<Harness, AgentSetupProgress | 'failed'>>
   onSetUp?: (harness: Harness) => void
 }): JSX.Element | null {
+  const prefs = useCodeModelPrefs()
   if (options.length === 0 && (needsSetup.length === 0 || !onSetUp)) return null
   const { groups, items, pick } = modelMenuParts(options, onChange)
   return (
     <ModelMenu
+      favorites={prefs.favorites}
+      onFavorite={prefs.setFavorite}
       groups={groups}
       items={items}
       selectedId={value ? optionId(value) : null}
@@ -619,6 +638,8 @@ export function AgentSettingsChip({
                 setupRows={setupRows}
                 searchable={items.length > 8}
                 onHover={hasSide ? setHover : undefined}
+                favorites={models.prefs.favorites}
+                onFavorite={models.prefs.setFavorite}
               />
             </div>
           )}

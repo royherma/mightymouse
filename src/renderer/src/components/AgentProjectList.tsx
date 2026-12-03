@@ -25,6 +25,7 @@ import { PROJECT_MENU, SESSION_MENU, showMenu } from './sidebar-menus'
 import { FoldChevron } from '../mighty/MightySidebar'
 import { useFolded } from '../hooks/useFolded'
 import { ConductorImport } from './ConductorImport'
+import { AgentImportNotice } from '../mighty/ImportProjectsModal'
 
 const CAP = 5
 const UNASSIGNED = 'unassigned'
@@ -721,6 +722,7 @@ export function AgentProjectList({
       )}
       </div>
       {onConductorStarted && !archived && <ConductorImport onStarted={onConductorStarted} />}
+      {!archived && <AgentImportNotice />}
     </div>
   )
 }

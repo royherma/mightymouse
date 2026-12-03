@@ -234,7 +234,7 @@ export default function NavigatorApp(): JSX.Element {
         category: 'session' as const,
         label: (!named && firstAsks.get(sessionTargetId(s))) || label,
         detail: project?.name ?? row.repo,
-        keywords: row.tldr,
+        keywords: [row.tldr, row.agent, row.model, s.agent].filter(Boolean).join(' '),
         icon: 'SquareTerminal',
         avatar: { icon: project?.icon, imagePath: project?.imagePath }
       }]

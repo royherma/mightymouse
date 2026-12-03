@@ -83,9 +83,17 @@ describe('pane stream over a real tmux control client', () => {
     expect(await livesInApp(origin())).toBe(true)
   })
 
-  it('the last unwatch detaches the hidden client', async () => {
+  it('the last unwatch keeps the hidden client for a re-watch, then detaches it', async () => {
     stop()
     expect(streamCommand(origin())).toBeNull()
+    expect(clientFlags()).toHaveLength(1)
+    const again = watchPane(origin(), () => {})
+    await vi.waitFor(() => expect(isStreaming(origin())).toBe(true))
+    expect(clientFlags()).toHaveLength(1)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    again()
+    vi.advanceTimersByTime(30_000)
+    vi.useRealTimers()
     await vi.waitFor(() => expect(clientFlags()).toHaveLength(0))
   })
 

@@ -267,6 +267,7 @@ const explicit: Record<string, unknown> = {
   agentRelaySessionScreen: async (ref: string) => ({ text: delegating ? delegateScreens[ref] ?? '' : '', cols: 96, rows: 40, history: 0, alt: false, streamed: true }),
   agentRelaySessionWatch: async () => true,
   agentRelaySessionFit: async () => true,
+  agentRelaySessionReturn: async () => false,
   agentRelaySessionUsage: async () => ({ output: 0, context: 0, contextWindow: 200_000 }),
   agentRelaySuggest: async () => [],
   agentRelaySessionTools: async () => [],
@@ -331,6 +332,6 @@ const layer = (base: unknown, over: unknown): unknown =>
   })
 
 Object.assign(window, { api: layer(undefined, explicit) })
-history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || state === 'pasted' || state === 'table' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}`)
+history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || state === 'pasted' || state === 'table' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}${new URLSearchParams(location.search).has('appearance') ? `&appearance=${new URLSearchParams(location.search).get('appearance')}` : ''}`)
 if (modelPreview) await import('./project-scope-harness.local')
 else await import('./main')

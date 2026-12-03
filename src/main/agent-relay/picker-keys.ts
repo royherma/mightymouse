@@ -18,7 +18,7 @@ import { writeFile } from 'fs'
 import { devLog } from '../../shared/env'
 import { resolveBinary, input } from '../platform'
 import { resolveOrigin } from './origin-resolver'
-import { streamCommand } from './pane-stream'
+import { paneImageVersions, streamCommand } from './pane-stream'
 import type { RelayRequest } from './store'
 import type { AgentOrigin, StartupPeek, StartupPrompt } from '../../shared/types'
 import { CONFIG } from '../../shared/config'
@@ -643,6 +643,7 @@ export interface PaneScreen {
   history: number
   alt: boolean
   streamed: boolean
+  images?: Record<number, number>
 }
 
 /** The pane's visible screen with its SGR colour codes, as the terminal shows it, `back` lines up its history. */
@@ -671,7 +672,8 @@ export async function capturePaneScreen(origin: AgentOrigin | undefined, back = 
     cursor: shown && offset === 0 ? { x, y } : undefined,
     history,
     alt: alt === 1,
-    streamed: stream !== null
+    streamed: stream !== null,
+    images: paneImageVersions(origin.tmuxPane)
   }
 }
 

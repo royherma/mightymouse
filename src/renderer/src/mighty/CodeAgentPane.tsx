@@ -1,4 +1,4 @@
-import { JSX, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
+import { JSX, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SquareTerminal } from 'lucide-react'
 import { SessionDetail } from '../components/session-detail'
 import { BrowserPageContext } from '../components/session-thread'
@@ -89,7 +89,10 @@ export function CodeAgentPane({
   const [starting, setStarting] = useState<Starting | null>(null)
   const [failure, setFailure] = useState<{ message: string; reason: string } | undefined>()
   const [now, setNow] = useState(() => Date.now())
+  const startTokenRef = useRef(0)
   const browserPage = useContext(BrowserPageContext)
+
+  useEffect(() => () => { startTokenRef.current++ }, [])
 
   useEffect(() => {
     if (!starting) return
@@ -112,20 +115,30 @@ export function CodeAgentPane({
     effort?: ReasoningEffort
   ): Promise<void> => {
     if (!cwd) return
+    const token = ++startTokenRef.current
     const since = Date.now()
     setFailure(undefined)
     setStarting({ since, message })
     setNow(since)
     const page = browserPage?.()
-    const result = await window.api.codeStartAgent({
-      project: projectName,
-      cwd,
-      inApp: true,
-      message: page ? browserPageTag(page) + message : message,
-      paths,
-      ...(model ? { harness: model.harness, model: model.model } : {}),
-      effort
-    })
+    let result: Awaited<ReturnType<typeof window.api.codeStartAgent>>
+    try {
+      result = await window.api.codeStartAgent({
+        project: projectName,
+        cwd,
+        inApp: true,
+        message: page ? browserPageTag(page) + message : message,
+        paths,
+        ...(model ? { harness: model.harness, model: model.model } : {}),
+        effort
+      })
+    } catch {
+      if (token !== startTokenRef.current) return
+      setStarting(null)
+      setFailure({ message, reason: 'Could not start agent.' })
+      return
+    }
+    if (token !== startTokenRef.current) return
     if (!result.ok) {
       setStarting(null)
       setFailure({ message, reason: result.reason })
@@ -148,6 +161,11 @@ export function CodeAgentPane({
       ? CONFIG.UI_LABELS.CODE_AGENT_PANE_NAME
       : projectName
 
+  const cancelStart = (): void => {
+    startTokenRef.current++
+    setStarting(null)
+  }
+
   const body = (): JSX.Element => {
     if (!label && cwd && starting)
       return (
@@ -158,7 +176,7 @@ export function CodeAgentPane({
             project={projectName}
             since={starting.since}
             now={now}
-            onClose={() => setStarting(null)}
+            onClose={cancelStart}
           />
         </div>
       )

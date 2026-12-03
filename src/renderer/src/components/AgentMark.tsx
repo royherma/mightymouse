@@ -76,7 +76,7 @@ export function GroupMark({
   kind: GroupKind
   model?: string
   vendor?: string
-  status?: 'needs-you' | 'responding' | 'idle'
+  status?: 'needs-you' | 'responding' | 'idle' | 'finished'
   size?: number
 }): React.ReactElement | null {
   if (kind === 'model') return <AgentMark vendor={modelVendor(model) ?? vendor} size={size} />

@@ -19,7 +19,8 @@ import { Button } from './Button'
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ChevronLeft, ExternalLink, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronLeft, ExternalLink, Paintbrush, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
+import { ThemePicker } from './ThemePicker'
 import { CONFIG } from '../../../shared/config'
 import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
 import { useRailBrowserShortcut, useRailMode } from '../hooks/useRailMode'
@@ -406,6 +407,11 @@ export function SessionDetail(props: {
               {terminal ? <MessageSquare size={15} strokeWidth={2} /> : <SquareTerminal size={15} strokeWidth={2} />}
             </Button>
           )}
+          {terminal && (
+            <ThemePicker kind="terminal" className="terminal-colors-btn">
+              <Paintbrush size={14} strokeWidth={2} />
+            </ThemePicker>
+          )}
           {props.headActions}
         </div>
 
@@ -447,3 +453,4 @@ export function SessionDetail(props: {
     </div>
   )
 }
+

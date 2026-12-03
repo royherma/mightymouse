@@ -261,6 +261,8 @@ function handleOffset(fr: number[], i: number): string {
   return `calc((100% - ${gaps * GAP_PX}px) * ${before} + ${i * GAP_PX + GAP_PX / 2}px)`
 }
 
+const DRAG_START_PX = 4
+
 function Divider(props: {
   axis: 'col' | 'row'
   fr: number[]
@@ -280,8 +282,12 @@ function Divider(props: {
     const total = fr.reduce((a, b) => a + b, 0)
     const from = axis === 'col' ? down.clientX : down.clientY
     const base = [...fr]
+    let dragging = false
     const move = (ev: PointerEvent): void => {
-      const delta = (((axis === 'col' ? ev.clientX : ev.clientY) - from) / usable) * total
+      const moved = (axis === 'col' ? ev.clientX : ev.clientY) - from
+      if (!dragging && Math.abs(moved) < DRAG_START_PX) return
+      dragging = true
+      const delta = (moved / usable) * total
       const pair = base[index] + base[index + 1]
       const minFr = Math.min(pair / 2, ((axis === 'col' ? MIN_COL_PX : MIN_ROW_PX) / usable) * total)
       const left = Math.max(minFr, Math.min(pair - minFr, base[index] + delta))

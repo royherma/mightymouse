@@ -75,7 +75,7 @@ vi.mock('../../store/prefs', () => ({
     getMightyZoomLevel: () => 0
   }
 }))
-vi.mock('../../store/settings', () => ({ SETTINGS: { advancedMode: () => true } }))
+vi.mock('../../store/settings', () => ({ SETTINGS: { advancedMode: () => true, darkMode: () => false, appTheme: () => 'light' } }))
 vi.mock('../../settings-window', () => ({ showSettingsWindow: () => {} }))
 
 async function freshModule(): Promise<typeof import('../mighty-window')> {

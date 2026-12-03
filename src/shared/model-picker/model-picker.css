@@ -516,3 +516,39 @@
   color: var(--on-surface);
   font-weight: 560;
 }
+.mm-pick-favwrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.mm-pick-favwrap > .mm-pick-row {
+  flex: 1;
+  padding-right: 32px;
+}
+.mm-pick-star {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+.mm-pick-favwrap:hover .mm-pick-star,
+.mm-pick-star:focus-visible,
+.mm-pick-star[data-on] {
+  opacity: 1;
+}
+.mm-pick-star:hover {
+  background: rgba(var(--shadow-rgb), 0.07);
+  color: var(--on-surface);
+}
+.mm-pick-star[data-on] {
+  color: var(--amber);
+}

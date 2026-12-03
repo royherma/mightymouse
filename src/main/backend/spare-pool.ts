@@ -26,6 +26,7 @@ interface Spare extends TakenSpare {
 const specsFile = (): string => join(PATHS.TMP, 'spare-specs.json')
 const spares = new Map<string, Spare>()
 let recent: SpareSpec[] | null = null
+let disposed = false
 
 const keyOf = (spec: SpareSpec): string => JSON.stringify([spec.cmd, spec.cwd ?? '', spec.env])
 
@@ -59,6 +60,7 @@ function retire(key: string): void {
 }
 
 function spawnSpare(spec: SpareSpec): void {
+  if (disposed) return
   const key = keyOf(spec)
   if (spares.has(key)) return
   const child = spawn(shell.bin, shell.spawnArgs(spec.cmd), {
@@ -119,7 +121,8 @@ export function hasSpares(): boolean {
   return spares.size > 0
 }
 
-export function disposeSpares(): void {
+export function disposeSpares(permanent = false): void {
+  if (permanent) disposed = true
   for (const key of [...spares.keys()]) retire(key)
 }
 

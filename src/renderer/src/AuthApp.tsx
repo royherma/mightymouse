@@ -48,11 +48,15 @@ export default function AuthApp(): JSX.Element {
     if (busy) return
     setError('')
     setBusy(true)
-    const res = await window.api.auth.password(email, password)
-    setBusy(false)
-    if (res.ok) setSignedIn(true)
-    else setError(res.error || 'Sign-in failed.')
-    // On success, main closes this window via onAuthed.
+    try {
+      const res = await window.api.auth.password(email, password)
+      if (res.ok) setSignedIn(true)
+      else setError(res.error || 'Sign-in failed.')
+    } catch {
+      setError('Sign-in failed. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function handleSendCode(e: React.FormEvent): Promise<void> {
@@ -60,37 +64,52 @@ export default function AuthApp(): JSX.Element {
     if (busy) return
     setError('')
     setBusy(true)
-    const res = await window.api.auth.sendCode(email)
-    setBusy(false)
-    if (res.ok) {
-      setStep('code')
-      setResendIn(CONFIG.AUTH_RESEND_COOLDOWN_S)
-    } else setError(res.error || 'Could not send the code.')
+    try {
+      const res = await window.api.auth.sendCode(email)
+      if (res.ok) {
+        setStep('code')
+        setResendIn(CONFIG.AUTH_RESEND_COOLDOWN_S)
+      } else setError(res.error || 'Could not send the code.')
+    } catch {
+      setError('Could not send the code. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function handleResend(): Promise<void> {
     if (busy || resendIn > 0) return
     setError('')
     setBusy(true)
-    const res = await window.api.auth.sendCode(email)
-    setBusy(false)
-    if (res.ok) setResendIn(CONFIG.AUTH_RESEND_COOLDOWN_S)
-    else setError(res.error || 'Could not send the code.')
+    try {
+      const res = await window.api.auth.sendCode(email)
+      if (res.ok) setResendIn(CONFIG.AUTH_RESEND_COOLDOWN_S)
+      else setError(res.error || 'Could not send the code.')
+    } catch {
+      setError('Could not send the code. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function verify(token: string): Promise<void> {
     if (busy) return
     setError('')
     setBusy(true)
-    const res = await window.api.auth.verifyCode(email, token)
-    setBusy(false)
-    if (res.ok) {
-      setSignedIn(true)
-      return
+    try {
+      const res = await window.api.auth.verifyCode(email, token)
+      if (res.ok) {
+        setSignedIn(true)
+        return
+      }
+      setError('That code did not work. Use the newest email, or ask for a new code.')
+      setCode('')
+      codeRef.current?.focus()
+    } catch {
+      setError('Could not verify the code. Please try again.')
+    } finally {
+      setBusy(false)
     }
-    setError('That code did not work. Use the newest email, or ask for a new code.')
-    setCode('')
-    codeRef.current?.focus()
   }
 
   function handleVerify(e: React.FormEvent): void {
@@ -160,7 +179,7 @@ export default function AuthApp(): JSX.Element {
           <Button size="lg" type="submit" className="w-full" disabled={busy}>
             {busy ? 'Signing in…' : 'Continue'}
           </Button>
-          <Button variant="bare" onClick={() => { setMode('code'); setError('') }} className={linkCls}>
+          <Button variant="bare" onClick={() => { setMode('code'); setStep('enter'); setCode(''); setError('') }} className={linkCls}>
             Back to signing in with a code
           </Button>
         </form>
@@ -208,7 +227,7 @@ export default function AuthApp(): JSX.Element {
             <Button variant="bare" onClick={() => void handleResend()} disabled={busy || resendIn > 0} className={linkCls}>
               {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
             </Button>
-            <Button variant="bare" onClick={() => { setMode('password'); setError('') }} className={linkCls}>
+            <Button variant="bare" onClick={() => { setMode('password'); setStep('enter'); setCode(''); setError('') }} className={linkCls}>
               Use a password
             </Button>
           </div>

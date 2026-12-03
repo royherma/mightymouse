@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from 'electron'
+import { BrowserWindow, nativeTheme, screen } from 'electron'
 import { chrome } from '../platform'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
@@ -6,6 +6,7 @@ import { PREFS } from '../store/prefs'
 import { tabUnderCursor } from '../side-browser'
 import { CHANNELS } from '../../shared/ipc'
 import { CONFIG } from '../../shared/config'
+import { THEME_APPEARANCE_PARAM } from '../../shared/config/theme-tokens'
 import { SETTINGS } from '../store/settings'
 import { showSettingsWindow } from '../settings-window'
 import type { CodeTab, CodeTabHandoff, WindowBounds, ZoomKey } from '../../shared/types'
@@ -114,6 +115,8 @@ export function showMightyWindow(
         }
       : defaultBounds()
 
+  const dark = SETTINGS.darkMode()
+  if (dark) nativeTheme.themeSource = 'dark'
   mightyWindow = new BrowserWindow({
     ...restore,
     minWidth: MIN_WIDTH,
@@ -125,7 +128,9 @@ export function showMightyWindow(
     minimizable: true,
     maximizable: true,
     show: false,
-    backgroundColor: CONFIG.THEME_TOKENS.windowBg,
+    ...(dark
+      ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const, backgroundColor: '#00000000' }
+      : { backgroundColor: CONFIG.THEME_TOKENS.windowBg }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -134,6 +139,7 @@ export function showMightyWindow(
   })
 
   const query: Record<string, string> = { window: 'mighty' }
+  query[THEME_APPEARANCE_PARAM] = SETTINGS.appTheme()
   if (!SETTINGS.advancedMode()) query.simple = '1'
   if (focusSettings) query.tab = 'settings'
   else if (focusCode) {
@@ -263,4 +269,13 @@ export function hideMightyWindow(): void {
   if (mightyWindow && !mightyWindow.isDestroyed()) {
     mightyWindow.hide()
   }
+}
+
+export function applyMightyAppearance(): void {
+  const dark = SETTINGS.darkMode()
+  nativeTheme.themeSource = dark ? 'dark' : 'system'
+  const win = getMightyWindow()
+  if (!win) return
+  win.setVibrancy(dark ? 'under-window' : null)
+  win.setBackgroundColor(dark ? '#00000000' : CONFIG.THEME_TOKENS.windowBg)
 }

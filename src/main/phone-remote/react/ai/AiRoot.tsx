@@ -354,6 +354,9 @@ export default function AiRoot(props: {
   useEffect(() => {
     if (open) requestModels(mode)
   }, [open, mode, requestModels])
+  useEffect(() => {
+    if (overlay === 'modelPicker') requestModels(mode)
+  }, [overlay, mode, requestModels])
   const projectId = project?.id
   const haveIdeas = projectId ? ai.ideas[projectId] !== undefined : true
   useEffect(() => {
@@ -932,6 +935,9 @@ export default function AiRoot(props: {
           title={mode === 'chat' ? 'Model' : 'Coding agent'}
           note={mode === 'chat' ? 'Your Mac chats use this model too' : 'New agents from your Mac use this too'}
           onClose={() => setOverlay(null)}
+          onFavorite={(id, on) => ai.favoriteModel(mode, id, on)}
+          onEffort={ai.setModelEffort}
+          onThink={ai.setChatThink}
           onPick={(id) => {
             ai.chooseModel(mode, id)
             setOverlay(null)

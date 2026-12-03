@@ -1,7 +1,8 @@
 import { JSX, ReactNode, RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BarChart3, Check, ChevronDown, ChevronRight, Ellipsis, Orbit, Factory, Headset, Inbox, KeyRound, Laptop, Layers, Mic, LayoutGrid, Rows3, Search, Server, type LucideIcon } from 'lucide-react'
+import { BarChart3, Check, ChevronDown, ChevronRight, Ellipsis, Orbit, Factory, Headset, Inbox, KeyRound, Laptop, Layers, Mic, LayoutGrid, Palette, Rows3, Search, Server, type LucideIcon } from 'lucide-react'
 import { Button } from '../components/Button'
+import { ThemePicker } from '../components/ThemePicker'
 import { usePostUpdateNotice } from '../components/UpdateNudge'
 import { SidebarNotices } from '../components/SidebarNotices'
 import { CONFIG } from '../../../shared/config'
@@ -460,14 +461,7 @@ export function MightySidebar({
       <div ref={onListSlot} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-0 py-1" />
       <div className="mighty-sidebar-foot mb-1 ml-3 mr-2.5 mt-1.5 shrink-0 border-t border-[rgba(var(--shadow-rgb),0.07)] pt-2.5">
         <SidebarNotices />
-        <Button
-          variant="bare"
-          onClick={() => window.api.specialistOpen()}
-          className="flex h-[34px] w-full min-w-0 items-center gap-[9px] rounded-[7px] px-2.5 text-left text-[14px] text-[var(--text-muted-dark)] hover:bg-[rgba(var(--shadow-rgb),0.04)]"
-        >
-          <Headset size={16} className="shrink-0 text-muted" />
-          <span className="min-w-0 flex-1 truncate">Ask a Specialist</span>
-        </Button>
+        <div className="group relative">
         <Button
           variant="bare"
           onClick={() => onSelect('settings')}
@@ -492,6 +486,22 @@ export function MightySidebar({
             </>
           )}
         </Button>
+        <Button
+          variant="bare"
+          onClick={() => window.api.specialistOpen()}
+          title="Ask a Specialist"
+          aria-label="Ask a Specialist"
+          className="absolute right-[64px] top-1/2 grid h-[26px] w-[26px] -translate-y-1/2 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-[rgba(var(--shadow-rgb),0.06)] hover:text-on-surface focus-visible:opacity-100 group-hover:opacity-100"
+        >
+          <Headset size={15} />
+        </Button>
+        <ThemePicker
+          kind="app"
+          className="absolute right-9 top-1/2 -translate-y-1/2 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100"
+        >
+          <Palette size={15} />
+        </ThemePicker>
+        </div>
       </div>
       <div
         onMouseDown={startResize}

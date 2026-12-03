@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.59.7',
+  APP_VERSION: '0.60.0',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -941,7 +941,10 @@ export const CONFIG = {
       permHint: `A System Settings window just opened. Turn the switch on next to ${APP_NAME_BASE}.`,
       openSetting: "Didn't see it? Open the setting",
       allowed: 'Allowed. The pointer follows your finger.',
-      skip: 'Skip this'
+      skip: 'Skip this',
+      restartTitle: 'Switched on. One quick restart',
+      restartHint: `Your computer applies the switch when ${APP_NAME_BASE} reopens.`,
+      restart: `Restart ${APP_NAME_BASE}`
     },
     talk: {
       titlePrefix: 'Now hold',

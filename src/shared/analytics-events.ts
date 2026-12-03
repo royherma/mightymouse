@@ -455,6 +455,7 @@ export interface AnalyticsEventMap {
   code_session_started: { harness: string };
   code_session_completed: { harness: string; ok: boolean };
   code_project_added: { first: boolean; has_folder: boolean };
+  agents_imported: { count: number };
   ftue_path_picked: { path: 'talk' | 'phone' | 'code' | 'skip' };
   ftue_step: { path: 'talk' | 'phone' | 'code'; step: string; ms_since_first_boot: number; skipped?: boolean };
   relay_session_archived: { source: RelaySessionArchiveSource };
@@ -617,6 +618,7 @@ export const ANALYTICS_EVENT = {
   code_session_started: 'code_session_started',
   code_session_completed: 'code_session_completed',
   code_project_added: 'code_project_added',
+  agents_imported: 'agents_imported',
   ftue_path_picked: 'ftue_path_picked',
   ftue_step: 'ftue_step',
   relay_session_archived: 'relay_session_archived',

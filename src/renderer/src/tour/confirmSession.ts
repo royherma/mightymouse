@@ -71,7 +71,8 @@ export function startSession(stepKey: TourStepKey, deps: SessionDeps): Session {
 
   deps.arm()
 
-  const unlockTimer = deps.setTimeout(() => {
+  let unlockTimer: number | null = deps.setTimeout(() => {
+    unlockTimer = null
     machine = applyUnlock(machine)
     deps.onStateChange(machine)
     deps.analytics.timedOut(stepKey)
@@ -89,14 +90,26 @@ export function startSession(stepKey: TourStepKey, deps: SessionDeps): Session {
   const removeFocusListener = deps.addFocusListener(attemptAdvance)
 
   const offProbe = deps.subscribe((payload) => {
+    const prevState = machine.state
     machine = applyProbeEvent(machine, payload)
     deps.onStateChange(machine)
 
-    if (payload.kind === 'hit') {
+    if (payload.kind === 'hit' && prevState !== machine.state) {
+      if (unlockTimer !== null) {
+        deps.clearTimeout(unlockTimer)
+        unlockTimer = null
+      }
+      if (wrongResetTimer !== null) {
+        deps.clearTimeout(wrongResetTimer)
+        wrongResetTimer = null
+      }
+      if (advanceTimer !== null) deps.clearTimeout(advanceTimer)
       deps.analytics.confirmed(stepKey, deps.now() - machine.armedAt)
       advanceTimer = deps.setTimeout(attemptAdvance, deps.advanceMs)
-    } else if (payload.kind === 'wrong') {
+    } else if (payload.kind === 'wrong' && machine.state === 'wrong') {
+      if (wrongResetTimer !== null) deps.clearTimeout(wrongResetTimer)
       wrongResetTimer = deps.setTimeout(() => {
+        wrongResetTimer = null
         machine = applyWrongReset(machine)
         deps.onStateChange(machine)
       }, TIMING.WRONG_RESET_MS)
@@ -106,7 +119,7 @@ export function startSession(stepKey: TourStepKey, deps: SessionDeps): Session {
   return {
     cleanup: (): void => {
       deps.disarm()
-      deps.clearTimeout(unlockTimer)
+      if (unlockTimer !== null) deps.clearTimeout(unlockTimer)
       if (wrongResetTimer !== null) deps.clearTimeout(wrongResetTimer)
       if (advanceTimer !== null) deps.clearTimeout(advanceTimer)
       removeFocusListener()

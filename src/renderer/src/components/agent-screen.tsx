@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowDown, EyeOff } from 'lucide-react'
+import { ArrowDown, EyeOff, X } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { Button } from './Button'
 import { findPaths, isFilePath } from './local-path'
 import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
+import { PLACEHOLDER, pictureSpans, type Picture } from './agent-screen-pictures'
+import { MediaPlayer } from './MediaPlayer'
+import { TERM_ZOOM_EVENT } from '../mighty/pane-zoom'
+import type { ZoomKey } from '../../../shared/types'
 import './AgentScreen.css'
 
 interface Pen {
   fg?: string
+  fgId?: number
   bg?: string
   bold?: boolean
   dim?: boolean
@@ -53,19 +58,26 @@ function applySgr(pen: Pen, params: number[]): Pen {
     else if (p === 23) next.italic = false
     else if (p === 24) next.underline = false
     else if (p === 27) next.inverse = false
-    else if (p >= 30 && p <= 37) next.fg = BASE16[p - 30]
-    else if (p >= 90 && p <= 97) next.fg = BASE16[p - 82]
+    else if ((p >= 30 && p <= 37) || (p >= 90 && p <= 97)) {
+      next.fg = BASE16[p >= 90 ? p - 82 : p - 30]
+      delete next.fgId
+    }
     else if (p >= 40 && p <= 47) next.bg = BASE16[p - 40]
     else if (p >= 100 && p <= 107) next.bg = BASE16[p - 92]
-    else if (p === 39) delete next.fg
+    else if (p === 39) {
+      delete next.fg
+      delete next.fgId
+    }
     else if (p === 49) delete next.bg
     else if (p === 38 || p === 48) {
       const key = p === 38 ? 'fg' : 'bg'
       if (params[i + 1] === 5) {
         next[key] = color256(params[i + 2] ?? 0)
+        if (key === 'fg') next.fgId = params[i + 2] ?? 0
         i += 2
       } else if (params[i + 1] === 2) {
         next[key] = `rgb(${params[i + 2] ?? 0},${params[i + 3] ?? 0},${params[i + 4] ?? 0})`
+        if (key === 'fg') next.fgId = ((params[i + 2] ?? 0) << 16) | ((params[i + 3] ?? 0) << 8) | (params[i + 4] ?? 0)
         i += 4
       }
     }
@@ -107,6 +119,7 @@ function runStyle(pen: Pen): React.CSSProperties | undefined {
 }
 
 type Screen = {
+  images?: Record<number, number>
   text: string
   cols: number
   rows: number
@@ -142,10 +155,15 @@ function findLinks(plain: string, cwd?: string): Link[] {
   return links
 }
 
-function lineSpans(runs: Run[], links: Link[]): React.ReactNode[] {
+function lineSpans(runs: Run[], links: Link[], pictures: ReadonlyMap<number, Picture>): React.ReactNode[] {
   const out: React.ReactNode[] = []
   let at = 0
   runs.forEach((run, j) => {
+    if (run.text.includes(PLACEHOLDER)) {
+      out.push(...pictureSpans(run.text, run.pen.fgId, pictures, String(j), runStyle(run.pen)))
+      at += run.text.length
+      return
+    }
     let from = 0
     while (from < run.text.length) {
       const pos = at + from
@@ -162,6 +180,14 @@ function lineSpans(runs: Run[], links: Link[]): React.ReactNode[] {
     at += run.text.length
   })
   return out
+}
+
+const VIDEO_FILE = /\.(mp4|mov|webm|m4v)$/i
+const AUDIO_FILE = /\.(wav|mp3|m4a|aac|ogg|flac)$/i
+
+function mediaKind(kind: string | undefined, href: string): 'audio' | 'video' | null {
+  if (kind !== 'path') return null
+  return VIDEO_FILE.test(href) ? 'video' : AUDIO_FILE.test(href) ? 'audio' : null
 }
 
 function openLink(kind: string | undefined, href: string, external: boolean): void {
@@ -234,6 +260,51 @@ function clampView(v: View, w: number, h: number): View {
 }
 
 const FILL_FONT_PX = 13
+const MIN_FONT_PX = 10
+const MAX_FONT_PX = 26
+const FONT_KEY = 'mm.termFont.'
+
+function savedFont(ref: string): number {
+  try {
+    const px = Number(localStorage.getItem(FONT_KEY + ref))
+    return px >= MIN_FONT_PX && px <= MAX_FONT_PX ? px : FILL_FONT_PX
+  } catch {
+    return FILL_FONT_PX
+  }
+}
+
+const PICTURES = new Map<string, Picture | null>()
+const PICTURES_MAX = 64
+
+function usePictures(ref: string, versions: Record<number, number> | undefined): ReadonlyMap<number, Picture> {
+  const [, redraw] = useState(0)
+  const wanted = Object.entries(versions ?? {})
+  useEffect(() => {
+    let alive = true
+    for (const [id, version] of wanted) {
+      const key = `${ref}|${id}|${version}`
+      if (PICTURES.has(key)) continue
+      PICTURES.set(key, null)
+      void window.api
+        .agentRelaySessionImage(ref, Number(id))
+        .catch(() => null)
+        .then((picture) => {
+          PICTURES.set(key, picture)
+          while (PICTURES.size > PICTURES_MAX) PICTURES.delete(PICTURES.keys().next().value!)
+          if (alive) redraw((n) => n + 1)
+        })
+    }
+    return () => {
+      alive = false
+    }
+  }, [ref, JSON.stringify(versions)])
+  const shown = new Map<number, Picture>()
+  for (const [id, version] of wanted) {
+    const picture = PICTURES.get(`${ref}|${id}|${version}`)
+    if (picture) shown.set(Number(id), picture)
+  }
+  return shown
+}
 
 export function AgentScreen(props: {
   sessionRef: string
@@ -242,6 +313,8 @@ export function AgentScreen(props: {
   onHide?: () => void
 }): React.JSX.Element | null {
   const [screen, setScreen] = useState<Screen | null>(() => LAST_SCREENS.get(props.sessionRef) ?? null)
+  const pictures = usePictures(props.sessionRef, screen?.images)
+  const [player, setPlayer] = useState<{ path: string; kind: 'audio' | 'video' } | null>(null)
   const [back, setBack] = useState(0)
   const [cmdHeld, setCmdHeld] = useState(false)
   const [dropping, setDropping] = useState(false)
@@ -254,11 +327,15 @@ export function AgentScreen(props: {
   const [sendFailed, setSendFailed] = useState(false)
   const [view, setView] = useState<View>({ scale: 1, x: 0, y: 0 })
   const [zoomShown, setZoomShown] = useState(false)
+  const [badge, setBadge] = useState<string | null>(null)
+  const [fontPx, setFontPx] = useState(() => savedFont(props.sessionRef))
   const queue = useRef<PaneKey[]>([])
   const sending = useRef(false)
   const controllingRef = useRef(false)
   const refresh = useRef<() => void>(() => {})
   const boxRef = useRef<HTMLDivElement>(null)
+  const asked = useRef<{ cols: number; rows: number; tries: number } | null>(null)
+  const refit = useRef<() => void>(() => {})
   const glassRef = useRef<HTMLDivElement>(null)
   const zoomTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const drag = useRef<{ x: number; y: number; view: View } | null>(null)
@@ -270,6 +347,7 @@ export function AgentScreen(props: {
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
     setScreen(LAST_SCREENS.get(props.sessionRef) ?? null)
+    setFontPx(savedFont(props.sessionRef))
     setView({ scale: 1, x: 0, y: 0 })
     backRef.current = 0
     setBack(0)
@@ -297,6 +375,8 @@ export function AgentScreen(props: {
           setScreen((prev) =>
             prev?.text === next?.text &&
             prev?.cols === next?.cols &&
+            prev?.rows === next?.rows &&
+            JSON.stringify(prev?.images) === JSON.stringify(next?.images) &&
             prev?.cursor?.x === next?.cursor?.x &&
             prev?.cursor?.y === next?.cursor?.y
               ? prev
@@ -340,7 +420,8 @@ export function AgentScreen(props: {
     }
   }, [props.sessionRef])
 
-  const showZoom = (): void => {
+  const showZoom = (text: string | null = null): void => {
+    setBadge(text)
     setZoomShown(true)
     clearTimeout(zoomTimer.current)
     zoomTimer.current = setTimeout(() => setZoomShown(false), CONFIG.AGENT_RELAY.PANE_SCREEN_ZOOM_BADGE_MS)
@@ -380,7 +461,7 @@ export function AgentScreen(props: {
       if (v.scale === 1) {
         e.preventDefault()
         const fontPx = parseFloat(getComputedStyle(glass).fontSize) || 13
-        const linePx = fontPx * 1.2
+        const linePx = parseFloat(getComputedStyle(glass).lineHeight) || fontPx * 1.2
         wheelRest.current += -e.deltaY / linePx
         const whole = Math.trunc(wheelRest.current)
         if (whole === 0) return
@@ -417,15 +498,20 @@ export function AgentScreen(props: {
     const fit = (): void => {
       clearTimeout(timer)
       timer = setTimeout(() => {
+        if (box.clientWidth === 0 || !box.checkVisibility()) return
         const pad = getComputedStyle(box)
-        const cols = Math.floor((box.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)) / (FILL_FONT_PX * 0.602))
-        const rows = Math.floor((box.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom)) / (FILL_FONT_PX * 1.2))
-        void window.api.agentRelaySessionFit(props.sessionRef, cols, rows).then((ok) => {
+        const cols = Math.floor((box.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)) / (fontPx * 0.602))
+        const rows = Math.floor((box.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom)) / (fontPx * 1.2))
+        const want = { cols: Math.max(40, Math.min(400, cols)), rows: Math.max(10, Math.min(200, rows)) }
+        const prev = asked.current
+        asked.current = prev?.cols === want.cols && prev.rows === want.rows ? prev : { ...want, tries: 0 }
+        void window.api.agentRelaySessionFit(props.sessionRef, cols, rows, true).then((ok) => {
           setFitted(ok)
           refresh.current()
         })
       }, 150)
     }
+    refit.current = fit
     const observer = new ResizeObserver(fit)
     observer.observe(box)
     window.addEventListener('focus', fit)
@@ -433,8 +519,65 @@ export function AgentScreen(props: {
       observer.disconnect()
       window.removeEventListener('focus', fit)
       clearTimeout(timer)
+      refit.current = () => {}
     }
+  }, [props.fill, hasScreen, props.sessionRef, fontPx])
+
+  useEffect(() => {
+    if (!props.fill) return
+    const ref = props.sessionRef
+    let away: ReturnType<typeof setTimeout> | undefined
+    const giveBack = (): void => {
+      clearTimeout(away)
+      away = setTimeout(() => {
+        if (!document.hasFocus()) void window.api.agentRelaySessionReturn(ref)
+      }, 1500)
+    }
+    const cancel = (): void => clearTimeout(away)
+    window.addEventListener('blur', giveBack)
+    window.addEventListener('focus', cancel)
+    return () => {
+      window.removeEventListener('blur', giveBack)
+      window.removeEventListener('focus', cancel)
+      clearTimeout(away)
+      void window.api.agentRelaySessionReturn(ref)
+    }
+  }, [props.fill, props.sessionRef])
+
+  useEffect(() => {
+    const box = boxRef.current
+    if (!props.fill || !box) return
+    const ref = props.sessionRef
+    const onZoom = (e: Event): void => {
+      const key = (e as CustomEvent<ZoomKey>).detail
+      setFontPx((px) => {
+        const next = key === 'reset' ? FILL_FONT_PX : Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, px + (key === 'in' ? 1 : -1)))
+        try {
+          if (next === FILL_FONT_PX) localStorage.removeItem(FONT_KEY + ref)
+          else localStorage.setItem(FONT_KEY + ref, String(next))
+        } catch {
+          // zoom still applies until the view closes
+        }
+        showZoom(`${Math.round((next / FILL_FONT_PX) * 100)}%`)
+        return next
+      })
+    }
+    box.addEventListener(TERM_ZOOM_EVENT, onZoom)
+    return () => box.removeEventListener(TERM_ZOOM_EVENT, onZoom)
   }, [props.fill, hasScreen, props.sessionRef])
+
+  useEffect(() => {
+    const want = asked.current
+    if (!props.fill || fitted !== true || !screen || !want) return
+    if (Math.abs(screen.cols - want.cols) <= 2 && Math.abs(screen.rows - want.rows) <= 2) {
+      want.tries = 0
+      return
+    }
+    // Something else resized the pane under us; take it back, but give up after 3 so two views never fight forever.
+    if (want.tries >= 3) return
+    want.tries++
+    refit.current()
+  }, [props.fill, fitted, screen?.cols, screen?.rows])
 
   useEffect(() => {
     if (!props.fill) return
@@ -540,7 +683,7 @@ export function AgentScreen(props: {
         const links = findLinks(parsed.runs.map((run) => run.text).join(''), props.cwd)
         return (
           <div key={i} className="agent-screen-line">
-            {lineSpans(parsed.runs, links)}
+            {lineSpans(parsed.runs, links, pictures)}
           </div>
         )
       })
@@ -556,6 +699,7 @@ export function AgentScreen(props: {
         data-controlling={controlling || undefined}
         data-zoomed={view.scale > 1 || undefined}
         data-cmd={cmdHeld || undefined}
+        data-term-zoom={props.fill || undefined}
         data-dropping={dropping || undefined}
         title={
           controlling || props.fill
@@ -570,7 +714,9 @@ export function AgentScreen(props: {
           const link = e.metaKey ? linkAt(e.target) : null
           if (!link?.dataset.href) return
           e.preventDefault()
-          openLink(link.dataset.link, link.dataset.href, e.shiftKey)
+          const kind = e.shiftKey ? null : mediaKind(link.dataset.link, link.dataset.href)
+          if (kind) setPlayer({ path: link.dataset.href, kind })
+          else openLink(link.dataset.link, link.dataset.href, e.shiftKey)
         }}
         onContextMenu={(e) => {
           const link = linkAt(e.target)
@@ -591,10 +737,10 @@ export function AgentScreen(props: {
         onPointerMove={onPointerMove}
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
-        style={{ '--cols': screen.cols, '--rows': screen.rows, '--fill-font': `${FILL_FONT_PX}px` } as React.CSSProperties}
+        style={{ '--cols': screen.cols, '--rows': screen.rows, '--fill-font': `${fontPx}px` } as React.CSSProperties}
       >
         <span className="agent-screen-zoom" data-shown={zoomShown || undefined} aria-hidden>
-          {Math.round(view.scale * 100)}%
+          {badge ?? `${Math.round(view.scale * 100)}%`}
         </span>
         <div
           ref={glassRef}
@@ -606,7 +752,7 @@ export function AgentScreen(props: {
             <span
               className="agent-screen-cursor"
               data-live={controlling || undefined}
-              style={{ left: `${screen.cursor.x * 0.602}em`, top: `${screen.cursor.y * 1.2}em` }}
+              style={{ left: `${screen.cursor.x * 0.602}em`, top: `calc(${screen.cursor.y} * var(--line))` }}
             />
           )}
         </div>
@@ -617,6 +763,19 @@ export function AgentScreen(props: {
           </Button>
         )}
       </div>
+      {player && (
+        <div className="agent-screen-player" data-kind={player.kind}>
+          <div className="agent-screen-player-head">
+            <span className="agent-screen-player-name" title={player.path}>
+              {player.path.split('/').pop()}
+            </span>
+            <Button variant="bare" aria-label="Close player" onClick={() => setPlayer(null)}>
+              <X size={13} strokeWidth={2} />
+            </Button>
+          </div>
+          <MediaPlayer key={player.path} src={window.api.mediaUrl(player.path)} path={player.path} kind={player.kind} playRequestId={1} />
+        </div>
+      )}
       {props.onHide && (
         <Button variant="bare" className="agent-screen-hide" title="Hide terminal" aria-label="Hide terminal" onClick={props.onHide}>
           <EyeOff size={13} strokeWidth={2} />

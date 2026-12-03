@@ -209,7 +209,8 @@ export function matchesTarget(t: NavigatorTarget, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (q === '') return true
   const hay = `${t.label} ${t.detail ?? ''} ${t.keywords ?? ''}`.toLowerCase()
-  return q.split(/\s+/).every((word) => hay.includes(word))
+  const joined = hay.replace(/\s+/g, '')
+  return q.split(/\s+/).every((word) => hay.includes(word) || joined.includes(word))
 }
 
 export const ADMIN_SCREEN_IDS = new Set(

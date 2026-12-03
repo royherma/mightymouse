@@ -42,7 +42,12 @@ const MIME: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.mov': 'video/quicktime',
   '.webm': 'video/webm',
-  '.wav': 'audio/wav'
+  '.wav': 'audio/wav',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac'
 }
 
 const AGENT_SCRATCH_ROOTS = ['/private/tmp/claude-', '/tmp/claude-']

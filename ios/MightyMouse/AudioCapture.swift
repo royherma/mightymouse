@@ -25,12 +25,10 @@ struct QueuedClip: Codable, Identifiable {
     var macAway: Bool?
 }
 
-/// Two values only, matching `src/shared/types.ts`'s `PHONE_AUDIO_TO` --
-/// Swift can't import that file, so this is the one place the enum is
-/// hand-mirrored. Keep it exactly two cases.
 enum PhoneAudioDestination: String, Codable {
     case paste
     case chat
+    case note
 }
 
 /// Owns 100% of the audio-session lifecycle (`ios/docs/background-audio-spike.md`

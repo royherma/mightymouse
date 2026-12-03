@@ -139,7 +139,7 @@ export function topSites(): SideBrowserSuggestion[] {
   return [...best.values()]
     .sort((a, b) => rank(b) - rank(a))
     .slice(0, TOP_SITES_LIMIT)
-    .map((r) => ({ url: `https://${r.host}/`, title: r.title || r.host, favicon: r.favicon || faviconFor(r.host) }))
+    .map((r) => ({ url: `${new URL(r.url).origin}/`, title: r.title || r.host, favicon: r.favicon || faviconFor(r.host) }))
 }
 
 export function recent(): SideBrowserSuggestion[] {

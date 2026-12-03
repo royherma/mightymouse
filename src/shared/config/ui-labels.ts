@@ -285,6 +285,7 @@ export const buildUiLabels = (appName: string) => ({
   CODE_AGENTS_TABLE_ALL: 'All',
   CODE_AGENTS_TABLE_RESPONDING: 'Responding',
   CODE_AGENTS_TABLE_IDLE: 'Idle',
+  CODE_AGENTS_TABLE_FINISHED: 'Finished',
   CODE_AGENTS_TABLE_UNTITLED: 'No title yet',
   CODE_AGENTS_TABLE_COL_PROJECT: 'Project',
   CODE_AGENTS_TABLE_COL_PRIORITY: 'Priority',

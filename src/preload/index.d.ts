@@ -934,12 +934,15 @@ interface CustomAPI {
     history: number
     alt: boolean
     streamed: boolean
+    images?: Record<number, number>
   } | null>
+  agentRelaySessionImage: (ref: string, id: number) => Promise<{ src: string; cols?: number; rows?: number } | null>
   agentRelaySessionKeys: (
     ref: string,
     keys: ({ text: string } | { key: string } | { paste: string } | { wheel: 'up' | 'down'; col: number; row: number })[]
   ) => Promise<boolean>
-  agentRelaySessionFit: (ref: string, cols: number, rows: number) => Promise<boolean>
+  agentRelaySessionFit: (ref: string, cols: number, rows: number, adopt?: boolean) => Promise<boolean>
+  agentRelaySessionReturn: (ref: string) => Promise<boolean>
   agentRelaySessionWatch: (ref: string) => Promise<boolean>
   agentRelaySessionUnwatch: (ref: string) => Promise<void>
   onAgentRelaySessionScreenChanged: (cb: (ref: string) => void) => () => void
@@ -981,6 +984,8 @@ interface CustomAPI {
   }) => Promise<import('../shared/project-ideas').ProjectIdeaCheck>
   codeAgentModels: () => Promise<AgentModelsState>
   codeSetAgentModel: (choice: AgentModelChoice) => Promise<boolean>
+  codeModelPrefs: () => Promise<{ favorites: string[]; efforts: Record<string, string> }>
+  codeSetModelPref: (pref: { id: string; favorite?: boolean; effort?: string }) => Promise<void>
   codeSetUpAgentProvider: (harness: AgentModelChoice['harness']) => Promise<{ ok: boolean }>
   chatModelPicks: () => Promise<{ opencode: string; openrouter: string; claude: string; codex: string; antigravity: string }>
   chatSetModelPick: (backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity', model: string) => Promise<void>

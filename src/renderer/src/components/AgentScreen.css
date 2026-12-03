@@ -6,8 +6,8 @@
   flex: none;
 }
 .agent-screen {
-  --agent-screen-bg: var(--terminal-bg);
-  --agent-screen-fg: var(--terminal-fg);
+  --agent-screen-bg: var(--term-bg, var(--terminal-bg));
+  --agent-screen-fg: var(--term-fg, var(--terminal-fg));
   container-type: inline-size;
   border-radius: var(--radius-sm);
   padding: var(--space-xs);
@@ -54,13 +54,14 @@
   transform: translate(-50%, 0);
 }
 .agent-screen-glass {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--term-font, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --line: 1.2em;
   font-size: calc(100cqw / var(--cols) / 0.602);
-  line-height: 1.2;
+  line-height: var(--line);
   color: var(--agent-screen-fg);
   white-space: pre;
   overflow: hidden;
-  height: calc(var(--rows) * 1.2em);
+  height: calc(var(--rows) * var(--line));
   transform-origin: 0 0;
   will-change: transform;
   position: relative;
@@ -68,7 +69,7 @@
 .agent-screen-cursor {
   position: absolute;
   width: 0.602em;
-  height: 1.2em;
+  height: var(--line);
   background: var(--agent-screen-fg);
   opacity: 0.5;
   pointer-events: none;
@@ -83,7 +84,7 @@
   }
 }
 .agent-screen-line {
-  height: 1.2em;
+  height: var(--line);
   overflow: hidden;
 }
 .agent-screen-hint {
@@ -113,7 +114,8 @@
 }
 .agent-screen-wrap[data-scaled] .agent-screen-glass {
   min-height: 0;
-  font-size: max(10px, min(20px, calc(100cqw / var(--cols) / 0.602), calc(100cqh / var(--rows) / 1.2)));
+  --line: clamp(1.2em, calc(100cqh / var(--rows)), 1.8em);
+  font-size: max(8px, min(var(--fill-font), calc(100cqw / var(--cols) / 0.602), calc(100cqh / var(--rows) / 1.2)));
 }
 .agent-screen-wrap[data-fill] .agent-screen-hint:not([data-failed]) {
   color: var(--text-muted-medium);
@@ -238,4 +240,69 @@
   border-radius: inherit;
   background: var(--band);
   transition: width 0.4s ease;
+}
+.agent-screen-picture {
+  display: inline-block;
+  height: var(--line, 1.2em);
+  vertical-align: top;
+  background-repeat: no-repeat;
+}
+
+:root[data-terminal='midnight'] { --term-bg: rgb(0, 0, 0); --term-fg: rgb(235, 235, 235); --term-shell: rgb(0, 0, 0); }
+:root[data-terminal='ocean'] { --term-bg: rgb(8, 22, 36); --term-fg: rgb(200, 220, 240); --term-shell: rgb(8, 22, 36); }
+:root[data-terminal='espresso'] { --term-bg: rgb(30, 24, 20); --term-fg: rgb(236, 224, 206); --term-shell: rgb(30, 24, 20); }
+:root[data-terminal='light'] { --term-shell: rgb(244, 244, 242); --term-head-fg: rgb(28, 26, 24); --term-filter: invert(1) hue-rotate(180deg); }
+:root[data-terminal='paper'] { --term-shell: rgb(246, 239, 226); --term-head-fg: rgb(52, 42, 32); --term-filter: invert(1) hue-rotate(180deg) sepia(0.3); }
+:root[data-terminal='green'] { --term-bg: rgb(0, 0, 0); --term-shell: rgb(2, 8, 3); --term-filter: grayscale(1) sepia(1) hue-rotate(75deg) saturate(5) brightness(1.15); }
+:root[data-terminal='amber'] { --term-bg: rgb(0, 0, 0); --term-shell: rgb(10, 6, 1); --term-filter: grayscale(1) sepia(1) hue-rotate(-12deg) saturate(4.5) brightness(1.1); }
+
+.agent-screen {
+  filter: var(--term-filter, none);
+}
+
+:root:is([data-terminal='light'], [data-terminal='paper']) .agent-screen-picture {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+:root[data-terminal] .session-detail-terminal {
+  background: var(--term-shell, var(--terminal-bg));
+}
+
+.terminal-colors-btn {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.session-detail:hover .terminal-colors-btn,
+.terminal-colors-btn:focus-visible {
+  opacity: 1;
+}
+.agent-screen-player {
+  position: absolute;
+  right: 12px;
+  bottom: 40px;
+  z-index: 5;
+  width: min(420px, calc(100% - 24px));
+  padding: 8px;
+  border-radius: 10px;
+  background: #262626;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 0.35);
+  border: 1px solid var(--border, rgb(255 255 255 / 0.1));
+}
+.agent-screen-player-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: var(--font-micro);
+  color: rgb(255 255 255 / 0.75);
+}
+.agent-screen-player-head button {
+  color: rgb(255 255 255 / 0.75);
+}
+.agent-screen-player-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

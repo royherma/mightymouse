@@ -812,8 +812,9 @@ export function SessionThread(props: {
   // Not just `ended`: a live session with no addressable pane has nowhere to type.
   const canReply = (!ended && sessionCanReply(session)) || (ended && onResume !== undefined && !resumed)
 
+  const resumeAnswered = resumed !== undefined && turns.some((t) => t.at > resumed.at && t.kind === 'said' && t.role === 'agent')
   useEffect(() => {
-    if (!resumed || !ended) return
+    if (!resumed || !ended || resumeAnswered) return
     const stalled = setTimeout(() => {
       setResumed(undefined)
       setSent((prev) => prev.filter((t) => t.at !== resumed.at))
@@ -821,7 +822,7 @@ export function SessionThread(props: {
       setResumeFailed(CONFIG.UI_LABELS.CODE_SESSION_RESUME_STALLED)
     }, CONFIG.AGENT_RELAY.RESUME_START_TIMEOUT_MS)
     return () => clearTimeout(stalled)
-  }, [resumed, ended, setDraft])
+  }, [resumed, ended, resumeAnswered, setDraft])
 
   useLayoutEffect(() => {
     const el = inputRef.current

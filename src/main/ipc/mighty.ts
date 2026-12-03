@@ -18,6 +18,7 @@ import {
 import { showMightyViewWindow } from '../mighty/mighty-view-window'
 import { route } from '../routing'
 import { MIGHTY } from '../store/mighty'
+import { discoverAgentFolders } from '../agent-relay/session-discovery'
 import { copyProjectImage, removeProjectImageFiles } from '../store/project-image'
 import { runMighty } from '../mighty/run-mighty'
 import { exportSession } from '../mighty/export-session'
@@ -243,16 +244,16 @@ export function registerMightyHandlers(): void {
   })
 
   // Agent projects nobody has linked yet, so the import screen can offer them once.
-  ipcMain.handle(CHANNELS.mightyFoundProjects, (): ProjectFolderScan[] => {
+  ipcMain.handle(CHANNELS.mightyFoundProjects, async (): Promise<ProjectFolderScan[]> => {
     let snapshot
     try {
       snapshot = getCoordinationService().snapshot()
     } catch {
-      return []
+      snapshot = { projects: [], sessions: [] }
     }
     const linked = new Set(MIGHTY.listProjects().map((p) => p.agentProjectId))
     const cutoff = Date.now() - LIVE_AGENT_MS
-    return snapshot.projects
+    const fromRelay = snapshot.projects
       .filter((p) => p.state === 'active' && !linked.has(p.id))
       .map((p) => {
         const sessions = snapshot.sessions.filter((s) => s.project === p.id)
@@ -269,7 +270,18 @@ export function registerMightyHandlers(): void {
           liveAgents: sessions.filter((s) => s.lastSeen > cutoff).length
         }
       })
-      .sort((a, b) => b.liveAgents - a.liveAgents)
+    const byId = new Map(fromRelay.map((scan) => [scan.agentProjectId, scan]))
+    const linkedFolders = MIGHTY.listProjects().flatMap((p) => (p.repoFolder ? [p.repoFolder] : []))
+    const covered = (folder: string): boolean => linkedFolders.some((f) => folder === f || folder.startsWith(`${f}/`))
+    for (const found of await discoverAgentFolders()) {
+      if (covered(found.folder)) continue
+      const scan = scanFolder(found.folder)
+      if (linked.has(scan.agentProjectId) || covered(scan.repoFolder)) continue
+      const seen = byId.get(scan.agentProjectId)
+      if (seen) seen.liveAgents += found.sessions
+      else byId.set(scan.agentProjectId, { ...scan, liveAgents: found.sessions })
+    }
+    return [...byId.values()].sort((a, b) => b.liveAgents - a.liveAgents)
   })
 
   ipcMain.handle(CHANNELS.mightyImportProjects, (_, scans: ProjectFolderScan[]): number => {
@@ -286,6 +298,7 @@ export function registerMightyHandlers(): void {
       })
       if (saved) made += 1
     }
+    if (made > 0) track(ANALYTICS_EVENT.agents_imported, { count: made })
     return made
   })
 

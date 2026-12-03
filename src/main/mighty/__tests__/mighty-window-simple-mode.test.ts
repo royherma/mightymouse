@@ -47,7 +47,7 @@ vi.mock('../../store/prefs', () => ({
     getMightyZoomLevel: () => 0
   }
 }))
-vi.mock('../../store/settings', () => ({ SETTINGS: { advancedMode: () => h.advanced } }))
+vi.mock('../../store/settings', () => ({ SETTINGS: { advancedMode: () => h.advanced, darkMode: () => false, appTheme: () => 'light' } }))
 vi.mock('../../settings-window', () => ({
   showSettingsWindow: (section: unknown) => h.settingsOpened.push(section)
 }))
@@ -76,7 +76,7 @@ describe('showMightyWindow with Advanced off', () => {
     const { showMightyWindow } = await freshModule()
     showMightyWindow(false, undefined, '')
     expect(h.settingsOpened).toEqual([])
-    expect(h.loaded).toEqual([{ window: 'mighty', simple: '1', focus: '' }])
+    expect(h.loaded).toEqual([{ window: 'mighty', simple: '1', focus: '', appearance: 'light' }])
   })
 
   it('opening a capture card lands on that capture in the Library', async () => {

@@ -31,7 +31,7 @@ body {
      Everything else uses `font-family: inherit` and cascades from here.
      'Apple Color Emoji' last so variation-selector / ZWJ emoji (⏭️, ✅) render
      as color glyphs instead of tofu boxes — the base text fonts lack them. */
-  font-family: -apple-system, 'SF Pro Display', system-ui, sans-serif, 'Apple Color Emoji';
+  font-family: var(--app-font, -apple-system, 'SF Pro Display', system-ui, sans-serif, 'Apple Color Emoji');
   color: var(--on-surface);
   overflow: hidden;
   user-select: none;

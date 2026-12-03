@@ -128,7 +128,7 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
     const offs = [
       bus.subscribe('relayProjectList', (msg) => setProjects(msg.projects)),
       bus.subscribe('models', (msg) =>
-        setModels((prev) => ({ ...prev, [msg.scope]: { current: msg.current, options: msg.options } }))
+        setModels((prev) => ({ ...prev, [msg.scope]: { current: msg.current, options: msg.options, favorites: msg.favorites, effort: msg.effort, think: msg.think } }))
       ),
       bus.subscribe('relayIdeas', (msg) =>
         setIdeas((prev) => ({
@@ -175,6 +175,35 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
         return cur ? { ...prev, [scope]: { ...cur, current: id } } : prev
       })
       send({ type: 'modelsSet', scope, id })
+    },
+    [send]
+  )
+  const favoriteModel = useCallback(
+    (scope: ModelScope, id: string, on: boolean) => {
+      setModels((prev) => {
+        const cur = prev[scope]
+        if (!cur) return prev
+        const rest = (cur.favorites ?? []).filter((x) => x !== id)
+        return { ...prev, [scope]: { ...cur, favorites: on ? [...rest, id] : rest } }
+      })
+      send({ type: 'modelsFavorite', scope, id, on })
+    },
+    [send]
+  )
+  const setModelEffort = useCallback(
+    (id: string, effort: string) => {
+      setModels((prev) => {
+        const cur = prev.code
+        return cur ? { ...prev, code: { ...cur, effort: { ...cur.effort, [id]: effort } } } : prev
+      })
+      send({ type: 'modelsEffort', id, effort })
+    },
+    [send]
+  )
+  const setChatThink = useCallback(
+    (on: boolean) => {
+      setModels((prev) => (prev.chat ? { ...prev, chat: { ...prev.chat, think: on } } : prev))
+      send({ type: 'modelsThink', on })
     },
     [send]
   )
@@ -296,6 +325,9 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
     models,
     requestModels,
     chooseModel,
+    favoriteModel,
+    setModelEffort,
+    setChatThink,
     requestProjects,
     requestIdeas,
     requestInfo,

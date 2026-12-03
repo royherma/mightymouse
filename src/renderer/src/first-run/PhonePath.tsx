@@ -48,6 +48,7 @@ export function PhonePath({
   }, [])
 
   const [allowed, setAllowed] = useState(false)
+  const [needsRestart, setNeedsRestart] = useState(false)
   useEffect(() => {
     if (state !== 'move' || !allowed) return
     return window.api.firstRun.onPhoneMoved(() => setState('talk'))
@@ -79,6 +80,12 @@ export function PhonePath({
           })
           void window.api.dragCoach.close()
           setAllowed(true)
+          return
+        }
+        if (test.needsRestart) {
+          window.api.track('onboarding_grant_failed', { key: 'accessibility', detail: 'needs_restart', preview: false })
+          void window.api.dragCoach.close()
+          setNeedsRestart(true)
           return
         }
         if (!reportedSlow && Date.now() - startedAt > CONFIG.FIRST_RUN.GRANT_SLOW_MS) {
@@ -145,23 +152,38 @@ export function PhonePath({
             <MousePointer2 size={22} />
           </span>
           <span className="fr-title">
-            {allowed ? CONFIG.FIRST_RUN.move.title : CONFIG.FIRST_RUN.move.titleWaiting}
+            {allowed ? CONFIG.FIRST_RUN.move.title : needsRestart ? CONFIG.FIRST_RUN.move.restartTitle : CONFIG.FIRST_RUN.move.titleWaiting}
           </span>
           <div className="fr-pad" data-dim={allowed ? undefined : ''}>
             <span className="fr-pad-dot" />
           </div>
           <span className="fr-note">
-            {allowed ? CONFIG.FIRST_RUN.move.allowed : CONFIG.FIRST_RUN.move.permHint}
+            {allowed
+              ? CONFIG.FIRST_RUN.move.allowed
+              : needsRestart
+                ? CONFIG.FIRST_RUN.move.restartHint
+                : CONFIG.FIRST_RUN.move.permHint}
           </span>
-          <Button
-            variant="bare"
-            className="fr-link"
-            onClick={() =>
-              allowed ? setState('talk') : void window.api.settingsOpenPane('accessibility')
-            }
-          >
-            {allowed ? CONFIG.FIRST_RUN.move.skip : CONFIG.FIRST_RUN.move.openSetting}
-          </Button>
+          {needsRestart && !allowed ? (
+            <Button variant="primary" className="fr-primary" onClick={() => void window.api.onboarding.restart()}>
+              {CONFIG.FIRST_RUN.move.restart}
+            </Button>
+          ) : (
+            <Button
+              variant="bare"
+              className="fr-link"
+              onClick={() =>
+                allowed ? setState('talk') : void window.api.settingsOpenPane('accessibility')
+              }
+            >
+              {allowed ? CONFIG.FIRST_RUN.move.skip : CONFIG.FIRST_RUN.move.openSetting}
+            </Button>
+          )}
+          {!allowed && (
+            <Button variant="bare" className="fr-link" onClick={() => setState('talk')}>
+              {CONFIG.FIRST_RUN.move.skip}
+            </Button>
+          )}
         </>
       )}
 

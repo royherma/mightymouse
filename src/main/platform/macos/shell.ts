@@ -36,6 +36,8 @@ export function env(): NodeJS.ProcessEnv {
 
 const AGENT_MARKER_ENV = /^(AI_AGENT|CLAUDECODE|CLAUDE_CODE.*|CODEX_(SANDBOX|CI|THREAD_ID)|CURSOR_(TRACE_ID|AGENT)|GEMINI_CLI|ANTIGRAVITY_AGENT|AUGMENT_AGENT|OPENCODE_CLIENT|REPL_ID|COPILOT_.*)$/
 
+export const isAgentMarkerEnv = (key: string): boolean => AGENT_MARKER_ENV.test(key)
+
 // A signed-out vercel CLI that sees these opens a browser login on every background probe.
 export function probeEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
   const out = env()

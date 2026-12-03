@@ -13,10 +13,11 @@ import { resolveSessionRef } from '../agent-relay/session-control'
 import { repoGitChanges, repoGitMerge, repoGitOpenPull, repoGitPull, repoGitState } from '../agent-relay/repo-git'
 import { toggleTurnUndo, withUndoStates } from '../agent-relay/checkpoints'
 import { listMcpConnections } from './mcp-connections'
-import { projectImageBase64 } from './phone-remote-chat'
+import { modelEfforts, modelFavorites, projectImageBase64 } from './phone-remote-chat'
 import { takeReplyImagePath } from './phone-remote-share'
 import { startCodeSession } from './agent-relay'
-import { getAgentModel, isModelHarness, listAgentModels, setAgentModel } from '../voice-routing/agent-models'
+import { agentReasoningEfforts, getAgentModel, isModelHarness, listAgentModels, setAgentModel } from '../voice-routing/agent-models'
+import { isReasoningEffort } from '../../shared/model-sources'
 import type { AgentModelChoice } from '../../shared/types'
 
 type Msg<T extends PhoneRemoteMessage['type']> = Extract<PhoneRemoteMessage, { type: T }>
@@ -52,6 +53,7 @@ export function handleRelayStartSession(msg: Msg<'relayStartSession'>): void {
       inApp: true,
       harness: asked ?? saved?.harness,
       model: asked ? undefined : saved?.model,
+      effort: asked || !saved ? undefined : savedEffort(saved),
       message: text,
       paths: image ? [image] : []
     }).then((started) =>
@@ -63,7 +65,12 @@ export function handleRelayStartSession(msg: Msg<'relayStartSession'>): void {
         startedAt
       })
     )
-  })
+  }).catch(() => reply(false, "Your computer couldn't start the agent. Try again."))
+}
+
+function savedEffort(choice: AgentModelChoice): string | undefined {
+  const effort = modelEfforts()[`${choice.harness}:${choice.model}`]
+  return isReasoningEffort(effort) && agentReasoningEfforts(choice.harness, choice.model).includes(effort) ? effort : undefined
 }
 
 function pickedModel(id: unknown): AgentModelChoice | null {
@@ -86,8 +93,11 @@ export async function handleCodeGetModels(): Promise<void> {
     options: options.map((o) => ({
       id: `${o.harness}:${o.model}`,
       label: `${HARNESS_NAMES[o.harness]} · ${o.label}`,
-      icon: HARNESS_ICONS[o.harness]
-    }))
+      icon: HARNESS_ICONS[o.harness],
+      efforts: o.reasoningEfforts
+    })),
+    favorites: modelFavorites('code'),
+    effort: modelEfforts()
   })
 }
 

@@ -1,3 +1,4 @@
+import type { AppThemeId } from './config/theme-tokens'
 // rewrite = transform selected text · ask = answer a question · act = run an
 // agentic action · write = generate fresh text into an empty cursor (nothing
 // selected). `write` is set explicitly (by a write-kind suggestion, or a future
@@ -558,6 +559,7 @@ export interface SettingsState {
    *  Resolved to a real boolean here so the renderer never re-applies the default. */
   siriScreenAnswer: boolean
   smallPanel: boolean
+  appTheme: AppThemeId
   holdForSmartDictation: boolean
   advancedMode: boolean
   webAccess: boolean
@@ -572,6 +574,7 @@ export interface SettingsState {
 export type SettingsPatch = Record<string, string | boolean | undefined> & {
   siriScreenAnswer?: boolean
   smallPanel?: boolean
+  appTheme?: string
   holdForSmartDictation?: boolean
   advancedMode?: boolean
   webAccess?: boolean
@@ -1105,6 +1108,8 @@ export interface StoredSettings {
   siriScreenAnswer?: boolean
   /** Off by default: the panel hotkey, tray and Dock open the main window instead. */
   smallPanel?: boolean
+  darkMode?: boolean
+  appTheme?: AppThemeId
   holdForSmartDictation?: boolean
   advancedMode?: boolean
   webAccess?: boolean

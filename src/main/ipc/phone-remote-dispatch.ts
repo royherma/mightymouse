@@ -88,6 +88,9 @@ import {
   handleChatListSessions,
   handleChatGetModels,
   handleChatSetModel,
+  setModelFavorite,
+  setModelEffort,
+  handleChatSetThink,
   handleChatGetSession,
   handleChatSendMsg,
   handleRelayRespond,
@@ -263,6 +266,16 @@ export const PHONE_MESSAGE_HANDLERS: { [T in PhoneRemoteMessage['type']]: Handle
   talkIdeasGet: handleTalkIdeas,
   modelsGet: (msg) => (msg.scope === 'code' ? void handleCodeGetModels() : handleChatGetModels()),
   modelsSet: (msg) => void (msg.scope === 'code' ? handleCodeSetModel(msg.id) : handleChatSetModel(msg.id)),
+  modelsFavorite: (msg) => {
+    setModelFavorite(msg.scope, msg.id, msg.on)
+    if (msg.scope === 'code') void handleCodeGetModels()
+    else handleChatGetModels()
+  },
+  modelsEffort: (msg) => {
+    setModelEffort(msg.id, msg.effort)
+    void handleCodeGetModels()
+  },
+  modelsThink: (msg) => handleChatSetThink(msg.on),
   // Both consumed in server.ts, which returns before calling onMessage: the
   // swap and the zoom relay are both defined by WHICH SOCKET asked, and this
   // layer has already lost that.

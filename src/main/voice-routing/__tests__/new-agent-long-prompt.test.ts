@@ -30,6 +30,7 @@ vi.mock('../../agent-relay/origin-resolver', () => ({ cmuxPath: () => null }))
 vi.mock('../agent-sinks', () => ({ projectIdentityPhrase: () => '' }))
 
 const { startNewAgent } = await import('../new-agent-sink')
+const { isAgentMarkerEnv } = await import('../../platform/macos/shell')
 
 const sink = { kind: 'new-agent', id: 'new-agent:x', label: 'x', project: 'My App', cwd: '/tmp', hostBundleId: '' } as unknown as Parameters<typeof startNewAgent>[0]
 const LONG = `fix "this" and \`that\` $(echo pwned) it's ok\nline two ${'x'.repeat(20_000)}`
@@ -37,12 +38,16 @@ const spawned = (): string[] => h.calls.find((a) => a[0] === 'new-session') ?? [
 const afterFormat = (args: string[]): string[] => args.slice(args.indexOf('#{pane_id}') + 1)
 
 beforeEach(() => {
+  for (const name of Object.keys(process.env).filter(isAgentMarkerEnv)) vi.stubEnv(name, undefined)
   h.home = mkdtempSync(join(tmpdir(), 'mm-long-'))
   h.calls = []
   h.loaded = []
   h.spawnError = null
 })
-afterEach(() => rmSync(h.home, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(h.home, { recursive: true, force: true })
+})
 
 describe('starting an agent with a long prompt', () => {
   it('hands a short prompt over as the last argv entry', async () => {

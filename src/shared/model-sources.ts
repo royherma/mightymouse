@@ -43,6 +43,20 @@ export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 
 export const CLAUDE_REASONING_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
+export type ReasoningChoice = ReasoningEffort | 'default'
+
+export const EFFORT_LABELS: Record<ReasoningChoice, { label: string; hint: string }> = {
+  default: { label: 'Default', hint: 'Your CLI setting' },
+  none: { label: 'None', hint: 'Quickest replies' },
+  minimal: { label: 'Minimal', hint: 'Less thinking' },
+  low: { label: 'Low', hint: 'Quick tasks' },
+  medium: { label: 'Medium', hint: 'Everyday work' },
+  high: { label: 'High', hint: 'Hard problems' },
+  xhigh: { label: 'Extra high', hint: 'Deeper reasoning' },
+  max: { label: 'Max', hint: 'Hardest problems' },
+  ultra: { label: 'Ultra', hint: 'With delegation' }
+}
+
 export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return REASONING_EFFORTS.some((effort) => effort === value)
 }

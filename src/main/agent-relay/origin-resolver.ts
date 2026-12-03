@@ -259,9 +259,7 @@ export function tabNameFor(origin: AgentOrigin | undefined): Promise<string | un
   const pending = tabNameInFlight.get(pane)
   if (pending) return pending
 
-  const lookup = readTabName(pane, origin?.tmuxSocket).finally(() =>
-    tabNameInFlight.delete(pane)
-  )
+  const lookup = readTabName(pane, origin?.tmuxSocket).finally(() => tabNameInFlight.delete(pane))
   tabNameInFlight.set(pane, lookup)
   return lookup
 }
@@ -318,13 +316,122 @@ export async function livesInApp(origin: AgentOrigin | undefined): Promise<boole
   const read = (socket: string[]): Promise<string | null> =>
     capture(tmux, [...socket, 'list-clients', '-t', origin.tmuxPane!, '-F', '#{client_flags}'])
   const out = (origin.tmuxSocket ? await read(['-S', origin.tmuxSocket]) : null) ?? (await read([]))
-  return out !== null && out.split('\n').every((flags) => !flags.trim() || flags.includes('ignore-size'))
+  return (
+    out !== null && out.split('\n').every((flags) => !flags.trim() || flags.includes('ignore-size'))
+  )
+}
+
+const GROWN_OPT = '@mm-grown'
+
+type Grown = {
+  socket: string[]
+  win: string
+  layout: string
+  w: number
+  h: number
+  panes: Map<string, { w: number; h: number }>
+  wants: Map<string, { cols: number; rows: number }>
+  now: { w: number; h: number }
+}
+const grown = new Map<string, Grown>()
+
+export async function growUserWindow(
+  origin: AgentOrigin | undefined,
+  cols: number,
+  rows: number
+): Promise<boolean> {
+  const tmux = tmuxPath()
+  const pane = origin?.tmuxPane
+  if (!pane || !tmux) return false
+  if (await livesInApp(origin)) return false
+  const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
+  const [win, zoomed] = (
+    (await capture(tmux, [...socket, 'display', '-p', '-t', pane, '#{window_id} #{window_zoomed_flag}'])) ?? ''
+  )
+    .trim()
+    .split(' ')
+  if (!win || zoomed === '1') return false
+  const key = `${origin.tmuxSocket ?? ''}|${win}`
+  let g = grown.get(key)
+  if (!g) {
+    const [layout, w, h] = (
+      (await capture(tmux, [...socket, 'display', '-p', '-t', win, '#{window_layout}\t#{window_width}\t#{window_height}'])) ?? ''
+    )
+      .trim()
+      .split('\t')
+    const list = (await capture(tmux, [...socket, 'list-panes', '-t', win, '-F', '#{pane_id} #{pane_width} #{pane_height}'])) ?? ''
+    if (!layout || !Number(w) || !Number(h)) return false
+    const panes = new Map(
+      list
+        .trim()
+        .split('\n')
+        .map((l) => l.split(' '))
+        .map(([id, pw, ph]) => [id, { w: Number(pw) || 1, h: Number(ph) || 1 }] as const)
+    )
+    g = { socket, win, layout, w: Number(w), h: Number(h), panes, wants: new Map(), now: { w: Number(w), h: Number(h) } }
+    grown.set(key, g)
+    await run(tmux, [...socket, 'set-option', '-w', '-t', win, GROWN_OPT, layout])
+  }
+  g.wants.set(pane, { cols, rows })
+  let width = g.w
+  let height = g.h
+  for (const [id, want] of g.wants) {
+    const start = g.panes.get(id)
+    if (!start) continue
+    width = Math.max(width, Math.ceil((want.cols * g.w) / start.w))
+    height = Math.max(height, Math.ceil((want.rows * g.h) / start.h))
+  }
+  width = Math.min(MAX_FIT_WINDOW_COLS, width)
+  height = Math.min(MAX_FIT_WINDOW_ROWS, height)
+  if (Math.abs(width - g.now.w) > 2 || Math.abs(height - g.now.h) > 2) {
+    g.now = { w: width, h: height }
+    await run(tmux, [...socket, 'resize-window', '-t', win, '-x', String(width), '-y', String(height)])
+  }
+  // Never "fitted": tiles sharing a tmux column cannot all be exact, and a fitted reply makes the view re-ask.
+  return false
+}
+
+async function shrinkBack(tmux: string, socket: string[], win: string, layout: string): Promise<boolean> {
+  await run(tmux, [...socket, 'set-option', '-w', '-u', '-t', win, 'window-size'])
+  await run(tmux, [...socket, 'resize-window', '-A', '-t', win])
+  await run(tmux, [...socket, 'set-option', '-w', '-u', '-t', win, GROWN_OPT])
+  return run(tmux, [...socket, 'select-layout', '-t', win, layout])
+}
+
+export async function restoreUserWindow(origin: AgentOrigin | undefined): Promise<boolean> {
+  const tmux = tmuxPath()
+  const pane = origin?.tmuxPane
+  if (!pane || !tmux) return false
+  for (const [key, g] of grown) {
+    if (!g.wants.delete(pane)) continue
+    if (g.wants.size > 0) return true
+    grown.delete(key)
+    return shrinkBack(tmux, g.socket, g.win, g.layout)
+  }
+  return false
+}
+
+export async function restoreStrayWindows(socket: string[] = []): Promise<void> {
+  const tmux = tmuxPath()
+  if (!tmux) return
+  const out = (await capture(tmux, [...socket, 'list-windows', '-a', '-F', `#{window_id}\t#{${GROWN_OPT}}`])) ?? ''
+  for (const [win, layout] of out
+    .trim()
+    .split('\n')
+    .map((l) => l.split('\t'))) {
+    if (win && layout && ![...grown.values()].some((g) => g.win === win && g.socket.join() === socket.join()))
+      await shrinkBack(tmux, socket, win, layout)
+  }
 }
 
 const MAX_FIT_WINDOW_COLS = 1000
 const MAX_FIT_WINDOW_ROWS = 500
 
-export async function fitHiddenPane(origin: AgentOrigin | undefined, cols: number, rows: number): Promise<boolean> {
+export async function fitHiddenPane(
+  origin: AgentOrigin | undefined,
+  cols: number,
+  rows: number
+): Promise<boolean> {
   const tmux = tmuxPath()
   const pane = origin?.tmuxPane
   if (!pane || !tmux) return false
@@ -332,12 +439,19 @@ export async function fitHiddenPane(origin: AgentOrigin | undefined, cols: numbe
   const w = Math.max(40, Math.min(400, Math.floor(cols)))
   const h = Math.max(10, Math.min(200, Math.floor(rows)))
   if (!(await livesInApp(origin))) return false
-  const count = Number((await capture(tmux, [...socket, 'display', '-p', '-t', pane, '#{window_panes}']))?.trim()) || 1
-  if (count === 1) return run(tmux, [...socket, 'resize-window', '-t', pane, '-x', String(w), '-y', String(h)])
+  const count =
+    Number(
+      (await capture(tmux, [...socket, 'display', '-p', '-t', pane, '#{window_panes}']))?.trim()
+    ) || 1
+  if (count === 1)
+    return run(tmux, [...socket, 'resize-window', '-t', pane, '-x', String(w), '-y', String(h)])
   const { across, down } = tiledGrid(count)
   const x = Math.min(MAX_FIT_WINDOW_COLS, across * w + across - 1)
   const y = Math.min(MAX_FIT_WINDOW_ROWS, down * h + down - 1)
-  if (!(await run(tmux, [...socket, 'resize-window', '-t', pane, '-x', String(x), '-y', String(y)]))) return false
+  if (
+    !(await run(tmux, [...socket, 'resize-window', '-t', pane, '-x', String(x), '-y', String(y)]))
+  )
+    return false
   return run(tmux, [...socket, 'select-layout', '-t', pane, 'tiled'])
 }
 
