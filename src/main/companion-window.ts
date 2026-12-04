@@ -10,7 +10,7 @@ import { COMPANION_SIZE_FULL, COMPANION_SIZE_DEBUG, COMPANION_SIZE_MINI } from '
 import { COMPANION_RENDERER_STAGE } from '../shared/companion-renderers'
 import type { CompanionStageEvent } from '../shared/companion-debug'
 import type { LiveTurnResult } from '../shared/companion-state'
-import { HIDEOUT_FULL, isHideoutFull, type HideoutPlace } from '../shared/hideout'
+import { HIDEOUT_FULL, isHideoutFull, type HideoutPlace, type HideoutScreen } from '../shared/hideout'
 
 // Same 'screen-saver' level as the reply panel; +1 keeps the pill above it.
 const COMPANION_ABOVE_PANELS = 1
@@ -34,6 +34,47 @@ let companionWindow: BrowserWindow | null = null
 let hideoutOpen = false
 let hideoutPlace: HideoutPlace = HIDEOUT_FULL
 let hideoutDisplay: Electron.Rectangle | null = null
+let hideoutPlaced: ((place: HideoutPlace) => void) | null = null
+let userMoveTimer: NodeJS.Timeout | null = null
+// Debounced so a drag or an animated setBounds commits once, at rest.
+const HIDEOUT_SETTLE_MS = 250
+
+export function onCompanionHideoutPlaced(fn: (place: HideoutPlace) => void): void {
+  hideoutPlaced = fn
+}
+
+function placeFromBounds(b: Electron.Rectangle, a: Electron.Rectangle): HideoutPlace {
+  const w = Math.min(1, b.width / a.width)
+  const h = Math.min(1, b.height / a.height)
+  const x = Math.min(Math.max(0, (b.x - a.x) / a.width), 1 - w)
+  const y = Math.min(Math.max(0, (b.y - a.y) / a.height), 1 - h)
+  return { x, y, w, h }
+}
+
+function setHideoutFull(win: BrowserWindow, full: boolean): void {
+  if (win.isSimpleFullScreen() !== full) win.setSimpleFullScreen(full)
+}
+
+function settleHideout(): void {
+  const win = companionWindow
+  if (!hideoutOpen || !win || win.isDestroyed() || win.isSimpleFullScreen()) return
+  const a = screen.getDisplayMatching(win.getBounds()).workArea
+  const changedScreen = !!hideoutDisplay && (a.x !== hideoutDisplay.x || a.y !== hideoutDisplay.y)
+  const wasFull = isHideoutFull(hideoutPlace)
+  hideoutDisplay = a
+  const next = wasFull && changedScreen ? HIDEOUT_FULL : placeFromBounds(win.getBounds(), a)
+  const same = (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(next[k] - hideoutPlace[k]) < 0.002)
+  hideoutPlace = next
+  win.setAlwaysOnTop(!isHideoutFull(next), 'floating')
+  if (isHideoutFull(next)) setHideoutFull(win, true)
+  if (!same) hideoutPlaced?.(next)
+}
+
+function onHideoutMoved(): void {
+  if (!hideoutOpen) return
+  if (userMoveTimer) clearTimeout(userMoveTimer)
+  userMoveTimer = setTimeout(settleHideout, HIDEOUT_SETTLE_MS)
+}
 
 function hideoutBounds(): Electron.Rectangle {
   const a = hideoutDisplay ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -90,7 +131,7 @@ function isClickThrough(): boolean {
  */
 export function applyCompanionRenderer(): void {
   if (!companionWindow || companionWindow.isDestroyed()) return
-  companionWindow.setBounds(companionBounds())
+  if (!companionWindow.isSimpleFullScreen()) companionWindow.setBounds(companionBounds())
   companionWindow.setIgnoreMouseEvents(isClickThrough(), { forward: true })
 }
 
@@ -144,6 +185,8 @@ function buildWindow(): BrowserWindow {
   win.on('closed', () => {
     companionWindow = null
   })
+  win.on('move', onHideoutMoved)
+  win.on('resize', onHideoutMoved)
 
   // Dev-only: renderer console doesn't reach the electron-vite dev-server
   // stdout, so VAD/model-load errors were invisible without opening DevTools
@@ -179,6 +222,7 @@ export function stopCompanionWindow(): void {
   screen.removeListener('display-metrics-changed', applyCompanionRenderer)
   screen.removeListener('display-removed', applyCompanionRenderer)
   if (companionWindow && !companionWindow.isDestroyed()) {
+    setHideoutFull(companionWindow, false)
     companionWindow.close()
   }
   companionWindow = null
@@ -188,9 +232,28 @@ export function placeCompanionHideout(place: HideoutPlace): void {
   hideoutPlace = place
   const win = companionWindow
   if (!hideoutOpen || !win || win.isDestroyed()) return
-  hideoutDisplay ??= screen.getDisplayMatching(win.getBounds()).workArea
-  win.setAlwaysOnTop(!isHideoutFull(place), 'floating')
-  win.setBounds(hideoutBounds(), true)
+  hideoutDisplay = screen.getDisplayMatching(win.getBounds()).workArea
+  const full = isHideoutFull(place)
+  win.setAlwaysOnTop(!full, 'floating')
+  setHideoutFull(win, full)
+  if (!full) win.setBounds(hideoutBounds(), true)
+}
+
+export function moveCompanionHideoutToScreen(which: HideoutScreen): boolean {
+  const win = companionWindow
+  if (!hideoutOpen || !win || win.isDestroyed()) return false
+  const here = screen.getDisplayMatching(win.getBounds())
+  if ((which === 'laptop' && here.internal) || (which === 'external' && !here.internal)) return true
+  const others = screen.getAllDisplays().filter((d) => d.id !== here.id)
+  const target =
+    which === 'laptop' ? others.find((d) => d.internal) : which === 'external' ? others.find((d) => !d.internal) ?? others[0] : others[0]
+  if (!target) return false
+  const full = isHideoutFull(hideoutPlace)
+  if (full) setHideoutFull(win, false)
+  hideoutDisplay = target.workArea
+  win.setBounds(hideoutBounds(), false)
+  if (full) setHideoutFull(win, true)
+  return true
 }
 
 export function setCompanionHideout(open: boolean): void {
@@ -199,6 +262,10 @@ export function setCompanionHideout(open: boolean): void {
   if (open) startCompanionWindow()
   const win = companionWindow
   if (!win || win.isDestroyed()) return
+  if (!open) setHideoutFull(win, false)
+  win.setResizable(open)
+  if (open) win.setMinimumSize(CONFIG.COMPANION.HIDEOUT_MIN_W, CONFIG.COMPANION.HIDEOUT_MIN_H)
+  else win.setMinimumSize(0, 0)
   applyCompanionRenderer()
   win.setFocusable(open)
   if (open) {
@@ -208,6 +275,7 @@ export function setCompanionHideout(open: boolean): void {
     win.show()
     win.moveTop()
     win.focus()
+    if (isHideoutFull(hideoutPlace)) setHideoutFull(win, true)
   } else if (!PREFS.getLiveMode()) {
     stopCompanionWindow()
   } else {
@@ -272,7 +340,7 @@ export function sendLiveTurnResult(result: LiveTurnResult): void {
  * window isn't up. See MouseCharacter.tsx for the pointer-drag side.
  */
 export function moveCompanionWindow(dx: number, dy: number): void {
-  if (!companionWindow || companionWindow.isDestroyed()) return
+  if (!companionWindow || companionWindow.isDestroyed() || companionWindow.isSimpleFullScreen()) return
   const bounds = companionWindow.getBounds()
   const work = screen.getDisplayMatching(bounds).workArea
   const nextX = Math.max(work.x, Math.min(work.x + work.width - bounds.width, bounds.x + dx))

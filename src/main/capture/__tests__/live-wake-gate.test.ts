@@ -31,6 +31,8 @@ vi.mock('../segmented-listen', () => ({
   transcribeDraftSegment: async () => h.draft
 }))
 vi.mock('../../actions/engine', () => ({
+  takeVoiceLane: () => null,
+  planVoiceTurn: async () => null,
   proposeActions: (...a: unknown[]) => h.propose(...a),
   runProposal: (...a: unknown[]) => h.runProposal(...a),
   expireProposals: (...a: unknown[]) => h.expire(...a),
@@ -39,7 +41,8 @@ vi.mock('../../actions/engine', () => ({
 vi.mock('../../actions/capabilities/system', () => ({ quickOpenApp: (s: string) => h.quick(s), SCREEN_ACTION_ID: 'system.screen' }))
 vi.mock('../../actions/decide-transport', () => ({ warmJev: () => {}, takeJevInputTokens: () => 0 }))
 vi.mock('../../sound-window', () => ({ playSound: (name: string) => h.sound(name) }))
-vi.mock('../../hideout', () => ({ isHideoutOpen: () => false, isHideoutPaused: () => false, recordHideoutTurn: vi.fn(), runHideoutTurn: async () => null, setHideoutWords: vi.fn(), showHideoutTurn: vi.fn() }))
+vi.mock('../../hideout', () => ({
+  runHideoutClause: () => null, isHideoutOpen: () => false, isHideoutPaused: () => false, recordHideoutTurn: vi.fn(), runHideoutTurn: async () => null, setHideoutWords: vi.fn(), showHideoutTurn: vi.fn() }))
 vi.mock('../../audio/tts', () => ({ speak: async () => ({ audio: null, mimeType: '' }) }))
 
 import { CONFIG } from '../../../shared/config'

@@ -15,6 +15,7 @@ import { parseActResult } from '../backend/parse'
 import { buildMemoryBlob } from '../backend/context-memory'
 import { screenControlBlock } from '../backend/prompts'
 import { TALK_SYSTEM_PROMPT } from '../../shared/talk'
+import { SOUL_PROMPT } from '../../shared/soul'
 import { fireScreenshot } from '../capture/screenshot'
 import { resolveClaude, captureContext, input } from '../platform'
 import { toBackendId, canRunUnattended, getCapabilities, BACKENDS, type PriorMessage } from '../backend/adapters'
@@ -173,7 +174,8 @@ function buildMightySystemPrompt(
   // format/instruction blocks above — a "use markdown headers" custom
   // instruction must not survive into something being read aloud.
   if (source === 'talk') return `${withScreen}\n${TALK_SYSTEM_PROMPT}`
-  return source === 'voice' ? `${withScreen}\n${CONFIG.SYSTEM_PROMPT_VOICE_BREVITY}` : withScreen
+  if (source !== 'voice') return withScreen
+  return `${withScreen}\n${SOUL_PROMPT.replace(/\{\{NAME\}\}/g, name)}\n${CONFIG.SYSTEM_PROMPT_VOICE_BREVITY}`
 }
 
 // Strip any ACT_RESULT contract line(s) from the model's output so chat shows the

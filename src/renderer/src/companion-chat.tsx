@@ -149,17 +149,20 @@ export function companionChatCss(): string {
   .companion-chat {
     display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
     max-width: 100%; min-height: 0;
+    padding-bottom: 8px;
     transition: opacity 220ms ease, transform 220ms ease;
   }
   .companion-chat.is-hidden { opacity: 0; transform: translateY(6px); pointer-events: none; }
   .companion-chat-scroll {
     display: flex; flex-direction: column; gap: 6px;
-    max-height: ${CONFIG.COMPANION.CAPTION_MAX_H - 40}px;
+    max-height: ${CONFIG.COMPANION.CAPTION_MAX_H - 42}px;
+    box-sizing: border-box;
     overflow-y: auto; overscroll-behavior: contain;
     scrollbar-width: none;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
     mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-    padding-top: 18px;
+    padding: 18px 8px 10px;
+    margin: 0 -8px -10px;
   }
   .companion-chat-scroll::-webkit-scrollbar { display: none; }
   .companion-chat-turn {

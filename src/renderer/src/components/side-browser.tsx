@@ -922,6 +922,12 @@ export function SideBrowser({
         if (annotatingIn.current) stopAnnotate()
         else if (viewId) void startAnnotate(viewId)
         else return false
+      } else if (cmd === 'task') {
+        if (!s.tabs[at].viewId || !s.tabs[at].url.startsWith('http')) return false
+        setTasking((v) => {
+          if (v) setModEdit(null)
+          return !v
+        })
       }
       else {
         const step = cmd === 'nextTab' ? 1 : -1
@@ -964,7 +970,9 @@ export function SideBrowser({
           ? 'focusAddress'
           : e.code === 'KeyP'
             ? 'files'
-            : null
+            : e.code === 'KeyJ'
+              ? 'task'
+              : null
       if (cmd && shortcut(cmd)) e.preventDefault()
     }
     window.addEventListener('pointerdown', track, true)
@@ -1045,6 +1053,18 @@ export function SideBrowser({
       on: Boolean(splitTab),
       disabled: store.tabs.length < 2,
       run: toggleSplit
+    },
+    {
+      key: 'task',
+      label: tasking ? 'Close AI helper (⌘J)' : 'Do something on this page (⌘J)',
+      icon: <Sparkles size={13} />,
+      keep: true,
+      on: tasking,
+      disabled: !active?.viewId || !shownUrl.startsWith('http'),
+      run: () => {
+        if (tasking) setModEdit(null)
+        setTasking((v) => !v)
+      }
     },
     {
       key: 'annotate',

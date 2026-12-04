@@ -304,6 +304,8 @@ export interface HudUpdatePayload {
   running?: boolean
   title?: string
   cancelArmed?: boolean
+  /** Seconds until a too-long voice typing session stops itself; null clears the warning. */
+  capWarnS?: number | null
   /** Predicted run duration (ms) for the ETA progress bar; 0/absent = no bar. */
   etaMs?: number
   /** Explicitly flip the recording/waveform UI off (e.g. mic closed, now
@@ -561,6 +563,7 @@ export interface SettingsState {
   smallPanel: boolean
   appTheme: AppThemeId
   holdForSmartDictation: boolean
+  listenMaxMin: number
   advancedMode: boolean
   webAccess: boolean
   codeOwnCopy: boolean
@@ -571,11 +574,12 @@ export interface SettingsState {
 /** What the Settings window may send to `settingsSave`. Was `Record<string, string>`
  *  until a boolean setting existed; the index signature stays so the text fields keep
  *  passing through unchanged, and each non-string key is declared beside it. */
-export type SettingsPatch = Record<string, string | boolean | undefined> & {
+export type SettingsPatch = Record<string, string | boolean | number | undefined> & {
   siriScreenAnswer?: boolean
   smallPanel?: boolean
   appTheme?: string
   holdForSmartDictation?: boolean
+  listenMaxMin?: number
   advancedMode?: boolean
   webAccess?: boolean
   codeOwnCopy?: boolean
@@ -1111,6 +1115,7 @@ export interface StoredSettings {
   darkMode?: boolean
   appTheme?: AppThemeId
   holdForSmartDictation?: boolean
+  listenMaxMin?: number
   advancedMode?: boolean
   webAccess?: boolean
   codeOwnCopy?: boolean

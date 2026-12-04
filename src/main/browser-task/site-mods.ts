@@ -235,12 +235,19 @@ async function inject(wc: WebContents, mod: SiteMod): Promise<void> {
   }
 }
 
+const injectedTabs = new WeakSet<WebContents>()
+
 export function applySiteMods(wc: WebContents): void {
   const url = wc.getURL()
-  if (blocked(url)) return
+  if (blocked(url)) {
+    injectedTabs.delete(wc)
+    return
+  }
   const preview = previews.get(wc.id)
   const live = modsFor(url).filter((m) => m.on && m.id !== preview?.id)
-  for (const mod of preview && sameSite(hostOf(url), preview.host) ? [...live, preview] : live) void inject(wc, mod)
+  const run = preview && sameSite(hostOf(url), preview.host) ? [...live, preview] : live
+  if (run.length > 0) injectedTabs.add(wc)
+  for (const mod of run) void inject(wc, mod)
 }
 
 function deliver(wc: WebContents, world: number, id: number, text: string | null, error?: string): void {
@@ -340,6 +347,13 @@ function refreshShared(wc: WebContents, onChange: () => void): void {
 
 export function watchSiteMods(wc: WebContents, onChange: () => void): void {
   wc.on('did-navigate', () => refreshShared(wc, onChange))
+  wc.on('did-navigate-in-page', () => {
+    if (blocked(wc.getURL()) && injectedTabs.has(wc)) {
+      injectedTabs.delete(wc)
+      wc.reload()
+      onChange()
+    }
+  })
   wc.on('dom-ready', () => applySiteMods(wc))
   wc.on('console-message', (event) => {
     if (event.message === OUTBOX_SIGNAL) for (const world of MOD_WORLDS) void drainOutbox(wc, world, onChange)

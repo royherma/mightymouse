@@ -72,6 +72,7 @@ export interface CompanionStageEvent {
    *  runs a model. The SAME string the agent is told it is (run-mighty.ts:134),
    *  so what the panel reports and what the model claims can never drift. */
   model?: string
+  turnId?: number
 }
 
 /** Human-readable label per stage, for the debug panel's column. */

@@ -176,14 +176,33 @@ export function forgetSite(url: string): void {
   open().prepare('UPDATE places SET visits = 0, bookmarked = 0 WHERE host = ?').run(hostOf(url))
 }
 
+const ICON_MAX_BYTES = 256 * 1024
+const ICON_CACHE_MAX = 500
 const iconCache = new Map<string, Promise<string | undefined>>()
 
+function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '')
+  if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true
+  if (h === '::1' || h === '0.0.0.0' || /^(?:fc|fd|fe80):/i.test(h)) return true
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
+  if (!ipv4) return false
+  const [a, b] = [Number(ipv4[1]), Number(ipv4[2])]
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31)
+}
+
 async function fetchIcon(url: string): Promise<string | undefined> {
+  const parsed = URL.parse(url)
+  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || isPrivateHost(parsed.hostname)) {
+    return undefined
+  }
   try {
     const res = await net.fetch(url, { signal: AbortSignal.timeout(ICON_TIMEOUT_MS) })
-    const type = res.headers.get('content-type') ?? ''
-    if (!res.ok || !type.startsWith('image/')) return undefined
-    return `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString('base64')}`
+    const type = res.headers.get('content-type')?.split(';')[0].trim() ?? ''
+    const len = Number(res.headers.get('content-length') ?? 0)
+    if (!res.ok || !type.startsWith('image/') || len > ICON_MAX_BYTES) return undefined
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.byteLength > ICON_MAX_BYTES) return undefined
+    return `data:${type};base64,${buf.toString('base64')}`
   } catch {
     return undefined
   }
@@ -195,8 +214,13 @@ export function inlineIcon(pageUrl: string, favicon?: string): Promise<string | 
   const key = favicon || host
   let icon = iconCache.get(key)
   if (!icon) {
+    if (iconCache.size >= ICON_CACHE_MAX) {
+      const oldest = iconCache.keys().next().value
+      if (oldest !== undefined) iconCache.delete(oldest)
+    }
+    const fallback = host && !isPrivateHost(host) ? faviconFor(host) : undefined
     icon = (favicon ? fetchIcon(favicon) : Promise.resolve(undefined)).then(
-      (got) => got ?? (host ? fetchIcon(faviconFor(host)) : undefined)
+      (got) => got ?? (fallback ? fetchIcon(fallback) : undefined)
     )
     iconCache.set(key, icon)
   }

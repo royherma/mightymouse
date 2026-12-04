@@ -1,5 +1,5 @@
 import { ipcMain, clipboard } from 'electron'
-import { finishActiveCapture, cancelActiveCapture } from '../capture'
+import { finishActiveCapture, cancelActiveCapture, keepListening } from '../capture'
 import { handsFreeHudId, stopHandsFree } from '../capture/hands-free'
 import { runCaptureAction, clearCaptureAction, isCaptureCard } from '../capture/capture-actions'
 import { resolvePendingAct } from '../capture/smart-dictation'
@@ -681,6 +681,10 @@ export function registerPanelHandlers(): void {
 
   ipcMain.on(CHANNELS.hudCancelCapture, (_, payload: { runId: string }) => {
     cancelActiveCapture(payload.runId)
+  })
+
+  ipcMain.on(CHANNELS.hudKeepListening, (_, payload: { runId: string }) => {
+    keepListening(payload.runId)
   })
 
   // Stop button on a live Ask/Act HUD card: SIGKILL only THIS card's in-flight CLI

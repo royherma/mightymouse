@@ -113,50 +113,52 @@ export function CompanionPill(p: CompanionPillProps): JSX.Element {
       onContextMenu={p.onContextMenu}
       onClick={p.userPaused && !working ? p.onTogglePause : undefined}
     >
-      <div ref={rowRef} className="companion-pill-row">
-        {!working && !p.outcome && (
-          <Button variant="bare" className="companion-pill-off" onClick={p.onClose} title={p.closeHides ? 'Hide until you say Hey Mighty' : 'Turn off voice mode'} aria-label={p.closeHides ? 'Hide until you say Hey Mighty' : 'Turn off voice mode'}>
-            <X size={11} strokeWidth={3} />
-          </Button>
-        )}
-        {!working && !p.outcome && p.onTogglePause && (
-          <Button
-            variant="bare"
-            className="companion-pill-off companion-pill-pause"
-            onClick={(e) => {
-              e.stopPropagation()
-              p.onTogglePause?.()
-            }}
-            title={p.userPaused ? 'Start listening' : 'Pause listening'}
-            aria-label={p.userPaused ? 'Start listening' : 'Pause listening'}
-          >
-            {p.userPaused ? <Mic size={11} strokeWidth={2.6} /> : <Pause size={10} fill="currentColor" strokeWidth={0} />}
-          </Button>
-        )}
-        {working && !p.outcome && (
-          <Button variant="bare" className="companion-pill-stop" onClick={p.onStop} title="Stop" aria-label="Stop">
-            <Square size={9} fill="currentColor" strokeWidth={0} />
-            {p.state === 'thinking' && <kbd>esc</kbd>}
-          </Button>
-        )}
-        {showBars && <VoiceBars level={p.barsLevel} />}
-        <span key={word} className="companion-pill-word" role="status" title={word}>
-          {word}
-        </span>
-        {secs >= SHOW_ELAPSED_AFTER_S && <span className="companion-pill-time">{secs}s</span>}
-        <span className="companion-pill-avatar">
-          <span className="companion-pill-ring" aria-hidden />
-          <img src={MOUSE_FRAMES.front} alt="" draggable={false} />
-          {p.outcome && (
-            <span className="companion-pill-badge" aria-hidden>
-              {p.outcome === 'done' ? (
-                <svg viewBox="0 0 12 12"><path d="M2.6 6.3 5 8.6 9.5 3.6" /></svg>
-              ) : (
-                <svg viewBox="0 0 12 12"><path d="M6 3v3.6M6 8.9v.1" /></svg>
-              )}
-            </span>
+      {!working && !p.outcome && (
+        <Button variant="bare" className="companion-pill-off" onClick={p.onClose} title={p.closeHides ? 'Hide until you say Hey Mighty' : 'Turn off voice mode'} aria-label={p.closeHides ? 'Hide until you say Hey Mighty' : 'Turn off voice mode'}>
+          <X size={11} strokeWidth={3} />
+        </Button>
+      )}
+      {!working && !p.outcome && p.onTogglePause && (
+        <Button
+          variant="bare"
+          className="companion-pill-off companion-pill-pause"
+          onClick={(e) => {
+            e.stopPropagation()
+            p.onTogglePause?.()
+          }}
+          title={p.userPaused ? 'Start listening' : 'Pause listening'}
+          aria-label={p.userPaused ? 'Start listening' : 'Pause listening'}
+        >
+          {p.userPaused ? <Mic size={11} strokeWidth={2.6} /> : <Pause size={10} fill="currentColor" strokeWidth={0} />}
+        </Button>
+      )}
+      <div className="companion-pill-clip">
+        <div ref={rowRef} className="companion-pill-row">
+          {working && !p.outcome && (
+            <Button variant="bare" className="companion-pill-stop" onClick={p.onStop} title="Stop" aria-label="Stop">
+              <Square size={9} fill="currentColor" strokeWidth={0} />
+              {p.state === 'thinking' && <kbd>esc</kbd>}
+            </Button>
           )}
-        </span>
+          {showBars && <VoiceBars level={p.barsLevel} />}
+          <span key={word} className="companion-pill-word" role="status" title={word}>
+            {word}
+          </span>
+          {secs >= SHOW_ELAPSED_AFTER_S && <span className="companion-pill-time">{secs}s</span>}
+          <span className="companion-pill-avatar">
+            <span className="companion-pill-ring" aria-hidden />
+            <img src={MOUSE_FRAMES.front} alt="" draggable={false} />
+            {p.outcome && (
+              <span className="companion-pill-badge" aria-hidden>
+                {p.outcome === 'done' ? (
+                  <svg viewBox="0 0 12 12"><path d="M2.6 6.3 5 8.6 9.5 3.6" /></svg>
+                ) : (
+                  <svg viewBox="0 0 12 12"><path d="M6 3v3.6M6 8.9v.1" /></svg>
+                )}
+              </span>
+            )}
+          </span>
+        </div>
       </div>
     </div>
   )
@@ -169,6 +171,7 @@ export function companionPillCss(): string {
   .companion-pill {
     position: relative;
     height: ${CONFIG.COMPANION.PILL_H}px;
+    max-width: ${CONFIG.COMPANION.CAPTION_W}px;
     flex: none;
     border-radius: 999px;
     background: ${T.surfaceSolid};
@@ -177,10 +180,16 @@ export function companionPillCss(): string {
     animation: companion-pop 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
     -webkit-app-region: no-drag;
   }
+  .companion-pill-clip {
+    position: absolute; inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+  }
   .companion-pill-row {
     position: absolute; top: 0; right: 0; bottom: 0;
     display: flex; align-items: center; gap: 10px;
     width: max-content;
+    max-width: ${CONFIG.COMPANION.CAPTION_W}px;
     padding: 0 6px 0 18px;
     box-sizing: border-box;
   }
@@ -204,7 +213,7 @@ export function companionPillCss(): string {
   .companion-pill.is-listening {
     box-shadow:
       0 0 0 calc(1.5px + var(--level) * 1.5px) color-mix(in srgb, var(--accent) calc(35% + var(--level) * 50%), transparent),
-      0 6px calc(18px + var(--level) * 28px) color-mix(in srgb, var(--accent) calc(18% + var(--level) * 42%), transparent);
+      0 4px calc(12px + var(--level) * 14px) color-mix(in srgb, var(--accent) calc(18% + var(--level) * 42%), transparent);
     transition: width 320ms cubic-bezier(0.3, 1.25, 0.4, 1), box-shadow 90ms ease-out;
   }
   .companion-pill.is-talking {
@@ -228,7 +237,8 @@ export function companionPillCss(): string {
   .companion-pill.is-failed { animation: companion-shake 380ms cubic-bezier(0.36, 0.07, 0.19, 0.97); }
 
   .companion-pill-word {
-    max-width: 132px;
+    min-width: 0; flex: 0 1 auto;
+    max-width: 180px;
     overflow: hidden; text-overflow: ellipsis;
     font-size: 12.5px; font-weight: 600;
     letter-spacing: -0.01em;
@@ -313,7 +323,7 @@ export function companionPillCss(): string {
   }
 
   .companion-pill-off {
-    position: absolute; top: -5px; left: -5px;
+    position: absolute; top: -5px; left: -5px; z-index: 2;
     width: 20px; height: 20px;
     display: flex; align-items: center; justify-content: center;
     padding: 0; border: none; border-radius: 50%;

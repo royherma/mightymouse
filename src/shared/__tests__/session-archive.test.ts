@@ -104,6 +104,26 @@ describe('mergeSessionArchive / marksOf', () => {
     expect(out).toEqual([live, { ...gone, stale: true, canWrapUp: false }])
   })
 
+  it('a remembered row with the same session id as a live one under another agent name is not listed again', () => {
+    const live = s('x', { agent: 'claude' })
+    const out = mergeSessionArchive([live], { ...entry(s('x', { agent: 'mightymouse' })), ...entry(s('x', { agent: 'claude-hook' })) })
+    expect(out).toEqual([live])
+  })
+
+  it('two finished rows sharing a session id collapse to the newest one', () => {
+    const older = s('x', { agent: 'claude-hook', since: NOW - DAY, label: 'old' })
+    const newer = s('x', { agent: 'claude', since: NOW, label: 'new' })
+    const other = s('y', { since: NOW - 2 * DAY })
+    const out = mergeSessionArchive([], { ...entry(older), ...entry(other), ...entry(newer) })
+    expect(out.map((r) => [r.agent, r.label])).toEqual([['claude', 'new'], ['claude', 'task y']])
+  })
+
+  it('rows with no session id are never merged into each other', () => {
+    const a = s('', { sessionId: undefined, label: 'one', cwd: '/r' })
+    const b = s('', { sessionId: undefined, label: 'two', cwd: '/r' })
+    expect(mergeSessionArchive([], { ...entry(a), ...entry(b) })).toHaveLength(2)
+  })
+
   it('marksOf lists only archived or pinned entries', () => {
     const marks = marksOf({ ...entry(s('a')), ...entry(s('b'), { pinned: true }), ...entry(s('c'), { archived: true }) })
     expect(marks).toEqual({

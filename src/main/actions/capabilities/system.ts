@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import { readdirSync } from 'fs'
 import { warmAppIcons } from '../../capture/app-icon'
 import { VERBS } from '../../intent-router'
 import type {
@@ -31,6 +32,19 @@ function appNameFromPath(path: string): string {
   return base.replace(/\.app$/, '')
 }
 
+const APPLE_APP_DIRS = ['/System/Applications', '/System/Applications/Utilities']
+
+function appleApps(): string[] {
+  const names = APPLE_APP_DIRS.flatMap((dir) => {
+    try {
+      return readdirSync(dir).filter((f) => f.endsWith('.app')).map(appNameFromPath)
+    } catch {
+      return []
+    }
+  })
+  return [...names, 'Finder']
+}
+
 async function installedAppOptions(): Promise<ActionSlotOption[]> {
   const now = Date.now()
   if (now - appsCacheAt < INSTALLED_APPS_CACHE_MS && appsCache.length > 0) return appsCache
@@ -43,7 +57,7 @@ async function installedAppOptions(): Promise<ActionSlotOption[]> {
   )
   // Not truncated here: decide.ts ranks the full list against what was said, so
   // cutting it early hides the app the user actually named behind the alphabet.
-  const names = [...new Set(topLevel.map(appNameFromPath))].sort((a, b) => a.localeCompare(b))
+  const names = [...new Set([...topLevel.map(appNameFromPath), ...appleApps()])].sort((a, b) => a.localeCompare(b))
 
   const options = names.map((name) => ({ value: name, label: name }))
   void warmAppIcons(names)
@@ -79,7 +93,7 @@ function openApp(): ActionDefinition {
     id: 'system.openApp',
     capabilityId: 'system',
     title: 'Open app',
-    when: 'The user names a Mac app they want opened, launched or switched to, and asks for nothing after that.',
+    when: 'The user names a Mac app they want opened, launched or switched to, and asks for nothing after that. "Open it again" or "bring it back" means the app the previous request closed.',
     icon: 'app-window',
     runKind: 'builtin',
     safety: 'safe',
@@ -90,13 +104,77 @@ function openApp(): ActionDefinition {
         key: 'app',
         label: 'App',
         ask: 'Which app should open?',
-        options: []
+        options: [],
+        namesThing: true
       }
     ],
     async run(input: ActionRunInput): Promise<ActionRunResult> {
       const app = String(input.slots.app ?? '')
       if (!app) return { ok: false, line: 'No app chosen.' }
       return runVerb('openApp', app)
+    }
+  }
+}
+
+function quitApp(): ActionDefinition {
+  return {
+    id: 'system.quitApp',
+    capabilityId: 'system',
+    title: 'Close app',
+    when: 'The user wants a Mac app closed, quit, hidden or gotten rid of. "It" or "that" means the app the previous request opened, else the app in front.',
+    icon: 'app-window',
+    runKind: 'builtin',
+    safety: 'safe',
+    triggers: ['voice', 'phone'],
+    slots: [{ kind: 'choice', key: 'app', label: 'App', ask: 'Which app should close?', options: [], namesThing: true }],
+    async run(input: ActionRunInput): Promise<ActionRunResult> {
+      const app = String(input.slots.app ?? '').replace(/["\\]/g, '')
+      if (!app) return { ok: false, line: 'No app chosen.' }
+      const { spawnSync } = await import('child_process')
+      const r = spawnSync('osascript', ['-e', `if application "${app}" is running then tell application "${app}" to quit`], { timeout: 5000, encoding: 'utf8' })
+      return r.status === 0 ? { ok: true, line: `Closed ${app}.` } : { ok: false, line: `Could not close ${app}.` }
+    }
+  }
+}
+
+const HIDEOUT_COMMANDS: readonly { value: string; label: string; say: string; needsOpen?: true }[] = [
+  { value: 'open', label: 'Open the Hideout', say: 'open hideout' },
+  { value: 'close', label: 'Close the Hideout', say: 'close hideout' },
+  { value: 'external', label: 'Move it to the external screen', say: 'put it on my external screen', needsOpen: true },
+  { value: 'laptop', label: 'Move it to the laptop screen', say: 'put it on my laptop screen', needsOpen: true },
+  { value: 'other', label: 'Move it to the other screen', say: 'move it to my other screen', needsOpen: true },
+  { value: 'full', label: 'Make it full screen', say: 'make it full screen', needsOpen: true },
+  { value: 'left', label: 'Move it to the left', say: 'move left', needsOpen: true },
+  { value: 'right', label: 'Move it to the right', say: 'move right', needsOpen: true },
+  { value: 'status', label: 'How the agents are doing', say: 'status', needsOpen: true },
+  { value: 'needs', label: 'What needs me', say: 'what needs me', needsOpen: true },
+  { value: 'recap', label: 'Recap of what got done', say: 'recap', needsOpen: true },
+  { value: 'pause', label: 'Pause the Hideout', say: 'pause' },
+  { value: 'resume', label: 'Resume the Hideout', say: 'resume' },
+  { value: 'back', label: 'Go back to the overview', say: 'back', needsOpen: true },
+  { value: 'next', label: 'Next one', say: 'next', needsOpen: true }
+]
+
+export const HIDEOUT_ACTION_ID = 'system.hideout'
+
+function hideoutCommand(): ActionDefinition {
+  return {
+    id: HIDEOUT_ACTION_ID,
+    capabilityId: 'system',
+    title: 'Hideout',
+    when: 'The user wants something done with the Hideout dashboard (also called the big screen, HQ, command center, bridge or mouse hole): open, close or hide it, move it to another screen, full screen, left or right, how the agents are doing, what needs them, a recap, pause, resume, back, next. "It" means the Hideout when the previous request was about the Hideout.',
+    icon: 'sparkles',
+    runKind: 'builtin',
+    safety: 'safe',
+    triggers: ['voice'],
+    slots: [{ kind: 'choice', key: 'command', label: 'Command', ask: 'What should the Hideout do?', options: HIDEOUT_COMMANDS.map(({ value, label }) => ({ value, label })) }],
+    async run(input: ActionRunInput): Promise<ActionRunResult> {
+      const cmd = HIDEOUT_COMMANDS.find((c) => c.value === input.slots.command)
+      if (!cmd) return { ok: false, line: 'No Hideout command chosen.' }
+      const hideout = await import('../../hideout')
+      const opened = cmd.needsOpen && !hideout.isHideoutOpen() ? hideout.runHideoutClause('open hideout') : null
+      const line = hideout.runHideoutClause(cmd.say) ?? opened
+      return line ? { ok: true, line } : { ok: false, line: "The Hideout didn't take that." }
     }
   }
 }
@@ -210,8 +288,12 @@ export const systemCapability: Capability = {
     openAppAction.slots = [
       { ...openAppAction.slots[0], options: apps } as (typeof openAppAction.slots)[0]
     ]
+    const quitAppAction = quitApp()
+    quitAppAction.slots = [{ ...quitAppAction.slots[0], options: apps } as (typeof quitAppAction.slots)[0]]
     return [
       openAppAction,
+      quitAppAction,
+      hideoutCommand(),
       setVolume(),
       sleepMac(),
       startVoiceChat(),

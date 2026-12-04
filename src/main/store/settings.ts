@@ -72,6 +72,11 @@ export const SETTINGS = {
     return existingUser
   },
 
+  listenMaxMin(): number {
+    const n = this.get().listenMaxMin
+    return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0
+  },
+
   appTheme(): AppThemeId {
     const s = this.get()
     if (isAppThemeId(s.appTheme)) return s.appTheme

@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.60.0',
+  APP_VERSION: '0.60.1',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -726,6 +726,8 @@ export const CONFIG = {
   },
 
   RECORDER_SPAWN_GRACE_MS: 250,
+  LISTEN_CAP_GRACE_S: 30,
+  LISTEN_MAX_MIN_CHOICES: [0, 2, 5, 10, 15, 30],
 
   // Homebrew formula install ceilings. ffmpeg pulls ~70 dependencies and builds
   // for several minutes on a cold cache; whisper-cpp is small. A too-short
@@ -1437,8 +1439,8 @@ export const CONFIG = {
     HIDEOUT_MIN_W: 400,
     HIDEOUT_MIN_H: 460,
     PILL_H: 52,
-    // Transparent inset around the minimized capsule; below ~20 the bubble shadow clips on the window edge.
-    PAD: 20,
+    // Transparent inset around the minimized capsule; matches MARGIN so the window sits flush with the workArea edge.
+    PAD: 24,
     CAPTION_MAX_H: 320,
     // Width the puck window grows by at the `debug` size, to seat the signal
     // panel BESIDE the circle. Debug deliberately never goes full-screen: the
@@ -1456,7 +1458,7 @@ export const CONFIG = {
     FOLLOW_UP_MS: 8_000,
     ACK_AFTER_MS: 1_200,
     DRAFT_EVERY_MS: 600,
-    CAPTION_W: 300,
+    CAPTION_W: 340,
     CAPTION_HOLD_MS: 4_000,
     // Caption shown under the character while `listening` — the explicit text half
     // of the "clearly hearing you" signal (alongside the ring + pose + ears).
@@ -2089,6 +2091,7 @@ THIS TURN IS A WRITING JOB. Fastest path, in this order:
   SUPPORT_EMAIL: `hello+${BRAND_SLUG}@getmightymouse.com`,
 
   WEB_URL: 'https://getmightymouse.com',
+  X_URL: 'https://x.com/getmightymouse',
   MAC_DOWNLOAD_URL: 'https://getmightymouse.com/download',
   SIDE_BROWSER_TOOLS: [
     { id: 'styles', label: 'Styles', hint: 'Pick a look for an image, video, page or animation', url: STYLES_URL, shown: true },

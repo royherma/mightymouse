@@ -71,4 +71,5 @@ export interface LiveTurnResult {
    * conversation in two.
    */
   sessionId?: string
+  turnId?: number
 }

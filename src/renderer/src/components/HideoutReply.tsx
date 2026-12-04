@@ -50,7 +50,10 @@ export function SpendRows({ rows }: { rows: HideoutSpendRow[] }): JSX.Element | 
           <HopTile hop={r} />
           <span className="lbl">{r.label}</span>
           <span className="n">{r.turns}×</span>
-          <span className={`usd${r.usd ? '' : ' free'}`}>{r.usd || r.local ? money(r.usd) : '—'}</span>
+          <span className={`usd${r.usd && !r.plan ? '' : ' free'}`} title={r.plan ? `List price. Covered by your ${r.plan}, $0 to you.` : undefined}>
+            {r.usd || r.local ? money(r.usd) : '—'}
+            {r.plan ? <em>{r.plan}</em> : null}
+          </span>
         </div>
       ))}
     </div>
@@ -63,9 +66,11 @@ export function HideoutChain({ hops, firstSoundMs }: { hops: HideoutHop[]; first
   useEffect(() => setOpen(false), [turn])
   if (!hops.length) return null
   const ms = hops.reduce((n, h) => n + h.ms, 0)
-  const usd = hops.reduce((n, h) => n + (h.usd ?? 0), 0)
+  const usd = hops.reduce((n, h) => n + (h.plan ? 0 : (h.usd ?? 0)), 0)
+  const planUsd = hops.reduce((n, h) => n + (h.plan ? (h.usd ?? 0) : 0), 0)
   const unknown = hops.some((h) => h.usd === undefined)
-  const price = unknown && !usd ? '—' : `${money(usd)}${unknown ? '+' : ''}`
+  const plan = hops.find((h) => h.plan)?.plan
+  const price = plan && !usd ? `${money(planUsd)} on your ${plan}` : unknown && !usd ? '—' : `${money(usd)}${unknown ? '+' : ''}`
   return (
     <div className="chain-wrap">
       {open ? (
@@ -78,7 +83,7 @@ export function HideoutChain({ hops, firstSoundMs }: { hops: HideoutHop[]; first
                 <span className="lbl">{h.label}</span>
                 <span className="where">{h.local ? 'on this Mac' : 'cloud'}</span>
                 <span className="nums">
-                  {took(h.ms)} · <span className={h.usd === 0 ? 'free' : ''}>{money(h.usd)}</span>
+                  {took(h.ms)} · <span className={h.usd === 0 || h.plan ? 'free' : ''}>{money(h.usd)}{h.plan ? ` on your ${h.plan}` : ''}</span>
                 </span>
               </div>
             </Fragment>

@@ -305,6 +305,7 @@ interface CustomAPI {
   replyWindowPickForPage: (url: string, ref: string | null) => void
   hudDismiss: (runId: string) => void
   hudStopCapture: (runId: string) => void
+  hudKeepListening: (runId: string) => void
   hudCancelCapture: (runId: string) => void
   hudStopRun: (runId: string) => void
   hudReveal: (runId: string) => void

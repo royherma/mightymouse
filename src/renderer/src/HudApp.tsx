@@ -246,6 +246,12 @@ function HudApp(): React.ReactElement {
   // Revealed when the user presses Esc once during a live capture (main pushes
   // it via hudUpdate). Shows the "Esc again to cancel" hint; a second Esc discards.
   const [cancelArmed, setCancelArmed] = useState(false)
+  const [capLeftS, setCapLeftS] = useState<number | null>(null)
+  useEffect(() => {
+    if (capLeftS === null || capLeftS <= 0) return
+    const t = setTimeout(() => setCapLeftS((s) => (s === null ? null : s - 1)), 1000)
+    return () => clearTimeout(t)
+  }, [capLeftS])
 
   // Hands-free only: is the user talking right now (VAD, pushed from main)? The
   // session is mostly silence, so the wave + timer follow speech instead of
@@ -489,6 +495,7 @@ function HudApp(): React.ReactElement {
       // Esc armed (or the 1.5s window lapsed): toggle the hint. This update carries
       // no subtitle, so don't clobber the existing one.
       if (payload.cancelArmed !== undefined) setCancelArmed(payload.cancelArmed)
+      if (payload.capWarnS !== undefined) setCapLeftS(payload.capWarnS)
       // Explicit recording flip (e.g. smart dictation's mic-closed → processing
       // handoff) — drops the waveform branch so the subtitle text becomes visible.
       if (payload.recording !== undefined) setRecording(payload.recording)
@@ -992,6 +999,22 @@ function HudApp(): React.ReactElement {
         {/* Outside the waveform branch on purpose: a silent hands-free card
             renders the icon branch, so a hint nested in the wave would never
             show for the one mode that stays open across pauses. */}
+        {capLeftS !== null && !cancelArmed && hudState === 'running' && recording && (
+          <div className="hud-cancel-hint" onClick={(e) => e.stopPropagation()}>
+            {CONFIG.UI_LABELS.LISTEN_CAP_WARN}
+            <br />
+            <Button
+              variant="ghost"
+              className="btn hud-action-copy"
+              onClick={() => {
+                setCapLeftS(null)
+                window.api.hudKeepListening(runId)
+              }}
+            >
+              {CONFIG.UI_LABELS.LISTEN_CAP_KEEP} {Math.max(0, capLeftS)}s
+            </Button>
+          </div>
+        )}
         {cancelArmed && hudState === 'running' && recording && (
           <div className="hud-cancel-hint">
             Esc again

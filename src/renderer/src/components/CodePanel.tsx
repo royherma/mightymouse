@@ -1174,6 +1174,7 @@ export function CodePanel(props: {
       onPick={pickAgentSession}
       onPrepareNewAgent={(group) => {
         onShow?.()
+        setTab('agents')
         prepareNewAgent(group)
       }}
       onNewProject={() => setCreatingProject(true)}
@@ -1181,6 +1182,7 @@ export function CodePanel(props: {
       onConductorStarted={setFocusPane}
       onOpenTable={(id) => {
         onShow?.()
+        setTab('agents')
         if (agentTableId === null) sheetLabelBeforeTable.current = detailLabel
         setAgentFromTable(false)
         setAgentTableId(id)

@@ -4,6 +4,17 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.1',
+    date: '2026-12-04',
+    changes: [
+      { icon: '🪟', title: 'Your agents stay in your split windows.', detail: 'Open an agent big and it fills the screen without leaving your own split windows. Switch away and your layout is EXACTLY how you left it.' },
+      { icon: '⭐', title: 'Star the models you use most.', detail: 'Starred models sit at the top of EVERY model menu, on your computer and your phone. Pick an effort level per model and agents you start from your phone use it.' },
+      { icon: '📂', title: 'Bring in the projects you already have.', detail: 'Add the folders you already use with Claude Code or Codex in one click, right from first run or the sidebar.' },
+      { icon: '🤖', title: 'Pick up a finished chat where you left off.', detail: 'Each project shows its finished chats under a Finished filter, and continuing one goes live right away instead of starting a duplicate.' },
+      { icon: '📱', title: 'Talk your next task into your phone.', detail: "Say your task as a voice note on the iPhone app's Code home instead of typing it. If an agent can't start, you get the reason, not an endless spinner." }
+    ]
+  },
+  {
     version: '0.60.0',
     date: '2026-12-03',
     changes: [

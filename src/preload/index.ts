@@ -354,6 +354,7 @@ const api = {
   },
   hudDismiss: (runId: string) => ipcRenderer.send(CHANNELS.hudDismiss, { runId }),
   hudStopCapture: (runId: string) => ipcRenderer.send(CHANNELS.hudStopCapture, { runId }),
+  hudKeepListening: (runId: string) => ipcRenderer.send(CHANNELS.hudKeepListening, { runId }),
   hudCancelCapture: (runId: string) => ipcRenderer.send(CHANNELS.hudCancelCapture, { runId }),
   hudStopRun: (runId: string) => ipcRenderer.send(CHANNELS.hudStopRun, { runId }),
   hudReveal: (runId: string) => ipcRenderer.send(CHANNELS.hudReveal, { runId }),

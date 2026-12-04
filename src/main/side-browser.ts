@@ -56,6 +56,8 @@ import {
 const PARTITION = 'persist:mm-side-browser'
 const SEARCH_URL = 'https://www.google.com/search?q='
 const SESSION_COOKIE_KEEP_S = 30 * 24 * 3600
+const BLOCKED_DOWNLOAD_EXT = /\.(?:command|sh|app|dmg|pkg|exe|msi|scr|bat|cmd|vbs|js|mjs|cjs|jar|plist|workflow)$/i
+const SAFE_EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:'])
 
 interface Tab {
   view: WebContentsView
@@ -69,6 +71,7 @@ interface Tab {
   found?: { active: number; matches: number }
   agent?: { sessionId?: string; doing: string; paused?: boolean; resume: Array<(go: boolean) => void> }
   agentOpened?: boolean
+  lastPopupAt?: number
 }
 
 const tabs = new Map<string, Tab>()
@@ -93,6 +96,9 @@ function browserSession(): Electron.Session {
     )
     sendClientHints(sess)
     installPermissionHandlers(sess, pushTabOf)
+    sess.on('will-download', (_e, item) => {
+      if (BLOCKED_DOWNLOAD_EXT.test(item.getFilename())) item.cancel()
+    })
     sess.cookies.on('changed', (_e, cookie, _cause, removed) => {
       if (!removed && cookie.session) void keepSessionCookie(sess, cookie)
     })
@@ -220,8 +226,13 @@ function pageAction(url: string): SideBrowserPageAction | null {
   return null
 }
 
-function isWebUrl(url: string): boolean {
-  return /^(https?:|about:blank)/i.test(url) || isLocalPage(url)
+function isHttpOrBlank(url: string): boolean {
+  return /^https?:\/\//i.test(url) || url === 'about:blank'
+}
+
+function openExternalSafe(url: string): void {
+  const parsed = URL.parse(url)
+  if (parsed && SAFE_EXTERNAL_PROTOCOLS.has(parsed.protocol)) void shell.openExternal(url)
 }
 
 function stateOf(id: string, tab: Tab): SideBrowserTabState {
@@ -335,9 +346,10 @@ function open(owner: BrowserWindow, address: string): SideBrowserTabState {
     })
   })
   wc.setWindowOpenHandler(({ url }) => {
-    if (isWebUrl(url) && !signsInOutsideApp(url) && !owner.isDestroyed())
+    if (isHttpOrBlank(url) && !signsInOutsideApp(url) && !owner.isDestroyed()) {
+      tab.lastPopupAt = Date.now()
       owner.webContents.send(CHANNELS.sideBrowserPopup, { openerId: id, url })
-    else void shell.openExternal(url)
+    } else openExternalSafe(url)
     return { action: 'deny' }
   })
   wc.on('will-navigate', (event, url) => {
@@ -347,9 +359,10 @@ function open(owner: BrowserWindow, address: string): SideBrowserTabState {
       owner.webContents.send(CHANNELS.sideBrowserPageAction, { viewId: id, url, action })
       return
     }
-    if (isWebUrl(url) && !signsInOutsideApp(url)) return
+    const allowLocal = isLocalPage(url) && isLocalPage(wc.getURL())
+    if ((isHttpOrBlank(url) || allowLocal) && !signsInOutsideApp(url)) return
     event.preventDefault()
-    void shell.openExternal(url)
+    openExternalSafe(url)
   })
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || !input.meta) return
@@ -390,10 +403,10 @@ function showContextMenu(id: string, tab: Tab, p: Electron.ContextMenuParams): v
       items.push({ label: word, click: () => wc.replaceMisspelling(word) })
     if (p.dictionarySuggestions.length) items.push(sep)
   }
-  if (p.linkURL && isWebUrl(p.linkURL)) {
+  if (p.linkURL && isHttpOrBlank(p.linkURL)) {
     items.push(
       { label: 'Open link in new tab', click: () => openInTab(p.linkURL) },
-      { label: 'Open link in your browser', click: () => void shell.openExternal(p.linkURL) },
+      { label: 'Open link in your browser', click: () => openExternalSafe(p.linkURL) },
       { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
       sep
     )
@@ -447,6 +460,7 @@ function tabShortcut(input: Electron.Input): SideBrowserShortcut | null {
   if (input.code === 'KeyT') return 'newTab'
   if (input.code === 'KeyW') return 'closeTab'
   if (input.code === 'KeyP') return 'files'
+  if (input.code === 'KeyJ') return 'task'
   return input.code === 'KeyL' ? 'focusAddress' : null
 }
 
@@ -584,6 +598,11 @@ export function siblingTabs(id: string): Array<{ id: string; wc: Electron.WebCon
   return [...tabs.entries()]
     .filter(([, t]) => t.owner === owner && !t.view.webContents.isDestroyed())
     .map(([tabId, t]) => ({ id: tabId, wc: t.view.webContents }))
+}
+
+export function popupSince(id: string, since: number): boolean {
+  const at = tabs.get(id)?.lastPopupAt
+  return at !== undefined && at >= since
 }
 
 export function queueAgentUrl(url: string, byUser = false): void {

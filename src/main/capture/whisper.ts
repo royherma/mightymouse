@@ -37,7 +37,7 @@ export interface TranscribeResult {
 /** Count words in a transcript. Whisper emits markers like [BLANK_AUDIO] for
  *  silence — those aren't spoken words, so they don't count. */
 export function countWords(text: string): number {
-  const cleaned = text.replace(/\[[A-Z_]+\]/g, ' ').trim()
+  const cleaned = text.replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, ' ').replace(/[^\p{L}\p{N}\s']/gu, ' ').trim()
   if (!cleaned) return 0
   return cleaned.split(/\s+/).filter(Boolean).length
 }

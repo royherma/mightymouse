@@ -1,14 +1,16 @@
 import type { CSSProperties, JSX } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { MicOff, PanelRight, PanelRightClose } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { Button } from './Button'
 import { HideoutVitalsCard } from './HideoutVitals'
+import { HideoutPlansSection } from './HideoutPlans'
 import { HideoutChain, HideoutReply, SpendRows, money, type PlaybackClock } from './HideoutReply'
 import { HideoutOrb, ORB_BOX_PX, ORB_R, ORB_STATES, type HideoutOrbState } from './HideoutOrb'
 import { ProjectIcon } from '../../../shared/project-icons'
 import { useAgentRelay } from '../hooks/useAgentRelay'
 import { PULSE_AXES } from '../../../shared/session-pulse'
-import { HIDEOUT_FULL, HIDEOUT_NAME, HIDEOUT_SIDE, HIDEOUT_STUCK_VERDICTS, hideoutAsks, isHideoutFull, projectOf, type HideoutAsk, type HideoutControl, type HideoutState } from '../../../shared/hideout'
+import { HIDEOUT_FULL, HIDEOUT_NAME, HIDEOUT_SIDE, HIDEOUT_STUCK_VERDICTS, HIDEOUT_WINDOW, hideoutAsks, isHideoutFull, isHideoutSide, projectOf, type HideoutAsk, type HideoutControl, type HideoutState } from '../../../shared/hideout'
 import type { CompanionState } from '../../../shared/companion-state'
 import type { AgentChecklist, AgentRelaySessionInfo } from '../../../shared/types'
 import './HideoutView.css'
@@ -30,10 +32,11 @@ const PALETTE = [
 ]
 const RANK = { stuck: 3, needs_you: 2, on_track: 1, done: 0 }
 type Tone = keyof typeof RANK
-export type HideoutMic = 'on' | 'busy' | 'blocked'
+export type HideoutMic = 'on' | 'off' | 'busy' | 'blocked'
 
 const MIC_WORD: Record<HideoutMic | 'muted', string> = {
   on: 'Mic on',
+  off: 'Mic off',
   muted: 'Mic muted',
   busy: 'Mic busy with dictation',
   blocked: 'Mic blocked - allow it in System Settings'
@@ -73,6 +76,16 @@ const ICON_MIC = (
   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
     <rect x="7" y="2.5" width="6" height="10" rx="3" />
     <path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" />
+  </svg>
+)
+const ICON_EXPAND = (
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M12 3h5v5M8 17H3v-5M17 3l-5.5 5.5M3 17l5.5-5.5" />
+  </svg>
+)
+const ICON_SHRINK = (
+  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M16 9h-5V4M4 11h5v5M11 9l6-6M9 11l-6 6" />
   </svg>
 )
 const ICON_DOT = (
@@ -193,7 +206,7 @@ function TodayChart({ answered, arrived, hideout, now }: { answered: number[]; a
   const a = bucket(answered)
   const r = bucket(arrived)
   const max = Math.max(1, ...a, ...r)
-  const { usd, answers, free } = hideout.today
+  const { usd, answers, free, planUsd = 0 } = hideout.today
   return (
     <div className="today">
       <div className="bars">
@@ -220,6 +233,7 @@ function TodayChart({ answered, arrived, hideout, now }: { answered: number[]; a
           across {answers} {answers === 1 ? 'answer' : 'answers'}, {free} free
         </span>
       </div>
+      {planUsd ? <div className="covered">{money(planUsd)} more at list price, covered by your plans</div> : null}
       <SpendRows rows={hideout.spend} />
     </div>
   )
@@ -361,6 +375,7 @@ export function HideoutView({
   hideout,
   state,
   mic,
+  onMicToggle,
   micLevel,
   mouthOpen,
   speaking,
@@ -369,6 +384,7 @@ export function HideoutView({
   hideout: HideoutState
   state: CompanionState
   mic: HideoutMic
+  onMicToggle: () => void
   micLevel: number
   mouthOpen: number
   speaking: boolean
@@ -403,9 +419,20 @@ export function HideoutView({
     }
   }, [])
 
+  const windowed = useRef(HIDEOUT_WINDOW)
+  if (!isHideoutFull(hideout.place) && !isHideoutSide(hideout.place)) windowed.current = hideout.place
+  const full = isHideoutFull(hideout.place)
+  const side = isHideoutSide(hideout.place)
+  const toggleFull = (): void => void control({ kind: 'place', place: full ? windowed.current : HIDEOUT_FULL })
+  const toggleSide = (): void => void control({ kind: 'place', place: side ? windowed.current : HIDEOUT_SIDE })
+
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 15_000)
     const onKey = (e: KeyboardEvent): void => {
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
+      if ((e.key === 'f' || e.key === 'F') && !typing) toggleFull()
+      if ((e.key === 's' || e.key === 'S') && !typing) toggleSide()
+      if ((e.key === 'm' || e.key === 'M') && !typing) onMicToggle()
       if (e.key === 'Escape') void control({ kind: hideout.focus ? 'back' : 'close' })
       if (e.key === ' ') {
         e.preventDefault()
@@ -417,7 +444,7 @@ export function HideoutView({
       clearInterval(tick)
       window.removeEventListener('keydown', onKey)
     }
-  }, [hideout.focus, hideout.paused])
+  }, [hideout.focus, hideout.paused, hideout.place, onMicToggle])
 
   const sessions = useMemo(() => (relay.status.agentSessions ?? []).filter((s) => !s.stale), [relay.status.agentSessions])
   const groups = useMemo(() => groupByProject(sessions, hideout.verdicts), [sessions, hideout.verdicts])
@@ -522,6 +549,12 @@ export function HideoutView({
                 <div className="empty">No agents running. Start one in your terminal and it shows up here.</div>
               )}
             </section>
+            <HideoutPlansSection
+              plans={hideout.plans}
+              refreshing={hideout.plansRefreshing}
+              now={now}
+              onRefresh={() => void control({ kind: 'refreshPlans' })}
+            />
             <HideoutVitalsCard v={hideout.vitals} />
           </aside>
 
@@ -566,8 +599,15 @@ export function HideoutView({
 
         <div className="voice" style={{ top: layout.rail ? RAIL.voiceTop : Math.round(layout.H * 0.435 + ORB_R * 2.16) }}>
           <div className="status">
-            <span className={`mic ${hearing ? 'on' : 'off'}`}>
-              {ICON_MIC}
+            <Button
+              variant="bare"
+              className={`mic ${hearing ? 'on' : 'off'} ${mic === 'off' ? 'muted' : ''}`}
+              onClick={onMicToggle}
+              disabled={mic === 'busy' || mic === 'blocked'}
+              aria-pressed={mic !== 'off'}
+              title={mic === 'off' ? 'Turn the mic on (M)' : 'Turn the mic off (M)'}
+            >
+              {mic === 'off' ? <MicOff /> : ICON_MIC}
               {MIC_WORD[micState]}
               {hearing ? (
                 <span className="meter">
@@ -576,7 +616,7 @@ export function HideoutView({
                   ))}
                 </span>
               ) : null}
-            </span>
+            </Button>
             <span className="state" style={{ color: statusColor }}>
               <i className="dot" />
               {STATUS_WORD[mode]}
@@ -599,8 +639,16 @@ export function HideoutView({
           ) : (
             <div className="reply">
               <span className="hint">
-                Say <q>{hint}</q>
-                {hideout.paused ? ' or press space' : ''}
+                {mic === 'off' ? (
+                  <>
+                    Mic is off - press <kbd>M</kbd> to talk
+                  </>
+                ) : (
+                  <>
+                    Say <q>{hint}</q>
+                    {hideout.paused ? ' or press space' : ''}
+                  </>
+                )}
               </span>
             </div>
           )}
@@ -623,14 +671,25 @@ export function HideoutView({
         </div>
       </div>
 
+      <div className="grab">
+        <i />
+        <div className={`corner ${side ? 'in-side' : ''}`}>
+          <Button variant="bare" className="sidebtn" onClick={toggleSide} aria-label={side ? 'Leave side view' : 'Side view'} title={side ? 'Leave side view (S)' : 'Side view (S)'}>
+            {side ? <PanelRightClose /> : <PanelRight />}
+          </Button>
+          <Button variant="bare" className="max" onClick={toggleFull} aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen (F)' : 'Full screen (F)'}>
+            {full ? ICON_SHRINK : ICON_EXPAND}
+          </Button>
+        </div>
+      </div>
       <nav className="controls" aria-label={`${HIDEOUT_NAME} controls`}>
         {focused ? (
           <Button variant="bare" onClick={() => void control({ kind: 'back' })}>
             Back
           </Button>
         ) : null}
-        <Button variant="bare" onClick={() => void control({ kind: 'place', place: isHideoutFull(hideout.place) ? HIDEOUT_SIDE : HIDEOUT_FULL })}>
-          {isHideoutFull(hideout.place) ? 'Side view' : 'Full screen'}
+        <Button variant="bare" onClick={toggleFull}>
+          {full ? 'Exit full screen' : 'Full screen'} <kbd>F</kbd>
         </Button>
         <Button variant="bare" className={hideout.paused ? 'on' : ''} onClick={() => void control({ kind: hideout.paused ? 'resume' : 'pause' })}>
           {hideout.paused ? 'Resume' : 'Pause'} <kbd>space</kbd>

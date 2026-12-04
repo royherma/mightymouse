@@ -5,7 +5,8 @@ import { flashAgentCursor, holdAgentCursor } from '../actions/computer-use/agent
 import { tabScreenCenter, tabScreenPoint, untilResumed } from '../side-browser'
 
 // Own world: page scripts share the DOM but cannot see or patch our functions.
-const WORLD_ID = 1717
+export const PAGE_WORLD_ID = 1717
+const WORLD_ID = PAGE_WORLD_ID
 const MAX_TEXT_CHARS = 6_000
 const MAX_CONTROLS = 300
 

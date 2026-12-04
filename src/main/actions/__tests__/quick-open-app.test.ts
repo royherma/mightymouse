@@ -20,6 +20,7 @@ vi.mock('child_process', async (importOriginal) => ({
       ].join('\n')
     )
 }))
+vi.mock('fs', async (importOriginal) => ({ ...(await importOriginal<typeof import('fs')>()), readdirSync: () => [] }))
 vi.mock('../../capture/app-icon', () => ({ warmAppIcons: async () => {} }))
 vi.mock('../../intent-router', () => ({
   VERBS: {

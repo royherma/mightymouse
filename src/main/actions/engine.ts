@@ -8,6 +8,7 @@ import type {
   ActionChip,
   ActionContextSnapshot,
   ActionDefinition,
+  ActionRunResult,
   ActionProposal,
   ActionResultPayload,
   ActionRunInput,
@@ -17,10 +18,11 @@ import type {
 } from '../../shared/action-engine'
 import { ACTION_PREFS } from '../store/action-prefs'
 import { listAllActions } from './registry'
+import { HIDEOUT_ACTION_ID, SCREEN_ACTION_ID } from './capabilities/system'
 import { snapshotContext, noteActionRun } from './context-window'
 import { appendActionDecision, appendActionOutcome } from './action-log'
 import { getHabits, isMuted, habitBoost } from './personal-model'
-import { buildActionQuestions, parseActionAnswers, type ParsedActionAnswer } from './decide'
+import { buildActionQuestions, buildPlanQuestions, parseActionAnswers, parsePlanAnswers, type ParsedActionAnswer, type PlanStep, type VoiceLane } from './decide'
 import { callJev } from './decide-transport'
 import { executeAction } from './executor'
 
@@ -180,6 +182,8 @@ function pickerOptions(
   return chosen ? [chosen, ...head] : [...head]
 }
 
+const QUESTION_ACTIONS = new Set([HIDEOUT_ACTION_ID, SCREEN_ACTION_ID])
+
 function clearsPreselectFloor(trigger: ActionTrigger, probability: number): boolean {
   if (trigger === 'idle') return probability >= CONFIG.ACTIONS.IDLE_MIN_PROBABILITY
   return probability >= CONFIG.ACTIONS.VOICE_PRESELECT_PROBABILITY
@@ -219,6 +223,16 @@ export function resolveActions(
   const isCommandAnswer = answers['is_command'] as { noul?: unknown } | undefined
   const isCommand =
     typeof isCommandAnswer?.noul === 'number' && isCommandAnswer.noul > CONFIG.ACTIONS.COMMAND_NOUL
+
+  const laneAnswer = answers['lane'] as { choice?: unknown; confidence?: unknown } | undefined
+  lastVoiceLane =
+    typeof laneAnswer?.choice === 'string'
+      ? {
+          runId: prepared.runId,
+          lane: laneAnswer.choice as VoiceLane,
+          confidence: typeof laneAnswer.confidence === 'number' ? laneAnswer.confidence : 0
+        }
+      : null
 
   appendActionDecision({
     runId: prepared.runId,
@@ -264,7 +278,7 @@ export function resolveActions(
       p.chosen &&
       def.safety === 'safe' &&
       clearsPreselectFloor(prepared.trigger, p.probability) &&
-      (prepared.trigger === 'idle' || isCommand)
+      (prepared.trigger === 'idle' || isCommand || QUESTION_ACTIONS.has(p.actionId))
 
     return {
       proposalId,
@@ -312,6 +326,14 @@ export function resolveActions(
   }
 }
 
+let lastVoiceLane: { runId: string; lane: VoiceLane; confidence: number } | null = null
+
+export function takeVoiceLane(runId: string): { lane: VoiceLane; confidence: number } | null {
+  const lane = lastVoiceLane?.runId === runId ? lastVoiceLane : null
+  lastVoiceLane = null
+  return lane
+}
+
 export async function proposeActions(
   runId: string,
   trigger: ActionTrigger,
@@ -331,6 +353,50 @@ export async function proposeActions(
     via: result.via,
     inputTokens: result.inputTokens
   })
+}
+
+export interface VoicePlan {
+  steps: PlanStep[]
+  lane: VoiceLane | null
+  laneConfidence: number
+  run: (step: Extract<PlanStep, { kind: 'action' }>) => Promise<ActionRunResult>
+  title: (step: Extract<PlanStep, { kind: 'action' }>) => string
+  runsAlone: (step: PlanStep) => step is Extract<PlanStep, { kind: 'action' }>
+}
+
+export async function planVoiceTurn(runId: string, said: string): Promise<VoicePlan | null> {
+  if (!ACTION_PREFS.getEnabled()) return null
+  const warm = takePrimed('voice')
+  const { context, candidates } = (warm && (await warm.catch(() => null))) || (await observe('voice'))
+  const actions = candidates.filter((a) => a.safety === 'safe' && !isMuted(a.id, context.frontApp))
+  if (actions.length === 0) return null
+  const { state, questions } = buildPlanQuestions(actions, context, said)
+  const result = await callJev({ state, questions }, CONFIG.ACTIONS.DECIDE_TIMEOUT_MS)
+  if (!result) return null
+  const steps = parsePlanAnswers(actions, result.answers, said)
+  const lane = result.answers['lane'] as { choice?: unknown; confidence?: unknown } | undefined
+  console.log(`[actions] ${runId} plan ${result.latencyMs}ms said="${said.slice(0, 60)}" steps=${steps.map((s) => (s.kind === 'action' ? `${s.actionId}${JSON.stringify(s.slots)}@${s.confidence.toFixed(2)}` : s.kind)).join(' | ') || 'none'}`)
+  const defOf = (id: string): ActionDefinition | undefined => actions.find((a) => a.id === id)
+  return {
+    steps,
+    lane: typeof lane?.choice === 'string' ? (lane.choice as VoiceLane) : null,
+    laneConfidence: typeof lane?.confidence === 'number' ? lane.confidence : 0,
+    runsAlone: (step): step is Extract<PlanStep, { kind: 'action' }> =>
+      step.kind === 'action' && defOf(step.actionId)?.safety === 'safe' && step.confidence >= CONFIG.ACTIONS.VOICE_PRESELECT_PROBABILITY,
+    run: async (step) => {
+      const def = defOf(step.actionId)!
+      const started = Date.now()
+      const r = await executeAction(def, { slots: step.slots, transcript: said, selection: context.selectionText, trigger: 'voice', runId })
+      noteActionRun(def.id)
+      track('action_executed', { trigger: 'voice', action_id: def.id, ok: r.ok, overrode: false, run_ms: Date.now() - started })
+      return r
+    },
+    title: (step) => {
+      const def = defOf(step.actionId)
+      const value = Object.values(step.slots)[0]
+      return def ? [def.title, ...(typeof value === 'string' ? [def.slots[0]?.kind === 'choice' ? (def.slots[0].options.find((o) => o.value === value)?.label ?? value) : value] : [])].join(' · ') : 'Working on it'
+    }
+  }
 }
 
 export async function runProposal(runId: string, proposalId: string): Promise<ActionResultPayload> {

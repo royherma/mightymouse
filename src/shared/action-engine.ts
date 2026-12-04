@@ -47,6 +47,7 @@ export interface ChoiceSlotSpec {
   label: string
   ask: string
   options: readonly ActionSlotOption[]
+  namesThing?: true
 }
 
 export interface ScoreSlotSpec {

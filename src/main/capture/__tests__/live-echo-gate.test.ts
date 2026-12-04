@@ -35,6 +35,8 @@ vi.mock('../segmented-listen', () => ({
   transcribeDraftSegment: async () => h.draft
 }))
 vi.mock('../../actions/engine', () => ({
+  takeVoiceLane: () => null,
+  planVoiceTurn: async () => null,
   proposeActions: async () => null,
   runProposal: vi.fn(),
   expireProposals: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock('../../actions/capabilities/system', () => ({ quickOpenApp: async () => 
 vi.mock('../../actions/decide-transport', () => ({ warmJev: () => {}, takeJevInputTokens: () => 0 }))
 vi.mock('../../sound-window', () => ({ playSound: vi.fn() }))
 vi.mock('../../hideout', () => ({
+  runHideoutClause: () => null,
   isHideoutOpen: () => h.hideoutOpen,
   isHideoutPaused: () => false,
   recordHideoutTurn: vi.fn(),

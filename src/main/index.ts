@@ -13,6 +13,7 @@ import {
   BrowserWindow,
   screen,
   session,
+  shell,
   systemPreferences,
   webContents
 } from 'electron'
@@ -1050,6 +1051,7 @@ function buildTrayMenu(): Menu {
     { label: 'Ask a Specialist…', click: () => showSpecialistWindow() },
     { label: 'Report a Bug…', click: () => showBugReportWindow() },
     { type: 'separator' },
+    { label: 'Follow us on X', click: () => void shell.openExternal(CONFIG.X_URL) },
     ...(advanced ? phoneRemoteItems : []),
     ...(advanced ? [advancedSubmenuItem] : []),
     ...adminSubmenuItems,

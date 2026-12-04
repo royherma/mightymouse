@@ -594,6 +594,12 @@ export function armHudCancel(runId: string, armed: boolean): void {
   card.window.webContents.send(CHANNELS.hudUpdate, { cancelArmed: armed })
 }
 
+export function warnHudCap(runId: string, secondsLeft: number | null): void {
+  const card = activeHuds.get(runId)
+  if (!card || card.window.isDestroyed() || !card.ready) return
+  card.window.webContents.send(CHANNELS.hudUpdate, { capWarnS: secondsLeft })
+}
+
 export interface DoneOpts {
   /** Quick-action buttons to render under the summary (e.g. ['ask','act']). */
   actions?: HudActionKind[]

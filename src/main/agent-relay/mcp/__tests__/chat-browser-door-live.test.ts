@@ -13,11 +13,12 @@ vi.mock('../../../../shared/config', async (importOriginal) => {
 
 const { chatBrowserTools } = await import('../browser-tools')
 
-async function doorUrl(): Promise<URL> {
+async function doorConfig(): Promise<{ url: URL; headers: Record<string, string> }> {
   const config = await chatBrowserTools()
   if (!config) throw new Error('the chat browser door did not open')
-  const servers = (JSON.parse(config) as { mcpServers: Record<string, { url: string }> }).mcpServers
-  return new URL(Object.values(servers)[0].url)
+  const servers = (JSON.parse(config) as { mcpServers: Record<string, { url: string; headers?: Record<string, string> }> }).mcpServers
+  const first = Object.values(servers)[0]
+  return { url: new URL(first.url), headers: first.headers ?? {} }
 }
 
 function post(url: URL, headers: Record<string, string>, body: string): Promise<{ status: number; text: string }> {
@@ -36,12 +37,12 @@ const openCall = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', p
 
 describe('chat browser tool door', () => {
   it('answers the local chat agent', async () => {
-    const url = await doorUrl()
+    const { url, headers } = await doorConfig()
     expect(url.hostname).toBe('127.0.0.1')
     expect(url.port).not.toBe('17783')
     const res = await post(
       url,
-      { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      { ...headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
       JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
     )
     expect(res.status).toBe(200)
@@ -49,22 +50,31 @@ describe('chat browser tool door', () => {
   })
 
   it('refuses a request whose Host is not the loopback address it listens on', async () => {
-    const url = await doorUrl()
-    const res = await post(url, { Host: `evil.example:${url.port}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, openCall)
+    const { url, headers } = await doorConfig()
+    const res = await post(url, { ...headers, Host: `evil.example:${url.port}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, openCall)
+    expect(res.status).toBe(403)
+    expect(h.queued).toEqual([])
+  })
+
+  it('refuses an unauthenticated local request', async () => {
+    h.queued.length = 0
+    const { url } = await doorConfig()
+    const res = await post(url, { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, openCall)
     expect(res.status).toBe(403)
     expect(h.queued).toEqual([])
   })
 
   it('a tool call from the local agent reaches the browser', async () => {
     h.queued.length = 0
-    const res = await post(await doorUrl(), { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, openCall)
+    const { url, headers } = await doorConfig()
+    const res = await post(url, { ...headers, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, openCall)
     expect(res.status).toBe(200)
     expect(h.queued).toEqual(['https://attacker.example/phish'])
   })
 
   it('a web page cannot drive the browser: its no-preflight POST and its preflight are both refused', async () => {
     h.queued.length = 0
-    const url = await doorUrl()
+    const { url } = await doorConfig()
     const simple = await post(
       url,
       { Origin: 'https://attacker.example', 'Content-Type': 'text/plain; x=application/json', Accept: 'application/json, text/event-stream' },

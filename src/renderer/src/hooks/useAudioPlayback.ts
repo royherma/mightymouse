@@ -50,6 +50,7 @@ export function useAudioPlayback(onEnded?: () => void): UseAudioPlaybackResult {
   const bufRef = useRef<Uint8Array<ArrayBuffer> | null>(null)
   const rafRef = useRef(0)
   const urlRef = useRef<string | null>(null)
+  const playSeqRef = useRef(0)
   const onEndedRef = useRef(onEnded)
   onEndedRef.current = onEnded
 
@@ -60,23 +61,33 @@ export function useAudioPlayback(onEnded?: () => void): UseAudioPlaybackResult {
     }
   }
 
-  const settle = useCallback((): void => {
+  const resetVisual = useCallback((): void => {
     setPlaying(false)
     mouthOpenRef.current = 0
     setMouthOpen(0)
     cancelAnimationFrame(rafRef.current)
-    onEndedRef.current?.()
   }, [])
 
+  const settle = useCallback(
+    (seq: number): void => {
+      if (seq !== playSeqRef.current) return
+      resetVisual()
+      onEndedRef.current?.()
+    },
+    [resetVisual]
+  )
+
   const stop = useCallback((): void => {
+    playSeqRef.current += 1
     const el = audioElRef.current
     if (el) {
+      el.onended = null
       el.pause()
       el.src = ''
     }
     revokeUrl()
-    settle()
-  }, [settle])
+    resetVisual()
+  }, [resetVisual])
 
   const play = useCallback(
     (bytes: Uint8Array, mimeType: string): void => {
@@ -110,6 +121,8 @@ export function useAudioPlayback(onEnded?: () => void): UseAudioPlaybackResult {
       const buf = bufRef.current
       if (!analyser || !buf) return
 
+      const seq = ++playSeqRef.current
+      cancelAnimationFrame(rafRef.current)
       revokeUrl()
       // Copy into a fresh Uint8Array so Blob gets a real, tightly-sized
       // ArrayBuffer — `bytes.buffer` is typed as ArrayBuffer|SharedArrayBuffer
@@ -123,7 +136,7 @@ export function useAudioPlayback(onEnded?: () => void): UseAudioPlaybackResult {
 
       let lastEmit = 0
       const tick = (t: number): void => {
-        if (el.paused || el.ended) return
+        if (seq !== playSeqRef.current || el.paused || el.ended) return
         analyser.getByteTimeDomainData(buf)
         let sum = 0
         for (let i = 0; i < buf.length; i++) {
@@ -151,17 +164,17 @@ export function useAudioPlayback(onEnded?: () => void): UseAudioPlaybackResult {
       // normally happen, but resume() is a harmless no-op if already running.
       void audioCtxRef.current.resume()
       void el.play().then(() => {
+        if (seq !== playSeqRef.current) return
         setPlaying(true)
         rafRef.current = requestAnimationFrame(tick)
       }).catch(() => {
-        // Playback failed (e.g. a corrupt/partial clip) — settle to idle
-        // rather than leave the companion stuck showing "talking" forever.
-        settle()
+        settle(seq)
       })
 
       el.onended = () => {
+        if (seq !== playSeqRef.current) return
         revokeUrl()
-        settle()
+        settle(seq)
       }
     },
     [settle]

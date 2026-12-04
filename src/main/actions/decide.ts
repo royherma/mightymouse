@@ -111,6 +111,28 @@ function trimToByteBudget(questions: Record<string, unknown>): void {
   }
 }
 
+export type VoiceLane = 'act' | 'answer' | 'look' | 'do' | 'agent'
+
+const VOICE_LANE_CRITERIA: Record<VoiceLane, string> = {
+  act: 'one quick local action: open or switch to an app, website or app feature, volume, media play/pause/next, lock, screenshot, close/new tab/window, type given text',
+  answer: 'just talk back: greeting, small talk, a fact, math, time or date, a definition, a joke; needs no screen and no clicking',
+  look: 'a question about what is on the screen right now ("this", "here", "on my screen")',
+  do: 'several steps on the computer: search a site, write and send, book, fill a form, make a document, anything in a new tab',
+  agent: 'hand to a coding agent or project: mentions an agent, Claude, Codex, Cursor, terminal, a repo or project, a build, tests, deploy'
+}
+
+let voiceMemory: { said: string; did: string; at: number } | null = null
+const VOICE_MEMORY_MS = 10 * 60_000
+
+export function rememberVoiceTurn(said: string, did: string): void {
+  voiceMemory = { said, did, at: Date.now() }
+}
+
+function previousTurn(): { previous_turn?: { said: string; did: string; seconds_ago: number } } {
+  const ago = voiceMemory ? Date.now() - voiceMemory.at : Infinity
+  return voiceMemory && ago < VOICE_MEMORY_MS ? { previous_turn: { said: voiceMemory.said, did: voiceMemory.did, seconds_ago: Math.round(ago / 1000) } } : {}
+}
+
 // One Jev call asks about every candidate action's slots speculatively; only
 // the winning action's answers get read, so the rest cost nothing extra.
 export function buildActionQuestions(
@@ -124,7 +146,8 @@ export function buildActionQuestions(
     context: { ...ctx, selectionText: ctx.selectionText.slice(0, CONFIG.ACTIONS.MAX_STATE_SELECTION_CHARS) },
     habits,
     trigger,
-    ...(trigger === 'idle' ? {} : { transcript })
+    ...(trigger === 'idle' ? {} : { transcript }),
+    ...(trigger === 'voice' ? previousTurn() : {})
   }
 
   const questions: Record<string, unknown> = {
@@ -147,6 +170,14 @@ export function buildActionQuestions(
       instructions:
         'This text is an instruction telling the computer to do something, not text meant to ' +
         'be typed, pasted or sent as-is.'
+    }
+  }
+
+  if (trigger === 'voice') {
+    questions['lane'] = {
+      type: 'choice',
+      instructions: 'Which lane should this spoken request go to.',
+      criteria: VOICE_LANE_CRITERIA
     }
   }
 
@@ -249,4 +280,118 @@ export function parseActionAnswers(
     results.push({ actionId: action.id, probability, ...parseSlots(action, answers), chosen })
   }
   return results
+}
+
+export const PLAN_STEPS = 4
+export const PLAN_ANSWER = 'answer'
+export const PLAN_AGENT = 'agent'
+export const PLAN_WEB = 'web'
+const PLAN_SLOT_OPTIONS = 20
+const PLAN_REPEAT_SURE = 0.8
+const PLAN_PART_SPLIT = /\s*(?:,|;|\band then\b|\bthen\b|\band also\b|\bwhile you(?: also)?\b|\balso\b|\band\b)\s*/i
+
+export type PlanStep =
+  | { kind: 'action'; actionId: string; slots: ActionSlotValues; confidence: number }
+  | { kind: typeof PLAN_ANSWER | typeof PLAN_AGENT | typeof PLAN_WEB; confidence: number }
+
+export function buildPlanQuestions(
+  actions: readonly ActionDefinition[],
+  ctx: ActionContextSnapshot,
+  transcript: string
+): ActionQuestions {
+  const state: Record<string, unknown> = {
+    context: { ...ctx, selectionText: ctx.selectionText.slice(0, CONFIG.ACTIONS.MAX_STATE_SELECTION_CHARS) },
+    transcript,
+    parts: transcript.split(PLAN_PART_SPLIT).map((x) => x.trim()).filter(Boolean),
+    ...previousTurn()
+  }
+  const criteria: Record<string, string> = {
+    ...buildActionCriteria(actions),
+    [NONE_ACTION_ID]: 'There is no such step.',
+    [PLAN_ANSWER]: 'Just say something back: small talk, a fact, math, time, a definition. No clicking.',
+    [PLAN_WEB]: 'Find, search, watch or play something on a website (YouTube, Google, a shop, maps), or open a specific page that needs words typed in.',
+    [PLAN_AGENT]: 'Anything none of the other choices can do alone: writing and sending, filling forms, several steps across apps, a coding agent or project.'
+  }
+  const questions: Record<string, unknown> = {
+    lane: { type: 'choice', instructions: 'Which lane should this spoken request go to.', criteria: VOICE_LANE_CRITERIA }
+  }
+  const prev = previousTurn().previous_turn
+  const itMeans = prev ? ` If this thing says "it" or "that" instead of a name, the answer is whatever "${prev.said}" was about, never the app in front.` : ''
+  for (let n = 1; n <= PLAN_STEPS; n++) {
+    questions[`step${n}`] = {
+      type: 'choice',
+      instructions: `List the separate things the user wants done, in the order they said them (parts is a rough split of their words). What is thing number ${n}? Never repeat a thing they said once. If they corrected themselves keep only the final wish. Choose "none" if there is no thing number ${n}.`,
+      criteria
+    }
+    for (const action of actions) {
+      for (const slot of action.slots) {
+        const q =
+          slot.kind === 'choice'
+            ? buildChoiceQuestion(action.title, action.id, ctx.frontApp, { ...slot, options: rankOptions(slot.options, transcript, PLAN_SLOT_OPTIONS, () => 0) }, transcript)
+            : slot.kind === 'score'
+              ? buildScoreQuestion(action.title, slot)
+              : null
+        if (q) questions[`s${n}__${slotQuestionKey(action.id, slot.key)}`] = { ...q, instructions: `Only about thing number ${n} the user wants done, in the order they said them, using only the words of that thing.${itMeans} ${q.instructions as string}` }
+      }
+    }
+  }
+  trimToByteBudget(questions)
+  return { state, questions }
+}
+
+export function parsePlanAnswers(actions: readonly ActionDefinition[], answers: Record<string, unknown>, transcript = ''): PlanStep[] {
+  const steps: PlanStep[] = []
+  for (let n = 1; n <= PLAN_STEPS; n++) {
+    const a = answers[`step${n}`] as ChoiceAnswer | undefined
+    const choice = typeof a?.choice === 'string' ? a.choice : NONE_ACTION_ID
+    const confidence = typeof a?.confidence === 'number' ? a.confidence : 0
+    if (choice === NONE_ACTION_ID) break
+    if (choice === PLAN_ANSWER || choice === PLAN_AGENT || choice === PLAN_WEB) {
+      steps.push({ kind: choice, confidence })
+      continue
+    }
+    const action = actions.find((x) => x.id === choice)
+    if (!action) break
+    const prefix = `s${n}__`
+    const mine = Object.fromEntries(Object.entries(answers).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]))
+    const slots = resolvePronouns(action, parseSlots(action, mine).slots, transcript)
+    const step: PlanStep = { kind: 'action', actionId: action.id, slots, confidence: namesWhatWasSaid(action, slots, transcript) ? confidence : 0 }
+    const last = steps[steps.length - 1]
+    if (last && confidence < PLAN_REPEAT_SURE && JSON.stringify({ ...last, confidence: 0 }) === JSON.stringify({ ...step, confidence: 0 })) continue
+    steps.push(step)
+  }
+  return steps
+}
+
+const PRONOUN = /\b(?:it|that|this|them)\b/i
+
+function resolvePronouns(action: ActionDefinition, slots: ActionSlotValues, transcript: string): ActionSlotValues {
+  const prev = previousTurn().previous_turn
+  if (!prev || !PRONOUN.test(transcript)) return slots
+  const said = transcript.toLowerCase()
+  const before = `${prev.said} ${prev.did}`.toLowerCase()
+  const out = { ...slots }
+  for (const slot of action.slots) {
+    if (slot.kind !== 'choice' || !slot.namesThing) continue
+    const current = out[slot.key]
+    if (typeof current === 'string' && said.includes(current.toLowerCase())) continue
+    const named = slot.options.find((o) => o.value.length > 2 && !said.includes(o.value.toLowerCase()) && new RegExp(`\\b${o.value.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(before))
+    if (named) out[slot.key] = named.value
+  }
+  return out
+}
+
+const squashWords = (s: string): string[] => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2)
+
+function namesWhatWasSaid(action: ActionDefinition, slots: ActionSlotValues, transcript: string): boolean {
+  if (!transcript) return true
+  const said = new Set(squashWords(transcript))
+  const before = previousTurn().previous_turn
+  const earlier = new Set(before ? squashWords(`${before.said} ${before.did}`) : [])
+  return action.slots.every((slot) => {
+    const value = slots[slot.key]
+    if (slot.kind !== 'choice' || !slot.namesThing || typeof value !== 'string') return true
+    const words = squashWords(value)
+    return words.length === 0 || words.some((w) => said.has(w) || (PRONOUN.test(transcript) && earlier.has(w)))
+  })
 }

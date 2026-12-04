@@ -119,6 +119,7 @@ export const CHANNELS = Object.freeze({
   hudSetFocusable: 'hud-set-focusable',
   hudResize: 'hud-resize',
   hudStopCapture: 'hud-stop-capture',
+  hudKeepListening: 'hud-keep-listening',
   hudCancelCapture: 'hud-cancel-capture',
   hudStopRun: 'hud-stop-run',
   hudRelayAnswer: 'hud-relay-answer',

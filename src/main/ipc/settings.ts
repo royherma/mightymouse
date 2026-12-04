@@ -166,6 +166,7 @@ async function buildSettingsState(): Promise<SettingsState> {
     smallPanel: s.smallPanel === true,
     appTheme: SETTINGS.appTheme(),
     holdForSmartDictation: s.holdForSmartDictation === true,
+    listenMaxMin: SETTINGS.listenMaxMin(),
     advancedMode: SETTINGS.advancedMode(),
     webAccess: s.webAccess !== false,
     codeOwnCopy: s.codeOwnCopy === true,
@@ -554,6 +555,7 @@ export function registerSettingsHandlers(): void {
     if (typeof patch.holdForSmartDictation === 'boolean') {
       next.holdForSmartDictation = patch.holdForSmartDictation
     }
+    if (typeof patch.listenMaxMin === 'number' && patch.listenMaxMin >= 0) next.listenMaxMin = patch.listenMaxMin
     if (typeof patch.advancedMode === 'boolean') next.advancedMode = patch.advancedMode
     if (typeof patch.webAccess === 'boolean') next.webAccess = patch.webAccess
     if (typeof patch.codeOwnCopy === 'boolean') next.codeOwnCopy = patch.codeOwnCopy

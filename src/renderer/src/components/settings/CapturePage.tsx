@@ -19,6 +19,8 @@ export function CapturePage({ s }: { s: SettingsCtx }): JSX.Element {
     query,
     whisperLang,
     holdForSmart,
+    listenMaxMin,
+    pickListenMaxMin,
     cursorCompanion,
     cursorStyle,
     suggestions,
@@ -73,6 +75,18 @@ export function CapturePage({ s }: { s: SettingsCtx }): JSX.Element {
             <div className="text-muted text-sm">
               Hold it 3 seconds and MightyMouse rewrites what you said to fit the app you're in.
             </div>
+          </SettingRow>
+          <SettingRow className="mt-4 pt-4 border-t border-surface3" title={CONFIG.UI_LABELS.LISTEN_MAX}>
+            <SegmentedControl
+              items={CONFIG.LISTEN_MAX_MIN_CHOICES.map((m) => ({
+                id: String(m),
+                label: m === 0 ? CONFIG.UI_LABELS.LISTEN_MAX_OFF : `${m} min`
+              }))}
+              active={String(listenMaxMin)}
+              onChange={(m) => void pickListenMaxMin(Number(m))}
+              className="mt-3 max-w-[420px]"
+            />
+            <div className="text-muted text-sm">{CONFIG.UI_LABELS.LISTEN_MAX_HINT}</div>
           </SettingRow>
         </div>
       </Section>

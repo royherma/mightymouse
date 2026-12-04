@@ -82,6 +82,37 @@
   .agents { left: 64px; top: 150px; bottom: 120px; width: 460px; display: flex; flex-direction: column; gap: 28px; }
   .agent-list { min-height: 0; overflow: hidden; }
   .right { right: 64px; top: 150px; width: 480px; display: flex; flex-direction: column; gap: 28px; }
+  .plans { flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; }
+  .plans .ph { display: flex; align-items: center; margin-bottom: 6px; }
+  .plans .plegend { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: 400 11px var(--mono); letter-spacing: 0.04em; text-transform: none; color: var(--ink-3); }
+  .plans .plegend i { width: 2px; height: 10px; border-radius: 1px; background: var(--ink); box-shadow: 0 0 6px rgba(var(--hideout-hair-rgb), 0.7); }
+  .plans .prefresh { display: grid; place-items: center; width: 24px; height: 24px; margin-left: 8px; border-radius: 7px; color: var(--ink-3); transition: color 200ms, background 200ms; }
+  .plans .prefresh:hover { color: var(--ink); background: rgba(var(--hideout-hair-rgb), 0.08); }
+  .plans .prefresh.spin svg { animation: hx-spin 900ms linear infinite; }
+  .prow { display: grid; grid-template-columns: 26px minmax(0, 1fr) 100px 100px 78px; grid-template-areas: 'tile who m5 mw pace'; align-items: center; column-gap: 12px; padding: 7px 8px; margin: 0 -8px; border-radius: 10px; transition: background 200ms var(--ease); }
+  .prow:hover { background: rgba(var(--hideout-hair-rgb), 0.05); }
+  .prow .tile { grid-area: tile; width: 26px; height: 26px; }
+  .prow .pwho { grid-area: who; }
+  .prow .p5h { grid-area: m5; }
+  .prow .pwk { grid-area: mw; }
+  .prow .ppace { grid-area: pace; }
+  .prow .pempty { grid-column: m5-start / mw-end; grid-row: m5-start / mw-end; }
+  .pwho { min-width: 0; }
+  .pname { display: flex; align-items: baseline; gap: 6px; font-size: 14px; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; }
+  .ptier { font: 500 10px var(--mono); font-style: normal; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .psub { font: 400 11px var(--mono); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .ppace { justify-self: end; display: inline-flex; align-items: center; gap: 5px; font: 500 11px var(--mono); color: var(--ptone, var(--ink-2)); white-space: nowrap; }
+  .ppace i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+  .pmeter { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .pmhead { display: flex; align-items: baseline; gap: 5px; font: 400 11px var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pmlbl { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+  .pmpct { font-weight: 500; color: var(--ink); }
+  .pmreset { margin-left: auto; color: var(--ink-3); }
+  .ptrack { position: relative; height: 4px; border-radius: 999px; background: var(--hair); }
+  .pfill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; transition: width 1200ms var(--ease); }
+  .pgap { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: repeating-linear-gradient(-45deg, rgba(var(--cyan-rgb), 0.28) 0 3px, rgba(var(--cyan-rgb), 0.08) 3px 6px); transition: left 1200ms var(--ease), width 1200ms var(--ease); }
+  .pneedle { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 8px rgba(var(--hideout-hair-rgb), 0.85); transition: left 1200ms var(--ease); }
+  .pempty { font-size: 12.5px; color: var(--ink-3); }
   &.focus .agents { transform: translateX(-80px); opacity: 0.1; }
   &.focus .right { transform: translateX(80px); opacity: 0.1; }
   &.booting .panel, &.booting .topbar, &.booting .voice { opacity: 0; }
@@ -168,6 +199,11 @@
   .mic.on { color: var(--green); box-shadow: inset 0 0 0 1px rgba(var(--green-rgb), 0.45); }
   .mic.off { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(var(--amber-rgb), 0.45); }
   .mic svg { width: 14px; height: 14px; }
+  button.mic { font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; transition: color 300ms, box-shadow 300ms, background 150ms; }
+  button.mic:hover:not(:disabled) { background: rgba(var(--hideout-hair-rgb), 0.12); }
+  button.mic:disabled { cursor: default; }
+  .mic.muted { color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--hair-2); }
+  .hint kbd { font: 500 0.8em var(--mono); padding: 1px 6px; border-radius: 4px; color: var(--ink); background: none; box-shadow: inset 0 0 0 1px var(--hair-2); }
   .status .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; animation: hx-beat 1.8s ease-in-out infinite; }
   .meter { display: inline-flex; gap: 2px; height: 14px; align-items: center; }
   .meter i { width: 2px; height: 14px; border-radius: 1px; background: currentColor; transition: transform 90ms linear; }
@@ -212,6 +248,8 @@
   .srow .lbl { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .srow .n, .srow .usd { font: 400 12.5px var(--mono); font-variant-numeric: tabular-nums; text-align: right; min-width: 48px; }
   .srow .usd.free { color: var(--green); }
+  .srow .usd em { margin-left: 6px; font: 400 11px var(--sans); font-style: normal; color: var(--ink-3); }
+  .today .covered { margin-top: 4px; font-size: 12.5px; color: var(--ink-3); }
   .spend { margin-top: 10px; }
   .srow { grid-template-columns: 22px 1fr auto auto; padding: 6px 0; }
 
@@ -278,6 +316,16 @@
   .app .fill i { display: block; height: 100%; opacity: 0.8; transition: width 1200ms var(--ease); }
   .app b { font: 400 13px var(--mono); text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
+  .grab { position: fixed; left: 0; right: 0; top: 0; height: 22px; z-index: 60; display: flex; justify-content: center; align-items: center; -webkit-app-region: drag; cursor: grab; }
+  .grab i { width: 44px; height: 4px; border-radius: 2px; background: var(--hair-2); transition: background 150ms, width 150ms; }
+  .grab:hover i { width: 64px; background: rgba(var(--hideout-hair-rgb), 0.4); }
+  .grab .corner { position: absolute; right: 8px; top: 6px; display: flex; gap: 6px; -webkit-app-region: no-drag; }
+  .grab .sidebtn { opacity: 0; transform: translateX(8px); pointer-events: none; }
+  .grab .corner:hover .sidebtn, .grab .corner.in-side .sidebtn, .grab .sidebtn:focus-visible { opacity: 1; transform: none; pointer-events: auto; }
+  .grab .max, .grab .sidebtn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--ink-2); background: rgba(var(--hideout-scrim-rgb), 0.7); box-shadow: inset 0 0 0 1px var(--hair-2); -webkit-app-region: no-drag; cursor: pointer; transition: opacity 180ms var(--ease), transform 180ms var(--ease), background 150ms, color 150ms; }
+  .grab .max:hover, .grab .sidebtn:hover { background: rgba(var(--hideout-hair-rgb), 0.16); color: var(--ink); }
+  .grab .max svg, .grab .sidebtn svg { width: 16px; height: 16px; }
+
   .controls {
     position: fixed; left: 16px; bottom: 16px; z-index: 50; display: flex; align-items: center; gap: 6px;
     padding: 8px; border-radius: 12px; background: rgba(var(--hideout-scrim-rgb), 0.88); box-shadow: inset 0 0 0 1px var(--hair-2);
@@ -317,6 +365,7 @@
     .cols { display: flex; flex-direction: column; gap: 28px; position: absolute; left: 0; right: 0; bottom: 0; padding: 0 12px 80px; overflow-y: auto; z-index: 3; mask-image: linear-gradient(180deg, transparent, #000 24px, #000 calc(100% - 100px), transparent calc(100% - 72px)); transition: opacity 500ms var(--ease), visibility 500ms; }
     .panel { position: static; width: auto; }
     .agents { order: 2; }
+    .prow { grid-template-columns: 26px minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'tile who pace' '. m5 mw'; row-gap: 8px; }
     .right { order: 1; }
     &.focus .cols { opacity: 0; visibility: hidden; }
     .ask .q { font-size: 18px; }

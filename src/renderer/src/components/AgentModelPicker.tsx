@@ -148,7 +148,10 @@ export function useCodeModelPrefs(): {
   }
 }
 
+let lastModels: { options: AgentModelOption[]; selected: AgentModelChoice | null; needsSetup: Harness[] } | null = null
+
 export function useAgentModels(): {
+  loaded: boolean
   options: AgentModelOption[]
   selected: AgentModelChoice | null
   choose: (choice: AgentModelChoice) => void
@@ -167,9 +170,10 @@ export function useAgentModels(): {
   const prefs = useCodeModelPrefs()
   const savedEfforts = prefs.efforts
   const [legacyThink] = useState(readCodeThink)
-  const [options, setOptions] = useState<AgentModelOption[]>([])
-  const [selected, setSelected] = useState<AgentModelChoice | null>(null)
-  const [needsSetup, setNeedsSetup] = useState<Harness[]>([])
+  const [loaded, setLoaded] = useState(lastModels !== null)
+  const [options, setOptions] = useState<AgentModelOption[]>(lastModels?.options ?? [])
+  const [selected, setSelected] = useState<AgentModelChoice | null>(lastModels?.selected ?? null)
+  const [needsSetup, setNeedsSetup] = useState<Harness[]>(lastModels?.needsSetup ?? [])
   const [setup, setSetup] = useState<Partial<Record<Harness, AgentSetupProgress | 'failed'>>>({})
   const efforts = options.find((o) => o.harness === selected?.harness && o.model === selected.model)?.reasoningEfforts ?? []
   const key = selected ? `${selected.harness}:${selected.model}` : ''
@@ -191,15 +195,18 @@ export function useAgentModels(): {
   }
   const load = (): Promise<void> =>
     window.api.codeAgentModels().then((r) => {
+      lastModels = { options: r.options, selected: r.selected, needsSetup: r.needsSetup }
       setOptions(r.options)
       setSelected(r.selected)
       setNeedsSetup(r.needsSetup)
-    })
+      setLoaded(true)
+    }, () => setLoaded(true))
   useEffect(() => {
     void load()
     return window.api.onAgentSetupProgress((p) => setSetup((s) => ({ ...s, [p.harness]: p })))
   }, [])
   const choose = (choice: AgentModelChoice): void => {
+    if (lastModels) lastModels = { ...lastModels, selected: choice }
     setSelected(choice)
     void window.api.codeSetAgentModel(choice)
   }
@@ -215,7 +222,7 @@ export function useAgentModels(): {
       })
     })
   }
-  return { options, selected, choose, needsSetup, setup, setUp, effort, efforts, setEffort, canPlan, plan, setPlan, prefs }
+  return { loaded, options, selected, choose, needsSetup, setup, setUp, effort, efforts, setEffort, canPlan, plan, setPlan, prefs }
 }
 
 export function triggerLabel(options: AgentModelOption[], value: AgentModelChoice): string {
@@ -568,6 +575,9 @@ export function AgentSettingsChip({
   const setupRows = needsSetup.map((h) => setupRowFor(h, setup[h], setUp))
   const hasModels = items.length > 0 || setupRows.length > 0
   const L = CONFIG.UI_LABELS
+  if (!models.loaded) {
+    return <span className="skeleton inline-block h-[26px] w-28 rounded-lg" aria-label="Loading models" />
+  }
   if (!selected && !hasModels) return null
   const label = selected ? triggerLabel(options, selected) : 'Set up a model'
   const agentCount = agents && agents.count > 1 ? L.CODE_DRAFT_AGENTS_COUNT.replace('{n}', String(agents.count)) : ''

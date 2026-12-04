@@ -1,26 +1,14 @@
 import { HIDEOUT_STUCK_VERDICTS, projectOf, type HideoutAsk } from '../shared/hideout'
 import type { AgentRelaySessionInfo } from '../shared/types'
 import { readSessionChecklist } from './agent-relay/session-checklist'
+import { SOUL_LINES } from '../shared/soul'
 
 type ProjectLook = { verdict: string; handedBackAt: number; tldr?: string }
 export type HideoutLook = { projects: Record<string, ProjectLook>; asks: Record<string, string> }
 export type HideoutNews = { key: string; project: string; line: string; detail?: string }
 
-const FINISHED = [
-  '{p} just wrapped up.',
-  '{p} is done. Your move.',
-  '{p} finished. Come take a look.',
-  '{p} says it is done. Trust, but check.',
-  '{p} crossed the finish line.',
-  'Ding. {p} is done.'
-]
-const NEEDS = [
-  '{p} needs you. {q}',
-  'Quick one from {p}. {q}',
-  '{p} wants your call. {q}',
-  '{p} is tapping its foot. {q}',
-  '{p} has a question. {q}'
-]
+const FINISHED = SOUL_LINES.finished
+const NEEDS = SOUL_LINES.needs
 const lastPick = new Map<string[], number>()
 
 export function pickLine(bank: string[], vars: Record<string, string>): string {

@@ -44,6 +44,9 @@ interface Account {
   limitedUntil?: number | null
 }
 
+// Inherited from a launching agent's shell, it turns the default login into that account; setting it to ~/.claude signs out instead.
+delete process.env.CLAUDE_CONFIG_DIR
+
 let cache: PlanLogin[] | null = null
 let signingIn: ChildProcess | null = null
 
@@ -199,8 +202,12 @@ async function refreshLogin(l: PlanLogin, withUsageProbe: boolean): Promise<void
   patch(l.id, fields)
 }
 
+export function cachedPlanLogins(): PlanLogin[] {
+  return load()
+}
+
 export async function listPlanLogins(): Promise<PlanLogin[]> {
-  await Promise.all(load().filter((l) => l.backend === 'codex' || l.email === '').map((l) => refreshLogin(l, false)))
+  await Promise.all(load().map((l) => refreshLogin(l, false)))
   return load()
 }
 

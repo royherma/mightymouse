@@ -57,6 +57,13 @@ describe('matchesTarget', () => {
   it('matches a mid-word substring, so partial typing still finds the row', () => {
     expect(matchesTarget(target(), 'hon')).toBe(true)
   })
+
+  it('matches a name typed without its space, so openspeak finds Open Speak', () => {
+    const app = target({ label: 'Open Speak', detail: undefined, keywords: undefined })
+    expect(matchesTarget(app, 'openspeak')).toBe(true)
+    expect(matchesTarget(app, 'OpenSpeak')).toBe(true)
+    expect(matchesTarget(app, 'openspeaker')).toBe(false)
+  })
 })
 
 describe('target tables', () => {

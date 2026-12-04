@@ -1,5 +1,8 @@
+import { randomBytes } from 'crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
+import { homedir } from 'os'
+import { basename, isAbsolute, resolve } from 'path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
@@ -10,6 +13,17 @@ import type { VerbHandler, VerbToolResult } from './verbs'
 
 const PAGE_TEXT_MAX = 30_000
 const MEDIA_MAX = 12
+const SENSITIVE_ATTACH_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.config/mm', 'Library/Keychains']
+const SENSITIVE_ATTACH_FILES = /^(?:\.env(?:\..+)?|\.npmrc|\.netrc|\.pypirc|id_rsa|id_ed25519|credentials|secrets\.env)$/i
+
+function isBlockedAttachPath(filePath: string): boolean {
+  const full = resolve(filePath)
+  const home = homedir()
+  if (SENSITIVE_ATTACH_DIRS.some((dir) => full === resolve(home, dir) || full.startsWith(`${resolve(home, dir)}/`))) {
+    return true
+  }
+  return SENSITIVE_ATTACH_FILES.test(basename(full))
+}
 
 const READ_MEDIA = `(() => {
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width >= 120 && r.height >= 90 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth }
@@ -117,12 +131,14 @@ const browserReadHandler: VerbHandler<Record<string, never>> = {
   async run() {
     const wc = await openTab()
     if (!wc) return textResult(NOTHING_OPEN, true)
-    const { readPage, controlLine } = await import('../../browser-task/page-driver')
+    const { PAGE_WORLD_ID, readPage, controlLine } = await import('../../browser-task/page-driver')
     if (!(await (await import('../../side-browser')).untilResumed(wc))) return textResult(STOPPED, true)
     const [text, page, found] = await Promise.all([
-      wc.executeJavaScript('document.body ? document.body.innerText : ""').catch(() => ''),
+      wc
+        .executeJavaScriptInIsolatedWorld(PAGE_WORLD_ID, [{ code: 'document.body ? document.body.innerText : ""' }])
+        .catch(() => ''),
       readPage(wc).catch(() => null),
-      wc.executeJavaScript(READ_MEDIA).catch(() => []) as Promise<PageMedia[]>
+      wc.executeJavaScriptInIsolatedWorld(PAGE_WORLD_ID, [{ code: READ_MEDIA }]).catch(() => []) as Promise<PageMedia[]>
     ])
     const body = String(text)
     const clipped =
@@ -213,6 +229,7 @@ const browserTypeHandler: VerbHandler<{ ref: z.ZodString; text: z.ZodString }> =
     const target = (await readPage(wc)).controls.find((c) => c.ref === args.ref)
     if (!target) return textResult(`Nothing numbered ${args.ref} on the page. Call \`browser_read\` again.`, true)
     if (target.secret) return textResult(`"${target.label}" is a password or card box - the user types that.`, true)
+    if (!(await step(wc, args.sessionId, `Typing into "${target.label}"`))) return textResult(STOPPED, true)
     const done = await typeInto(wc, args.ref, args.text)
     if (!done.ok) return textResult(`Could not type into "${target.label}": ${done.reason}`, true)
     return textResult(`Typed into "${target.label}". It now reads:\n${done.value}`)
@@ -230,10 +247,10 @@ const browserAttachHandler: VerbHandler<{ files: z.ZodArray<z.ZodString>; ref: z
     ref: z.string().min(1).max(12).optional()
   },
   async run(args) {
-    const { isAbsolute, basename } = await import('path')
     const { statSync } = await import('fs')
     for (const f of args.files) {
       if (!isAbsolute(f)) return textResult(`"${f}" is not an absolute path.`, true)
+      if (isBlockedAttachPath(f)) return textResult(`Refused to attach sensitive file "${basename(f)}".`, true)
       if (!statSync(f, { throwIfNoEntry: false })?.isFile()) return textResult(`No file at ${f}.`, true)
     }
     const wc = await openTab()
@@ -246,6 +263,7 @@ const browserAttachHandler: VerbHandler<{ files: z.ZodArray<z.ZodString>; ref: z
         return textResult(`"${target.label}" is the user's to press. Pass the upload button's number.`, true)
       }
     }
+    if (!(await step(wc, args.sessionId, 'Attaching files'))) return textResult(STOPPED, true)
     const done = await attachFiles(wc, args.ref, args.files)
     if (!done.ok) return textResult(`Could not attach: ${done.reason}`, true)
     return textResult(`Attached ${args.files.map((f) => basename(f)).join(', ')} through the ${done.via}. Nothing was sent.`)
@@ -287,9 +305,18 @@ async function serveChatTools(req: IncomingMessage, res: ServerResponse): Promis
 
 async function openChatDoor(): Promise<string | null> {
   let port = 0
+  const token = randomBytes(24).toString('hex')
+  const expectedAuth = `Bearer ${token}`
   const server = createServer((req, res) => {
     // A web page that points its own domain at 127.0.0.1 still sends that domain as Host.
-    if (req.method !== 'POST' || req.url !== CONFIG.AGENT_RELAY.MCP_ROUTE || req.headers.host !== `127.0.0.1:${port}`) {
+    if (
+      req.method !== 'POST' ||
+      req.url !== CONFIG.AGENT_RELAY.MCP_ROUTE ||
+      req.headers.host !== `127.0.0.1:${port}` ||
+      req.headers.origin !== undefined ||
+      req.headers['sec-fetch-site'] !== undefined ||
+      req.headers.authorization !== expectedAuth
+    ) {
       res.writeHead(403).end()
       return
     }
@@ -301,7 +328,9 @@ async function openChatDoor(): Promise<string | null> {
   port = (await listenOn(server, CONFIG.MIGHTY.BROWSER_TOOLS_PORT)) ?? (await listenOn(server, 0)) ?? 0
   if (!port) return null
   const url = `http://127.0.0.1:${port}${CONFIG.AGENT_RELAY.MCP_ROUTE}`
-  return JSON.stringify({ mcpServers: { [CONFIG.BRAND_SLUG]: { type: 'http', url } } })
+  return JSON.stringify({
+    mcpServers: { [CONFIG.BRAND_SLUG]: { type: 'http', url, headers: { Authorization: expectedAuth } } }
+  })
 }
 
 export function chatBrowserTools(): Promise<string | null> {

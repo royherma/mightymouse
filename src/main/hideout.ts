@@ -27,19 +27,21 @@ import { currentStatus } from './ipc/agent-relay'
 import { relaySnapshot } from './agent-relay/wire'
 import { relayRequestStore } from './agent-relay/store'
 import { stateFor } from './agent-relay/session-pulse'
-import { placeCompanionHideout, sendToCompanion, setCompanionHideout } from './companion-window'
+import { moveCompanionHideoutToScreen, onCompanionHideoutPlaced, placeCompanionHideout, sendToCompanion, setCompanionHideout } from './companion-window'
 import { speakLocal } from './audio/tts'
 import { playSound } from './sound-window'
 import { startVitals, stopVitals } from './hideout-vitals'
+import { refreshHideoutPlans, startHideoutPlans, stopHideoutPlans } from './hideout-plans'
 import { PATHS } from './store/paths'
 import { newsBetween, recapToday, sinceLastLook, takeLook, type HideoutLook, type HideoutNews } from './hideout-news'
 import { resolveSessionRef } from './agent-relay/session-control'
+import { SOUL_LINES } from '../shared/soul'
 import { sendToSession } from './ipc/phone-remote-chat'
 
 const FEED_MAX = 12
 const NEWS_EVERY_MS = 4000
 const NEWS_GAP_MS = 8000
-const HELLO_REPLIES = ['Loud and clear.', 'I hear you.', 'Right here.', "Yep, I'm listening."]
+const HELLO_REPLIES = SOUL_LINES.hello
 const SHOWS = new Set<HideoutCommand['kind']>(['show', 'needs', 'next'])
 const VERDICT_WORDS: Record<string, string> = {
   on_track: 'on track',
@@ -67,7 +69,9 @@ const state: HideoutState = {
   ...loadToday(),
   verdicts: {},
   scores: {},
-  vitals: null
+  vitals: null,
+  plans: [],
+  plansRefreshing: false
 }
 let lastSaid = ''
 let lastLook: HideoutLook | null = null
@@ -117,6 +121,9 @@ function pulses(list: AgentRelaySessionInfo[]): void {
   }
 }
 
+let closedAt = 0
+const REOPEN_WINDOW_MS = 10 * 60_000
+
 function world(): { w: HideoutWorld; list: AgentRelaySessionInfo[] } {
   const list = sessions()
   pulses(list)
@@ -127,7 +134,8 @@ function world(): { w: HideoutWorld; list: AgentRelaySessionInfo[] } {
     stuck: hideoutStuck(list, state.verdicts),
     asks: hideoutAsks(relaySnapshot().pending, list),
     focus: state.focus,
-    place: state.place
+    place: state.place,
+    justClosed: !state.open && Date.now() - closedAt < REOPEN_WINDOW_MS
   }
   return { w, list }
 }
@@ -187,7 +195,10 @@ function answer(askId: string, option: number, w: HideoutWorld): string {
   return `Done. Told ${who}: ${a.options[option]}.`
 }
 
+const SCREEN_SAID = { external: 'On your external screen.', laptop: 'On your laptop screen.', other: 'On your other screen.' }
+
 function label(c: HideoutCommand, w: HideoutWorld): string {
+  if (c.kind === 'screen') return SCREEN_SAID[c.which].replace(/\.$/, '')
   if (c.kind === 'show') return `Show ${c.project}`
   if (c.kind === 'watch') return `Watch ${c.project}`
   if (c.kind === 'tell') return `Tell ${c.project ?? c.name}`
@@ -212,6 +223,11 @@ function run(c: HideoutCommand): string {
       setCompanionHideout(true)
       startVitals((v) => {
         state.vitals = v
+        push()
+      })
+      startHideoutPlans((plans, refreshing) => {
+        state.plans = plans
+        state.plansRefreshing = refreshing
         push()
       })
       note(`${HIDEOUT_NAME} opened`)
@@ -268,6 +284,8 @@ function run(c: HideoutCommand): string {
     case 'place':
       place(c.place)
       return c.name
+    case 'screen':
+      return moveCompanionHideoutToScreen(c.which) ? SCREEN_SAID[c.which] : "I only see one screen."
     case 'noProject':
       return `I don't see ${c.name}. ${w.projects.length ? `You have ${orList(w.projects)}.` : 'No agents are running.'}`
   }
@@ -330,6 +348,7 @@ function place(p: HideoutPlace): void {
 }
 
 function closeHideout(): string {
+  closedAt = Date.now()
   const { w, list } = world()
   lastLook = takeLook(list, state.verdicts, w.asks)
   if (newsTimer) clearInterval(newsTimer)
@@ -339,7 +358,9 @@ function closeHideout(): string {
   state.paused = false
   state.focus = null
   state.vitals = null
+  state.plansRefreshing = false
   stopVitals()
+  stopHideoutPlans()
   setCompanionHideout(false)
   note(`${HIDEOUT_NAME} closed`)
   return `Closing the ${HIDEOUT_NAME}.`
@@ -382,12 +403,28 @@ export async function runHideoutTurn(said: string, addressed: boolean): Promise<
   const startedAt = Date.now()
   const { w } = world()
   const plan = planHideout(said, w)
-  if (!plan.complete) return null
+  if (!plan.complete || (plan.commands.length > 1 && plan.commands.some((c) => c.kind === 'noProject'))) return null
   if (!addressed && !plan.commands.every((c, i) => c.kind !== 'answer' || state.focus || plan.commands.slice(0, i).some((p) => SHOWS.has(p.kind)))) return null
   const labels = plan.commands.map((c) => label(c, w))
   const lines = plan.commands.map(run)
   const reply = lines[lines.length - 1]
   return speakHideoutReply(said, reply, plan.commands.length, labels, Date.now() - startedAt)
+}
+
+export function runHideoutPartsOf(said: string): string | null {
+  const { w } = world()
+  const plan = planHideout(said, w)
+  if (plan.commands.length === 0 || plan.commands.some((c) => c.kind === 'noProject')) return null
+  const lines = plan.commands.map(run)
+  return lines[lines.length - 1]
+}
+
+export function runHideoutClause(clause: string): string | null {
+  const { w } = world()
+  const plan = planHideout(clause, w)
+  if (!plan.complete || plan.commands.some((c) => c.kind === 'noProject')) return null
+  const lines = plan.commands.map(run)
+  return lines[lines.length - 1]
 }
 
 export function showHideoutTurn(said: string, reply: string, steps: string[], voiced = false): void {
@@ -413,16 +450,18 @@ export function recordHideoutTurn(hops: HideoutHop[], firstSoundMs: number | nul
   state.chain = hops
   state.firstSoundMs = firstSoundMs
   rollDay()
-  const usd = hops.reduce((n, h) => n + (h.usd ?? 0), 0)
+  const usd = hops.reduce((n, h) => n + (h.plan ? 0 : (h.usd ?? 0)), 0)
   state.today.answers++
   state.today.usd += usd
+  state.today.planUsd = (state.today.planUsd ?? 0) + hops.reduce((n, h) => n + (h.plan ? (h.usd ?? 0) : 0), 0)
   if (!usd) state.today.free++
-  for (const { key, icon, model, label, local, usd = 0 } of hops) {
+  for (const { key, icon, model, label, local, plan, usd = 0 } of hops) {
     const row = state.spend.find((r) => r.key === key)
     if (row) {
       row.turns++
       row.usd += usd
-    } else state.spend.push({ key, icon, model, label, local, turns: 1, usd })
+      row.plan = plan
+    } else state.spend.push({ key, icon, model, label, local, plan, turns: 1, usd })
   }
   try {
     writeFileSync(PATHS.HIDEOUT_TODAY, JSON.stringify({ today: state.today, spend: state.spend }))
@@ -442,11 +481,22 @@ function control(c: HideoutControl): HideoutState {
   }
   else if (c.kind === 'focus') state.focus = c.focus
   else if (c.kind === 'place') place(c.place)
+  else if (c.kind === 'refreshPlans') {
+    refreshHideoutPlans((plans, refreshing) => {
+      state.plans = plans
+      state.plansRefreshing = refreshing
+      push()
+    })
+  }
   else if (c.kind === 'answer') setReply(state.heard, answer(c.askId, c.option, w), [], false)
   if (c.kind !== 'get') push()
   return state
 }
 
 export function registerHideoutIpc(): void {
+  onCompanionHideoutPlaced((p) => {
+    state.place = p
+    push()
+  })
   ipcMain.handle(CHANNELS.hideoutControl, (_e, c: HideoutControl) => control(c))
 }

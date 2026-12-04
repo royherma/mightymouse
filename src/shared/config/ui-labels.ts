@@ -651,6 +651,11 @@ export const buildUiLabels = (appName: string) => ({
   // here says "screen" so nobody changes the wrong one.
   SCREEN_RECORDING: 'Screen recording',
   SCREEN_RECORDING_MAX: 'Stop screen recording after',
+  LISTEN_MAX: 'Stop voice typing after',
+  LISTEN_MAX_HINT: "In case you forget the mic is on. You get 30 seconds to keep going first.",
+  LISTEN_MAX_OFF: 'Never',
+  LISTEN_CAP_WARN: 'Still talking?',
+  LISTEN_CAP_KEEP: 'Keep going',
   SCREEN_RECORDING_MAX_HINT: 'Recordings stop on their own, in case you forget one is running.',
   // Capture HUD / Dynamic Island: "capture" is our word, not the user's.
   CAPTURE_HUD: 'Show a recording card',

@@ -166,7 +166,7 @@ export function matchHeardWake(transcript: string): WakeMatch {
 
 // Split only when every later part starts with a command, so "salt and pepper" stays whole.
 export function splitCommands(said: string): string[] {
-  const parts = said.split(/\s*,?\s+(?:and then|and|then)\s+/i).map((p) => p.trim()).filter(Boolean)
+  const parts = said.split(/\s*,?\s+(?:and then|and also|while you(?: also)?|and|then|also)\s+/i).map((p) => p.trim()).filter(Boolean)
   if (parts.length < 2) return [said]
   const allCommands = parts.slice(1).every((p) => COMMAND_WORDS.has(normalizeWord(p.split(/\s+/)[0])))
   return allCommands ? parts : [said]

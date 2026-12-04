@@ -46,8 +46,10 @@ import {
   updateHudHoldProgress as rawUpdateHudHoldProgress,
   morphHud as rawMorphHud,
   widenHud as rawWidenHud,
+  narrowHud as rawNarrowHud,
   markHudRouteNext,
   markHudSubmitNext,
+  warnHudCap as rawWarnHudCap,
   warmHud
 } from '../hud-window'
 import { EVENTS } from '../store/events'
@@ -88,6 +90,9 @@ const dismissHud: typeof rawDismissHud = (...a) => {
 }
 const armHudCancel: typeof rawArmHudCancel = (...a) => {
   if (hudOn()) rawArmHudCancel(...a)
+}
+const warnHudCap: typeof rawWarnHudCap = (...a) => {
+  if (hudOn()) rawWarnHudCap(...a)
 }
 const updateHudHoldProgress: typeof rawUpdateHudHoldProgress = (...a) => {
   if (hudOn()) rawUpdateHudHoldProgress(...a)
@@ -341,6 +346,40 @@ let listenTranscribing = false
 // The transcribing run's card, so an Enter pressed after the mic closed still
 // gets its "⏎ send" marker — listenHudId is nulled the moment stop begins.
 let listenTranscribingHudId: string | null = null
+let listenCapTimer: NodeJS.Timeout | null = null
+let listenCapHit = false
+
+function clearListenCap(): void {
+  if (listenCapTimer) clearTimeout(listenCapTimer)
+  listenCapTimer = null
+}
+
+function armListenCap(runId: string, gen: number): void {
+  clearListenCap()
+  const maxMin = SETTINGS.listenMaxMin()
+  if (maxMin <= 0) return
+  listenCapTimer = setTimeout(() => warnListenCap(runId, gen), maxMin * 60_000)
+}
+
+function warnListenCap(runId: string, gen: number): void {
+  if (gen !== listenGen || listenHudId !== runId) return
+  warnHudCap(runId, CONFIG.LISTEN_CAP_GRACE_S)
+  widenHud(runId)
+  EVENTS.append({ run_id: runId, event: 'listen_cap_warn' })
+  listenCapTimer = setTimeout(() => {
+    if (gen !== listenGen || listenHudId !== runId) return
+    listenCapHit = true
+    void stopListenAndCopy()
+  }, CONFIG.LISTEN_CAP_GRACE_S * 1000)
+}
+
+function keepListening(runId: string): void {
+  if (listenHudId !== runId) return
+  warnHudCap(runId, null)
+  if (hudOn()) rawNarrowHud(runId)
+  armListenCap(runId, listenGen)
+  EVENTS.append({ run_id: runId, event: 'listen_cap_keep' })
+}
 
 async function handleListen(): Promise<void> {
   const now = Date.now()
@@ -399,6 +438,7 @@ async function handleListen(): Promise<void> {
   prewarmActions()
   try {
     await startListen()
+    if (gen === listenGen) armListenCap(runId, gen)
   } catch (err) {
     listenHudId = null
     listenSessionPending = false
@@ -486,6 +526,9 @@ function handleListenHoldProgress(pct: number): void {
 
 async function stopListenAndCopy(): Promise<void> {
   const runId = listenHudId || rid()
+  const capped = listenCapHit
+  listenCapHit = false
+  clearListenCap()
   listenHudId = null
   listenSessionPending = false
   listenTranscribing = true
@@ -496,7 +539,7 @@ async function stopListenAndCopy(): Promise<void> {
   updateHud(runId, 'Transcribing…', true, false)
   widenHud(runId)
   setActivity('thinking', 'Transcribing…')
-  EVENTS.append({ run_id: runId, event: 'listen_stop' })
+  EVENTS.append({ run_id: runId, event: 'listen_stop', cap_hit: capped })
   // Re-assert the freeze on every phase update — see handleStop above.
   const res = await stopListen((detail) => updateHud(runId, detail, true))
   if (!res) {
@@ -510,7 +553,7 @@ async function stopListenAndCopy(): Promise<void> {
 
   // Snapshot + reset the smart flag now (the session is over). Reading it here
   // means a late hold-upgrade after stop can't retro-flip an already-plain run.
-  const wasSmart = smartMode
+  const wasSmart = smartMode && !capped
   smartMode = false
   const routeNow = routeThisListen
   routeThisListen = false
@@ -594,8 +637,9 @@ async function stopListenAndCopy(): Promise<void> {
     // frontmost AND then routing would deliver the text twice, in two different
     // places. offerVoiceRoute resolves false whenever routing did not take the
     // job (flag off, no key, ranking failed), so the normal paste still runs.
-    const routed = await offerVoiceRoute(runId, text, routeNow, submitNow)
-    if (!routed && PREFS.getListenAutoPaste()) {
+    // A forgotten mic picked up whatever was around: copy it, never type it into the frontmost app.
+    const routed = !capped && (await offerVoiceRoute(runId, text, routeNow, submitNow))
+    if (!routed && !capped && PREFS.getListenAutoPaste()) {
       pasteText(text)
         .then(() => (submitNow ? submitFrontmost() : undefined))
         .catch((err) => console.error('listen auto-paste failed:', err))
@@ -750,6 +794,8 @@ function cancelActiveListen(): void {
   if (!isListening() && !listenSessionPending) return
   const runId = listenHudId
   listenHudId = null
+  clearListenCap()
+  listenCapHit = false
   smartMode = false
   listenSessionPending = false
   submitThisListen = false
@@ -905,5 +951,5 @@ export function killOrphanedCaptureChildren(): number[] {
 
 
 export { isCaptureHotkeyAvailable, isRecording }
-export { cancelActiveCapture, finishActiveCapture }
+export { cancelActiveCapture, finishActiveCapture, keepListening }
 

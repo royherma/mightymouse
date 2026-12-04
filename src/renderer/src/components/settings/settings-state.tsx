@@ -135,6 +135,7 @@ export function useSettingsState({
   const [siriScreenAnswer, setSiriScreenAnswer] = useState(true)
   const [smallPanel, setSmallPanel] = useState(false)
   const [holdForSmart, setHoldForSmart] = useState(false)
+  const [listenMaxMin, setListenMaxMin] = useState(0)
   const [advancedMode, setAdvancedMode] = useState(false)
   const [webAccess, setWebAccess] = useState(true)
   const [codeOwnCopy, setCodeOwnCopy] = useState(false)
@@ -351,6 +352,7 @@ export function useSettingsState({
     setSiriScreenAnswer(s.siriScreenAnswer)
     setSmallPanel(s.smallPanel)
     setHoldForSmart(s.holdForSmartDictation)
+    setListenMaxMin(s.listenMaxMin)
     setAdvancedMode(s.advancedMode)
     setWebAccess(s.webAccess)
     setCodeOwnCopy(s.codeOwnCopy)
@@ -1010,6 +1012,11 @@ export function useSettingsState({
     setSmallPanel(s.smallPanel)
   }
 
+  const pickListenMaxMin = async (next: number): Promise<void> => {
+    const s = await window.api.settingsSave({ listenMaxMin: next })
+    setListenMaxMin(s.listenMaxMin)
+  }
+
   const toggleHoldForSmart = async (next: boolean): Promise<void> => {
     const s = await window.api.settingsSave({ holdForSmartDictation: next })
     setHoldForSmart(s.holdForSmartDictation)
@@ -1463,6 +1470,7 @@ export function useSettingsState({
     setSmallPanel,
     holdForSmart,
     setHoldForSmart,
+    listenMaxMin,
     advancedMode,
     setAdvancedMode,
     webAccess,
@@ -1688,6 +1696,7 @@ export function useSettingsState({
     toggleAdvancedMode,
     toggleSmallPanel,
     toggleHoldForSmart,
+    pickListenMaxMin,
     toggleCodeOwnCopy,
     toggleWebAccess,
     toggleCoverNow,

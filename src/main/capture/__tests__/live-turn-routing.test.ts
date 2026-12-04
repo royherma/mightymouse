@@ -8,6 +8,8 @@ const runProposal = vi.fn()
 
 vi.mock('../../companion-window', () => ({ sendCompanionStageEvent: vi.fn(), sendToCompanion: vi.fn(), isCompanionMicPaused: () => false }))
 vi.mock('../../actions/engine', () => ({
+  takeVoiceLane: () => null,
+  planVoiceTurn: async () => null,
   proposeActions: (...a: unknown[]) => proposeActions(...a),
   runProposal: (...a: unknown[]) => runProposal(...a),
   expireProposals: vi.fn(),
@@ -16,7 +18,8 @@ vi.mock('../../actions/engine', () => ({
 vi.mock('../../actions/decide-transport', () => ({ warmJev: vi.fn(), takeJevInputTokens: () => 0 }))
 vi.mock('../../actions/capabilities/system', () => ({ quickOpenApp: vi.fn(async () => null), SCREEN_ACTION_ID: 'system.screen' }))
 vi.mock('../../sound-window', () => ({ playSound: vi.fn() }))
-vi.mock('../../hideout', () => ({ isHideoutOpen: () => false, isHideoutPaused: () => false, recordHideoutTurn: vi.fn(), runHideoutTurn: async () => null, setHideoutWords: vi.fn(), showHideoutTurn: vi.fn() }))
+vi.mock('../../hideout', () => ({
+  runHideoutClause: () => null, isHideoutOpen: () => false, isHideoutPaused: () => false, recordHideoutTurn: vi.fn(), runHideoutTurn: async () => null, setHideoutWords: vi.fn(), showHideoutTurn: vi.fn() }))
 vi.mock('../../audio/tts', () => ({ speak: async () => ({ audio: null, mimeType: '' }) }))
 vi.mock('../../talk/talk-turn', () => ({
   recordTalkTurn: vi.fn(),

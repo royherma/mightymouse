@@ -26,7 +26,10 @@ export interface HideoutWorld {
   asks: HideoutAsk[]
   focus: HideoutFocus
   place: HideoutPlace
+  justClosed?: boolean
 }
+
+export type HideoutScreen = 'external' | 'laptop' | 'other'
 
 export type HideoutCommand =
   | { kind: 'open' | 'close' | 'pause' | 'resume' | 'needs' | 'next' | 'back' | 'status' | 'help' | 'repeat' | 'hello' | 'recap' }
@@ -35,6 +38,7 @@ export type HideoutCommand =
   | { kind: 'answer'; askId: string; option: number }
   | { kind: 'noProject'; name: string }
   | { kind: 'place'; place: HideoutPlace; name: string }
+  | { kind: 'screen'; which: HideoutScreen }
 
 export interface HideoutPlace {
   x: number
@@ -47,6 +51,8 @@ export const HIDEOUT_FULL: HideoutPlace = { x: 0, y: 0, w: 1, h: 1 }
 export const HIDEOUT_RAIL_W = 0.26
 export const isHideoutFull = (p: HideoutPlace): boolean => p.w >= 0.99 && p.h >= 0.99
 export const HIDEOUT_SIDE: HideoutPlace = { x: 1 - HIDEOUT_RAIL_W, y: 0, w: HIDEOUT_RAIL_W, h: 1 }
+export const HIDEOUT_WINDOW: HideoutPlace = { x: 0.15, y: 0.1, w: 0.7, h: 0.8 }
+export const isHideoutSide = (p: HideoutPlace): boolean => p.w <= HIDEOUT_RAIL_W + 0.01 && p.h >= 0.99
 
 export interface HideoutPlan {
   commands: HideoutCommand[]
@@ -54,7 +60,7 @@ export interface HideoutPlan {
 }
 
 export type HideoutControl =
-  | { kind: 'get' | 'pause' | 'resume' | 'close' | 'back' }
+  | { kind: 'get' | 'pause' | 'resume' | 'close' | 'back' | 'refreshPlans' }
   | { kind: 'focus'; focus: HideoutFocus }
   | { kind: 'answer'; askId: string; option: number }
   | { kind: 'place'; place: HideoutPlace }
@@ -67,6 +73,7 @@ export interface HideoutHop {
   local: boolean
   ms: number
   usd?: number
+  plan?: string
 }
 
 export interface HideoutSpendRow {
@@ -77,6 +84,7 @@ export interface HideoutSpendRow {
   local: boolean
   turns: number
   usd: number
+  plan?: string
 }
 
 export const HIDEOUT_HOP = {
@@ -98,6 +106,27 @@ export function voiceHop(provider: string, ms: number): HideoutHop | null {
   return { ...hop, ms, ...(free ? { usd: 0 } : {}) }
 }
 
+export type HideoutPlanProvider = 'claude' | 'codex' | 'antigravity'
+
+export interface HideoutPlanWindow {
+  name: 'five_hour' | 'week'
+  label?: string
+  usedPct: number
+  resetsAt: number
+}
+
+export interface HideoutPlanUsage {
+  id: string
+  provider: HideoutPlanProvider
+  name: string
+  tier: string
+  email: string
+  windows: HideoutPlanWindow[]
+  credits?: number | null
+  checkedAt: number | null
+  limitedUntil: number | null
+}
+
 export interface HideoutState {
   open: boolean
   paused: boolean
@@ -116,6 +145,8 @@ export interface HideoutState {
   verdicts: Record<string, string>
   scores: Record<string, Record<string, number>>
   vitals: HideoutVitals | null
+  plans: HideoutPlanUsage[]
+  plansRefreshing: boolean
 }
 
 export interface HideoutToday {
@@ -123,6 +154,7 @@ export interface HideoutToday {
   usd: number
   answers: number
   free: number
+  planUsd?: number
 }
 
 export interface HideoutVitals {
@@ -174,8 +206,9 @@ export function hideoutStuck(sessions: AgentRelaySessionInfo[], verdicts: Record
 }
 
 const NAMES = [HIDEOUT_NAME, ...HIDEOUT_WORDS].map((w) => w.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').trim().replace(/\s+/g, '\\s*')).join('|')
-const OPEN = new RegExp(`\\b(?:open|start|launch|enter|go to|show)\\b.*\\b(?:${NAMES})\\b|^(?:${NAMES})(?: mode)?$`)
-const CLOSE = new RegExp(`\\b(?:close|exit|quit|shut)\\b.*\\b(?:${NAMES}|this|it)\\b|^(?:exit|close)$`)
+const OPEN = new RegExp(`\\b(?:open|start|launch|enter|go to|go back to|show|bring up|bring back|pull up|unhide|reopen)\\b.*\\b(?:${NAMES})\\b|^(?:${NAMES})(?: mode)?$`)
+const REOPEN = /^(?:please )?(?:open|reopen|bring|show|unhide|pull|put)(?: it| that| this)?(?: back)?(?: up)?(?: again)?(?: please)?$|^(?:bring|put) (?:it|that) back\b|^(?:show me|open) (?:it|that) again\b/
+const CLOSE = new RegExp(`\\b(?:close|exit|quit|shut|hide|dismiss|leave|minimi[sz]e|get rid of|put away|turn off)\\b.*\\b(?:${NAMES})\\b|^(?:please )?(?:close|exit|quit|shut|hide|dismiss|minimi[sz]e|get rid of|put away|turn off|make)(?: down| up)? (?:it|this|that)(?: down| up| off| away| go away)?(?: please| now| for now| for a bit)?$|^(?:put|tuck) (?:it|this|that) away$|^(?:exit|close|hide|dismiss|go away|that'?s all|i'?m done|close up|hide yourself|get out of the way)$`)
 const PAUSE = /^(?:pause|pause (?:it|this|listening|everything)|hold on|stop listening|go quiet|mute)$/
 const RESUME = /^(?:resume|unpause|continue|carry on|i'?m back|start listening|unmute)$/
 const REPEAT = /^(?:repeat(?: that)?|say (?:that|it) again|again|what did you say|come again|pardon|sorry what)$/
@@ -201,6 +234,15 @@ const PICK = [
   /^(?:option |answer |pick |choose |go with )?(?:c|see|sea)$|\b(?:the )?third(?: one)?\b/
 ]
 const FILLER = new Set(['the', 'a', 'to', 'it', 'and', 'on', 'for', 'my', 'me', 'with', 'of', 'please', 'just', 'tell', 'them', 'go', 'ahead', 'one', 'option'])
+const SCREEN = /\b(external|other|second|2nd|another|laptop|built ?in|main|primary)\s+(?:screen|monitor|display)\b|\b(external) (?:monitor|display)\b/
+
+function screenOf(s: string): HideoutCommand | null {
+  const m = s.match(SCREEN)
+  const word = m?.[1] ?? m?.[2]
+  if (!word) return null
+  return { kind: 'screen', which: word === 'external' ? 'external' : /laptop|built|main|primary/.test(word) ? 'laptop' : 'other' }
+}
+
 const SPLIT = /\s*(?:,|\band then\b|\bthen\b|\band also\b|\balso\b|\band\b)\s*/
 
 export const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim()
@@ -307,6 +349,10 @@ export function placeHideout(s: string, cur: HideoutPlace): { place: HideoutPlac
 }
 
 function matchClause(s: string, w: HideoutWorld, ctx: Ctx): HideoutCommand | null {
+  if (ctx.open && !ctx.paused && !OPEN.test(s)) {
+    const moved = screenOf(s)
+    if (moved) return moved
+  }
   if (ctx.open && !ctx.paused) {
     const placed = placeHideout(s, ctx.place)
     if (placed) {
@@ -314,7 +360,7 @@ function matchClause(s: string, w: HideoutWorld, ctx: Ctx): HideoutCommand | nul
       return { kind: 'place', ...placed }
     }
   }
-  if (OPEN.test(s)) {
+  if (OPEN.test(s) || (!ctx.open && w.justClosed && REOPEN.test(s))) {
     ctx.open = true
     ctx.paused = false
     return { kind: 'open' }
@@ -406,13 +452,17 @@ export function planHideout(text: string, w: HideoutWorld): HideoutPlan {
   for (let i = 0; i < parts.length; i++) {
     let m = matchClause(parts[i], w, ctx)
     for (let j = i + 1; !m && j < parts.length; j++) {
+      if (matchClause(parts[j], w, { ...ctx })) break
       m = matchClause(parts.slice(i, j + 1).join(' and '), w, ctx)
       if (m) i = j
     }
-    if (m) commands.push(m)
-    else if (commands.length) {
+    if (m) {
+      commands.push(m)
+      const alsoMoved = m.kind === 'open' ? screenOf(parts[i]) : null
+      if (alsoMoved) commands.push(alsoMoved)
+    } else if (commands.length) {
       const merged = matchClause(`${parts[i - 1]} and ${parts[i]}`, w, { ...ctx })
-      if (merged) commands[commands.length - 1] = merged
+      if (merged && JSON.stringify(merged) !== JSON.stringify(commands[commands.length - 1])) commands[commands.length - 1] = merged
       else missed++
     } else missed++
   }

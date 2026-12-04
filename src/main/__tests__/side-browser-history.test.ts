@@ -108,3 +108,13 @@ describe('importHistory from a Chromium profile', () => {
     expect(importHistory('BraveSoftware/Brave-Browser', 'Default')).toEqual({ history: 1, bookmarks: 0 })
   })
 })
+
+describe('top-site tiles', () => {
+  it('keep the visited scheme and port instead of forcing https on port 443', () => {
+    for (let i = 0; i < 50; i++) recordVisit('http://tiles.localhost:4810/file/report', 'Tools')
+    for (let i = 0; i < 50; i++) recordVisit('https://secure-tile.test/inbox', 'Secure')
+    const urls = topSites().map((s) => s.url)
+    expect(urls).toContain('http://tiles.localhost:4810/')
+    expect(urls).toContain('https://secure-tile.test/')
+  })
+})

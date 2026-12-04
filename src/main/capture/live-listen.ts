@@ -10,9 +10,13 @@ import { isAcknowledgement, isAskNotDictation, isComposeAsk, isCorrection, isSto
 import { CONFIG } from '../../shared/config'
 import { WAKE_EVENT, type WakeEventKind } from '../../shared/companion-debug'
 import { transcribeSegment, transcribeDraftSegment } from './segmented-listen'
+import { countWords } from './whisper'
 import { randomUUID } from 'crypto'
-import { proposeActions, runProposal, expireProposals, primeActions } from '../actions/engine'
-import { quickOpenApp, SCREEN_ACTION_ID } from '../actions/capabilities/system'
+import { proposeActions, runProposal, expireProposals, primeActions, takeVoiceLane, planVoiceTurn } from '../actions/engine'
+import { PLAN_AGENT, PLAN_ANSWER, PLAN_WEB, rememberVoiceTurn, type VoiceLane } from '../actions/decide'
+import { runWebStep } from './voice-web-step'
+import { askProxy } from '../fast-rewrite'
+import { HIDEOUT_ACTION_ID, quickOpenApp, SCREEN_ACTION_ID } from '../actions/capabilities/system'
 import { speak, type SpeakResult } from '../audio/tts'
 import { CHANNELS } from '../../shared/ipc'
 import { playSound } from '../sound-window'
@@ -20,8 +24,11 @@ import { warmJev, takeJevInputTokens } from '../actions/decide-transport'
 import type { LiveDraft, LiveTurnResult } from '../../shared/companion-state'
 import type { TurnUsage } from '../../shared/types'
 import { pickLine } from '../hideout-news'
-import { isHideoutOpen, isHideoutPaused, recordHideoutTurn, runHideoutTurn, setHideoutWords, showHideoutTurn } from '../hideout'
+import { SOUL_LINES, SOUL_QUICK } from '../../shared/soul'
+import { isHideoutOpen, isHideoutPaused, recordHideoutTurn, runHideoutClause, runHideoutPartsOf, runHideoutTurn, setHideoutWords, showHideoutTurn } from '../hideout'
 import { HIDEOUT_HOP, voiceHop, type HideoutHop } from '../../shared/hideout'
+import { PLAN_BACKEND_LABEL } from '../../shared/plan-logins'
+import { isPlanBackend } from '../backend/plan-logins'
 
 /**
  * Live Voice Companion — Phase 1 of the design
@@ -98,14 +105,16 @@ export async function runLiveTurn(
 ): Promise<LiveTurnResult> {
   if (isCompanionMicPaused()) return { ok: false, ignored: true, transcript: '', reply: '', error: 'paused' }
   const startedAt = Date.now()
-  turnRoute = ''
-  turnUsage = undefined
-  turnHops = []
-  turnFast = 0
-  turnSteps = []
-  turnStartedAt = startedAt
-  turnFirstSound = null
-  takeJevInputTokens()
+  if (turnsInFlight === 0) {
+    turnRoute = ''
+    turnUsage = undefined
+    turnHops = []
+    turnFast = 0
+    turnSteps = []
+    turnStartedAt = startedAt
+    turnFirstSound = null
+    takeJevInputTokens()
+  }
   const result = await handleLiveTurn(wavBytes, echoTail, wakeHeard)
   if (result.audio) markFirstSound()
   logTurn(result.transcript, result, startedAt)
@@ -153,7 +162,7 @@ async function handleLiveTurn(
 
   // Empty transcript (silence/noise the VAD misjudged as speech) — no reply,
   // no "response" stage event; the caller treats this the same as a failure.
-  if (!transcribed.text.trim()) {
+  if (countWords(transcribed.text) === 0) {
     return { ok: false, transcript: '', reply: '', error: 'empty transcript' }
   }
 
@@ -250,9 +259,18 @@ function queueFollowUp(request: string): Promise<LiveTurnResult> {
 
 async function startTurn(request: string): Promise<LiveTurnResult> {
   followUpWaiting = false
-  sendWakeEvent(WAKE_EVENT.request)
+  turnRoute = ''
+  turnUsage = undefined
+  turnHops = []
+  turnFast = 0
+  turnSteps = []
+  turnStartedAt = Date.now()
+  turnFirstSound = null
+  takeJevInputTokens()
+  const gen = ++turnGen
+  sendWakeEvent(WAKE_EVENT.request, gen)
   replyMs = 0
-  const result = await runLiveTurnFromText(request)
+  const result = await runLiveTurnFromText(request, gen)
   if (result.ok) wakeArmedUntil = Date.now() + replyMs + CONFIG.COMPANION.FOLLOW_UP_MS
   return result
 }
@@ -260,10 +278,10 @@ async function startTurn(request: string): Promise<LiveTurnResult> {
 export async function runLiveDraft(wavBytes: Uint8Array, echoTail = ''): Promise<LiveDraft> {
   const raw = await transcribeDraftSegment(wavBytes)
   const heardName = matchWakePhrase(raw).addressed
-  const text = heardName ? raw : stripEcho(raw, echoTail)
+  const text = heardName || isStopUtterance(raw) ? raw : stripEcho(raw, echoTail)
   const armed = Date.now() < wakeArmedUntil
   if (armed) wakeArmedUntil = Date.now() + CONFIG.COMPANION.WAKE_ARM_MS
-  const addressed = heardName || armed
+  const addressed = heardName || armed || isStopUtterance(text) || (workingGen !== 0 && isCorrection(text))
   if (addressed) {
     primeActions('voice')
     warmJev()
@@ -296,8 +314,8 @@ function stoppedTurn(said: string, sessionId?: string): LiveTurnResult {
 
 let wakeArmedUntil = 0
 
-function sendWakeEvent(kind: WakeEventKind): void {
-  sendCompanionStageEvent({ stage: 'wake', provider: 'wake-phrase', state: 'ok', detail: kind, ts: Date.now() })
+function sendWakeEvent(kind: WakeEventKind, turnId?: number): void {
+  sendCompanionStageEvent({ stage: 'wake', provider: 'wake-phrase', state: 'ok', detail: kind, ...(turnId !== undefined ? { turnId } : {}), ts: Date.now() })
 }
 
 /**
@@ -306,7 +324,7 @@ function sendWakeEvent(kind: WakeEventKind): void {
  * same turn as a spoken one rather than a parallel path: same session, same
  * screen control, same spoken reply. The only thing typing skips is whisper.
  */
-export async function runLiveTurnFromText(text: string): Promise<LiveTurnResult> {
+export async function runLiveTurnFromText(text: string, presetGen?: number): Promise<LiveTurnResult> {
   const said = text.trim()
   if (!said) return { ok: false, transcript: '', reply: '', error: 'empty transcript' }
 
@@ -318,10 +336,11 @@ export async function runLiveTurnFromText(text: string): Promise<LiveTurnResult>
     return { ok: false, transcript: said, reply: '', error: 'stopped' }
   }
 
-  const gen = ++turnGen
+  const gen = presetGen ?? ++turnGen
   workingGen = gen
   try {
-    return await answerOrHideout(said, gen)
+    const result = await answerOrHideout(said, gen)
+    return { ...result, turnId: gen }
   } finally {
     if (workingGen === gen) workingGen = 0
   }
@@ -344,9 +363,12 @@ async function answerOrHideout(said: string, gen: number): Promise<LiveTurnResul
 }
 
 async function answerTurn(said: string, ack: Ack, gen: number): Promise<LiveTurnResult> {
-  const clauses = splitCommands(said)
-  const done: FastDone[] = []
   const quickAt = Date.now()
+  const planned = await runPlannedTurn(said, ack, gen)
+  if (planned) return planned
+  const handoff = plannedNote
+  const clauses = handoff ? [] : splitCommands(said)
+  const done: FastDone[] = []
   for (const clause of clauses) {
     if (gen !== turnGen) return stoppedTurn(said)
     const d = await runFastAction(clause, ack)
@@ -357,7 +379,7 @@ async function answerTurn(said: string, ack: Ack, gen: number): Promise<LiveTurn
   turnHops.push({ ...HIDEOUT_HOP.quick, ms: Date.now() - quickAt })
   const lines = done.map((d) => d.line)
   const allShort = clauses.every((c) => c.split(/\s+/).length <= FAST_CLAUSE_MAX_WORDS)
-  if (done.length === clauses.length && allShort) {
+  if (!handoff && done.length === clauses.length && allShort) {
     turnRoute = `fast×${done.length}`
     recordTalkTurn('voice', said, lines.join(' · '), { steps: turnSteps, durationMs: Date.now() - quickAt })
     if (done.some((d) => d.answer)) return voicedReply(said, lines.join(' '), undefined, SPOKEN_SENTENCES)
@@ -366,8 +388,23 @@ async function answerTurn(said: string, ack: Ack, gen: number): Promise<LiveTurn
   }
 
   if (gen !== turnGen) return stoppedTurn(said)
-  turnRoute = done.length ? `fast×${done.length}+agent` : 'agent'
-  const ask = done.length ? `${said} (already done: ${lines.join('; ')})` : said
+  const lane = done.length === 0 && clauses.length === 1 && clauseLane && clauseLane.confidence >= LANE_SURE ? clauseLane.lane : null
+  if (lane === 'act' && OPEN_ASK.test(said)) {
+    turnRoute = 'lane:act-unmatched'
+    return voicedReply(said, ACT_UNMATCHED)
+  }
+  if (lane === 'answer') {
+    const quick = await quickAnswer(said)
+    if (gen !== turnGen) return stoppedTurn(said)
+    if (quick) {
+      turnRoute = 'lane:answer'
+      turnHops.push({ key: 'quick-answer', icon: 'auto', label: 'Quick answer', local: false, ms: quick.ms })
+      recordTalkTurn('voice', said, quick.text, { steps: turnSteps, durationMs: quick.ms })
+      return voicedReply(said, quick.text, undefined, SPOKEN_SENTENCES)
+    }
+  }
+  turnRoute = handoff ? (turnFast ? `plan×${turnFast}+agent` : 'plan:agent') : done.length ? `fast×${done.length}+agent` : 'agent'
+  const ask = handoff?.ask ?? (done.length ? `${said} (already done: ${lines.join('; ')})` : said)
   ack.now('check')
   const asked: { result?: CompanionAskResult } = {}
   const outcome = await runTalk(randomUUID(), ask, {
@@ -406,7 +443,8 @@ async function answerTurn(said: string, ack: Ack, gen: number): Promise<LiveTurn
     label: by.label,
     local: by.backend === 'local' || by.backend === 'mlx',
     ms: askResult.tookMs,
-    ...(turnUsage ? { usd: turnUsage.free ? 0 : (turnUsage.costUsd ?? 0) } : {})
+    ...(turnUsage ? { usd: turnUsage.free ? 0 : (turnUsage.costUsd ?? 0) } : {}),
+    ...(isPlanBackend(by.backend) ? { plan: `${PLAN_BACKEND_LABEL[by.backend]} plan` } : {})
   })
   // Latch the session on the FIRST turn that reaches the LLM, and keep it even
   // when that turn failed — a timed-out turn still wrote a (failed) turn into a
@@ -451,18 +489,106 @@ async function voicedReply(said: string, reply: string, sessionId?: string, sent
   }
 }
 
+async function instantOpen(said: string): Promise<FastDone[] | null> {
+  const quick = await quickOpenApp(said)
+  if (!quick) return null
+  sendStep(`Opening ${quick.app}`)
+  const opened = await quick.run()
+  return opened.ok ? [{ line: opened.line, answer: false }] : null
+}
+
+let plannedNote: { said: string; ask: string } | null = null
+
+async function runPlannedTurn(said: string, ack: Ack, gen: number): Promise<LiveTurnResult | null> {
+  plannedNote = null
+  const startedAt = Date.now()
+  const instant = await instantOpen(said)
+  if (instant) return finishLocal(said, instant, startedAt, 'instant')
+  const plan = await planVoiceTurn(randomUUID(), said)
+  if (gen !== turnGen) return stoppedTurn(said)
+  if (!plan) return null
+  turnHops.push({ ...HIDEOUT_HOP.quick, ms: Date.now() - startedAt })
+  const done: FastDone[] = []
+  let needsAgent = false
+  let needsAnswer = false
+  let hideoutDone = false
+  for (const [i, step] of plan.steps.entries()) {
+    if (gen !== turnGen) return stoppedTurn(said)
+    if (step.kind === 'action' && step.actionId === HIDEOUT_ACTION_ID && plan.runsAlone(step)) {
+      if (hideoutDone) continue
+      const byRules = runHideoutPartsOf(said)
+      if (byRules) {
+        hideoutDone = true
+        done.push({ line: byRules, answer: false })
+        continue
+      }
+    }
+    if (step.kind === PLAN_WEB) {
+      sendStep('Opening the page')
+      const web = await runWebStep(said, i + 1)
+      if (web.ok) done.push({ line: web.line, answer: false })
+      else needsAgent = true
+    } else if (step.kind === PLAN_AGENT) needsAgent = true
+    else if (step.kind === PLAN_ANSWER) needsAnswer = true
+    else if (!plan.runsAlone(step) || (step.actionId === TYPE_ACTION_ID && isAskNotDictation(said))) needsAgent = true
+    else {
+      if (step.actionId === SCREEN_ACTION_ID) ack.now('look')
+      sendStep(plan.title(step))
+      const r = await plan.run(step)
+      if (r.ok) done.push({ line: r.line, answer: step.actionId === SCREEN_ACTION_ID })
+      else needsAgent = true
+    }
+  }
+  turnFast = done.length
+  const lines = done.map((d) => d.line)
+  if (lines.length) rememberVoiceTurn(said, lines.join(' '))
+  if (needsAgent) {
+    plannedNote = { said, ask: lines.length ? `${said} (already done: ${lines.join('; ')}; do only the rest)` : said }
+    return null
+  }
+  if (needsAnswer || plan.steps.length === 0) {
+    const quick = await quickAnswer(lines.length ? `${said} (already done: ${lines.join('; ')})` : said)
+    if (gen !== turnGen) return stoppedTurn(said)
+    if (!quick) {
+      plannedNote = { said, ask: said }
+      return null
+    }
+    turnRoute = done.length ? `plan×${done.length}+answer` : 'plan:answer'
+    turnHops.push({ key: 'quick-answer', icon: 'auto', label: 'Quick answer', local: false, ms: quick.ms })
+    const text = [...lines, quick.text].join(' ')
+    recordTalkTurn('voice', said, text, { steps: turnSteps, durationMs: Date.now() - startedAt })
+    return voicedReply(said, text, undefined, SPOKEN_SENTENCES)
+  }
+  return finishLocal(said, done, startedAt, 'plan')
+}
+
+async function finishLocal(said: string, done: FastDone[], startedAt: number, how: string): Promise<LiveTurnResult> {
+  const lines = done.map((d) => d.line)
+  turnFast = done.length
+  turnRoute = `${how}×${done.length}`
+  rememberVoiceTurn(said, lines.join(' '))
+  recordTalkTurn('voice', said, lines.join(' · '), { steps: turnSteps, durationMs: Date.now() - startedAt })
+  if (done.some((d) => d.answer)) return voicedReply(said, lines.join(' '), undefined, SPOKEN_SENTENCES)
+  showHideoutTurn(said, lines.join(' · '), [])
+  return actionDone(said, lines.join(' · '))
+}
+
 type FastDone = { line: string; answer: boolean }
 
 async function runFastAction(said: string, ack: Ack): Promise<FastDone | null> {
+  clauseLane = null
+  const inHideout = runHideoutClause(said)
+  if (inHideout) return remembered(said, { line: inHideout, answer: false })
   if (ELSEWHERE.test(said)) return null
   const quick = await quickOpenApp(said)
   if (quick) {
     sendStep(`Opening ${quick.app}`)
     const opened = await quick.run()
-    if (opened.ok) return { line: opened.line, answer: false }
+    if (opened.ok) return remembered(said, { line: opened.line, answer: false })
   }
   const runId = randomUUID()
   const card = await proposeActions(runId, 'voice', said)
+  clauseLane = takeVoiceLane(runId)
   const top = card?.proposals[0]
   const typesItLiterally = top?.actionId === TYPE_ACTION_ID && isAskNotDictation(said)
   if (typesItLiterally) console.log(`[voice-turn] not typing a request literally said=${JSON.stringify(said)}`)
@@ -474,8 +600,43 @@ async function runFastAction(said: string, ack: Ack): Promise<FastDone | null> {
   if (answer) ack.now('look')
   sendStep([top.title, ...top.chips.map((c) => c.label)].join(' · '))
   const result = await runProposal(runId, top.proposalId)
-  return result.ok ? { line: result.line, answer } : null
+  return result.ok ? remembered(said, { line: result.line, answer }) : null
 }
+
+function remembered(said: string, done: FastDone): FastDone {
+  rememberVoiceTurn(said, done.line)
+  return done
+}
+
+let clauseLane: { lane: VoiceLane; confidence: number } | null = null
+// Below this JEV's lane pick goes to the agent as before; 0.8 took its wrong fast-lane picks to 0 of 90.
+const LANE_SURE = 0.8
+const ACT_UNMATCHED = "I didn't catch which one. Say it again?"
+const OPEN_ASK = /^(?:please\s+)?(?:open|launch|start|switch to|go to|bring up)\b/i
+const QUICK_ANSWER_SYSTEM = SOUL_QUICK
+let lastQuick: { q: string; a: string; at: number } | null = null
+
+async function quickAnswer(said: string): Promise<{ text: string; ms: number } | null> {
+  const started = Date.now()
+  const recent = lastQuick && started - lastQuick.at < CONFIG.COMPANION.FOLLOW_UP_MS * 4 ? lastQuick : null
+  const r = await askProxy({
+    system: QUICK_ANSWER_SYSTEM,
+    userPrompt: recent ? `Earlier they said "${recent.q}" and you answered "${recent.a}".\n\n${said}` : said,
+    feature: 'ask',
+    model: CONFIG.SELECTION_BAR.FAST_MODEL,
+    timeoutMs: QUICK_ANSWER_TIMEOUT_MS
+  })
+  if (!r.ok || !r.text.trim()) {
+    console.log(`[voice-turn] quick answer failed: ${r.ok ? 'empty' : r.reason}`)
+    return null
+  }
+  const text = r.text.trim()
+  lastQuick = { q: said, a: text, at: Date.now() }
+  return { text, ms: Date.now() - started }
+}
+
+// A miss falls through to the agent, so this only caps how long a dead proxy can stall the turn.
+const QUICK_ANSWER_TIMEOUT_MS = 4000
 
 const TYPE_ACTION_ID = 'input.type'
 // Quick actions work on the page in front; these asks want a different place.
@@ -483,11 +644,7 @@ const ELSEWHERE = /\b(new|another|separate|different) tab\b|\bin the background\
 // Past this, a quick action only covers the opening of the request ("open Drive and make a doc with...").
 const FAST_CLAUSE_MAX_WORDS = 12
 
-const ACKS = {
-  look: ['Let me look.', 'Eyes on it.', 'Peeking now.'],
-  check: ['Let me check that.', 'On it.', 'Digging in.'],
-  wait: ['One sec.', 'Hang on.', 'Working on it.']
-}
+const ACKS = { look: SOUL_LINES.ackLook, check: SOUL_LINES.ackCheck, wait: SOUL_LINES.ackWait }
 type AckKey = keyof typeof ACKS
 type Ack = { now: (key: AckKey) => void; done: () => void }
 const ackClips = new Map<string, Promise<SpeakResult>>()

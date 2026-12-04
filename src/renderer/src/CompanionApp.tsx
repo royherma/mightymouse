@@ -82,10 +82,11 @@ interface Caption {
 }
 
 const CAPTION_IGNORED_MAX_WORDS = 12
+const HIDEOUT_MIC_OFF_KEY = 'mm.hideout.micOff'
 const ECHO_LAG_S = 1
 // Measured: our own reply after echo cancelling is loud for 64-160ms of a clip, a voice for 1s+.
 const ECHO_GATE_RMS = 0.02
-const ECHO_GATE_MIN_MS = 300
+const ECHO_GATE_MIN_MS = 200
 const ECHO_TAIL_MS = 400
 
 
@@ -153,6 +154,13 @@ export default function CompanionApp(): JSX.Element {
   const [typing, setTyping] = useState(false)
   const [micPaused, setMicPaused] = useState(false)
   const [userPaused, setUserPaused] = useState(false)
+  const [hideoutMicOff, setHideoutMicOff] = useState(() => localStorage.getItem(HIDEOUT_MIC_OFF_KEY) === '1')
+  const toggleHideoutMic = useCallback(() => {
+    setHideoutMicOff((was) => {
+      localStorage.setItem(HIDEOUT_MIC_OFF_KEY, was ? '0' : '1')
+      return !was
+    })
+  }, [])
   const [quiet, setQuiet] = useState(false)
   const [called, setCalled] = useState(false)
   const [dismissed, setDismissed] = useState(false)
@@ -282,6 +290,7 @@ export default function CompanionApp(): JSX.Element {
   // every new segment lets the result handler drop anything that isn't the
   // newest turn.
   const turnSeqRef = useRef(0)
+  const activeTurnIdRef = useRef<number | undefined>(undefined)
   const replyPlayingRef = useRef(false)
   const clipTextRef = useRef('')
   const echoTailRef = useRef('')
@@ -321,6 +330,18 @@ export default function CompanionApp(): JSX.Element {
     window.api.liveTurnSubmit(new Uint8Array(encodeVoiceSegmentToWav(segment.audio)), echoTailRef.current, wakeHeard)
   }, [mayTranscribe])
 
+  const scheduleArmTimeout = useCallback(() => {
+    if (settleTimer.current) clearTimeout(settleTimer.current)
+    settleTimer.current = setTimeout(() => {
+      if (speakingRef.current) {
+        scheduleArmTimeout()
+        return
+      }
+      wakeArmedRef.current = false
+      setState('idle')
+    }, CONFIG.COMPANION.WAKE_ARM_MS)
+  }, [])
+
   const handleDraft = useCallback(
     (audio: Float32Array) => {
       if (!liveEnabledRef.current || draftBusyRef.current || !mayTranscribe() || ownVoiceOnly(audio)) return
@@ -333,13 +354,7 @@ export default function CompanionApp(): JSX.Element {
           if (replyPlayingRef.current) bargeInRef.current()
           if (replyPlayingRef.current && draft.addressed && cutsReplyShort(draft.text)) wakeCutRef.current()
           if (draft.addressed) setCalled(true)
-          if (draft.addressed && wakeArmedRef.current && stateRef.current === 'listening') {
-            if (settleTimer.current) clearTimeout(settleTimer.current)
-            settleTimer.current = setTimeout(() => {
-              wakeArmedRef.current = false
-              setState('idle')
-            }, CONFIG.COMPANION.WAKE_ARM_MS)
-          }
+          if (draft.addressed && wakeArmedRef.current && stateRef.current === 'listening') scheduleArmTimeout()
           showCaption({ heard: draft.text, forMe: draft.addressed })
         })
         .catch(() => {})
@@ -347,7 +362,7 @@ export default function CompanionApp(): JSX.Element {
           draftBusyRef.current = false
         })
     },
-    [showCaption, mayTranscribe]
+    [showCaption, mayTranscribe, scheduleArmTimeout]
   )
 
   // Typed instruction from Stage's input bar. Deliberately the SAME bookkeeping
@@ -370,7 +385,7 @@ export default function CompanionApp(): JSX.Element {
     window.api.companionSendText(text)
   }, [])
 
-  const micWanted = (liveEnabled || !!hideout?.open) && !micPaused && !userPaused
+  const micWanted = (liveEnabled || !!hideout?.open) && !micPaused && !userPaused && !(hideout?.open && hideoutMicOff)
   const {
     speaking,
     error: vadError,
@@ -393,12 +408,10 @@ export default function CompanionApp(): JSX.Element {
   // same settle() path as a natural end — including this onEnded callback — so
   // without the flag the interrupt would immediately stamp `idle` over the
   // `listening` we just set, and the user's own turn would look ignored.
-  const bargingInRef = useRef(false)
   const ackPlayingRef = useRef(false)
 
   const { mouthOpen, playing: ttsPlaying, play: playReply, stop: stopReply, position: ttsPosition } = useAudioPlayback(() => {
-    if (bargingInRef.current || ackPlayingRef.current) {
-      bargingInRef.current = false
+    if (ackPlayingRef.current) {
       ackPlayingRef.current = false
       return
     }
@@ -431,8 +444,9 @@ export default function CompanionApp(): JSX.Element {
     speakingRef.current = speaking
     if (!speaking) return
     const pos = replyPlayingRef.current ? ttsPosition() : null
-    echoFromRef.current = pos ? { at: pos.t / pos.d, lag: ECHO_LAG_S / pos.d } : { at: 0, lag: 0 }
-    echoTailRef.current = pos ? echoTail(clipTextRef.current, echoFromRef.current.at, echoFromRef.current.lag) : ''
+    const valid = pos && pos.d > 0 ? pos : null
+    echoFromRef.current = valid ? { at: valid.t / valid.d, lag: ECHO_LAG_S / valid.d } : { at: 0, lag: 0 }
+    echoTailRef.current = valid ? echoTail(clipTextRef.current, echoFromRef.current.at, echoFromRef.current.lag) : ''
   }, [speaking, ttsPosition])
 
   useEffect(
@@ -467,10 +481,7 @@ export default function CompanionApp(): JSX.Element {
       if (cut.supersedeTurn) turnSeqRef.current += 1
       // No companionAbortTurn here: main already aborted, and a late abort would kill the NEW run.
       if (cut.clearSettleTimer && settleTimer.current) clearTimeout(settleTimer.current)
-      if (cut.stopAudio) {
-        bargingInRef.current = true
-        stopReply()
-      }
+      if (cut.stopAudio) stopReply()
       // Clear the interrupted turn's text so the bubble doesn't keep showing a
       // half-spoken reply while the companion is listening to the new question.
       setTranscript('')
@@ -490,7 +501,7 @@ export default function CompanionApp(): JSX.Element {
       if (!hideout?.open) return
       const pos = ttsPosition()
       const { at, lag } = echoFromRef.current
-      if (pos) echoTailRef.current = echoTail(clipTextRef.current, at, lag, (pos.t + ECHO_LAG_S) / pos.d)
+      if (pos && pos.d > 0) echoTailRef.current = echoTail(clipTextRef.current, at, lag, (pos.t + ECHO_LAG_S) / pos.d)
       const talking = stateRef.current === 'talking'
       if (stateRef.current !== 'idle') cutCurrentTurn()
       if (!talking) stopReply()
@@ -510,7 +521,7 @@ export default function CompanionApp(): JSX.Element {
   }, [cutCurrentTurn, stopReply, hearYou])
 
   const handleWake = useCallback(
-    (kind: string) => {
+    (kind: string, turnId?: number) => {
       hearYou(kind === WAKE_EVENT.armed && stateRef.current === 'thinking')
       if (kind !== WAKE_EVENT.stop) setCalled(true)
       if (kind === WAKE_EVENT.armed && stateRef.current === 'thinking') {
@@ -521,6 +532,8 @@ export default function CompanionApp(): JSX.Element {
       if (settleTimer.current) clearTimeout(settleTimer.current)
       wakeArmedRef.current = kind === WAKE_EVENT.armed
       if (kind === WAKE_EVENT.request) {
+        if (followUpTimer.current) clearTimeout(followUpTimer.current)
+        activeTurnIdRef.current = turnId
         clearSteps()
         turnSeqRef.current += 1
         setTranscript('')
@@ -529,15 +542,18 @@ export default function CompanionApp(): JSX.Element {
         thinkingStartedAtRef.current = Date.now()
       } else if (kind === WAKE_EVENT.armed) {
         setState('listening')
-        settleTimer.current = setTimeout(() => {
-          wakeArmedRef.current = false
-          setState('idle')
-        }, CONFIG.COMPANION.WAKE_ARM_MS)
+        scheduleArmTimeout()
       } else {
+        activeTurnIdRef.current = undefined
+        if (followUpTimer.current) clearTimeout(followUpTimer.current)
+        ackPlayingRef.current = false
+        stopReply()
+        clearSteps()
+        setCaption(null)
         setState('idle')
       }
     },
-    [cutCurrentTurn, hearYou]
+    [cutCurrentTurn, hearYou, scheduleArmTimeout, stopReply, clearSteps]
   )
   const handleStop = useCallback(() => {
     window.api.companionAbortTurn()
@@ -564,7 +580,7 @@ export default function CompanionApp(): JSX.Element {
   useEffect(() => {
     const unsubscribe = window.api.onCompanionStageEvent((event: CompanionStageEvent) => {
       setStageEvents((prev) => [...prev, event].slice(-COMPANION_DEBUG_MAX_EVENTS))
-      if (event.stage === 'wake' && event.detail) handleWakeRef.current(event.detail)
+      if (event.stage === 'wake' && event.detail) handleWakeRef.current(event.detail, event.turnId)
       if (event.stage === 'step' && event.say) addStep(event.say)
       if (event.model) setModel(event.model)
     })
@@ -583,6 +599,12 @@ export default function CompanionApp(): JSX.Element {
         if (stateRef.current === 'listening' && !wakeArmedRef.current) setState('idle')
         const words = result.transcript.trim().split(/\s+/).filter(Boolean).length
         showCaption(words > 0 && words <= CAPTION_IGNORED_MAX_WORDS ? { heard: result.transcript, forMe: false } : null)
+        return
+      }
+      if (result.turnId !== undefined && activeTurnIdRef.current !== undefined && result.turnId !== activeTurnIdRef.current) {
+        return
+      }
+      if (!result.ok && result.error === 'stopped' && stateRef.current === 'thinking' && result.turnId !== activeTurnIdRef.current) {
         return
       }
 
@@ -619,9 +641,6 @@ export default function CompanionApp(): JSX.Element {
         setCaption(null)
         wakeArmedRef.current = true
         if (followUpTimer.current) clearTimeout(followUpTimer.current)
-        followUpTimer.current = setTimeout(() => {
-          wakeArmedRef.current = false
-        }, CONFIG.COMPANION.FOLLOW_UP_MS)
 
         ackPlayingRef.current = false
         if (result.audio && result.audio.byteLength > 0) {
@@ -644,6 +663,9 @@ export default function CompanionApp(): JSX.Element {
           settleTimer.current = setTimeout(() => {
             setState('idle')
           }, readMs)
+          followUpTimer.current = setTimeout(() => {
+            wakeArmedRef.current = false
+          }, readMs + CONFIG.COMPANION.FOLLOW_UP_MS)
         }
       }, remaining)
     })
@@ -661,15 +683,22 @@ export default function CompanionApp(): JSX.Element {
   useEffect(() => {
     if (size !== COMPANION_SIZE_MINI) return
     let over = false
-    const onMove = (e: MouseEvent): void => {
-      const next = e.target instanceof Element && e.target.closest('.companion-pill, .companion-chat') !== null
+    const setOver = (next: boolean): void => {
       if (next === over) return
       over = next
       setChatHover(next)
       window.api.companionSetInteractive(next).catch(() => {})
     }
+    const onMove = (e: MouseEvent): void => {
+      setOver(e.target instanceof Element && e.target.closest('.companion-pill, .companion-chat') !== null)
+    }
+    const onLeave = (): void => setOver(false)
     document.addEventListener('mousemove', onMove)
-    return () => document.removeEventListener('mousemove', onMove)
+    document.addEventListener('mouseleave', onLeave)
+    return () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseleave', onLeave)
+    }
   }, [size])
 
   const accent = ACCENT[state]
@@ -716,8 +745,8 @@ export default function CompanionApp(): JSX.Element {
   // with the user's voice while listening, and breathes on a fixed cycle while
   // the agent is thinking or talking, when there is no mic level to ride.
   if (hideout?.open) {
-    const mic = vadError ? 'blocked' : micPaused ? 'busy' : 'on'
-    return <HideoutView hideout={hideout} state={state} mic={mic} micLevel={micLevel} mouthOpen={mouthOpen} speaking={ttsPlaying} position={ttsPosition} />
+    const mic = hideoutMicOff ? 'off' : vadError ? 'blocked' : micPaused ? 'busy' : 'on'
+    return <HideoutView hideout={hideout} state={state} mic={mic} onMicToggle={toggleHideoutMic} micLevel={micLevel} mouthOpen={mouthOpen} speaking={ttsPlaying} position={ttsPosition} />
   }
   if (size === COMPANION_SIZE_MINI || size === COMPANION_SIZE_DEBUG) {
     const working = state === 'thinking' || state === 'talking'
@@ -937,7 +966,7 @@ function companionCss(): string {
   .companion-puck-col {
     display: flex; flex-direction: column;
     align-items: flex-end; justify-content: flex-end;
-    gap: 8px;
+    gap: 0;
     width: ${CONFIG.COMPANION.CAPTION_W}px;
     flex: none;
   }
