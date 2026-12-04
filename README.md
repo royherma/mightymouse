@@ -18,6 +18,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f7d4f?style=flat-square" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/platform-macOS-1f1f1f?style=flat-square&logo=apple" alt="Platform: macOS">
+  <a href="https://x.com/getmightymouse"><img src="https://img.shields.io/badge/follow-@getmightymouse-000000?style=flat-square&logo=x" alt="Follow @getmightymouse on X"></a>
 </p>
 
 <p align="center"><b>The $0, open-source replacement for</b></p>
@@ -328,6 +329,10 @@ A skin repaints the phone remote without touching its layout: colours, the track
 4. Open a pull request with a screenshot of your skin on a real phone.
 
 Good ones go into the skin store, so everyone who uses MightyMouse can wear them.
+
+## Follow along
+
+New features, skins and builds show up first on X: [@getmightymouse](https://x.com/getmightymouse). Made something with MightyMouse? Post it and tag us.
 
 ## Contributing
 
