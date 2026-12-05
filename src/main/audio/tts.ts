@@ -6,8 +6,10 @@ import { app } from 'electron'
 import { envVar, devLog } from '../../shared/env'
 import { CONFIG } from '../../shared/config'
 import { isKokoroAvailable, kokoroPython } from './ensure-kokoro'
+import { kokoroWorkerSpeak, warmKokoroWorker } from './kokoro-worker'
 import type { SpokenWord } from '../../shared/types'
 import { PREFS } from '../store/prefs'
+import { parseSoulVoice } from '../../shared/soul'
 
 /**
  * Live Voice Companion — SpeechOutput adapter (Phase 2 of the design,
@@ -124,7 +126,7 @@ async function speakWithSay(text: string): Promise<SpeakResult> {
     `--data-format=${CONFIG.COMPANION.SAY_DATA_FORMAT}`,
     '-r',
     String(CONFIG.COMPANION.SAY_RATE),
-    ...(CONFIG.COMPANION.SAY_VOICE ? ['-v', CONFIG.COMPANION.SAY_VOICE] : []),
+    ...(sayVoice() ? ['-v', sayVoice()] : []),
     '-o',
     out,
     text
@@ -182,7 +184,12 @@ function parseSpokenWords(stdout: string): SpokenWord[] | undefined {
 /** Whether the user has switched the Kokoro voice on. Separate from "is it
  *  installed" so the toggle can kill the rung without deleting 350MB. */
 function isKokoroEnabled(): boolean {
-  return PREFS.getKokoroEnabled()
+  return PREFS.getKokoroEnabled() && parseSoulVoice(PREFS.getCompanionVoice())?.engine !== 'say'
+}
+
+function sayVoice(): string {
+  const chosen = parseSoulVoice(PREFS.getCompanionVoice())
+  return chosen?.engine === 'say' ? chosen.name : CONFIG.COMPANION.SAY_VOICE
 }
 
 /**
@@ -205,13 +212,22 @@ async function speakWithKokoro(text: string): Promise<SpeakResult> {
   // hrtime is monotonic (no Date.now/random dependency, matching speakWithSay's
   // temp-path scheme), so overlapping turns can't clobber each other's file.
   const out = join(tmpdir(), `mm-kokoro-${process.pid}-${process.hrtime.bigint()}.wav`)
-  const args = [
-    kokoroSpeakScript(),
-    CONFIG.COMPANION.KOKORO_MODEL_REPO,
-    CONFIG.COMPANION.KOKORO_VOICE,
-    CONFIG.COMPANION.KOKORO_LANG_CODE,
-    out
-  ]
+  const chosen = parseSoulVoice(PREFS.getCompanionVoice())
+  const kokoroVoice = chosen?.engine === 'kokoro' ? chosen.name : CONFIG.COMPANION.KOKORO_VOICE
+  const lang = chosen?.engine === 'kokoro' ? kokoroVoice[0] : CONFIG.COMPANION.KOKORO_LANG_CODE
+  const job = { text, voice: kokoroVoice, lang, out }
+  const warm = await kokoroWorkerSpeak(python, kokoroSpeakScript(), CONFIG.COMPANION.KOKORO_MODEL_REPO, job, CONFIG.COMPANION.KOKORO_TIMEOUT_MS)
+  if (warm) {
+    try {
+      const buf = await readFile(out)
+      return { audio: new Uint8Array(buf), mimeType: KOKORO_MIME, provider: TTS_PROVIDER.kokoro, words: warm.length ? warm : undefined }
+    } catch {
+      /* fall through to the one-shot path */
+    } finally {
+      unlink(out).catch(() => {})
+    }
+  }
+  const args = [kokoroSpeakScript(), CONFIG.COMPANION.KOKORO_MODEL_REPO, kokoroVoice, lang, out]
 
   try {
     // Text goes over stdin, never argv: a long reply would blow the arg limit,
@@ -242,6 +258,11 @@ async function speakWithKokoro(text: string): Promise<SpeakResult> {
   } finally {
     unlink(out).catch(() => {})
   }
+}
+
+export function warmVoice(): void {
+  const python = isKokoroEnabled() && isKokoroAvailable() && !isTtsConfigured() ? kokoroPython() : null
+  if (python) warmKokoroWorker(python, kokoroSpeakScript(), CONFIG.COMPANION.KOKORO_MODEL_REPO)
 }
 
 export async function speakLocal(text: string): Promise<SpeakResult> {

@@ -209,6 +209,7 @@ const NAMES = [HIDEOUT_NAME, ...HIDEOUT_WORDS].map((w) => w.toLowerCase().replac
 const OPEN = new RegExp(`\\b(?:open|start|launch|enter|go to|go back to|show|bring up|bring back|pull up|unhide|reopen)\\b.*\\b(?:${NAMES})\\b|^(?:${NAMES})(?: mode)?$`)
 const REOPEN = /^(?:please )?(?:open|reopen|bring|show|unhide|pull|put)(?: it| that| this)?(?: back)?(?: up)?(?: again)?(?: please)?$|^(?:bring|put) (?:it|that) back\b|^(?:show me|open) (?:it|that) again\b/
 const CLOSE = new RegExp(`\\b(?:close|exit|quit|shut|hide|dismiss|leave|minimi[sz]e|get rid of|put away|turn off)\\b.*\\b(?:${NAMES})\\b|^(?:please )?(?:close|exit|quit|shut|hide|dismiss|minimi[sz]e|get rid of|put away|turn off|make)(?: down| up)? (?:it|this|that)(?: down| up| off| away| go away)?(?: please| now| for now| for a bit)?$|^(?:put|tuck) (?:it|this|that) away$|^(?:exit|close|hide|dismiss|go away|that'?s all|i'?m done|close up|hide yourself|get out of the way)$`)
+const KEEP_OPEN = /\b(?:leave|keep)\b.*\bopen\b/
 const PAUSE = /^(?:pause|pause (?:it|this|listening|everything)|hold on|stop listening|go quiet|mute)$/
 const RESUME = /^(?:resume|unpause|continue|carry on|i'?m back|start listening|unmute)$/
 const REPEAT = /^(?:repeat(?: that)?|say (?:that|it) again|again|what did you say|come again|pardon|sorry what)$/
@@ -366,7 +367,7 @@ function matchClause(s: string, w: HideoutWorld, ctx: Ctx): HideoutCommand | nul
     return { kind: 'open' }
   }
   if (!ctx.open) return null
-  if (CLOSE.test(s)) return { kind: 'close' }
+  if (CLOSE.test(s) && !KEEP_OPEN.test(s)) return { kind: 'close' }
   if (RESUME.test(s)) {
     ctx.paused = false
     return { kind: 'resume' }

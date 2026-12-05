@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const runCompanionAskTurn = vi.hoisted(() => vi.fn())
 const transcribe = vi.hoisted(() => vi.fn())
+const countWords = vi.hoisted(() => (t: string) => t.split(/\s+/).filter(Boolean).length)
 
 vi.mock('../talk/talk-turn', () => ({
   runTalk: async (_id: string, text: string, start: { events: { runOnComputer: (t: string, s: string) => Promise<unknown> } }) => {
@@ -22,8 +23,8 @@ vi.mock('../companion-orchestrator', () => ({
   speakCompanionReply: vi.fn(async () => ({ audio: null, mimeType: 'audio/mpeg', tookMs: 0 })),
   abortCompanionTurn: vi.fn()
 }))
-vi.mock('./whisper', () => ({ transcribe }))
-vi.mock('../capture/whisper', () => ({ transcribe }))
+vi.mock('./whisper', () => ({ transcribe, countWords }))
+vi.mock('../capture/whisper', () => ({ transcribe, countWords }))
 vi.mock('../companion-window', () => ({ sendCompanionStageEvent: vi.fn(), sendToCompanion: vi.fn(), isCompanionMicPaused: () => false }))
 vi.mock('../actions/engine', () => ({
   takeVoiceLane: () => null,
@@ -34,7 +35,7 @@ vi.mock('../sound-window', () => ({ playSound: vi.fn() }))
 vi.mock('../hideout', () => ({
   runHideoutClause: () => null, isHideoutOpen: () => false, isHideoutPaused: () => false, recordHideoutTurn: vi.fn(), runHideoutTurn: async () => null, setHideoutWords: vi.fn(), showHideoutTurn: vi.fn() }))
 vi.mock('../audio/tts', () => ({ speak: async () => ({ audio: null, mimeType: '' }) }))
-vi.mock('../store/paths', () => ({ PATHS: { TMP: '/tmp/mm-test' } }))
+vi.mock('../store/paths', () => ({ PATHS: { TMP: '/tmp/mm-test', ROOT: '/tmp/mm-test' } }))
 vi.mock('fs', () => ({
   existsSync: () => false,
   mkdirSync: vi.fn(),

@@ -222,6 +222,8 @@ interface CustomAPI {
     }>
     install: () => Promise<{ ok: boolean; error?: string }>
     remove: () => Promise<{ removed: boolean; bytesFreed: number }>
+    voice: () => Promise<string>
+    setVoice: (id: string) => Promise<{ audio: Uint8Array | null; mimeType: string }>
     onProgress: (callback: (p: { receivedBytes: number; totalBytes: number }) => void) => () => void
   }
   copy: (text: string) => void
@@ -460,6 +462,7 @@ interface CustomAPI {
   mighty: {
     open: (startFresh?: boolean, sessionId?: string) => Promise<void>
     openCode: (codeTab?: CodeTab) => Promise<void>
+    openCopy: (agentTable?: string) => Promise<void>
     chat: (
       message: string,
       sessionId?: string,

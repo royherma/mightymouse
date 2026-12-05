@@ -1708,6 +1708,7 @@ export interface AdminStats {
   // fn renders a "redeploy" hint instead of crashing on undefined — same
   // contract as `adoption`/`traffic` above.
   phoneRemote?: PhoneRemoteStats | null
+  freeModels?: FreeModelsStats | null
   codeSessions?: CodeSessionStats | null
   // The native iPhone app's funnel. Same optional contract as phoneRemote: a
   // client ahead of the deployed edge fn hides the section rather than reporting
@@ -2495,6 +2496,7 @@ export type DashboardTab =
   | 'growth'
   | 'traffic'
   | 'ads'
+  | 'free'
   | 'referrals'
   | 'people'
   | 'nudges'
@@ -2506,6 +2508,26 @@ export type DashboardTab =
   | 'sessions'
   | 'feedback'
   | 'inbox'
+
+export type FreeModelsStats = {
+  pools: {
+    id: string
+    payer: 'house' | 'sponsor' | 'lab' | 'ads'
+    sponsor: string | null
+    models: string[]
+    startsAt: string
+    endsAt: string
+    live: boolean
+    budgetCents: number
+    perUserCents: number
+    spentCents: number
+    people: number
+    turns: number
+    capHits: number
+  }[]
+  days: { day: string; aiPeople: number; freePeople: number; freeTurns: number; paidTurns: number; freeCents: number }[]
+  offer: { barShown: number; barClicks: number; paywallShown: number; freePicks: number; adsShown: number; adClicks: number }
+}
 
 // ── Admin dashboard: Email tab (migration 0042 — email_sends) ────────────────
 
@@ -3975,7 +3997,7 @@ export interface FileReadResult {
 export type FileWriteResult = { ok: true; mtimeMs: number } | { ok: false; reason: 'conflict' | 'forbidden' | 'failed' }
 
 export type SideBrowserPageAction = { do: 'compose'; text: string } | { do: 'projectKind'; kind: string }
-export type SideBrowserShortcut = 'newTab' | 'closeTab' | 'reopenTab' | 'focusAddress' | 'prevTab' | 'nextTab' | 'files' | 'annotate'
+export type SideBrowserShortcut = 'newTab' | 'closeTab' | 'reopenTab' | 'focusAddress' | 'prevTab' | 'nextTab' | 'files' | 'annotate' | 'task'
 
 export interface SideBrowserAnnotation {
   path: string

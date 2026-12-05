@@ -6,11 +6,17 @@ import { ThemePicker } from '../components/ThemePicker'
 import { usePostUpdateNotice } from '../components/UpdateNudge'
 import { SidebarNotices } from '../components/SidebarNotices'
 import { CONFIG } from '../../../shared/config'
+import { IS_DEV, IS_DEVTEST } from '../../../shared/env'
 import { TALK } from '../../../shared/talk'
 import type { CodeTab } from '../../../shared/types'
 import { useIsAdmin } from '../hooks/useIsAdmin'
 import { BUBBA_ON, TABS, VOICE_NOTES_REQUEST, type Tab } from './mighty-shared'
 import appIcon from '../assets/app-icon.png'
+
+const BUILD_BADGE =
+  CONFIG.BRAND_NAME === CONFIG.PRODUCT_NAME
+    ? null
+    : { letter: IS_DEV ? 'D' : 'S', color: IS_DEVTEST ? '#2F6FEB' : '#E5484D' }
 
 export type SidebarMode = 'all' | 'chat' | 'code'
 
@@ -357,15 +363,25 @@ export function MightySidebar({
             title={mode === 'code' ? L.CODE_SIDEBAR_NEW_SESSION : L.SIDEBAR_NEW_CHAT}
             className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-0.5 pl-1 pr-1.5 transition-colors hover:bg-[rgba(var(--shadow-rgb),0.05)] active:bg-[rgba(var(--shadow-rgb),0.08)]"
           >
-            <img
-              src={appIcon}
-              alt=""
-              width={24}
-              height={24}
-              className="shrink-0 rounded-[7px] shadow-[0_0_0_1px_rgba(var(--shadow-rgb),0.08)]"
-            />
+            <span className="relative shrink-0" title={BUILD_BADGE ? CONFIG.BRAND_NAME : undefined}>
+              <img
+                src={appIcon}
+                alt=""
+                width={24}
+                height={24}
+                className="rounded-[7px] shadow-[0_0_0_1px_rgba(var(--shadow-rgb),0.08)]"
+              />
+              {BUILD_BADGE && (
+                <span
+                  className="absolute -bottom-[3px] -right-[3px] flex h-[12px] w-[12px] items-center justify-center rounded-full text-[8px] font-[800] leading-none text-white ring-[1.5px] ring-[var(--surface-solid)]"
+                  style={{ background: BUILD_BADGE.color }}
+                >
+                  {BUILD_BADGE.letter}
+                </span>
+              )}
+            </span>
             <span className="min-w-0 flex-1 truncate text-left text-[14px] font-[650] tracking-[-0.01em] text-on-surface">
-              {CONFIG.BRAND_NAME}
+              {CONFIG.PRODUCT_NAME}
             </span>
           </Button>
           {modes.length > 1 && (

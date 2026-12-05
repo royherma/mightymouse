@@ -54,7 +54,7 @@ vi.mock('../../hideout', () => ({
   setHideoutWords: vi.fn(),
   showHideoutTurn: vi.fn()
 }))
-vi.mock('../../audio/tts', () => ({ speak: async () => ({ audio: null, mimeType: '' }) }))
+vi.mock('../../audio/tts', () => ({ speak: async () => ({ audio: null, mimeType: '' }), warmVoice: () => {} }))
 
 import { runLiveDraft, runLiveTurn, setLiveSession } from '../live-listen'
 

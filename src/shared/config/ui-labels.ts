@@ -917,6 +917,7 @@ export const buildUiLabels = (appName: string) => ({
   CHECKLIST_DONE_ACTION: 'Got it',
 
   RESOURCES_MENU: "What's using my Mac…",
+  DEMO_ADS_MENU: 'Demo ads…',
   RESOURCES_EMPTY: 'Nothing is working hard right now.',
   RESOURCES_LOADING: 'Reading what your Mac is doing…',
   RESOURCES_ERROR: "Couldn't read what's running right now.",

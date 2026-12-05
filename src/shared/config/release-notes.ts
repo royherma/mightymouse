@@ -4,6 +4,16 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.2',
+    date: '2026-12-05',
+    changes: [
+      { icon: '🎙️', title: 'Hey Mighty does it all from one sentence.', detail: 'Say "open Spotify and put the Hideout on my other screen" and it does BOTH, in order. Quick questions get an answer in about a second.' },
+      { icon: '🗣️', title: 'Pick the voice Mighty talks in.', detail: 'Choose from six British voices in Settings and tap one to hear it first. Mighty also has a cheeky secret-agent personality now.' },
+      { icon: '🕹️', title: 'Put the Hideout anywhere you want it.', detail: 'Drag it by the top, resize it from any edge, or move it to another screen. Press F for full screen and M to turn the mic fully OFF.' },
+      { icon: '⌨️', title: 'Give voice typing a time limit.', detail: 'Pick a limit in Settings and it asks if you are still talking when time is up. No answer and it stops, with your words copied and ready.' }
+    ]
+  },
+  {
     version: '0.60.1',
     date: '2026-12-04',
     changes: [

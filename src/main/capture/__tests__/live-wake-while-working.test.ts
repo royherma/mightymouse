@@ -33,7 +33,7 @@ vi.mock('../../actions/decide-transport', () => ({ warmJev: () => {}, takeJevInp
 vi.mock('../../sound-window', () => ({ playSound: vi.fn() }))
 vi.mock('../../hideout', () => ({
   runHideoutClause: () => null, isHideoutOpen: () => false, isHideoutPaused: () => false, recordHideoutTurn: vi.fn(), runHideoutTurn: async () => null, setHideoutWords: vi.fn(), showHideoutTurn: vi.fn() }))
-vi.mock('../../audio/tts', () => ({ speak: async () => ({ audio: null, mimeType: '' }) }))
+vi.mock('../../audio/tts', () => ({ speak: async () => ({ audio: null, mimeType: '' }), warmVoice: () => {} }))
 
 import { CONFIG } from '../../../shared/config'
 import { WAKE_EVENT } from '../../../shared/companion-debug'

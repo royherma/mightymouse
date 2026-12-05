@@ -177,18 +177,19 @@ export default function CompanionApp(): JSX.Element {
   const draftBusyRef = useRef(false)
   const followUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hideout = useHideout()
+  const hideoutListening = !!hideout?.open && !hideoutMicOff
   // Guards against a slow whisper transcribe resolving AFTER the user already
   // flipped Live mode off mid-turn — the companion should stay idle, not pop
   // back to "talking" for a turn nobody's listening for anymore.
   const liveEnabledRef = useRef(liveEnabled)
-  liveEnabledRef.current = liveEnabled || !!hideout?.open
+  liveEnabledRef.current = liveEnabled || hideoutListening
   // Current state readable from effects without making them depend on `state`
   // — a barge-in effect that re-ran on every state change would re-interrupt
   // itself as it transitions into `listening`.
   const stateRef = useRef(state)
   stateRef.current = state
   const hideoutOpenRef = useRef(false)
-  hideoutOpenRef.current = !!hideout?.open
+  hideoutOpenRef.current = hideoutListening
   const wakeReadyRef = useRef(false)
   const wakeHeardAtRef = useRef(0)
   const [hearing, setHearing] = useState(false)
@@ -385,7 +386,7 @@ export default function CompanionApp(): JSX.Element {
     window.api.companionSendText(text)
   }, [])
 
-  const micWanted = (liveEnabled || !!hideout?.open) && !micPaused && !userPaused && !(hideout?.open && hideoutMicOff)
+  const micWanted = (liveEnabled || hideoutListening) && !micPaused && !userPaused
   const {
     speaking,
     error: vadError,
@@ -746,7 +747,7 @@ export default function CompanionApp(): JSX.Element {
   // the agent is thinking or talking, when there is no mic level to ride.
   if (hideout?.open) {
     const mic = hideoutMicOff ? 'off' : vadError ? 'blocked' : micPaused ? 'busy' : 'on'
-    return <HideoutView hideout={hideout} state={state} mic={mic} onMicToggle={toggleHideoutMic} micLevel={micLevel} mouthOpen={mouthOpen} speaking={ttsPlaying} position={ttsPosition} />
+    return <HideoutView hideout={hideout} state={state} mic={mic} wakeOn={liveEnabled} onMicToggle={toggleHideoutMic} micLevel={micLevel} mouthOpen={mouthOpen} speaking={ttsPlaying} position={ttsPosition} />
   }
   if (size === COMPANION_SIZE_MINI || size === COMPANION_SIZE_DEBUG) {
     const working = state === 'thinking' || state === 'talking'

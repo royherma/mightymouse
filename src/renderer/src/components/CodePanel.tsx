@@ -579,6 +579,7 @@ export function CodePanel(props: {
   const [agentTableId, setAgentTableId] = useState<string | null>(null)
   const [agentFromTable, setAgentFromTable] = useState(false)
   const sheetLabelBeforeTable = useRef<string | null>(null)
+  const askedTable = useRef(new URLSearchParams(window.location.search).get('agentTable'))
   const [agentsTrail, setAgentsTrail] = useState<AgentsTrail>(EMPTY_TRAIL)
   useEffect(() => {
     const next = { label: detailLabel, tableId: agentTableId, fromTable: agentFromTable }
@@ -809,6 +810,12 @@ export function CodePanel(props: {
           )
         : CONFIG.UI_LABELS.CODE_AGENTS_BACK_HOME
 
+  useEffect(() => {
+    const id = askedTable.current
+    if (!id || (id !== ALL_SESSIONS_TABLE && !agentGroups.some((g) => g.id === id))) return
+    askedTable.current = null
+    setAgentTableId(id)
+  }, [agentGroups])
   const [noProjectCwd, setNoProjectCwd] = useState('')
   useEffect(() => {
     void window.api.codeNoProjectFolder().then(setNoProjectCwd)
@@ -1595,6 +1602,7 @@ export function CodePanel(props: {
                         onArchive={() => {
                           const session = projectsPick
                           if (session && archive.setArchived(session, !archive.isArchived(session))) setDetailLabel(null)
+                        onNewWindow={() => void window.api.mighty.openCopy(agentTable.id)}
                         }}
                       />
                     ) : startInView || reopening ? (

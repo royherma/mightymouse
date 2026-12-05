@@ -15,7 +15,7 @@ import { showAnalyticsWindow } from '../analytics-window'
 import { showDeckWindow } from '../deck-window'
 import { showBillingWindow } from '../billing-window'
 import { showUpgradeWindow, getUpgradeReason, registerUpgradeResize } from '../upgrade-window'
-import { showMightyWindow } from '../mighty/mighty-window'
+import { openMightyCopyWindow, showMightyWindow } from '../mighty/mighty-window'
 import { hidePanelWindow } from '../panel-window'
 import {
   startCompanionWindow,
@@ -92,6 +92,10 @@ export function registerWindowHandlers(): void {
   ipcMain.handle(CHANNELS.openMightyCode, (_e, codeTab?: unknown) => {
     showMightyWindow(false, undefined, undefined, true, typeof codeTab === 'string' && isCodeTab(codeTab) ? codeTab : undefined)
     hidePanelWindow()
+  })
+
+  ipcMain.handle(CHANNELS.openMightyCopyWindow, (_e, agentTable?: unknown) => {
+    openMightyCopyWindow(typeof agentTable === 'string' ? agentTable : undefined)
   })
 
   // ── Live Voice Companion overlay (Phase 0: mocked state cycle) ─────────────

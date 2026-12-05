@@ -62,6 +62,7 @@ import { ReportsRailSection } from './ReportsPanel'
 import { AgentScreen } from './agent-screen'
 import { exactUptime, startedAt, shortWhen, lastMessageAt } from './session-facts'
 import { RAIL_PANEL } from '../hooks/useRailMode'
+import { SponsorCard } from './sponsor-card'
 
 export function Fact(props: {
   label: string
@@ -441,6 +442,8 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
           </div>
         </div>
       )}
+
+      <SponsorCard seed={sessionRef} className="mb-2" />
 
       <RailSection
         title="Goal"

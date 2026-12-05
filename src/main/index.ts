@@ -57,6 +57,7 @@ import {
 } from './setup-check'
 import { isPreviewingAsUser, setPreviewAsUser } from './admin-preview'
 import { showResourcesWindow } from './resources-window'
+import { showDemoAdsWindow } from './demo-ads-window'
 import { startResourceRecording } from './ipc/resources'
 import { showActionsWindow } from './actions-window'
 // The Library is a composer tab now (see the tray's 'Media Library…' entry). The
@@ -882,6 +883,7 @@ function buildTrayMenu(): Menu {
               click: (): void => showOnboardingOneScreenPreview()
             },
             { label: CONFIG.UI_LABELS.RESOURCES_MENU, click: () => showResourcesWindow() },
+            { label: CONFIG.UI_LABELS.DEMO_ADS_MENU, click: () => showDemoAdsWindow() },
             { label: `Open ${HIDEOUT_NAME}`, click: () => openHideout() },
             { type: 'separator' as const },
             // Environment ▸ — the same switch the phone remote fires, from the

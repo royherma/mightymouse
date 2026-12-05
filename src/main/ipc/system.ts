@@ -517,6 +517,24 @@ export function registerSystemHandlers(): void {
     }
   )
 
+  ipcMain.handle(CHANNELS.companionVoiceGet, async (): Promise<string> => {
+    const { PREFS } = await import('../store/prefs')
+    return PREFS.getCompanionVoice()
+  })
+
+  ipcMain.handle(
+    CHANNELS.companionVoiceSet,
+    async (_e, id: string): Promise<{ audio: Uint8Array | null; mimeType: string }> => {
+      const { PREFS } = await import('../store/prefs')
+      const { speakLocal } = await import('../audio/tts')
+      const { SOUL_VOICE_SAMPLE, parseSoulVoice } = await import('../../shared/soul')
+      PREFS.setCompanionVoice(id)
+      if (parseSoulVoice(id)?.engine === 'kokoro') PREFS.setKokoroEnabled(true)
+      const clip = await speakLocal(SOUL_VOICE_SAMPLE)
+      return { audio: clip.audio, mimeType: clip.mimeType }
+    }
+  )
+
   ipcMain.handle(CHANNELS.kokoroRemove, async (): Promise<{ removed: boolean; bytesFreed: number }> => {
     const { removeManagedKokoro } = await import('../audio/download-kokoro')
     return removeManagedKokoro()

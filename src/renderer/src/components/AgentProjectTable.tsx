@@ -1,6 +1,6 @@
 import type { JSX, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useMemo, useRef, useState } from 'react'
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Columns3, GanttChart, Rows3, Search } from 'lucide-react'
+import { AppWindow, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Columns3, GanttChart, Rows3, Search } from 'lucide-react'
 import { MultiSelectDropdown } from './MultiSelectDropdown'
 import { formatCpu, formatMem, tone } from './session-load'
 import { SessionPanes } from './SessionPanes'
@@ -325,6 +325,7 @@ export function AgentProjectTable({
   onNewSession
 }: {
   groups: AgentGroup[]
+  onNewWindow,
   title: string
   now: number
   priority: SessionPriorityState
@@ -338,6 +339,7 @@ export function AgentProjectTable({
 }): JSX.Element {
   const [view, setViewState] = useState(readView)
   const setView = (next: View): void => {
+  onNewWindow?: () => void
     setViewState(next)
     try {
       localStorage.setItem(VIEW_KEY, next)
@@ -769,6 +771,17 @@ export function AgentProjectTable({
               <tr>
                 {columns.map((col, i) => {
                   const active = col.key === sortKey
+          {onNewWindow && (
+            <Button
+              variant="bare"
+              className="agent-project-table-chip"
+              onClick={onNewWindow}
+              title="Open this project in a second window - drag it to your other monitor, both stay live"
+            >
+              <AppWindow size={12} />
+              New window
+            </Button>
+          )}
                   const prev = columns[i - 1]?.key
                   return (
                     <th

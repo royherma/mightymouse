@@ -374,7 +374,7 @@ function resolvePronouns(action: ActionDefinition, slots: ActionSlotValues, tran
   for (const slot of action.slots) {
     if (slot.kind !== 'choice' || !slot.namesThing) continue
     const current = out[slot.key]
-    if (typeof current === 'string' && said.includes(current.toLowerCase())) continue
+    if (typeof current === 'string' && (said.includes(current.toLowerCase()) || before.includes(current.toLowerCase()))) continue
     const named = slot.options.find((o) => o.value.length > 2 && !said.includes(o.value.toLowerCase()) && new RegExp(`\\b${o.value.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(before))
     if (named) out[slot.key] = named.value
   }

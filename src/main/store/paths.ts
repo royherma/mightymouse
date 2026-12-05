@@ -244,6 +244,7 @@ export const PATHS = {
   // Kokoro voice toggle. Absent/0 = off (opt-in). The kill-switch: off drops the
   // TTS ladder back to `say` without deleting the model.
   KOKORO_PREF: join(ROOT_DIR, 'kokoro-voice-enabled.txt'),
+  COMPANION_VOICE_PREF: join(ROOT_DIR, 'companion-voice.txt'),
   // Trackpad move-delta multiplier, e.g. "1.5". Absent = default (1.0).
   PHONE_REMOTE_SENSITIVITY: join(ROOT_DIR, 'phone-remote-sensitivity.txt'),
   // The global hotkey ChatGPT.app is bound to for "start voice chat", e.g.

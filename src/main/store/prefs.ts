@@ -2256,6 +2256,22 @@ export const PREFS = {
     }
   },
 
+  getCompanionVoice(): string {
+    try {
+      return existsSync(PATHS.COMPANION_VOICE_PREF) ? readFileSync(PATHS.COMPANION_VOICE_PREF, 'utf-8').trim() : ''
+    } catch {
+      return ''
+    }
+  },
+
+  setCompanionVoice(id: string): void {
+    try {
+      writeFileSync(PATHS.COMPANION_VOICE_PREF, id, 'utf-8')
+    } catch (err) {
+      console.error('Failed to write companion voice:', err)
+    }
+  },
+
   // Click-to-act: when ON, a [POINT:x,y] in an ask answer not only flies the
   // cursor glyph there but actually moves + clicks the OS cursor (CGEvent).
   // Default OFF (opt-in) — the model only points unless the user turns this on,

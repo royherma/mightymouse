@@ -23,6 +23,7 @@ import { Button } from '../components/Button'
 import { Row } from '../components/Layout'
 import { Markdown } from '../components/Markdown'
 import { GlowDot } from '../components/GlowDot'
+import { SponsorCard } from '../components/sponsor-card'
 import type { HighlightToken } from './speech-highlight'
 import { CONFIG } from '../../../shared/config'
 import { runLabel } from '../backend-chip'
@@ -143,6 +144,7 @@ export const Message = memo(function Message({
                     usage={usage}
                   />
                 )}
+                {onRegenerate && <SponsorCard seed={ts} />}
               </>
             ) : (
               <div className="flex flex-col gap-1.5">

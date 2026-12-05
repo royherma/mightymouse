@@ -25,6 +25,7 @@ import SoundApp from './SoundApp'
 import PlaygroundApp from './PlaygroundApp'
 import AnalyticsApp from './AnalyticsApp'
 import ResourcesApp from './ResourcesApp'
+import { DemoAdsApp } from './DemoAdsApp'
 import ActionsApp from './ActionsApp'
 import MediaLibraryApp from './MediaLibraryApp'
 import MightyApp from './MightyApp'
@@ -98,6 +99,7 @@ if (
   windowType === 'playground' ||
   windowType === 'analytics' ||
   windowType === 'resources' ||
+  windowType === 'demo-ads' ||
   windowType === 'actions' ||
   windowType === 'media' ||
   windowType === 'mighty' ||
@@ -175,6 +177,8 @@ createRoot(rootElement).render(
         <AnalyticsApp />
       ) : windowType === 'resources' ? (
         <ResourcesApp />
+      ) : windowType === 'demo-ads' ? (
+        <DemoAdsApp />
       ) : windowType === 'actions' ? (
         <ActionsApp />
       ) : windowType === 'media' ? (

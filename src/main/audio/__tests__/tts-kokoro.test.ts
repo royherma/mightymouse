@@ -41,7 +41,7 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('../../store/prefs', () => ({
-  PREFS: { getKokoroEnabled: () => getKokoroEnabled() }
+  PREFS: { getKokoroEnabled: () => getKokoroEnabled(), getCompanionVoice: () => '' }
 }))
 vi.mock('node:child_process', () => ({
   // tts.ts calls execFile(cmd, args, opts, cb); the callback contract is all it uses.

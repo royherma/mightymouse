@@ -34,3 +34,24 @@ export const SOUL_LINES = {
     'Incoming from {p}. {q}'
   ]
 }
+
+export type SoulVoice = { id: string; label: string; note: string }
+
+export const SOUL_VOICES: SoulVoice[] = [
+  { id: '', label: 'Default', note: 'American, warm' },
+  { id: 'kokoro:bm_george', label: 'George', note: 'British butler, deep' },
+  { id: 'kokoro:bm_lewis', label: 'Lewis', note: 'British, calm and low' },
+  { id: 'kokoro:bm_fable', label: 'Fable', note: 'British, storyteller' },
+  { id: 'kokoro:bm_daniel', label: 'Daniel', note: 'British, crisp' },
+  { id: 'kokoro:bf_emma', label: 'Emma', note: 'British, polished' },
+  { id: 'kokoro:bf_isabella', label: 'Isabella', note: 'British, bright' },
+  { id: 'say:Daniel', label: 'Daniel (Mac)', note: 'British, works without the free voice' }
+]
+
+export const SOUL_VOICE_SAMPLE = 'Good evening, sir. Your agent is ready for you now. All green, naturally.'
+
+export function parseSoulVoice(id: string): { engine: 'kokoro' | 'say'; name: string } | null {
+  const [engine, name] = id.split(':')
+  if (!name || (engine !== 'kokoro' && engine !== 'say')) return null
+  return { engine, name }
+}

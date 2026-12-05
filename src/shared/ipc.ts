@@ -698,6 +698,7 @@ export const CHANNELS = Object.freeze({
   openMightyWindow: 'open-mighty-window',
   // Panel → main: open Mighty on the Code tab (the panel's Code button).
   openMightyCode: 'open-mighty-code',
+  openMightyCopyWindow: 'open-mighty-copy-window',
   // Chat: send one message; returns a MightyChatResult (reply + sessionId + artifacts).
   mightyChat: 'mighty-chat',
   // Sessions: list summaries, fetch one full session, start a new one.
@@ -873,6 +874,8 @@ export const CHANNELS = Object.freeze({
   kokoroProgress: 'kokoro-progress',
   kokoroRemove: 'kokoro-remove',
   kokoroStatus: 'kokoro-status',
+  companionVoiceGet: 'companion-voice-get',
+  companionVoiceSet: 'companion-voice-set',
   cursorPos: 'cursor-pos',
   cursorStyle: 'cursor-style',
   // Act-mode highlight box: main → highlight overlay. Tells the overlay to flash

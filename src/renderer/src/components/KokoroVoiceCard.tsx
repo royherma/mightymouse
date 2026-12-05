@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { CONFIG } from '../../../shared/config'
 import { Button } from './Button'
 import { ProgressBar } from './ProgressBar'
+import { SOUL_VOICES, parseSoulVoice } from '../../../shared/soul'
 
 /**
  * Install/remove UI for the free offline voice (Kokoro).
@@ -163,12 +164,62 @@ export function KokoroVoiceCard(): JSX.Element | null {
         </div>
       ) : null}
 
+      <VoicePicker kokoro={status.installed && status.provider !== 'elevenlabs'} />
+
       {freed > 0 ? <div className="text-muted text-sm">Freed {mb(freed)}.</div> : null}
       {error ? (
         <div className="text-sm" style={{ color: 'var(--red-light)' }}>
           {error}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+function VoicePicker({ kokoro }: { kokoro: boolean }): JSX.Element {
+  const [current, setCurrent] = useState<string | null>(null)
+  const [loading, setLoading] = useState('')
+  const audio = useRef<HTMLAudioElement | null>(null)
+
+  useEffect(() => {
+    void window.api.kokoro.voice().then(setCurrent)
+    return () => audio.current?.pause()
+  }, [])
+
+  const voices = SOUL_VOICES.filter((v) => kokoro || parseSoulVoice(v.id)?.engine !== 'kokoro')
+
+  const choose = async (id: string): Promise<void> => {
+    audio.current?.pause()
+    setCurrent(id)
+    setLoading(id)
+    const clip = await window.api.kokoro.setVoice(id)
+    setLoading((l) => (l === id ? '' : l))
+    if (!clip.audio) return
+    const url = URL.createObjectURL(new Blob([clip.audio.slice().buffer as ArrayBuffer], { type: clip.mimeType }))
+    audio.current = new Audio(url)
+    audio.current.onended = () => URL.revokeObjectURL(url)
+    void audio.current.play()
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="text-sm font-semibold">Voice</div>
+      <div className="text-muted text-sm">Tap one to hear it. It speaks with that voice from now on.</div>
+      <div className="grid grid-cols-2 gap-1.5">
+        {voices.map((v) => (
+          <Button
+            key={v.id || 'default'}
+            variant="bare"
+            onClick={() => void choose(v.id)}
+            className={`flex flex-col items-start rounded-md px-3 py-2 text-left transition-colors ${
+              current === v.id ? 'bg-surface3 shadow-focus' : 'bg-surface2 hover:bg-surface3'
+            }`}
+          >
+            <span className="text-sm font-semibold text-on-surface">{v.label}</span>
+            <span className="text-xs text-muted">{loading === v.id ? 'Warming up the voice…' : v.note}</span>
+          </Button>
+        ))}
+      </div>
     </div>
   )
 }

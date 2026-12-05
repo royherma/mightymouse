@@ -58,6 +58,39 @@ function saveBounds(win: BrowserWindow): void {
   PREFS.setMightyWindowBounds(win.getBounds())
 }
 
+function mightyWindowOptions(bounds: WindowBounds): Electron.BrowserWindowConstructorOptions {
+  const dark = SETTINGS.darkMode()
+  if (dark) nativeTheme.themeSource = 'dark'
+  return {
+    ...bounds,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
+    title: PREFS.getMightyName(),
+    frame: true,
+    ...chrome.windowOptions('inset'),
+    resizable: true,
+    minimizable: true,
+    maximizable: true,
+    show: false,
+    ...(dark
+      ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const, backgroundColor: '#00000000' }
+      : { backgroundColor: CONFIG.THEME_TOKENS.windowBg }),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true
+    }
+  }
+}
+
+function loadMighty(win: BrowserWindow, query: Record<string, string>): void {
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}?${new URLSearchParams(query).toString()}`)
+  } else {
+    win.loadFile(join(__dirname, '../renderer/index.html'), { query })
+  }
+}
+
 // The Mighty window (?window=mighty). Single instance — re-show if already open.
 // Mirrors media-library-window.ts so chrome/loader behavior matches the rest of
 // the app's standalone windows.
@@ -115,28 +148,7 @@ export function showMightyWindow(
         }
       : defaultBounds()
 
-  const dark = SETTINGS.darkMode()
-  if (dark) nativeTheme.themeSource = 'dark'
-  mightyWindow = new BrowserWindow({
-    ...restore,
-    minWidth: MIN_WIDTH,
-    minHeight: MIN_HEIGHT,
-    title: PREFS.getMightyName(),
-    frame: true,
-    ...chrome.windowOptions('inset'),
-    resizable: true,
-    minimizable: true,
-    maximizable: true,
-    show: false,
-    ...(dark
-      ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const, backgroundColor: '#00000000' }
-      : { backgroundColor: CONFIG.THEME_TOKENS.windowBg }),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false,
-      contextIsolation: true
-    }
-  })
+  mightyWindow = new BrowserWindow(mightyWindowOptions(restore))
 
   const query: Record<string, string> = { window: 'mighty' }
   query[THEME_APPEARANCE_PARAM] = SETTINGS.appTheme()
@@ -156,12 +168,7 @@ export function showMightyWindow(
     const codeSession = mode === 'code' ? PREFS.getMightyLastCodeSession() : null
     if (codeSession) query.codeSession = codeSession
   }
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    const qs = new URLSearchParams(query).toString()
-    mightyWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}?${qs}`)
-  } else {
-    mightyWindow.loadFile(join(__dirname, '../renderer/index.html'), { query })
-  }
+  loadMighty(mightyWindow, query)
 
   // Restore the saved zoom. This has to run on did-finish-load: Electron resets
   // zoom to 0 on every navigation, so a level set any earlier is wiped by the load
@@ -278,4 +285,28 @@ export function applyMightyAppearance(): void {
   if (!win) return
   win.setVibrancy(dark ? 'under-window' : null)
   win.setBackgroundColor(dark ? '#00000000' : CONFIG.THEME_TOKENS.windowBg)
+}
+
+const copies = new Set<BrowserWindow>()
+
+export function sendToMightyWindows(channel: string, payload: unknown): void {
+  for (const win of [getMightyWindow(), ...copies]) if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
+function otherDisplayArea(): WindowBounds {
+  const main = getMightyWindow()
+  const here = main ? screen.getDisplayMatching(main.getBounds()) : screen.getPrimaryDisplay()
+  return (screen.getAllDisplays().find((d) => d.id !== here.id) ?? here).workArea
+}
+
+export function openMightyCopyWindow(agentTable?: string): void {
+  const win = new BrowserWindow(mightyWindowOptions(otherDisplayArea()))
+  const query: Record<string, string> = { window: 'mighty', tab: 'code', codeTab: 'agents' }
+  query[THEME_APPEARANCE_PARAM] = SETTINGS.appTheme()
+  if (agentTable) query.agentTable = agentTable
+  loadMighty(win, query)
+  win.webContents.on('did-finish-load', () => win.webContents.setZoomLevel(PREFS.getMightyZoomLevel()))
+  win.once('ready-to-show', () => win.show())
+  copies.add(win)
+  win.on('closed', () => copies.delete(win))
 }

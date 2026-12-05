@@ -20,6 +20,7 @@ import { useAttachments, useComposerInbox, usePasteToComposer } from '../hooks/u
 import { useRememberedText } from '../hooks/useRememberedText'
 import { useSlashMenu } from './composer-slash-menu'
 import './AgentProjects.css'
+import { SponsorCard } from './sponsor-card'
 import type { AgentModelChoice, AgentRelaySessionInfo, MightyProject } from '../../../shared/types'
 
 const MAX_AGENTS = 6
@@ -242,6 +243,7 @@ export function AgentDraftPane({
               </ul>
             </section>
           )}
+          {!compact && <SponsorCard seed={draft.cwd ?? 'home'} row className="agent-draft-resume" />}
         </div>
       </div>
       {withRail && (

@@ -23,22 +23,38 @@ export interface WebStepResult {
   line: string
 }
 
-async function writeLink(said: string, step: number): Promise<{ url: URL; press: string } | null> {
+type Link = { url: URL; press: string }
+
+const WANTS_PLAY = /\b(play|watch|listen to|put on)\b/i
+const SOUNDS_WEB = /\b(youtube|google|search|look up|watch|play|website|site|web|online|\w+\.(com|org|net|io|ai))\b/i
+
+export function prefetchLink(said: string): Promise<Link | null> | null {
+  if (!SOUNDS_WEB.test(said)) return null
+  const ahead = writeLink(said, 0)
+  ahead.catch(() => null)
+  return ahead
+}
+
+async function writeLink(said: string, step: number): Promise<Link | null> {
   const r = await askProxy({
     system: LINK_SYSTEM,
-    userPrompt: `They said: "${said}". Do only thing number ${step} they asked for, the part that happens on a website.`,
+    userPrompt: `They said: "${said}". Do only ${step ? `thing number ${step} they asked for, ` : ''}the part that happens on a website.`,
     feature: 'ask',
-    model: CONFIG.SELECTION_BAR.FAST_MODEL,
+    model: CONFIG.COMPANION.QUICK_MODEL,
     timeoutMs: LINK_TIMEOUT_MS
   })
-  if (!r.ok) return null
+  if (!r.ok) {
+    console.log(`[web-step] link failed ${r.reason}: ${r.message}`)
+    return null
+  }
   const json = r.text.match(/\{[\s\S]*\}/)?.[0]
   if (!json) return null
   try {
     const parsed = JSON.parse(json) as { url?: unknown; press?: unknown }
     const url = new URL(String(parsed.url ?? ''))
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
-    return { url, press: typeof parsed.press === 'string' ? parsed.press.trim() : '' }
+    const press = typeof parsed.press === 'string' ? parsed.press.trim() : ''
+    return { url, press: WANTS_PLAY.test(said) ? 'the first result to play' : press }
   } catch {
     return null
   }
@@ -91,17 +107,31 @@ async function pickControl(controls: PageControl[], press: string, said: string)
   return clickable.find((c) => c.ref === answer.choice) ?? null
 }
 
-export async function runWebStep(said: string, step: number): Promise<WebStepResult> {
-  const link = await writeLink(said, step)
-  if (!link) return { ok: false, line: "I couldn't work out which page." }
+export async function runWebStep(said: string, step: number, ahead: Promise<Link | null> | null): Promise<WebStepResult> {
+  const t0 = Date.now()
+  const timings: string[] = []
+  const lap = (name: string): void => {
+    timings.push(`${name}=${Date.now() - t0}ms`)
+  }
+  const done = (r: WebStepResult): WebStepResult => {
+    console.log(`[web-step] ${timings.join(' ')} ok=${r.ok} line=${JSON.stringify(r.line)}`)
+    return r
+  }
+  const link = ahead ? await ahead : await writeLink(said, step)
+  lap('link')
+  if (!link) return done({ ok: false, line: "I couldn't work out which page." })
   const wc = await openInBrowserTab(link.url)
-  if (!wc) return { ok: false, line: `Couldn't open ${link.url.host}.` }
+  lap('loaded')
+  if (!wc) return done({ ok: false, line: `Couldn't open ${link.url.host}.` })
   const opened = `Opened ${link.url.host.replace(/^www\./, '')}.`
-  if (!link.press) return { ok: true, line: opened }
+  if (!link.press) return done({ ok: true, line: opened })
   const { readPage, pressControl } = await import('../browser-task/page-driver')
   const page = await readPage(wc).catch(() => null)
+  lap('read')
   const control = page ? await pickControl(page.controls, link.press, said) : null
-  if (!control) return { ok: true, line: opened }
+  lap('picked')
+  if (!control) return done({ ok: true, line: opened })
   const pressed = await pressControl(wc, control.ref)
-  return { ok: true, line: pressed ? `Playing ${control.label.slice(0, 60)}.` : opened }
+  lap('pressed')
+  return done({ ok: true, line: pressed ? `Playing ${control.label.slice(0, 60)}.` : opened })
 }

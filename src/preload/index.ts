@@ -155,6 +155,8 @@ const api = {
   // The free offline voice: install/remove the managed payload + read its state.
   kokoro: {
     status: () => ipcRenderer.invoke(CHANNELS.kokoroStatus),
+    voice: () => ipcRenderer.invoke(CHANNELS.companionVoiceGet),
+    setVoice: (id: string) => ipcRenderer.invoke(CHANNELS.companionVoiceSet, id),
     install: () => ipcRenderer.invoke(CHANNELS.kokoroInstall),
     remove: () => ipcRenderer.invoke(CHANNELS.kokoroRemove),
     // Byte counters, not a percentage: at ~550MB the card shows MB + speed + ETA,
@@ -703,6 +705,7 @@ const api = {
     open: (startFresh?: boolean, sessionId?: string) =>
       ipcRenderer.invoke(CHANNELS.openMightyWindow, startFresh, sessionId),
     openCode: (codeTab?: CodeTab) => ipcRenderer.invoke(CHANNELS.openMightyCode, codeTab),
+    openCopy: (agentTable?: string) => ipcRenderer.invoke(CHANNELS.openMightyCopyWindow, agentTable),
     // One chat turn. Resolves with reply + the session it landed in + new artifacts.
     chat: (
       message: string,

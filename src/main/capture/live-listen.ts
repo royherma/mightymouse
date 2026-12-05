@@ -14,10 +14,10 @@ import { countWords } from './whisper'
 import { randomUUID } from 'crypto'
 import { proposeActions, runProposal, expireProposals, primeActions, takeVoiceLane, planVoiceTurn } from '../actions/engine'
 import { PLAN_AGENT, PLAN_ANSWER, PLAN_WEB, rememberVoiceTurn, type VoiceLane } from '../actions/decide'
-import { runWebStep } from './voice-web-step'
+import { prefetchLink, runWebStep } from './voice-web-step'
 import { askProxy } from '../fast-rewrite'
 import { HIDEOUT_ACTION_ID, quickOpenApp, SCREEN_ACTION_ID } from '../actions/capabilities/system'
-import { speak, type SpeakResult } from '../audio/tts'
+import { speak, warmVoice, type SpeakResult } from '../audio/tts'
 import { CHANNELS } from '../../shared/ipc'
 import { playSound } from '../sound-window'
 import { warmJev, takeJevInputTokens } from '../actions/decide-transport'
@@ -285,6 +285,7 @@ export async function runLiveDraft(wavBytes: Uint8Array, echoTail = ''): Promise
   if (addressed) {
     primeActions('voice')
     warmJev()
+    warmVoice()
     warmAcks()
   }
   if (heardName && Date.now() - lastChimeAt > CONFIG.COMPANION.WAKE_ARM_MS) {
@@ -504,6 +505,7 @@ async function runPlannedTurn(said: string, ack: Ack, gen: number): Promise<Live
   const startedAt = Date.now()
   const instant = await instantOpen(said)
   if (instant) return finishLocal(said, instant, startedAt, 'instant')
+  const linkAhead = prefetchLink(said)
   const plan = await planVoiceTurn(randomUUID(), said)
   if (gen !== turnGen) return stoppedTurn(said)
   if (!plan) return null
@@ -525,7 +527,7 @@ async function runPlannedTurn(said: string, ack: Ack, gen: number): Promise<Live
     }
     if (step.kind === PLAN_WEB) {
       sendStep('Opening the page')
-      const web = await runWebStep(said, i + 1)
+      const web = await runWebStep(said, i + 1, plan.steps.filter((x) => x.kind === PLAN_WEB).length === 1 ? linkAhead : null)
       if (web.ok) done.push({ line: web.line, answer: false })
       else needsAgent = true
     } else if (step.kind === PLAN_AGENT) needsAgent = true
@@ -566,6 +568,7 @@ async function finishLocal(said: string, done: FastDone[], startedAt: number, ho
   const lines = done.map((d) => d.line)
   turnFast = done.length
   turnRoute = `${how}×${done.length}`
+  console.log(`[plan-turn] route=${turnRoute} ms=${Date.now() - startedAt} said=${JSON.stringify(said.slice(0, 60))} did=${JSON.stringify(lines.join(' · ').slice(0, 120))}`)
   rememberVoiceTurn(said, lines.join(' '))
   recordTalkTurn('voice', said, lines.join(' · '), { steps: turnSteps, durationMs: Date.now() - startedAt })
   if (done.some((d) => d.answer)) return voicedReply(said, lines.join(' '), undefined, SPOKEN_SENTENCES)
@@ -623,7 +626,7 @@ async function quickAnswer(said: string): Promise<{ text: string; ms: number } |
     system: QUICK_ANSWER_SYSTEM,
     userPrompt: recent ? `Earlier they said "${recent.q}" and you answered "${recent.a}".\n\n${said}` : said,
     feature: 'ask',
-    model: CONFIG.SELECTION_BAR.FAST_MODEL,
+    model: CONFIG.COMPANION.QUICK_MODEL,
     timeoutMs: QUICK_ANSWER_TIMEOUT_MS
   })
   if (!r.ok || !r.text.trim()) {

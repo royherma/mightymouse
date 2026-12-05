@@ -85,7 +85,7 @@ describe('MightySidebar brand click', () => {
 
     const brand = document.querySelector<HTMLImageElement>('aside img')!
     const brandButton = brand.closest('button')!
-    const name = [...brandButton.querySelectorAll('span')].find((s) => s.textContent === CONFIG.BRAND_NAME)!
+    const name = [...brandButton.querySelectorAll('span')].find((s) => s.textContent === CONFIG.PRODUCT_NAME)!
     expect(brandButton.title).toBe('New session')
     const start = state
     expect(start.messages.length).toBeGreaterThan(0)

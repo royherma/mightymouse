@@ -128,7 +128,7 @@ import { detectMcpClients, configureMcpClient, opencodeRelayEnv } from '../agent
 import { pushableDevice, sendToPhone } from '../phone-remote/server'
 import { sendToPanelRenderer } from '../panel-window'
 import { sendToSettingsRenderer } from '../settings-window'
-import { getMightyWindow } from '../mighty/mighty-window'
+import { sendToMightyWindows } from '../mighty/mighty-window'
 import { sendToCompanion } from '../companion-window'
 import { startRelayHud, dismissRelayHud } from '../hud-window'
 import type { RelayResponseWire } from '../../shared/phone-remote-protocol'
@@ -317,7 +317,7 @@ export function importAgentSessionArchive(entries: unknown): void {
 function broadcastStatus(): void {
   const status = currentStatus()
   sendToPanelRenderer(CHANNELS.agentRelayStatusChanged, status)
-  getMightyWindow()?.webContents.send(CHANNELS.agentRelayStatusChanged, status)
+  sendToMightyWindows(CHANNELS.agentRelayStatusChanged, status)
   sendToCompanion(CHANNELS.agentRelayStatusChanged, status)
   sendToPhone({ type: 'relayStatus', status })
 }
@@ -328,7 +328,7 @@ function broadcastStatus(): void {
 function broadcastRequests(): void {
   const snapshot = relaySnapshot(true)
   sendToPanelRenderer(CHANNELS.agentRelayRequestsChanged, snapshot)
-  getMightyWindow()?.webContents.send(CHANNELS.agentRelayRequestsChanged, snapshot)
+  sendToMightyWindows(CHANNELS.agentRelayRequestsChanged, snapshot)
   sendToCompanion(CHANNELS.agentRelayRequestsChanged, snapshot)
 }
 

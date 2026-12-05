@@ -17,6 +17,15 @@ export const ORB_STATES: Record<HideoutOrbState, { rgb: [number, number, number]
   paused: { rgb: [120, 140, 152], spin: 0.06 }
 }
 
+const MONO_RGB: Record<HideoutOrbState, [number, number, number]> = {
+  idle: [226, 226, 230],
+  listening: [255, 255, 255],
+  thinking: [196, 196, 204],
+  talking: [246, 246, 250],
+  reacting: [255, 255, 255],
+  paused: [92, 92, 96]
+}
+
 const VS = 'attribute vec2 aPos; void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }'
 const FS = `
 precision highp float;
@@ -175,11 +184,11 @@ function initGL(gl: WebGLRenderingContext): Uniforms {
 
 const easeOut = (x: number): number => 1 - Math.pow(1 - x, 3)
 
-export function HideoutOrb({ state, level, scale }: { state: HideoutOrbState; level: number; scale: number }): JSX.Element {
+export function HideoutOrb({ state, level, scale, mono = false }: { state: HideoutOrbState; level: number; scale: number; mono?: boolean }): JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null)
   const aura = useRef<HTMLDivElement>(null)
-  const input = useRef({ state, level, scale })
-  input.current = { state, level, scale }
+  const input = useRef({ state, level, scale, mono })
+  input.current = { state, level, scale, mono }
 
   useEffect(() => {
     const cv = canvas.current
@@ -203,11 +212,12 @@ export function HideoutOrb({ state, level, scale }: { state: HideoutOrbState; le
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       clock += dt
-      const { state: s, level: lv, scale: k } = input.current
+      const { state: s, level: lv, scale: k, mono: m } = input.current
       const S = ORB_STATES[s]
+      const rgb = m ? MONO_RGB[s] : S.rgb
       if (s === 'reacting' && st.was !== 'reacting') st.flash = 1
       st.was = s
-      for (let i = 0; i < 3; i++) st.rgb[i] += (S.rgb[i] - st.rgb[i]) * Math.min(1, dt * 5)
+      for (let i = 0; i < 3; i++) st.rgb[i] += (rgb[i] - st.rgb[i]) * Math.min(1, dt * 5)
       st.spin += (S.spin - st.spin) * Math.min(1, dt * 2.5)
       st.rot[0] = (st.rot[0] + st.spin * dt) % TAU
       st.rot[1] = (st.rot[1] - st.spin * 0.6 * dt) % TAU

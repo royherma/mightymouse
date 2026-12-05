@@ -7,6 +7,7 @@ import { HideoutVitalsCard } from './HideoutVitals'
 import { HideoutPlansSection } from './HideoutPlans'
 import { HideoutChain, HideoutReply, SpendRows, money, type PlaybackClock } from './HideoutReply'
 import { HideoutOrb, ORB_BOX_PX, ORB_R, ORB_STATES, type HideoutOrbState } from './HideoutOrb'
+import { HideoutMono, MONO_SKIN_KEY, type HideoutSkin } from './HideoutMono'
 import { ProjectIcon } from '../../../shared/project-icons'
 import { useAgentRelay } from '../hooks/useAgentRelay'
 import { PULSE_AXES } from '../../../shared/session-pulse'
@@ -94,7 +95,7 @@ const ICON_DOT = (
   </svg>
 )
 
-interface Group {
+export interface Group {
   project: string
   sessions: AgentRelaySessionInfo[]
   lead: AgentRelaySessionInfo
@@ -112,9 +113,9 @@ export function useHideout(): HideoutState | null {
   return hideout
 }
 
-const control = (c: HideoutControl): Promise<HideoutState> => window.api.hideoutControl(c)
+export const control = (c: HideoutControl): Promise<HideoutState> => window.api.hideoutControl(c)
 
-function ago(at: number, now: number): string {
+export function ago(at: number, now: number): string {
   const m = Math.max(0, Math.round((now - at) / 60_000))
   return m < 1 ? 'now' : m < 60 ? `${m}m` : `${Math.round(m / 60)}h`
 }
@@ -239,7 +240,7 @@ function TodayChart({ answered, arrived, hideout, now }: { answered: number[]; a
   )
 }
 
-function useChecklist(session: AgentRelaySessionInfo | undefined): AgentChecklist | undefined {
+export function useChecklist(session: AgentRelaySessionInfo | undefined): AgentChecklist | undefined {
   const ref = session ? sessionRef(session) : undefined
   const [value, setValue] = useState<{ ref?: string; list?: AgentChecklist }>({})
   useEffect(() => {
@@ -350,6 +351,94 @@ function AskFocus({ ask, session, now }: { ask: HideoutAsk; session?: AgentRelay
   )
 }
 
+export interface HideoutVoiceProps {
+  hideout: HideoutState
+  state: CompanionState
+  mode: HideoutOrbState
+  mic: HideoutMic
+  micState: HideoutMic | 'muted'
+  wakeOn: boolean
+  onMicToggle: () => void
+  micLevel: number
+  speaking: boolean
+  position: PlaybackClock
+  hint: string
+}
+
+export function HideoutVoice({ hideout, state, mode, mic, micState, wakeOn, onMicToggle, micLevel, speaking, position, hint }: HideoutVoiceProps): JSX.Element {
+  const hearing = micState === 'on'
+  const statusColor = `rgb(${ORB_STATES[mode].rgb.join(',')})`
+  return (
+    <>
+      <div className="status">
+        <Button
+          variant="bare"
+          className={`mic ${hearing ? 'on' : 'off'} ${mic === 'off' ? 'muted' : ''}`}
+          onClick={onMicToggle}
+          disabled={mic === 'busy' || mic === 'blocked'}
+          aria-pressed={mic !== 'off'}
+          title={mic === 'off' ? 'Turn the mic on (M)' : 'Turn the mic off (M)'}
+        >
+          {mic === 'off' ? <MicOff /> : ICON_MIC}
+          {MIC_WORD[micState]}
+          {hearing ? (
+            <span className="meter">
+              {[0.6, 1, 0.8, 0.95, 0.7].map((m, i) => (
+                <i key={i} style={{ transform: `scaleY(${Math.max(0.15, Math.min(1, micLevel * m * 1.6))})` }} />
+              ))}
+            </span>
+          ) : null}
+        </Button>
+        <span className="state" style={{ color: statusColor }}>
+          <i className="dot" />
+          {STATUS_WORD[mode]}
+        </span>
+      </div>
+      <div className="heard">{hideout.heard ? `“${hideout.heard}”` : ''}</div>
+      {hideout.reply && !hideout.paused ? (
+        <HideoutReply
+          reply={hideout.reply}
+          voiced={hideout.voiced}
+          words={hideout.words}
+          waiting={state === 'thinking'}
+          speaking={speaking}
+          position={position}
+        />
+      ) : hideout.heard && state === 'thinking' ? (
+        <div className="reply">
+          <span className="hint thinking">Thinking</span>
+        </div>
+      ) : (
+        <div className="reply">
+          <span className="hint">
+            {mic === 'off' ? (
+              <>
+                {wakeOn ? <>Say <q>Hey Mighty</q> or press <kbd>M</kbd></> : <>Mic is off - press <kbd>M</kbd> to talk</>}
+              </>
+            ) : (
+              <>
+                Say <q>{hint}</q>
+                {hideout.paused ? ' or press space' : ''}
+              </>
+            )}
+          </span>
+        </div>
+      )}
+      <div className="steps">
+        {hideout.steps.length > 1
+          ? hideout.steps.map((s, i) => (
+              <span key={i} className="chip ok">
+                {ICON_CHECK}
+                {s}
+              </span>
+            ))
+          : null}
+        {hideout.paused ? null : <HideoutChain hops={hideout.chain} firstSoundMs={hideout.firstSoundMs} />}
+      </div>
+    </>
+  )
+}
+
 function useStage(): { W: number; H: number; s: number; rail: boolean } {
   const measure = (): { W: number; H: number; s: number; rail: boolean } => {
     const vw = window.innerWidth
@@ -375,6 +464,7 @@ export function HideoutView({
   hideout,
   state,
   mic,
+  wakeOn,
   onMicToggle,
   micLevel,
   mouthOpen,
@@ -384,6 +474,7 @@ export function HideoutView({
   hideout: HideoutState
   state: CompanionState
   mic: HideoutMic
+  wakeOn: boolean
   onMicToggle: () => void
   micLevel: number
   mouthOpen: number
@@ -395,6 +486,13 @@ export function HideoutView({
   const [now, setNow] = useState(Date.now())
   const [phase, setPhase] = useState<'booting' | 'entering' | 'ready'>('booting')
   const [still, setStill] = useState(false)
+  const [skin, setSkin] = useState<HideoutSkin>(() => (localStorage.getItem(MONO_SKIN_KEY) === 'mono' ? 'mono' : 'classic'))
+  const flipSkin = (): void =>
+    setSkin((v) => {
+      const next = v === 'mono' ? 'classic' : 'mono'
+      localStorage.setItem(MONO_SKIN_KEY, next)
+      return next
+    })
 
   useEffect(() => {
     const enter = setTimeout(() => setPhase('entering'), BOOT_MS)
@@ -433,6 +531,7 @@ export function HideoutView({
       if ((e.key === 'f' || e.key === 'F') && !typing) toggleFull()
       if ((e.key === 's' || e.key === 'S') && !typing) toggleSide()
       if ((e.key === 'm' || e.key === 'M') && !typing) onMicToggle()
+      if ((e.key === 'v' || e.key === 'V') && !typing) flipSkin()
       if (e.key === 'Escape') void control({ kind: hideout.focus ? 'back' : 'close' })
       if (e.key === ' ') {
         e.preventDefault()
@@ -466,14 +565,37 @@ export function HideoutView({
   const mode: HideoutOrbState = hideout.paused ? 'paused' : state
   const level = hideout.paused ? 0 : state === 'talking' ? mouthOpen : state === 'listening' ? micLevel : 0
   const micState = mic === 'on' && hideout.paused ? 'muted' : mic
-  const hearing = micState === 'on'
   const home = layout.rail
     ? { x: layout.W / 2, y: RAIL.orbY, k: RAIL.orbK }
     : focused
       ? { x: layout.W - 170, y: layout.H / 2, k: 56 / ORB_R } : { x: layout.W / 2, y: Math.round(layout.H * 0.435), k: 1 }
-  const statusColor = `rgb(${ORB_STATES[mode].rgb.join(',')})`
   const d = new Date(now)
   const hint = hideout.paused ? 'resume' : groups.length ? 'what needs me' : 'help'
+  const voice: HideoutVoiceProps = { hideout, state, mode, mic, micState, wakeOn, onMicToggle, micLevel, speaking, position, hint }
+
+  if (skin === 'mono')
+    return (
+      <HideoutMono
+        hideout={hideout}
+        groups={groups}
+        asks={asks}
+        voice={voice}
+        level={level}
+        layout={layout}
+        now={now}
+        answered={answered}
+        arrived={arrived}
+        focusAsk={focusAsk}
+        focusGroup={focusGroup}
+        phase={phase}
+        still={still}
+        full={full}
+        side={side}
+        onFull={toggleFull}
+        onSide={toggleSide}
+        onSkin={flipSkin}
+      />
+    )
 
   return (
     <div className={`hideout ${phase} ${focused ? 'focus' : ''} ${still && !layout.rail ? 'still' : ''} ${layout.rail ? 'rail' : ''}`}>
@@ -598,71 +720,7 @@ export function HideoutView({
         </div>
 
         <div className="voice" style={{ top: layout.rail ? RAIL.voiceTop : Math.round(layout.H * 0.435 + ORB_R * 2.16) }}>
-          <div className="status">
-            <Button
-              variant="bare"
-              className={`mic ${hearing ? 'on' : 'off'} ${mic === 'off' ? 'muted' : ''}`}
-              onClick={onMicToggle}
-              disabled={mic === 'busy' || mic === 'blocked'}
-              aria-pressed={mic !== 'off'}
-              title={mic === 'off' ? 'Turn the mic on (M)' : 'Turn the mic off (M)'}
-            >
-              {mic === 'off' ? <MicOff /> : ICON_MIC}
-              {MIC_WORD[micState]}
-              {hearing ? (
-                <span className="meter">
-                  {[0.6, 1, 0.8, 0.95, 0.7].map((m, i) => (
-                    <i key={i} style={{ transform: `scaleY(${Math.max(0.15, Math.min(1, micLevel * m * 1.6))})` }} />
-                  ))}
-                </span>
-              ) : null}
-            </Button>
-            <span className="state" style={{ color: statusColor }}>
-              <i className="dot" />
-              {STATUS_WORD[mode]}
-            </span>
-          </div>
-          <div className="heard">{hideout.heard ? `“${hideout.heard}”` : ''}</div>
-          {hideout.reply && !hideout.paused ? (
-            <HideoutReply
-              reply={hideout.reply}
-              voiced={hideout.voiced}
-              words={hideout.words}
-              waiting={state === 'thinking'}
-              speaking={speaking}
-              position={position}
-            />
-          ) : hideout.heard && state === 'thinking' ? (
-            <div className="reply">
-              <span className="hint thinking">Thinking</span>
-            </div>
-          ) : (
-            <div className="reply">
-              <span className="hint">
-                {mic === 'off' ? (
-                  <>
-                    Mic is off - press <kbd>M</kbd> to talk
-                  </>
-                ) : (
-                  <>
-                    Say <q>{hint}</q>
-                    {hideout.paused ? ' or press space' : ''}
-                  </>
-                )}
-              </span>
-            </div>
-          )}
-          <div className="steps">
-            {hideout.steps.length > 1
-              ? hideout.steps.map((s, i) => (
-                  <span key={i} className="chip ok">
-                    {ICON_CHECK}
-                    {s}
-                  </span>
-                ))
-              : null}
-            {hideout.paused ? null : <HideoutChain hops={hideout.chain} firstSoundMs={hideout.firstSoundMs} />}
-          </div>
+          <HideoutVoice {...voice} />
         </div>
 
         <div className="focus-layer" style={layout.rail ? { top: RAIL.colsTop } : undefined}>
@@ -688,6 +746,9 @@ export function HideoutView({
             Back
           </Button>
         ) : null}
+        <Button variant="bare" onClick={flipSkin} title="Switch to the black and white look">
+          Look: Classic <kbd>V</kbd>
+        </Button>
         <Button variant="bare" onClick={toggleFull}>
           {full ? 'Exit full screen' : 'Full screen'} <kbd>F</kbd>
         </Button>

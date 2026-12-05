@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.60.1',
+  APP_VERSION: '0.60.2',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -1433,6 +1433,7 @@ export const CONFIG = {
   },
 
   COMPANION: {
+    QUICK_MODEL: 'openai/gpt-4o-mini',
     WIDTH: 300,
     HEIGHT: 460,
     MARGIN: 24,
@@ -2044,7 +2045,7 @@ THIS TURN IS A WRITING JOB. Fastest path, in this order:
 
     YEARLY_PLANS: [
       { id: 'plan_starter_year', name: 'Starter', label: '$50/yr', bonus_label: 'A live site, plus extra usage', shown: true },
-      { id: 'plan_monthly_year', name: 'Pro', label: '$200/yr', bonus_label: '6x the usage of Free', shown: true },
+      { id: 'plan_monthly_year', name: 'Pro', label: '$200/yr', bonus_label: '5x the usage of Free', shown: true },
       { id: 'plan_max_year', name: 'Max', label: '$600/yr', bonus_label: '3x the usage of Pro', shown: true }
     ] as Array<{
       id: 'plan_starter_year' | 'plan_monthly_year' | 'plan_max_year'
@@ -2058,13 +2059,13 @@ THIS TURN IS A WRITING JOB. Fastest path, in this order:
       subscribed:
         'Your plan renews automatically and your credits refill each month. Need more? Add credits any time - they never expire.',
       unsubscribed:
-        'Free credits refill every week. Subscribe for more each month, or add credits once - they never expire.'
+        'You get $5 of free credits every month. Subscribe for more, or add credits once - they never expire.'
     } as const,
 
     ALL_MODELS_NOTE:
       'Every plan includes every model - text, images, and video.',
     FREE_TIER_NOTE:
-      'Free: usage that refills every week, plus unlimited Phone Remote on your own WiFi.',
+      'Free: $5 of AI usage every month, plus unlimited Phone Remote on your own WiFi.',
 
     LIFETIME: {
       id: 'lifetime',
