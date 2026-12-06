@@ -44,7 +44,6 @@ export const SECTIONS = {
     keywords: 'claude code chatgpt codex openai openrouter gemini subscription accounts connected usage limit'
   },
   usage: { title: 'Usage', keywords: 'history charges spend cost calls' },
-  advancedMode: { title: 'Coding agents', keywords: 'advanced coding agents claude code codex chat code jobs made library tools simple' },
   cursor: { title: 'Cursor Companion', keywords: 'pointer cursor animated glow style mouse' },
   click: { title: 'Click to act', keywords: 'click act accessibility tap point automate' },
   actHighlight: {
@@ -87,7 +86,7 @@ export const SECTIONS = {
   voice: {
     title: 'Voice mode',
     keywords:
-      'voice talk speak aloud companion live hands-free conversation tts read minimize circle'
+      'voice talk speak aloud companion live hands-free conversation tts read minimize circle hey mighty wake word turn off'
   },
   dictation: {
     title: 'Dictation language',
@@ -171,8 +170,7 @@ export const SIMPLE_SECTIONS: SectionKey[] = [
   'dictation',
   'fnListen',
   'autoPaste',
-  'updates',
-  'advancedMode'
+  'updates'
 ]
 
 export const ADMIN_ONLY_SECTIONS: SectionKey[] = [
@@ -195,7 +193,7 @@ export const ADMIN_ONLY_SECTIONS: SectionKey[] = [
 // bucket a section belongs to, so refiling one is a one-line edit here.
 export const BUCKETS = {
   phoneRemote: ['phoneRemote'],
-  essentials: ['account', 'instructions', 'aiModel', 'credits', 'aiPlans', 'usage', 'advancedMode'],
+  essentials: ['account', 'instructions', 'aiModel', 'credits', 'aiPlans', 'usage'],
   chat: ['chat', 'alerts'],
   projects: ['projects'],
   // Only things that watch, record, or act on the screen.
@@ -285,7 +283,8 @@ export const SECTION_ANCHOR_ID: Record<SettingsSectionFocus, string> = {
   selectionBar: 'section-selection-bar',
   // Where "Connect a coding tool" lands, from the navigator and from a relay
   // card that found no agent connected.
-  agentRelay: 'section-agent-relay'
+  agentRelay: 'section-agent-relay',
+  voice: 'section-voice'
 }
 
 // True when at least one of the named sections matches the query — used to

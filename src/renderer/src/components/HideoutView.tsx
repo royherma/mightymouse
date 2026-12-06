@@ -527,7 +527,7 @@ export function HideoutView({
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 15_000)
     const onKey = (e: KeyboardEvent): void => {
-      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.metaKey || e.ctrlKey || e.altKey
       if ((e.key === 'f' || e.key === 'F') && !typing) toggleFull()
       if ((e.key === 's' || e.key === 'S') && !typing) toggleSide()
       if ((e.key === 'm' || e.key === 'M') && !typing) onMicToggle()

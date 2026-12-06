@@ -4,6 +4,14 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.3',
+    date: '2026-12-06',
+    changes: [
+      { icon: '🕹️', title: 'Switch the Hideout to black and white.', detail: 'Press V for the new Mono look and 1 to 4 to switch views. Turning its mic off now quiets ONLY the Hideout, so Hey Mighty keeps listening.' },
+      { icon: '🪟', title: 'Watch one project on two screens.', detail: 'Click New window on any project to open a second live window on your other monitor. Clicking in from another app now lands EXACTLY where you clicked.' }
+    ]
+  },
+  {
     version: '0.60.2',
     date: '2026-12-05',
     changes: [

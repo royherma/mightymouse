@@ -402,6 +402,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
     files: true,
     made: true,
     proof: true,
+    links: true,
     apps: true,
     numbers: true,
     usage: true,
@@ -509,9 +510,8 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
           onToggle={() => toggle('affects')}
         />
 
-        {proof.length > 0 && (
-          <ProofSection moments={proof} now={now} open={open.proof} onToggle={() => toggle('proof')} />
-        )}
+        <ProofSection kind="media" moments={proof} now={now} open={open.proof} onToggle={() => toggle('proof')} />
+        <ProofSection kind="links" moments={proof} now={now} open={open.links} onToggle={() => toggle('links')} />
 
         {hasShared && (
           <RailSection title="Shared work" icon={Users} open={open.shared} onToggle={() => toggle('shared')}>

@@ -1,14 +1,18 @@
-import { JSX, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { CSSProperties, JSX, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Check } from 'lucide-react'
+import { Check, RotateCcw } from 'lucide-react'
 import { Button } from './Button'
 import { APP_THEMES } from '../../../shared/config/theme-tokens'
 import {
   APP_FONTS,
+  PANE_FOCUS_MODES,
+  PANE_HEADERS,
   TERMINAL_FONTS,
   TERMINAL_THEMES,
   appFontPref,
   appThemePref,
+  paneFocusPref,
+  paneHeaderPref,
   subscribeTheme,
   terminalFontPref,
   terminalThemePref
@@ -18,32 +22,37 @@ import './ThemePicker.css'
 const CLOSE_DELAY_MS = 220
 const MENU_WIDTH = 404
 
-type Kind = 'app' | 'terminal'
+type Kind = 'app' | 'terminal' | 'look'
 type Option = { id: string; label: string; swatch?: string[]; font?: string }
-type Pref = { get: () => string; preview: (id: never) => void; set: (id: never) => void }
+type Pref = { get: () => string; preview: (id: never) => void; set: (id: never) => void; fallback: string }
 type Group = { title: string; options: Option[]; pref: Pref }
 
 const swatches = (t: Record<string, { label: string; swatch: string[] }>): Option[] =>
   Object.entries(t).map(([id, v]) => ({ id, label: v.label, swatch: v.swatch }))
+const defaultFirst = (g: Group): Option[] => [...g.options].sort((a, b) => Number(b.id === g.pref.fallback) - Number(a.id === g.pref.fallback))
 const fonts = (t: Record<string, { label: string; stack: string }>): Option[] =>
   Object.entries(t).map(([id, v]) => ({ id, label: v.label, font: v.stack }))
 
-const GROUPS: Record<Kind, Group[]> = {
-  app: [
-    { title: 'Theme', options: swatches(APP_THEMES), pref: appThemePref },
-    { title: 'Font', options: fonts(APP_FONTS), pref: appFontPref }
-  ],
-  terminal: [
-    { title: 'Colours', options: swatches(TERMINAL_THEMES), pref: terminalThemePref },
-    { title: 'Font', options: fonts(TERMINAL_FONTS), pref: terminalFontPref }
-  ]
+const APP_THEME: Group = { title: 'Theme', options: swatches(APP_THEMES), pref: appThemePref }
+const APP_FONT: Group = { title: 'Font', options: fonts(APP_FONTS), pref: appFontPref }
+const PANE_FOCUS: Group = { title: 'Pane focus', options: swatches(PANE_FOCUS_MODES), pref: paneFocusPref }
+const TERMINAL_COLOURS: Group = { title: 'Colours', options: swatches(TERMINAL_THEMES), pref: terminalThemePref }
+const PANE_HEADER: Group = { title: 'Pane header', options: swatches(PANE_HEADERS), pref: paneHeaderPref }
+
+const COLUMNS: Record<Kind, Group[][]> = {
+  app: [[APP_THEME], [APP_FONT], [PANE_FOCUS, PANE_HEADER]],
+  terminal: [[TERMINAL_COLOURS], [{ title: 'Font', options: fonts(TERMINAL_FONTS), pref: terminalFontPref }]],
+  look: [[{ ...APP_THEME, title: 'App theme' }], [{ ...TERMINAL_COLOURS, title: 'Terminals' }], [APP_FONT], [PANE_FOCUS, PANE_HEADER]]
 }
+const GROUPS = Object.fromEntries(Object.entries(COLUMNS).map(([k, cols]) => [k, cols.flat()])) as Record<Kind, Group[]>
+const changed = (kind: Kind): boolean => GROUPS[kind].some((g) => g.pref.get() !== g.pref.fallback)
+const resetAll = (kind: Kind): void => GROUPS[kind].forEach((g) => commit(g, g.pref.fallback))
 
 const preview = (g: Group, id: string): void => (g.pref.preview as (id: string) => void)(id)
 const commit = (g: Group, id: string): void => (g.pref.set as (id: string) => void)(id)
 const revertPreviews = (kind: Kind): void => GROUPS[kind].forEach((g) => preview(g, g.pref.get()))
 
-const TITLES: Record<Kind, string> = { app: 'App look', terminal: 'Terminal look' }
+const TITLES: Record<Kind, string> = { app: 'App look', terminal: 'Terminal look', look: 'App and terminal colours' }
 
 export function ThemeSwatch({ swatch }: { swatch: string[] }): JSX.Element {
   const [bg, fg, accent] = swatch
@@ -60,7 +69,7 @@ function GroupOptions({ group }: { group: Group }): JSX.Element {
   return (
     <div className="theme-options" role="radiogroup" aria-label={group.title} onMouseLeave={() => preview(group, group.pref.get())}>
       <div className="theme-picker-title">{group.title}</div>
-      {group.options.map((o) => (
+      {defaultFirst(group).map((o) => (
         <Button
           key={o.id}
           variant="bare"
@@ -81,11 +90,28 @@ function GroupOptions({ group }: { group: Group }): JSX.Element {
 }
 
 export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
+  const columns = COLUMNS[kind]
+  const isChanged = useSyncExternalStore(subscribeTheme, () => changed(kind))
   return (
-    <div className="theme-groups">
-      {GROUPS[kind].map((g) => (
-        <GroupOptions key={g.title} group={g} />
+    <div className="theme-groups" style={{ '--theme-cols': columns.length } as CSSProperties}>
+      {columns.map((col) => (
+        <div key={col[0].title} className="theme-column">
+          {col.map((g) => (
+            <GroupOptions key={g.title} group={g} />
+          ))}
+        </div>
       ))}
+      <Button
+        variant="bare"
+        className="theme-reset"
+        disabled={!isChanged}
+        style={isChanged ? undefined : { visibility: 'hidden' }}
+        onClick={() => resetAll(kind)}
+        title="Put every look back to the original"
+      >
+        <RotateCcw size={12} />
+        Reset to original
+      </Button>
     </div>
   )
 }
@@ -94,12 +120,13 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const closeTimer = useRef<number | undefined>(undefined)
+  const menuWidth = Math.max(MENU_WIDTH, COLUMNS[kind].length * 186)
 
   const open = (): void => {
     window.clearTimeout(closeTimer.current)
     const r = triggerRef.current?.getBoundingClientRect()
     if (!r) return
-    const left = Math.max(8, Math.min(r.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8))
+    const left = Math.max(8, Math.min(r.right - menuWidth, window.innerWidth - menuWidth - 8))
     const below = window.innerHeight - r.bottom > r.top
     setPos(below ? { left, top: r.bottom + 6 } : { left, bottom: window.innerHeight - r.top + 6 })
   }
@@ -132,7 +159,7 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
         createPortal(
           <div
             className="theme-picker-menu"
-            style={{ ...pos, width: MENU_WIDTH }}
+            style={{ ...pos, width: menuWidth }}
             onMouseEnter={open}
             onMouseLeave={closeSoon}
           >

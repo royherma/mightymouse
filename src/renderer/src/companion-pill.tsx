@@ -1,6 +1,6 @@
 import type { JSX, MouseEvent as ReactMouseEvent } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { X, Square, Pause, Mic } from 'lucide-react'
+import { X, Square, Pause, Mic, Power } from 'lucide-react'
 import { MOUSE_FRAMES } from './assets/mouse'
 import { CONFIG } from '../../shared/config'
 import type { CompanionState } from '../../shared/companion-state'
@@ -72,6 +72,7 @@ export interface CompanionPillProps {
   onStop: () => void
   onClose: () => void
   closeHides?: boolean
+  onTurnOff?: () => void
   onContextMenu?: (e: ReactMouseEvent) => void
 }
 
@@ -116,6 +117,20 @@ export function CompanionPill(p: CompanionPillProps): JSX.Element {
       {!working && !p.outcome && (
         <Button variant="bare" className="companion-pill-off" onClick={p.onClose} title={p.closeHides ? 'Hide until you say Hey Mighty' : 'Turn off voice mode'} aria-label={p.closeHides ? 'Hide until you say Hey Mighty' : 'Turn off voice mode'}>
           <X size={11} strokeWidth={3} />
+        </Button>
+      )}
+      {!working && !p.outcome && p.closeHides && p.onTurnOff && (
+        <Button
+          variant="bare"
+          className="companion-pill-off companion-pill-power"
+          onClick={(e) => {
+            e.stopPropagation()
+            p.onTurnOff?.()
+          }}
+          title="Turn off Hey Mighty"
+          aria-label="Turn off Hey Mighty"
+        >
+          <Power size={11} strokeWidth={2.6} />
         </Button>
       )}
       {!working && !p.outcome && p.onTogglePause && (
@@ -339,6 +354,8 @@ export function companionPillCss(): string {
   .companion-pill-off:hover { color: ${T.redLight}; }
   .companion-pill-pause { left: 19px; }
   .companion-pill-pause:hover { color: ${T.onSurface}; }
+  .companion-pill-power { left: auto; right: -5px; }
+  .companion-pill-power:hover { color: ${T.redLight}; }
   .companion-pill.is-paused { cursor: pointer; }
 
   .companion-pill-stop {

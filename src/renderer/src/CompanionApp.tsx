@@ -275,6 +275,9 @@ export default function CompanionApp(): JSX.Element {
   // this window as a side effect, so no separate close call is needed.
   const handleClose = useCallback(() => {
     if (quiet) {
+      window.api.companionAbortTurn()
+      handleWakeRef.current(WAKE_EVENT.stop)
+      wakeHeardAtRef.current = 0
       setDismissed(true)
       setCalled(false)
       setOutcome(null)
@@ -804,6 +807,7 @@ export default function CompanionApp(): JSX.Element {
           onStop={handleStop}
           onClose={handleClose}
           closeHides={quiet}
+          onTurnOff={() => window.api.settingsSetCompanion(false).catch(() => {})}
           onContextMenu={(e) => {
             e.preventDefault()
             handleSizeChange(debugOpen ? COMPANION_SIZE_MINI : COMPANION_SIZE_DEBUG)

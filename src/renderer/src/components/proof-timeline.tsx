@@ -66,26 +66,34 @@ function LinkRow(props: { url: string }): React.JSX.Element {
   )
 }
 
+const PROOF_KINDS = {
+  media: { title: 'Media', icon: Camera },
+  links: { title: 'Links', icon: Globe }
+} as const
+
 export function ProofSection(props: {
+  kind: keyof typeof PROOF_KINDS
   moments: ProofMoment[]
   agentName?: string
   now: number
   open: boolean
   onToggle: () => void
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const [all, setAll] = useState(false)
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const isMedia = props.kind === 'media'
   const moments = props.moments
-    .map((m) => ({ ...m, media: m.media.filter((path) => !gone.has(path)) }))
+    .map((m) => ({ ...m, media: isMedia ? m.media.filter((path) => !gone.has(path)) : [], links: isMedia ? [] : m.links }))
     .filter((m) => m.media.length > 0 || m.links.length > 0)
   const drop = (path: string): void => setGone((prev) => new Set(prev).add(path))
   const shown = all ? moments : moments.slice(0, MOMENTS_SHOWN)
   const count = moments.reduce((n, m) => n + m.media.length + m.links.length, 0)
   const { open, viewer } = useMediaViewer(moments.flatMap((m) => m.media))
+  if (moments.length === 0) return null
   return (
     <RailSection
-      title="Screenshots & links"
-      icon={Camera}
+      title={PROOF_KINDS[props.kind].title}
+      icon={PROOF_KINDS[props.kind].icon}
       open={props.open}
       onToggle={props.onToggle}
       badge={String(count)}

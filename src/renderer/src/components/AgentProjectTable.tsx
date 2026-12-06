@@ -322,10 +322,10 @@ export function AgentProjectTable({
   home,
   loads,
   renderPane,
-  onNewSession
+  onNewSession,
+  onNewWindow
 }: {
   groups: AgentGroup[]
-  onNewWindow,
   title: string
   now: number
   priority: SessionPriorityState
@@ -336,10 +336,10 @@ export function AgentProjectTable({
   loads?: Record<string, SessionLoad>
   renderPane?: (session: AgentRelaySessionInfo, headActions?: ReactNode) => ReactNode
   onNewSession?: () => Promise<string | null>
+  onNewWindow?: () => void
 }): JSX.Element {
   const [view, setViewState] = useState(readView)
   const setView = (next: View): void => {
-  onNewWindow?: () => void
     setViewState(next)
     try {
       localStorage.setItem(VIEW_KEY, next)
@@ -701,6 +701,17 @@ export function AgentProjectTable({
             <GanttChart size={12} />
             Timeline
           </Button>
+          {onNewWindow && (
+            <Button
+              variant="bare"
+              className="agent-project-table-chip"
+              onClick={onNewWindow}
+              title="Open this project in a second window - drag it to your other monitor, both stay live"
+            >
+              <AppWindow size={12} />
+              New window
+            </Button>
+          )}
           {!panes && !timeline && (
             <MultiSelectDropdown
               options={available.filter((c) => c.key !== 'name').map((c) => ({ value: c.key, label: c.label }))}
@@ -771,17 +782,6 @@ export function AgentProjectTable({
               <tr>
                 {columns.map((col, i) => {
                   const active = col.key === sortKey
-          {onNewWindow && (
-            <Button
-              variant="bare"
-              className="agent-project-table-chip"
-              onClick={onNewWindow}
-              title="Open this project in a second window - drag it to your other monitor, both stay live"
-            >
-              <AppWindow size={12} />
-              New window
-            </Button>
-          )}
                   const prev = columns[i - 1]?.key
                   return (
                     <th

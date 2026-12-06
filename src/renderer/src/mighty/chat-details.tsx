@@ -159,7 +159,7 @@ export function ChatDetails(props: {
   project?: MightyProject
 }): React.JSX.Element {
   const { name, turns, session, project } = props
-  const [open, setOpen] = useState({ proof: true, files: true, chat: true, usage: true, where: true })
+  const [open, setOpen] = useState({ proof: true, links: true, files: true, chat: true, usage: true, where: true })
   const toggle = (key: keyof typeof open): void => setOpen((prev) => ({ ...prev, [key]: !prev[key] }))
   const [showSteps, setShowSteps] = useChatShowSteps()
   const [showTiming, setShowTiming] = useShowTiming()
@@ -182,9 +182,8 @@ export function ChatDetails(props: {
         <ChatTerminal sessionId={session.id} running={lastSent?.a === ''} turnKey={`${turns.length}:${lastSent?.ts}`} />
       )}
 
-      {proof.length > 0 && (
-        <ProofSection moments={proof} agentName={name} now={now} open={open.proof} onToggle={() => toggle('proof')} />
-      )}
+      <ProofSection kind="media" moments={proof} agentName={name} now={now} open={open.proof} onToggle={() => toggle('proof')} />
+      <ProofSection kind="links" moments={proof} agentName={name} now={now} open={open.links} onToggle={() => toggle('links')} />
 
       {files.length > 0 && <FilesSection files={files} open={open.files} onToggle={() => toggle('files')} />}
 

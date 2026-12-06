@@ -335,7 +335,6 @@ export type ChatSettingsHooks = {
   onNameChange: (name: string) => void
   onTabNameFormatChange: (format: ChatTabNameFormat) => void
   onProjectsChanged: () => void
-  onAdvancedModeChange: (on: boolean) => void
 }
 
 const CHAT_FIELD_CLS =
@@ -367,7 +366,7 @@ const LINK_TARGET_LABELS: Record<LinkTarget, string> = {
 export function ChatPrefs({
   onNameChange,
   onTabNameFormatChange
-}: Omit<ChatSettingsHooks, 'onProjectsChanged' | 'onAdvancedModeChange'>): JSX.Element {
+}: Omit<ChatSettingsHooks, 'onProjectsChanged'>): JSX.Element {
   const [settings, setSettings] = useState<MightySettings | null>(null)
 
   useEffect(() => {

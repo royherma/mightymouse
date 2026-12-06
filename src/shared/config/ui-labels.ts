@@ -633,9 +633,6 @@ export const buildUiLabels = (appName: string) => ({
   RECOVERED_OPEN: 'Open in Library',
   RECOVERED_LATER: 'Later',
   SETTINGS: 'Settings',
-  SIMPLE_CODE_PROMPT: 'Run AI coding agents on this Mac',
-  SIMPLE_CODE_DETAIL: 'Claude Code, Codex and more, side by side. Work right here on your Mac, or from your phone',
-  SIMPLE_CODE_OFF_NOTE: 'Off: just the phone remote and voice typing',
   SETTINGS_MENU: 'Settings…', // tray/menu variant with ellipsis
   CUSTOM_INSTRUCTIONS: 'Custom Instructions',
   CUSTOM_INSTRUCTIONS_HINT: 'Tell it how you like things done. It follows this every time.',

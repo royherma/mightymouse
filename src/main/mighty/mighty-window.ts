@@ -290,7 +290,7 @@ export function applyMightyAppearance(): void {
 const copies = new Set<BrowserWindow>()
 
 export function sendToMightyWindows(channel: string, payload: unknown): void {
-  for (const win of [getMightyWindow(), ...copies]) if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+  for (const win of [getMightyWindow(), ...copies]) if (win && !win.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send(channel, payload)
 }
 
 function otherDisplayArea(): WindowBounds {
@@ -300,7 +300,7 @@ function otherDisplayArea(): WindowBounds {
 }
 
 export function openMightyCopyWindow(agentTable?: string): void {
-  const win = new BrowserWindow(mightyWindowOptions(otherDisplayArea()))
+  const win = new BrowserWindow({ ...mightyWindowOptions(otherDisplayArea()), acceptFirstMouse: true })
   const query: Record<string, string> = { window: 'mighty', tab: 'code', codeTab: 'agents' }
   query[THEME_APPEARANCE_PARAM] = SETTINGS.appTheme()
   if (agentTable) query.agentTable = agentTable

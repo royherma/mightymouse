@@ -512,7 +512,7 @@ export function MightySidebar({
           <Headset size={15} />
         </Button>
         <ThemePicker
-          kind="app"
+          kind="look"
           className="absolute right-9 top-1/2 -translate-y-1/2 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100"
         >
           <Palette size={15} />

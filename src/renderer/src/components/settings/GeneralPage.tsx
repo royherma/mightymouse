@@ -138,13 +138,13 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             END, so the control says so. There is no "voice mode is on" state
             to sit in — either you are talking to it or you are not. */}
             <SettingRow
-              title={SECTIONS.voice.title}
+              title={liveCompanion ? 'Hey Mighty is on' : 'Hey Mighty is off'}
               control={
                 <Button
                   variant={liveCompanion ? 'ghost' : 'primary'}
                   onClick={() => toggleLiveCompanion(!liveCompanion)}
                 >
-                  {liveCompanion ? 'End' : 'Start'}
+                  {liveCompanion ? 'Turn off' : 'Turn on'}
                 </Button>
               }
             >

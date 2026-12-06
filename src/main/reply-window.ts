@@ -18,8 +18,20 @@ let replyWindow: BrowserWindow | null = null
 // set when the user closes it; going back to a browser must not bring it back until the hotkey does
 let dismissed = false
 
+function cursorArea(): Electron.Rectangle {
+  return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+}
+
+function moveToCursorScreen(win: BrowserWindow): void {
+  const area = cursorArea()
+  const b = win.getBounds()
+  const inside = b.x >= area.x && b.y >= area.y && b.x + b.width <= area.x + area.width && b.y + b.height <= area.y + area.height
+  if (inside) return
+  win.setPosition(area.x + area.width - b.width - EDGE_GAP, area.y + area.height - b.height - EDGE_GAP)
+}
+
 function buildWindow(height = HEIGHT): BrowserWindow {
-  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+  const area = cursorArea()
   const win = new BrowserWindow({
     x: area.x + area.width - WIDTH - EDGE_GAP,
     y: area.y + area.height - height - EDGE_GAP,
@@ -113,7 +125,10 @@ export function followFrontApp(showHere: boolean, firstAim: () => ReplyWindowAim
   }
   if (dismissed) return
   if (open) {
-    if (!open.isVisible()) open.showInactive()
+    if (!open.isVisible()) {
+      moveToCursorScreen(open)
+      open.showInactive()
+    }
     return
   }
   const win = buildWindow(SMALL_HEIGHT)
@@ -136,6 +151,7 @@ function aimWindow(aim: ReplyWindowAim): void {
   replyWindow = win
   const reveal = (): void => {
     win.webContents.send(CHANNELS.replyWindowAim, aim)
+    if (!win.isVisible()) moveToCursorScreen(win)
     // show() alone: focus() brings the whole app forward, a panel takes typing without it
     win.show()
     win.webContents.focus()

@@ -83,9 +83,25 @@ export const TERMINAL_FONTS = {
   courier: { label: 'Typewriter', stack: `"Courier New", Courier, ${MONO}` }
 }
 
+export const PANE_FOCUS_MODES = {
+  classic: { label: 'Classic', swatch: ['rgb(20,20,22)', 'rgb(222,222,226)', 'rgb(194,80,26)'] },
+  'dual-comet': { label: 'Dual Comet', swatch: ['rgb(20,20,22)', 'rgb(255,224,184)', 'rgb(242,140,63)'] },
+  caution: { label: 'Caution Tape', swatch: ['rgb(24,24,27)', 'rgb(250,204,21)', 'rgb(250,204,21)'] },
+  'mario-star': { label: 'Star Power', swatch: ['rgb(24,24,27)', 'rgb(255,204,0)', 'rgb(175,82,222)'] },
+  fire: { label: 'Fire Rim', swatch: ['rgb(32,12,10)', 'rgb(253,224,71)', 'rgb(234,88,12)'] },
+  matrix: { label: 'Matrix CRT', swatch: ['rgb(4,16,8)', 'rgb(0,255,102)', 'rgb(0,255,102)'] }
+}
+
+export const PANE_HEADERS = {
+  light: { label: 'White', swatch: ['rgb(24,24,24)', 'rgb(250,250,249)', 'rgb(13,188,121)'] },
+  terminal: { label: 'Same as terminal', swatch: ['rgb(24,24,24)', 'rgb(70,70,74)', 'rgb(13,188,121)'] }
+}
+
 export type TerminalThemeId = keyof typeof TERMINAL_THEMES
 export type AppFontId = keyof typeof APP_FONTS
 export type TerminalFontId = keyof typeof TERMINAL_FONTS
+export type PaneFocusId = keyof typeof PANE_FOCUS_MODES
+export type PaneHeaderId = keyof typeof PANE_HEADERS
 
 const BUNDLED: Record<string, () => Promise<{ default: string }>> = {
   inter: () => import('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'),
@@ -109,7 +125,7 @@ function loadBundled(id: string): void {
   )
 }
 
-type Pref<T extends string> = { get: () => T; preview: (id: T) => void; set: (id: T) => void }
+type Pref<T extends string> = { get: () => T; preview: (id: T) => void; set: (id: T) => void; fallback: T }
 
 function localPref<T extends string>(key: string, table: Record<T, unknown>, fallback: T, show: (id: T) => void): Pref<T> {
   const valid = (v: string | null): v is T => v !== null && Object.hasOwn(table, v)
@@ -123,6 +139,7 @@ function localPref<T extends string>(key: string, table: Record<T, unknown>, fal
     notify()
   })
   return {
+    fallback,
     get: () => value,
     preview: show,
     set: (id) => {
@@ -150,4 +167,12 @@ export const terminalFontPref = localPref<TerminalFontId>('mm-terminal-font', TE
   loadBundled(id)
 })
 
-export const appThemePref: Pref<AppThemeId> = { get: getAppTheme, preview: previewAppTheme, set: setAppTheme }
+export const paneFocusPref = localPref<PaneFocusId>('mm-pane-focus', PANE_FOCUS_MODES, 'classic', (id) => {
+  root.dataset.paneFocus = id
+})
+
+export const paneHeaderPref = localPref<PaneHeaderId>('mm-pane-header', PANE_HEADERS, 'light', (id) => {
+  root.dataset.paneHeader = id
+})
+
+export const appThemePref: Pref<AppThemeId> = { get: getAppTheme, preview: previewAppTheme, set: setAppTheme, fallback: 'light' }

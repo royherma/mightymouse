@@ -65,7 +65,7 @@ function useMonoView(): [MonoViewId, (v: MonoViewId) => void] {
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.metaKey || e.ctrlKey || e.altKey) return
       const i = Number(e.key) - 1
       if (i >= 0 && i < VIEWS.length) pick(VIEWS[i].id)
     }
@@ -477,7 +477,7 @@ export function HideoutMono(p: Props): JSX.Element {
     })
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'c' || e.key === 'C') flipCore()
     }
     window.addEventListener('keydown', onKey)

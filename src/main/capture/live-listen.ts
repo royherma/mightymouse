@@ -17,7 +17,8 @@ import { PLAN_AGENT, PLAN_ANSWER, PLAN_WEB, rememberVoiceTurn, type VoiceLane } 
 import { prefetchLink, runWebStep } from './voice-web-step'
 import { askProxy } from '../fast-rewrite'
 import { HIDEOUT_ACTION_ID, quickOpenApp, SCREEN_ACTION_ID } from '../actions/capabilities/system'
-import { speak, warmVoice, type SpeakResult } from '../audio/tts'
+import { resolvedTtsProvider, speak, warmVoice, type SpeakResult } from '../audio/tts'
+import { PREFS } from '../store/prefs'
 import { CHANNELS } from '../../shared/ipc'
 import { playSound } from '../sound-window'
 import { warmJev, takeJevInputTokens } from '../actions/decide-transport'
@@ -304,6 +305,7 @@ let replyMs = 0
 export function stopLiveTurn(): void {
   stopCount++
   followUpWaiting = false
+  wakeArmedUntil = 0
   turnGen++
   workingGen = 0
   abortCompanionTurn()
@@ -651,13 +653,19 @@ const ACKS = { look: SOUL_LINES.ackLook, check: SOUL_LINES.ackCheck, wait: SOUL_
 type AckKey = keyof typeof ACKS
 type Ack = { now: (key: AckKey) => void; done: () => void }
 const ackClips = new Map<string, Promise<SpeakResult>>()
+let ackVoice = ''
 
 function warmAcks(): void {
+  const voice = PREFS.getCompanionVoice()
+  if (voice !== ackVoice) {
+    ackClips.clear()
+    ackVoice = voice
+  }
   for (const line of Object.values(ACKS).flat()) {
     if (ackClips.has(line)) continue
     const clip = speak(line)
     ackClips.set(line, clip)
-    void clip.then((r) => r.audio || ackClips.delete(line))
+    void clip.then((r) => (r.audio && r.provider === resolvedTtsProvider()) || ackClips.delete(line))
   }
 }
 

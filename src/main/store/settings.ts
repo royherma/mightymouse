@@ -2,10 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { PATHS } from './paths'
 import { CONFIG } from '../../shared/config'
 import { APP_THEMES, DEFAULT_APP_THEME, isAppThemeId, type AppThemeId } from '../../shared/config/theme-tokens'
-import { IS_DEVTEST } from '../../shared/env'
 import { StoredSettings } from '../../shared/types'
 import { resolveBinary } from '../platform'
-import { PREFS } from './prefs'
 
 export type { StoredSettings }
 
@@ -64,12 +62,7 @@ export const SETTINGS = {
   },
 
   advancedMode(): boolean {
-    if (IS_DEVTEST) return false
-    const stored = this.get().advancedMode
-    if (typeof stored === 'boolean') return stored
-    const existingUser = Boolean(PREFS.getOnboardingComplete()) || existsSync(PATHS.HISTORY)
-    this.set({ advancedMode: existingUser })
-    return existingUser
+    return true
   },
 
   listenMaxMin(): number {

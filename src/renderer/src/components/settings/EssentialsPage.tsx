@@ -29,7 +29,6 @@ import type { SettingsCtx } from './settings-state'
 export function EssentialsPage({ s }: { s: SettingsCtx }): JSX.Element {
   const {
     query,
-    advancedMode,
     webAccess,
     backend,
     ollamaModel,
@@ -70,7 +69,6 @@ export function EssentialsPage({ s }: { s: SettingsCtx }): JSX.Element {
     runLocalSetup,
     testBackend,
     toggleThinking,
-    toggleAdvancedMode,
     toggleWebAccess,
     onToggleInstructionsMode,
     onInstructionsTextChange
@@ -582,25 +580,6 @@ export function EssentialsPage({ s }: { s: SettingsCtx }): JSX.Element {
       >
         <div className={cardCls}>
           <UsageHistory compact />
-        </div>
-      </Section>
-
-      <Section
-        sectionKey="advancedMode"
-        title={SECTIONS.advancedMode.title}
-        keywords={SECTIONS.advancedMode.keywords}
-        query={query}
-        collapse={collapse}
-      >
-        <div className={cardCls}>
-          <SettingRow
-            title={CONFIG.UI_LABELS.SIMPLE_CODE_PROMPT}
-            control={<Switch on={advancedMode} onChange={toggleAdvancedMode} />}
-          >
-            <div className="text-muted text-sm">
-              {CONFIG.UI_LABELS.SIMPLE_CODE_DETAIL}. {CONFIG.UI_LABELS.SIMPLE_CODE_OFF_NOTE}.
-            </div>
-          </SettingRow>
         </div>
       </Section>
     </>

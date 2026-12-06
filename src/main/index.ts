@@ -85,6 +85,7 @@ import { route, configureRouting, markOnboardingAbandoned } from './routing'
 import { replayFirstRun } from './ftue-replay'
 import { TOUR } from '../shared/tour/constants'
 import type { WelcomeVariant } from '../shared/types'
+import { SETTINGS_SECTION } from '../shared/types'
 import { needsOnboarding, applyLoginShellPath, context } from './platform'
 import {
   startCapture,
@@ -884,7 +885,6 @@ function buildTrayMenu(): Menu {
             },
             { label: CONFIG.UI_LABELS.RESOURCES_MENU, click: () => showResourcesWindow() },
             { label: CONFIG.UI_LABELS.DEMO_ADS_MENU, click: () => showDemoAdsWindow() },
-            { label: `Open ${HIDEOUT_NAME}`, click: () => openHideout() },
             { type: 'separator' as const },
             // Environment ▸ — the same switch the phone remote fires, from the
             // Mac. Troubleshooting an env bug meant picking up the phone for
@@ -1023,8 +1023,23 @@ function buildTrayMenu(): Menu {
             // asked the window, the click flipped the pref — so any path that closed
             // the window without clearing the pref left the row reading "End" while
             // clicking it started a second conversation. Unkillable from the tray.
-            label: PREFS.getLiveMode() ? 'End voice mode' : 'Start voice mode',
-            click: toggleVoiceMode
+            label: 'Hey Mighty',
+            submenu: [
+              {
+                label: 'On',
+                type: 'radio' as const,
+                checked: PREFS.getLiveMode(),
+                click: () => PREFS.getLiveMode() || toggleVoiceMode()
+              },
+              {
+                label: 'Off',
+                type: 'radio' as const,
+                checked: !PREFS.getLiveMode(),
+                click: () => PREFS.getLiveMode() && toggleVoiceMode()
+              },
+              { type: 'separator' as const },
+              { label: 'Setup…', click: () => showSettingsWindow(SETTINGS_SECTION.voice) }
+            ]
           }
         ]
       : []),
@@ -1050,6 +1065,7 @@ function buildTrayMenu(): Menu {
     ...(isAdmin ? [{ label: 'Canvas…', click: () => showCanvasWindow() }] : [])]
       : []),
     ...(advanced ? [] : phoneRemoteItems),
+    { label: `${HIDEOUT_NAME}…`, click: () => openHideout() },
     { label: 'Ask a Specialist…', click: () => showSpecialistWindow() },
     { label: 'Report a Bug…', click: () => showBugReportWindow() },
     { type: 'separator' },
@@ -1621,6 +1637,7 @@ if (!gotTheLock) {
       userLeft = false
       if (!fromBackground) return
       if (wasJustYielded()) return
+      if (BrowserWindow.getFocusedWindow()) return
       if (
         trayMenuOpen ||
         Date.now() - trayMenuClosedAt < TRAY_MENU_GRACE_MS ||

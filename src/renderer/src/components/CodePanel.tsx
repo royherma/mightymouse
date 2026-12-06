@@ -1526,6 +1526,7 @@ export function CodePanel(props: {
                         }}
                         loads={loads}
                         renderPane={renderPane}
+                        onNewWindow={() => void window.api.mighty.openCopy(agentTable.id)}
                         onNewSession={
                           homeDraft
                             ? async () => {
@@ -1595,14 +1596,13 @@ export function CodePanel(props: {
                                 if (next) setDetailLabel(sessionRef(next))
                                 return Boolean(next)
                               }
-                            : undefined
+                            : () => (agentsBack ? goBackInAgents() : clearAgentsHome())
                         }
                         project={mightyProjectForCwd(projectsPick.cwd, openProjects) ?? undefined}
                         archived={archive.isArchived(projectsPick)}
                         onArchive={() => {
                           const session = projectsPick
                           if (session && archive.setArchived(session, !archive.isArchived(session))) setDetailLabel(null)
-                        onNewWindow={() => void window.api.mighty.openCopy(agentTable.id)}
                         }}
                       />
                     ) : startInView || reopening ? (
@@ -1874,6 +1874,11 @@ export function CodePanel(props: {
                               {SESSION_GROUP_LABELS[g]}
                             </option>
                           ))}
+            onZoomOut={() => {
+              if (fromWork) setTab('work')
+              setDetailLabel(null)
+              setFromWork(null)
+            }}
                         </select>
                       </label>
                       <label className="code-session-select">

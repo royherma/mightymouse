@@ -1001,12 +1001,6 @@ export function useSettingsState({
     setSendPhrases(s.sendPhrases)
   }
 
-  const toggleAdvancedMode = async (next: boolean): Promise<void> => {
-    const s = await window.api.settingsSave({ advancedMode: next })
-    setAdvancedMode(s.advancedMode)
-    chat.onAdvancedModeChange(s.advancedMode)
-  }
-
   const toggleSmallPanel = async (next: boolean): Promise<void> => {
     const s = await window.api.settingsSave({ smallPanel: next })
     setSmallPanel(s.smallPanel)
@@ -1693,7 +1687,6 @@ export function useSettingsState({
     sendPhrases,
     setSendPhrases,
     saveSendPhrases,
-    toggleAdvancedMode,
     toggleSmallPanel,
     toggleHoldForSmart,
     pickListenMaxMin,

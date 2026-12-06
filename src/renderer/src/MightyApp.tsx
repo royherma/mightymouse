@@ -76,7 +76,7 @@ export default function MightyApp(): JSX.Element {
   // Keep Code in the bar while it's the open tab even if the relay reports off,
   // so the bounce below is what moves the user — never a tab vanishing from
   // under the pane they're reading.
-  const [simple, setSimple] = useState(() => new URLSearchParams(window.location.search).has('simple'))
+  const [simple] = useState(() => new URLSearchParams(window.location.search).has('simple'))
   const tabs = useMemo(() => visibleTabs(relay.enabled || tab === 'code', simple), [relay.enabled, tab, simple])
   // Turning the relay off in Settings while standing on Code would otherwise
   // leave the body rendering under a bar that no longer has that tab. Waits for
@@ -102,8 +102,7 @@ export default function MightyApp(): JSX.Element {
     () => ({
       onNameChange: (n: string) => setName(n.trim() !== '' ? n.trim() : CONFIG.MIGHTY.NAME),
       onTabNameFormatChange: setTabNameFormat,
-      onProjectsChanged: () => setProjectsRevision((n) => n + 1),
-      onAdvancedModeChange: (on: boolean) => setSimple(!on)
+      onProjectsChanged: () => setProjectsRevision((n) => n + 1)
     }),
     []
   )

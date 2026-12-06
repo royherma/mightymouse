@@ -90,6 +90,12 @@ let targetFormat = AVAudioFormat(
 var engine = AVAudioEngine()
 var currentDevice: AudioDeviceID = 0
 var preferredDeviceName = "default"
+// Same device id can come back dead after a Bluetooth reconnect: the old engine starts but never gets buffers.
+var engineStale = false
+var sessionId = 0
+let ctl = DispatchQueue(label: "mic-recorder.ctl")
+// AirPods take ~2 s to deliver the first buffer; healing earlier kills a healthy start.
+let firstAudioDeadline: Double = 4
 
 // Session state: non-nil only while a `start` is in flight. The tap only
 // writes when a file is open, so the engine can sit prepared-but-stopped idle.
@@ -141,8 +147,11 @@ func buildEngine(device: AudioDeviceID) -> Bool {
         let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size))
         if status != noErr { fputs("mic-recorder: set device \(device) failed: \(status)\n", stderr) }
     }
-    let hwFormat = input.outputFormat(forBus: 0)
-    guard hwFormat.sampleRate > 0, let converter = AVAudioConverter(from: hwFormat, to: targetFormat) else {
+    // outputFormat keeps the default mic's format after a device switch; a mismatched tap gets 0 frames.
+    let deviceFormat = input.inputFormat(forBus: 0)
+    guard deviceFormat.sampleRate > 0,
+          let hwFormat = AVAudioFormat(standardFormatWithSampleRate: deviceFormat.sampleRate, channels: deviceFormat.channelCount),
+          let converter = AVAudioConverter(from: hwFormat, to: targetFormat) else {
         fputs("mic-recorder: failed to create AVAudioConverter for device \(device)\n", stderr)
         return false
     }
@@ -189,16 +198,23 @@ func buildEngine(device: AudioDeviceID) -> Bool {
     engine.inputNode.removeTap(onBus: 0)
     engine = next
     currentDevice = device
+    engineStale = false
     return true
 }
 
 func ensureEngineForWantedDevice() {
     let device = wantedDevice()
-    if device == currentDevice { return }
+    if device == currentDevice && !engineStale { return }
     if !buildEngine(device: device) && currentDevice == 0 { exit(1) }
 }
 
-ensureEngineForWantedDevice()
+func healEngine() {
+    engine.stop()
+    guard buildEngine(device: wantedDevice()) else { return }
+    do { try engine.start() } catch { fputs("mic-recorder: restart after rebuild failed: \(error)\n", stderr) }
+}
+
+ctl.sync { ensureEngineForWantedDevice() }
 
 func reply(_ s: String) {
     print(s)
@@ -242,6 +258,16 @@ func startSession(path: String) {
         return
     }
     reply("READY")
+    sessionId += 1
+    let sid = sessionId
+    ctl.asyncAfter(deadline: .now() + firstAudioDeadline) {
+        writeLock.lock()
+        let silent = fileHandle != nil && totalBytesWritten == 0
+        writeLock.unlock()
+        guard sid == sessionId, silent else { return }
+        fputs("mic-recorder: no audio \(firstAudioDeadline)s after start, rebuilding engine\n", stderr)
+        healEngine()
+    }
 }
 
 /// Stop the engine and close the file. `finalize` patches the WAV header;
@@ -254,6 +280,8 @@ func endSession(finalize: Bool) -> Bool {
     fileHandle = nil
     writeLock.unlock()
     guard let handle = fh else { return false }
+    sessionId += 1
+    if bytes == 0 { engineStale = true }
     if finalize { finalizeWavHeader(fh: handle, dataByteCount: bytes) }
     handle.closeFile()
     return true
@@ -268,7 +296,7 @@ let sigQueue = DispatchQueue(label: "mic-recorder.signals")
 let sigintSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: sigQueue)
 let sigtermSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: sigQueue)
 let signalHandler = {
-    _ = endSession(finalize: true)
+    ctl.sync { _ = endSession(finalize: true) }
     exit(0)
 }
 sigintSource.setEventHandler(handler: signalHandler)
@@ -277,7 +305,7 @@ sigintSource.resume()
 sigtermSource.resume()
 
 // Command loop. readLine() returns nil on EOF — the parent is gone, so stop.
-while let line = readLine() {
+func handle(_ line: String) {
     if line.hasPrefix("start ") {
         startSession(path: String(line.dropFirst("start ".count)))
     } else if line.hasPrefix("device ") {
@@ -292,5 +320,9 @@ while let line = readLine() {
         reply("ERROR unknown")
     }
 }
-_ = endSession(finalize: true)
+
+while let line = readLine() {
+    ctl.sync { handle(line) }
+}
+ctl.sync { _ = endSession(finalize: true) }
 exit(0)

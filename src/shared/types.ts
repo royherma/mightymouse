@@ -458,6 +458,7 @@ export type SettingsSectionFocus =
   | 'credits'
   | 'selectionBar'
   | 'agentRelay'
+  | 'voice'
 
 /** Runtime names for {@link SettingsSectionFocus} — import instead of retyping. */
 export const SETTINGS_SECTION = {
@@ -466,7 +467,8 @@ export const SETTINGS_SECTION = {
   // Where every "you hit the free limit" CTA lands, from any window.
   credits: 'credits',
   selectionBar: 'selectionBar',
-  agentRelay: 'agentRelay'
+  agentRelay: 'agentRelay',
+  voice: 'voice'
 } as const satisfies { [K in SettingsSectionFocus]: K }
 
 // ── Permissions ─────────────────────────────────────────────────────────────

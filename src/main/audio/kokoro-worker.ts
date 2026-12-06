@@ -15,6 +15,8 @@ let ready: Promise<boolean> | null = null
 let idle: ReturnType<typeof setTimeout> | undefined
 let nextId = 1
 const waiting = new Map<number, (r: Reply) => void>()
+// One line at a time, so a line's timeout measures its own synthesis, not the queue ahead of it.
+let lane: Promise<unknown> = Promise.resolve()
 
 function stop(): void {
   child?.kill()
@@ -96,17 +98,23 @@ export async function kokoroWorkerSpeak(
   }
   const proc = child
   const id = nextId++
-  const reply = await new Promise<Reply>((resolve) => {
-    const timer = setTimeout(() => {
-      waiting.delete(id)
-      resolve({ ok: false, error: 'timed out' })
-    }, timeoutMs)
-    waiting.set(id, (r) => {
-      clearTimeout(timer)
-      resolve(r)
-    })
-    proc.stdin.write(`${JSON.stringify({ id, ...job })}\n`)
-  })
+  const turn = lane.then(
+    () =>
+      new Promise<Reply>((resolve) => {
+        if (proc !== child) return resolve({ ok: false, error: 'voice process stopped' })
+        const timer = setTimeout(() => {
+          waiting.delete(id)
+          resolve({ ok: false, error: 'timed out' })
+        }, timeoutMs)
+        waiting.set(id, (r) => {
+          clearTimeout(timer)
+          resolve(r)
+        })
+        proc.stdin.write(`${JSON.stringify({ id, ...job })}\n`)
+      })
+  )
+  lane = turn
+  const reply = await turn
   if (!reply.ok) devLog.warn(`[tts] kokoro worker line failed: ${reply.error ?? 'unknown'}`)
   return reply.ok ? (reply.words ?? []) : null
 }
