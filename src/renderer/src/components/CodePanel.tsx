@@ -1191,6 +1191,7 @@ export function CodePanel(props: {
         onShow?.()
         setTab('agents')
         if (agentTableId === null) sheetLabelBeforeTable.current = detailLabel
+        setAgentDraft(null)
         setAgentFromTable(false)
         setAgentTableId(id)
       }}
@@ -1587,7 +1588,7 @@ export function CodePanel(props: {
                                 setAgentFromTable(false)
                                 setDetailLabel(sheetLabelBeforeTable.current)
                               }
-                            : undefined
+                            : () => (agentsBack ? goBackInAgents() : clearAgentsHome())
                         }
                         onZoomTo={
                           agentFromTable && agentTable
@@ -1596,7 +1597,7 @@ export function CodePanel(props: {
                                 if (next) setDetailLabel(sessionRef(next))
                                 return Boolean(next)
                               }
-                            : () => (agentsBack ? goBackInAgents() : clearAgentsHome())
+                            : undefined
                         }
                         project={mightyProjectForCwd(projectsPick.cwd, openProjects) ?? undefined}
                         archived={archive.isArchived(projectsPick)}
@@ -1798,6 +1799,11 @@ export function CodePanel(props: {
               setDetailLabel(null)
               setFromWork(null)
             }}
+            onZoomOut={() => {
+              if (fromWork) setTab('work')
+              setDetailLabel(null)
+              setFromWork(null)
+            }}
           />
         ) : activeTab === 'sessions' ? (
           archive.sessions.length === 0 ? (
@@ -1874,11 +1880,6 @@ export function CodePanel(props: {
                               {SESSION_GROUP_LABELS[g]}
                             </option>
                           ))}
-            onZoomOut={() => {
-              if (fromWork) setTab('work')
-              setDetailLabel(null)
-              setFromWork(null)
-            }}
                         </select>
                       </label>
                       <label className="code-session-select">

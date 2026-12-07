@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => {
@@ -37,15 +40,22 @@ import { setupAutoUpdater } from '../updater'
 
 const FIVE_MIN = 5 * 60 * 1000
 const realPlatform = process.platform
+const realResourcesPath = process.resourcesPath
+let resources = ''
 
 describe('update download stall', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     Object.defineProperty(process, 'platform', { value: 'darwin' })
+    resources = mkdtempSync(join(tmpdir(), 'mm-updater-'))
+    writeFileSync(join(resources, 'app-update.yml'), '')
+    Object.defineProperty(process, 'resourcesPath', { value: resources, configurable: true })
   })
   afterEach(() => {
     vi.useRealTimers()
     Object.defineProperty(process, 'platform', { value: realPlatform })
+    Object.defineProperty(process, 'resourcesPath', { value: realResourcesPath, configurable: true })
+    rmSync(resources, { recursive: true })
   })
 
   it('cancels the hung download and starts a fresh one before reporting a stall', async () => {

@@ -52,9 +52,10 @@ export function resolvePublicDir(): string {
   return join(resourcesDir, PUBLIC_DIR_NAME)
 }
 
+// no-transform stops Cloudflare injecting its analytics beacon into the page over the tunnel.
 const STATIC_CACHE_HEADER: Record<string, string> = IS_DEV
-  ? { 'Cache-Control': 'no-cache' }
-  : { 'Cache-Control': 'public, max-age=3600' }
+  ? { 'Cache-Control': 'public, no-cache, no-transform' }
+  : { 'Cache-Control': 'public, max-age=3600, no-transform' }
 
 /** Immutable per URL, in dev too: a re-extract installs under a FRESH id. Not
  *  STATIC_CACHE_HEADER — its dev `no-cache` is for the bundle's fixed

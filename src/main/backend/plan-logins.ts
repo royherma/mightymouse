@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess, type SpawnOptions } from 'child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { join, sep } from 'path'
@@ -80,11 +80,16 @@ function patch(id: string, fields: Partial<PlanLogin>): void {
 
 const envFor = (l: PlanLogin): Record<string, string> => (l.dir ? { [HOME_ENV[l.backend]]: l.dir } : {})
 
+function spawnCli(bin: string, args: string[], opts: SpawnOptions): ChildProcess {
+  if (process.platform !== 'win32' || !/\.(cmd|bat)$/i.test(bin)) return spawn(bin, args, opts)
+  return spawn(`"${bin}"`, args.map((a) => `"${a}"`), { ...opts, shell: true, windowsHide: true })
+}
+
 function runCli(l: PlanLogin, args: string[], timeoutMs: number): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
     const bin = BACKENDS[l.backend].binPath ?? ''
     if (bin === '') return resolve({ code: -1, out: '' })
-    const child = spawn(bin, args, { env: { ...shell.env(), ...envFor(l) }, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnCli(bin, args, { env: { ...shell.env(), ...envFor(l) }, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     child.stdout?.on('data', (d: Buffer) => (out += d.toString()))
     child.stderr?.on('data', (d: Buffer) => (out += d.toString()))
@@ -126,7 +131,7 @@ function codexAccount(l: PlanLogin): Promise<Account | null> {
   return new Promise((resolve) => {
     const bin = BACKENDS.codex.binPath ?? ''
     if (bin === '') return resolve(null)
-    const child = spawn(bin, ['app-server'], { env: { ...shell.env(), ...envFor(l) }, stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = spawnCli(bin, ['app-server'], { env: { ...shell.env(), ...envFor(l) }, stdio: ['pipe', 'pipe', 'ignore'] })
     const results: Record<number, Record<string, unknown>> = {}
     let buf = ''
     let settled = false
@@ -140,7 +145,7 @@ function codexAccount(l: PlanLogin): Promise<Account | null> {
     const timer = setTimeout(() => finish(null), PLAN_LOGINS.CHECK_TIMEOUT_MS)
     child.on('error', () => finish(null))
     child.on('close', () => finish(null))
-    child.stdout.on('data', (d: Buffer) => {
+    child.stdout?.on('data', (d: Buffer) => {
       buf += d.toString()
       let nl: number
       while ((nl = buf.indexOf('\n')) !== -1) {
@@ -165,8 +170,8 @@ function codexAccount(l: PlanLogin): Promise<Account | null> {
       const limitedUntil = !reached ? null : full.length > 0 ? Math.max(...full) : Date.now() + PLAN_LOGINS.LIMIT_FALLBACK_MS
       finish({ email: account.email, plan: account.planType ?? '', windows, limitedUntil })
     })
-    child.stdin.on('error', () => {})
-    child.stdin.write(
+    child.stdin?.on('error', () => {})
+    child.stdin?.write(
       [
         { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'mightymouse', version: '1' } } },
         { jsonrpc: '2.0', method: 'initialized' },
@@ -231,7 +236,7 @@ function signIn(l: PlanLogin): Promise<void> {
   return new Promise((resolve) => {
     const bin = BACKENDS[l.backend].binPath ?? ''
     if (bin === '') return resolve()
-    const child = spawn(bin, SIGN_IN_ARGS[l.backend], { env: { ...shell.env(), ...envFor(l) }, stdio: 'ignore' })
+    const child = spawnCli(bin, SIGN_IN_ARGS[l.backend], { env: { ...shell.env(), ...envFor(l) }, stdio: 'ignore' })
     signingIn = child
     const timer = setTimeout(() => child.kill(), PLAN_LOGINS.SIGN_IN_TIMEOUT_MS)
     const done = (): void => {
@@ -490,7 +495,7 @@ const AGY_INSTALL_TIMEOUT_MS = 5 * 60_000
 
 function runAgy(bin: string, home: string, args: string[]): Promise<string> {
   return new Promise((resolve) => {
-    const child = spawn(bin, args, { env: { ...shell.env(), HOME: home }, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'] })
+    const child = spawnCli(bin, args, { env: { ...shell.env(), HOME: home }, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'] })
     let out = ''
     child.stdout?.on('data', (d: Buffer) => (out += d.toString()))
     const timer = setTimeout(() => child.kill(), AGY_USAGE_TIMEOUT_MS)

@@ -6,6 +6,7 @@
  */
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { autoUpdater, type UpdateInfo, type ProgressInfo } from 'electron-updater'
+import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CHANNELS } from '../shared/ipc'
@@ -144,6 +145,10 @@ export async function checkForUpdates(): Promise<void> {
   }
   if (CONFIG.IS_STAGING) {
     devLog.log('[updater] skipping check (staging build)')
+    return
+  }
+  if (!existsSync(join(process.resourcesPath, 'app-update.yml'))) {
+    devLog.log('[updater] skipping check (self-built copy, no app-update.yml)')
     return
   }
   try {
