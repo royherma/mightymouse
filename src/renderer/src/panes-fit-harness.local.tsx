@@ -1,4 +1,5 @@
 import './index.css'
+import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AgentScreen } from './components/agent-screen'
 import { DIACRITICS } from './components/agent-screen-pictures'
@@ -83,28 +84,43 @@ const api = new Proxy(
 )
 ;(window as unknown as { api: unknown }).api = api
 
-const sessions = refs.map((ref, i) => ({ label: ref, sessionId: ref, stated: `Pane ${i + 1}`, cwd: '/tmp', lastTurnEndedAt: Date.now() - 60_000, aiTitle: `Pane ${i + 1}` }) as unknown as AgentRelaySessionInfo)
+const fake = (ref: string, i: number, day = 'Yesterday'): AgentRelaySessionInfo =>
+  ({ label: ref, sessionId: ref, stated: `Pane ${i + 1}`, cwd: '/tmp', project: { name: 'ShowAndTell' }, day, lastTurnEndedAt: Date.now() - 60_000, aiTitle: `Pane ${i + 1}` }) as unknown as AgentRelaySessionInfo
+const dayOf = (s: AgentRelaySessionInfo): string => (s as unknown as { day: string }).day
+const start = params.get('start') ?? 'ok'
 
-injectTheme()
-createRoot(document.getElementById('root') as HTMLElement).render(
-  <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
-    <SessionPanes
-      sessions={sessions}
-      loads={{}}
-      onOpen={() => {}}
-      renderDetail={(s, head) => (
-        <div className="code-detail session-detail" data-terminal="">
-          <div className="code-detail-scroll">
-            <div className="session-detail-head">
-              <h3 className="session-detail-title">{s.label}</h3>
-              {head}
-            </div>
-            <div className="session-detail-terminal">
-              <AgentScreen sessionRef={s.label} fill />
+function Panes(): React.JSX.Element {
+  const [sessions, setSessions] = useState(() => refs.map((ref, i) => fake(ref, i)))
+  ;(api as Record<string, unknown>).codeStartAgent = async () => {
+    await new Promise((done) => setTimeout(done, 400))
+    if (start === 'fail') return { ok: false, reason: 'That folder is not on this Mac.' }
+    setTimeout(() => setSessions((now) => [...now, fake(`pane-${now.length + 1}`, now.length, 'Today')]), 800)
+    return { ok: true, pane: '%9' }
+  }
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <SessionPanes
+        sessions={sessions}
+        bucketOf={params.get('days') === '1' ? dayOf : undefined}
+        loads={{}}
+        onOpen={() => {}}
+        renderDetail={(s, head) => (
+          <div className="code-detail session-detail" data-terminal="">
+            <div className="code-detail-scroll">
+              <div className="session-detail-head">
+                <h3 className="session-detail-title">{s.label}</h3>
+                {head}
+              </div>
+              <div className="session-detail-terminal">
+                <AgentScreen sessionRef={s.label} fill />
+              </div>
             </div>
           </div>
-        </div>
-      )}
-    />
-  </div>
-)
+        )}
+      />
+    </div>
+  )
+}
+
+injectTheme()
+createRoot(document.getElementById('root') as HTMLElement).render(<Panes />)

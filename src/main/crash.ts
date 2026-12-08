@@ -188,9 +188,16 @@ export function installCrashHandlers(): void {
       kind: 'child-process-gone',
       message,
       source: 'main',
-      props: { type: details.type, reason: details.reason, exitCode: details.exitCode }
+      props: {
+        type: details.type,
+        reason: details.reason,
+        exitCode: details.exitCode,
+        serviceName: details.serviceName,
+        name: details.name
+      }
     })
     if (details.type === 'GPU' && details.reason === 'killed') return
+    if (details.type === 'Utility' && details.reason === 'abnormal-exit') return
     notifyUserOfCrash('child-process-gone', message)
   })
 }

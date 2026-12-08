@@ -19,6 +19,7 @@ const GAP_PX = 1
 const MIN_COL_PX = 360
 const MIN_ROW_PX = 220
 const FRESH_RECHECK_MS = 10_000
+const NEW_PANE_WAIT_MS = 20_000
 const ORDER_KEY = 'mm.panes.order.v1'
 const SIZE_KEY = 'mm.panes.sizes.v1'
 const CLOSED_KEY = 'mm.panes.closed.v1'
@@ -184,6 +185,13 @@ function focusPane(pane: Element | null | undefined): void {
   input?.scrollIntoView({ block: 'nearest' })
 }
 
+function focusPaneOnceReady(wrap: HTMLElement | null, key: string, until = Date.now() + NEW_PANE_WAIT_MS): void {
+  if (!wrap?.isConnected || Date.now() > until || document.activeElement?.closest('.session-pane, input, textarea')) return
+  const pane = wrap.querySelector(`[data-pane-key="${CSS.escape(key)}"]`)
+  if (pane?.querySelector(PANE_INPUT_SELECTOR)) focusPane(pane)
+  else setTimeout(() => focusPaneOnceReady(wrap, key, until), 100)
+}
+
 function fromPrefix(cmd: PrefixCommand): CmuxCommand | null {
   if (cmd.kind === 'jump' || cmd.kind === 'move' || cmd.kind === 'zoom') return cmd
   if (cmd.kind === 'next-pane') return { kind: 'next' }
@@ -332,13 +340,16 @@ export function SessionPanes(props: {
   bucketMark?: (session: AgentRelaySessionInfo) => ReactNode
 }): React.JSX.Element {
   const [starting, setStarting] = useState<'idle' | 'busy' | string>('idle')
-  const startNew = async (): Promise<void> => {
-    if (!props.onNewSession || starting === 'busy') return
-    setStarting('busy')
-    const failed = await props.onNewSession()
-    setStarting(failed ?? 'idle')
-  }
+  const [keysBefore, setKeysBefore] = useState<Set<string> | null>(null)
   const all = uniqueSessions(props.sessions)
+  const startNew = async (start = props.onNewSession): Promise<void> => {
+    if (!start || starting === 'busy') return
+    const before = new Set(all.map(paneKey))
+    setStarting('busy')
+    const failed = await start()
+    if (failed) setStarting(failed)
+    else setKeysBefore(before)
+  }
   const emptyKeys = useEmptyKeys(all)
   const [order, setOrder] = useState<string[]>(() => readJson(ORDER_KEY, []))
   const [sizes, setSizes] = useState<Record<string, number[]>>(() => readJson(SIZE_KEY, {}))
@@ -376,6 +387,36 @@ export function SessionPanes(props: {
   const rowKey = `r${gridRows}`
   const colFr = sizes[colKey]?.length === cols ? sizes[colKey] : Array<number>(cols).fill(1)
   const rowFr = sizes[rowKey]?.length === gridRows ? sizes[rowKey] : Array<number>(gridRows).fill(1)
+  const emptyCells = emptyKeys ? cols * gridRows - shown.length : 0
+  const beside = shown[shown.length - 1]
+  const besideProject = beside && (beside.project?.name || sessionRow(beside, 0).repo)
+  const startBeside =
+    props.onNewSession ??
+    (beside?.cwd && besideProject
+      ? async (): Promise<string | null> => {
+          const result = await window.api.codeStartAgent({ project: besideProject, cwd: beside.cwd ?? '', inApp: true })
+          return result.ok ? null : result.reason
+        }
+      : undefined)
+  const startFailed = starting !== 'idle' && starting !== 'busy'
+  const landed = keysBefore ? pages.findIndex((p) => p.items.some((s) => !keysBefore.has(paneKey(s)))) : -1
+  const landedKey = landed >= 0 ? pages[landed].items.map(paneKey).find((k) => !keysBefore?.has(k)) : undefined
+  useEffect(() => {
+    if (!keysBefore) return
+    const done = (): void => {
+      setKeysBefore(null)
+      setStarting('idle')
+    }
+    if (!landedKey) {
+      const timer = setTimeout(done, NEW_PANE_WAIT_MS)
+      return () => clearTimeout(timer)
+    }
+    done()
+    if (document.activeElement?.closest('.session-pane, input, textarea')) return
+    setPicked(landed)
+    focusPaneOnceReady(wrapRef.current, landedKey)
+    return
+  }, [keysBefore, landedKey, landed])
   const setSize = (key: string, next: number[] | undefined): void => {
     const all = { ...sizes }
     if (next) all[key] = next
@@ -510,7 +551,7 @@ export function SessionPanes(props: {
                 setDropKey(null)
               }}
             >
-              {prefix.phase === 'numbers' && <div className="session-pane-number"><span>{index + 1}</span></div>}
+              {prefix.phase === 'numbers' && <div className="session-pane-number">{index + 1}</div>}
               {props.renderDetail(
                 session,
                 <span className="session-pane-actions">
@@ -538,6 +579,31 @@ export function SessionPanes(props: {
             </section>
           )
         })}
+        {emptyCells > 0 && (
+          <div className="session-pane-empty" data-terminal={terminal ? '' : undefined} style={{ gridColumn: `span ${emptyCells}` }}>
+            {startBeside && (
+              <Button
+                variant="bare"
+                className="session-pane-add"
+                onClick={() => void startNew(startBeside)}
+                disabled={starting === 'busy'}
+                data-said={starting !== 'idle' ? '' : undefined}
+                title={startFailed ? starting : undefined}
+              >
+                <Plus size={24} />
+                <span>
+                  {starting === 'busy'
+                    ? 'Starting…'
+                    : startFailed
+                      ? "Couldn't start - try again"
+                      : props.onNewSession || !besideProject
+                        ? 'New session'
+                        : `New session in ${besideProject}`}
+                </span>
+              </Button>
+            )}
+          </div>
+        )}
         {colFr.slice(0, -1).map((_, i) => (
           <Divider key={`c${i}`} axis="col" fr={colFr} index={i} onChange={(n) => setSize(colKey, n)} onReset={() => setSize(colKey, undefined)} />
         ))}

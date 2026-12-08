@@ -4,6 +4,15 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.4',
+    date: '2026-12-08',
+    changes: [
+      { icon: '🎨', title: 'Pair a light app with dark panes.', detail: 'Hover the sidebar palette to pick app and pane colours side by side. Each pane becomes ONE solid block, and Reset to original undoes it all.' },
+      { icon: '🎙️', title: 'Turn Hey Mighty off in one click.', detail: 'Hover the small pill and press power, or pick Off in the menu bar. The voice you chose now STAYS instead of slipping back to the Mac voice.' },
+      { icon: '🪟', title: 'Start a session from any empty spot.', detail: 'Click the plus in an empty pane to start one right in that project. The new session box now clears after you start.' }
+    ]
+  },
+  {
     version: '0.60.3',
     date: '2026-12-06',
     changes: [

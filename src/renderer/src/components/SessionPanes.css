@@ -532,34 +532,73 @@ body[data-pane-resizing='row'] {
   position: relative;
 }
 
+.session-pane,
+.session-pane-empty {
+  --pane-bg: var(--surface1, var(--bg));
+  --pane-fg: var(--text);
+}
+
+:root[data-theme='dark'] :is(.session-pane, .session-pane-empty),
+.session-pane:has(.session-detail[data-terminal]),
+.session-pane-empty[data-terminal] {
+  --pane-bg: var(--term-shell, var(--terminal-bg));
+  --pane-fg: var(--term-head-fg, var(--term-fg, var(--terminal-fg)));
+}
+
 .session-pane-number {
   position: absolute;
   inset: 0;
   z-index: 20;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 64px;
-  font-weight: 700;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.45);
-  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  display: grid;
+  place-items: center;
+  font-size: 60px;
+  font-weight: 600;
+  color: var(--pane-fg);
+  background: color-mix(in srgb, var(--pane-bg) 78%, transparent);
   pointer-events: none;
 }
 
-.session-pane-number span {
-  display: grid;
-  place-items: center;
-  width: 112px;
-  height: 112px;
-  border-radius: 24px;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.5);
+.session-pane:focus-within .session-pane-number {
+  color: var(--accent);
 }
 
-.session-pane:focus-within .session-pane-number span {
-  background: var(--accent);
-  box-shadow: none;
+.session-pane-empty {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  background: var(--pane-bg);
+}
+
+.session-pane-add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  font-size: 12.5px;
+  color: color-mix(in srgb, var(--pane-fg) 38%, transparent);
+  transition: color 120ms ease, background 120ms ease;
+}
+
+.session-pane-add span {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.session-pane-add:hover:not(:disabled),
+.session-pane-add:focus-visible,
+.session-pane-add[data-said] {
+  color: color-mix(in srgb, var(--pane-fg) 80%, transparent);
+}
+
+.session-pane-add:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pane-fg) 4%, transparent);
+}
+
+.session-pane-add:is(:hover, :focus-visible, [data-said]) span {
+  opacity: 1;
 }
 
 .session-pane .code-session-load-mem {
