@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Maximize2, MessageSquare, Plus, SquareTerminal, X } from 'lucide-react'
+import { Maximize2, MessageSquare, Plus, Shapes, SquareTerminal, X } from 'lucide-react'
 import { Button } from './Button'
 import { LoadBadge } from './session-load'
 import { useTerminalView } from './ViewModeMenu'
@@ -23,6 +23,7 @@ const NEW_PANE_WAIT_MS = 20_000
 const ORDER_KEY = 'mm.panes.order.v1'
 const SIZE_KEY = 'mm.panes.sizes.v1'
 const CLOSED_KEY = 'mm.panes.closed.v1'
+const PICKED_KEY = 'mm.panes.picked.v1'
 
 let zoomedFrom: AgentRelaySessionInfo[] = []
 
@@ -335,7 +336,9 @@ export function SessionPanes(props: {
   onOpen: (session: AgentRelaySessionInfo) => void
   renderDetail: (session: AgentRelaySessionInfo, headActions: ReactNode) => ReactNode
   barSlot?: HTMLElement | null
+  scopeKey?: string
   onNewSession?: () => Promise<string | null>
+  subprojectIcons?: { on: boolean; onToggle: () => void }
   bucketOf?: (session: AgentRelaySessionInfo) => string
   bucketMark?: (session: AgentRelaySessionInfo) => ReactNode
 }): React.JSX.Element {
@@ -362,7 +365,17 @@ export function SessionPanes(props: {
   const [terminal, setTerminal] = useTerminalView()
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [dropKey, setDropKey] = useState<string | null>(null)
-  const [picked, setPicked] = useState(0)
+  const scopeKey = props.scopeKey ?? 'default'
+  const [picked, setPickedState] = useState<number>(() => readJson<Record<string, number>>(PICKED_KEY, {})[scopeKey] ?? 0)
+  useEffect(() => {
+    setPickedState(readJson<Record<string, number>>(PICKED_KEY, {})[scopeKey] ?? 0)
+  }, [scopeKey])
+  const setPicked = (next: number): void => {
+    setPickedState(next)
+    const allPicked = readJson<Record<string, number>>(PICKED_KEY, {})
+    allPicked[scopeKey] = next
+    writeJson(PICKED_KEY, allPicked)
+  }
   const wrapRef = useRef<HTMLDivElement>(null)
   const fit = useFitHeight(wrapRef)
 
@@ -498,6 +511,22 @@ export function SessionPanes(props: {
           >
             <Plus size={13} strokeWidth={2.5} />
             {starting === 'busy' ? 'Starting…' : starting !== 'idle' ? 'Retry' : 'New'}
+          </Button>
+        )}
+        {props.subprojectIcons && (
+          <Button
+            variant="bare"
+            className="session-pane-new session-pane-icons-toggle"
+            aria-pressed={props.subprojectIcons.on}
+            onClick={props.subprojectIcons.onToggle}
+            title={
+              props.subprojectIcons.on
+                ? 'Showing sub-project icons on panes - click to hide'
+                : 'Show sub-project icons on panes'
+            }
+          >
+            <Shapes size={13} />
+            Icons
           </Button>
         )}
         <Button

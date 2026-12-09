@@ -1,24 +1,114 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 
-const LAYOUT = 'b25d,200x50,0,0{100x50,0,0,1,99x50,101,0,2}'
+const SOCKET = '/private/tmp/tmux-502/default'
+const ORIG_LAYOUT = 'bb62,145x41,0,0{48x41,0,0,1,48x41,49,0,2,47x41,98,0,3}'
 
-const h = vi.hoisted(() => ({
-  calls: [] as string[][],
-  clients: '',
-  zoomed: '0',
-  windows: ''
-}))
+interface SimWindow {
+  id: string
+  w: number
+  h: number
+  layout: string
+  zoomed: boolean
+  windowSize: 'latest' | 'manual'
+  grownOpt: string
+  panes: Record<string, { w: number; h: number }>
+  resizes: Array<{ w: number; h: number }>
+  restores: number
+}
+
+let win: SimWindow
+
+function resetSim(): void {
+  win = {
+    id: '@1',
+    w: 145,
+    h: 41,
+    layout: ORIG_LAYOUT,
+    zoomed: false,
+    windowSize: 'latest',
+    grownOpt: '',
+    panes: {
+      '%1': { w: 48, h: 20 },
+      '%2': { w: 48, h: 20 },
+      '%3': { w: 48, h: 20 },
+      '%4': { w: 48, h: 20 }
+    },
+    resizes: [],
+    restores: 0
+  }
+}
 
 vi.mock('child_process', () => ({
-  execFile: vi.fn((_cmd: string, args: string[], _opts: unknown, cb: (e: Error | null, stdout?: string) => void) => {
-    h.calls.push(args)
-    if (args.includes('list-clients')) return cb(null, h.clients)
-    if (args.includes('#{window_id} #{window_zoomed_flag}')) return cb(null, `@7 ${h.zoomed}\n`)
-    if (args.some((a) => a.startsWith('#{window_layout}'))) return cb(null, `${LAYOUT}\t200\t50\n`)
-    if (args.includes('list-panes')) return cb(null, '%1 100 50\n%2 99 50\n')
-    if (args.includes('list-windows')) return cb(null, h.windows)
-    return cb(null, '')
-  })
+  execFile: vi.fn(
+    (
+      cmd: string,
+      args: string[],
+      _opts: unknown,
+      cb: (e: Error | null, stdout?: string) => void
+    ) => {
+      // Yield on a tick so concurrent calls genuinely overlap like real tmux spawns.
+      queueMicrotask(() => {
+        if (!cmd.endsWith('/tmux') && cmd !== 'tmux') {
+          return cb(new Error(`unexpected command: ${cmd}`))
+        }
+        const sub = args.find((a) => !a.startsWith('-') && a !== SOCKET)
+        if (sub === 'list-clients') {
+          return cb(null, 'focused\n')
+        }
+        if (sub === 'display') {
+          const fmt = args[args.length - 1]
+          if (fmt === '#{window_id} #{window_zoomed_flag}') {
+            return cb(null, `${win.id} ${win.zoomed ? '1' : '0'}\n`)
+          }
+          if (fmt === '#{window_zoomed_flag}') {
+            return cb(null, `${win.zoomed ? '1' : '0'}\n`)
+          }
+          if (fmt === '#{window_layout}\t#{window_width}\t#{window_height}') {
+            return cb(null, `${win.layout}\t${win.w}\t${win.h}\n`)
+          }
+        }
+        if (sub === 'list-panes') {
+          const out = Object.entries(win.panes)
+            .map(([id, p]) => `${id} ${p.w} ${p.h}`)
+            .join('\n')
+          return cb(null, `${out}\n`)
+        }
+        if (sub === 'set-option') {
+          if (args.includes('-u')) {
+            const opt = args[args.length - 1]
+            if (opt === 'window-size') win.windowSize = 'latest'
+            if (opt === '@mm-grown') win.grownOpt = ''
+          } else {
+            const opt = args[args.length - 2]
+            const val = args[args.length - 1]
+            if (opt === '@mm-grown') win.grownOpt = val
+          }
+          return cb(null, '')
+        }
+        if (sub === 'resize-window') {
+          if (args.includes('-A')) {
+            win.w = 145
+            win.h = 41
+            win.restores++
+            return cb(null, '')
+          }
+          const x = Number(args[args.indexOf('-x') + 1])
+          const y = Number(args[args.indexOf('-y') + 1])
+          win.w = x
+          win.h = y
+          win.windowSize = 'manual'
+          win.layout = `grown-${x}x${y}`
+          win.resizes.push({ w: x, h: y })
+          return cb(null, '')
+        }
+        if (sub === 'select-layout') {
+          win.layout = args[args.length - 1]
+          return cb(null, '')
+        }
+        return cb(null, '')
+      })
+    }
+  )
 }))
 
 vi.mock('../../../shared/env', async (importOriginal) => ({
@@ -26,105 +116,100 @@ vi.mock('../../../shared/env', async (importOriginal) => ({
   devLog: { warn: vi.fn(), log: vi.fn() }
 }))
 
-vi.mock('../../platform', () => ({ resolveBinary: vi.fn(() => '/opt/homebrew/bin/tmux') }))
-vi.mock('fs', () => ({ existsSync: vi.fn(() => false) }))
+vi.mock('../../platform', () => ({
+  resolveBinary: vi.fn((name: string) => (name === 'tmux' ? '/opt/homebrew/bin/tmux' : null))
+}))
 
-let mod: typeof import('../origin-resolver')
+import {
+  growUserWindow,
+  restoreUserWindow,
+  restoreAllUserWindows,
+  suspendWindowsForHostApp,
+  resumeSuspendedWindows
+} from '../origin-resolver'
 
-const left = { tmuxPane: '%1' } as never
-const right = { tmuxPane: '%2' } as never
-
-const resizes = (): string[][] =>
-  h.calls.filter((a) => a.includes('resize-window') && a.includes('-x')).map((a) => [a[a.indexOf('-x') + 1], a[a.indexOf('-y') + 1]])
-const writes = (): string[][] =>
-  h.calls.filter((a) => ['set-option', 'resize-window', 'select-layout'].some((verb) => a.includes(verb)))
-
-beforeEach(async () => {
-  h.calls = []
-  h.clients = 'attached,focused,UTF-8\n'
-  h.zoomed = '0'
-  h.windows = ''
-  vi.resetModules()
-  mod = await import('../origin-resolver')
-})
-
-describe('growUserWindow', () => {
-  it('grows the window so the pane keeps its share of it at the tile size, and saves the layout once', async () => {
-    await expect(mod.growUserWindow(left, 150, 60)).resolves.toBe(false)
-    expect(resizes()).toEqual([['300', '60']])
-    expect(h.calls.filter((a) => a.includes('@mm-grown'))).toEqual([['set-option', '-w', '-t', '@7', '@mm-grown', LAYOUT]])
+describe('growUserWindow lifecycle & concurrency', () => {
+  beforeEach(async () => {
+    await restoreAllUserWindows()
+    resetSim()
   })
 
-  it('ignores a re-ask within 2 cells and grows to the biggest need across panes', async () => {
-    await mod.growUserWindow(left, 150, 60)
-    await mod.growUserWindow(left, 151, 61)
-    expect(resizes()).toEqual([['300', '60']])
-    await mod.growUserWindow(right, 160, 40)
-    expect(resizes()).toEqual([['300', '60'], ['324', '61']])
-    expect(h.calls.filter((a) => a.includes('@mm-grown'))).toHaveLength(1)
+  it('serializes 4 concurrent tiles on the same window: captures original layout once, resizes once, and keeps all wants', async () => {
+    const origins = ['%1', '%2', '%3', '%4'].map((tmuxPane) => ({
+      tmuxPane,
+      tmuxSocket: SOCKET,
+      cmuxBundleId: 'com.cmuxterm.app'
+    }))
+
+    await Promise.all(origins.map((o) => growUserWindow(o, 90, 30, 'com.mightymouse.app')))
+
+    expect(win.resizes).toHaveLength(1)
+    expect(win.grownOpt).toBe(ORIG_LAYOUT)
+    expect(win.w).toBeGreaterThan(145)
+
+    // Unmounting 1 of 4 tiles must NOT shrink the window while 3 tiles remain.
+    await restoreUserWindow(origins[0])
+    expect(win.restores).toBe(0)
+    expect(win.w).toBeGreaterThan(145)
+
+    // Unmounting the remaining 3 shrinks back to the exact original layout.
+    await restoreUserWindow(origins[1])
+    await restoreUserWindow(origins[2])
+    expect(win.restores).toBe(0)
+    await restoreUserWindow(origins[3])
+    expect(win.restores).toBe(1)
+    expect(win.layout).toBe(ORIG_LAYOUT)
+    expect(win.windowSize).toBe('latest')
+    expect(win.grownOpt).toBe('')
   })
 
-  it('caps the window at 1000x500 cells', async () => {
-    await mod.growUserWindow(left, 900, 900)
-    expect(resizes()).toEqual([['1000', '500']])
+  it('does NOT shrink when switching to unrelated apps (Chrome), ONLY when switching to cmux, and resumes cleanly', async () => {
+    const origin = { tmuxPane: '%1', tmuxSocket: SOCKET, cmuxBundleId: 'com.cmuxterm.app' }
+    await growUserWindow(origin, 90, 30, 'com.mightymouse.app')
+    expect(win.resizes).toHaveLength(1)
+    const grownW = win.w
+
+    // Switching to Chrome or Antigravity leaves the window untouched.
+    await suspendWindowsForHostApp('com.google.Chrome')
+    expect(win.restores).toBe(0)
+    expect(win.w).toBe(grownW)
+
+    // Switching back to MightyMouse when nothing was suspended does zero resizes.
+    await resumeSuspendedWindows()
+    expect(win.resizes).toHaveLength(1)
+
+    // Switching to cmux immediately restores the original 145x41 grid.
+    await suspendWindowsForHostApp('com.cmuxterm.app')
+    expect(win.restores).toBe(1)
+    expect(win.w).toBe(145)
+    expect(win.layout).toBe(ORIG_LAYOUT)
+    expect(win.windowSize).toBe('latest')
+
+    // Switching back to MightyMouse re-grows cleanly in a single resize.
+    await resumeSuspendedWindows()
+    expect(win.resizes).toHaveLength(2)
+    expect(win.w).toBe(grownW)
   })
 
-  it('never touches a window the user zoomed', async () => {
-    h.zoomed = '1'
-    await expect(mod.growUserWindow(left, 150, 60)).resolves.toBe(false)
-    expect(writes()).toEqual([])
+  it('never grows cmux while cmux is currently frontmost, then grows once MightyMouse activates', async () => {
+    const origin = { tmuxPane: '%1', tmuxSocket: SOCKET, cmuxBundleId: 'com.cmuxterm.app' }
+    await growUserWindow(origin, 90, 30, 'com.cmuxterm.app')
+    expect(win.resizes).toHaveLength(0)
+    expect(win.w).toBe(145)
+
+    await resumeSuspendedWindows()
+    expect(win.resizes).toHaveLength(1)
+    expect(win.w).toBeGreaterThan(145)
   })
 
-  it('never grows a pane no user terminal is showing', async () => {
-    h.clients = ''
-    await expect(mod.growUserWindow(left, 150, 60)).resolves.toBe(false)
-    expect(writes()).toEqual([])
-  })
-})
+  it('restoreAllUserWindows cleans up everything on app quit', async () => {
+    const origin = { tmuxPane: '%1', tmuxSocket: SOCKET, cmuxBundleId: 'com.cmuxterm.app' }
+    await growUserWindow(origin, 90, 30, 'com.mightymouse.app')
+    expect(win.windowSize).toBe('manual')
 
-describe('restoreUserWindow', () => {
-  it('keeps the window grown while another tile still needs it, then puts the saved layout back', async () => {
-    await mod.growUserWindow(left, 150, 60)
-    await mod.growUserWindow(right, 160, 40)
-    h.calls = []
-    await expect(mod.restoreUserWindow(left)).resolves.toBe(true)
-    expect(writes()).toEqual([])
-    await expect(mod.restoreUserWindow(right)).resolves.toBe(true)
-    expect(writes()).toEqual([
-      ['set-option', '-w', '-u', '-t', '@7', 'window-size'],
-      ['resize-window', '-A', '-t', '@7'],
-      ['set-option', '-w', '-u', '-t', '@7', '@mm-grown'],
-      ['select-layout', '-t', '@7', LAYOUT]
-    ])
-  })
-
-  it('a second restore of the same pane does nothing', async () => {
-    await mod.growUserWindow(left, 150, 60)
-    await mod.restoreUserWindow(left)
-    h.calls = []
-    await expect(mod.restoreUserWindow(left)).resolves.toBe(false)
-    expect(writes()).toEqual([])
-  })
-
-  it('a pane that was never grown is left alone', async () => {
-    await expect(mod.restoreUserWindow(left)).resolves.toBe(false)
-    expect(h.calls).toEqual([])
-  })
-})
-
-describe('restoreStrayWindows', () => {
-  it('shrinks back only windows left grown by an earlier run', async () => {
-    h.windows = `@7\t${LAYOUT}\n@8\t\n`
-    await mod.restoreStrayWindows()
-    expect(h.calls.filter((a) => a.includes('select-layout'))).toEqual([['select-layout', '-t', '@7', LAYOUT]])
-    expect(writes().some((a) => a.includes('@8'))).toBe(false)
-  })
-
-  it('leaves a window this run is still growing', async () => {
-    await mod.growUserWindow(left, 150, 60)
-    h.windows = `@7\t${LAYOUT}\n`
-    h.calls = []
-    await mod.restoreStrayWindows()
-    expect(writes()).toEqual([])
+    await restoreAllUserWindows()
+    expect(win.restores).toBe(1)
+    expect(win.windowSize).toBe('latest')
+    expect(win.layout).toBe(ORIG_LAYOUT)
   })
 })

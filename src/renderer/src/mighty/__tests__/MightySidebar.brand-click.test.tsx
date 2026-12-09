@@ -7,6 +7,7 @@ import { writeFileSync, mkdirSync } from 'node:fs'
 import { MightySidebar, SidebarRow } from '../MightySidebar'
 import { CONFIG } from '../../../../shared/config'
 
+vi.hoisted(() => vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} }))
 vi.mock('../../components/UpdateNudge', () => ({ usePostUpdateNotice: () => undefined }))
 
 const ARTIFACTS = process.env.MM_ARTIFACTS_DIR

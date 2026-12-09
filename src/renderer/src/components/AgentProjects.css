@@ -44,9 +44,23 @@
   background: var(--surface2);
 }
 
+.agent-projects-headrow {
+  --hover-tools: 1;
+}
+.agent-projects-headrow:has(.agent-projects-actions > :nth-child(2)) {
+  --hover-tools: 2;
+}
+.agent-projects-headrow:has(.agent-projects-actions > :nth-child(3)) {
+  --hover-tools: 3;
+}
+.agent-projects-headrow:has(.agent-projects-actions > :nth-child(4)) {
+  --hover-tools: 4;
+}
+
+/* 23px = one hover button plus its gap; the dot then sits 6px left of the first one. */
 .agent-projects-headrow:hover .project-group-header > button:first-child,
 .agent-projects-headrow:focus-within .project-group-header > button:first-child {
-  padding-right: 84px;
+  padding-right: calc(var(--hover-tools) * 23px + 6px);
 }
 
 .agent-projects-headrow:hover .project-group-count,
@@ -174,6 +188,18 @@
   gap: var(--space3);
   padding: var(--space2) var(--space4) var(--space-xs) var(--space1);
   background: var(--surface-solid);
+}
+
+.agent-project-table-bar .code-detail-back {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.agent-project-table-bar .code-detail-back-name {
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .agent-project-table-title {
@@ -591,9 +617,9 @@ th[aria-sort='descending'] .agent-project-sort {
   opacity: 1;
 }
 
-.agent-session-row-wrap:hover :is(.agent-projects-mark, .agent-projects-dot, .agent-projects-row-stale),
-.agent-session-row-wrap:has(:focus-visible) :is(.agent-projects-mark, .agent-projects-dot, .agent-projects-row-stale) {
-  visibility: hidden;
+.agent-session-row-wrap:hover :is(.agent-projects-mark, .agent-projects-dot, .agent-projects-live, .agent-projects-row-stale),
+.agent-session-row-wrap:has(:focus-visible) :is(.agent-projects-mark, .agent-projects-dot, .agent-projects-live, .agent-projects-row-stale) {
+  display: none;
 }
 
 @media (hover: none) {
@@ -1299,4 +1325,11 @@ th[aria-sort='descending'] .agent-project-sort {
 }
 .agent-draft-resume-go > svg {
   transition: transform 120ms ease;
+}
+
+.agent-projects-row-sub {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-right: var(--space1);
 }

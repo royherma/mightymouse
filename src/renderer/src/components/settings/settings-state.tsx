@@ -978,7 +978,7 @@ export function useSettingsState({
     if (res.cancelled) return
     setAwayModeError(
       res.reason === 'no-input-watch'
-        ? 'Needs Accessibility access to notice when you come back to this Mac. Grant it in System Settings > Privacy & Security > Accessibility, then try again.'
+        ? 'Needs Accessibility access to notice when you come back to this computer. Grant it in System Settings > Privacy & Security > Accessibility, then try again.'
         : (res.error ?? "Couldn't turn this on.")
     )
   }
@@ -1038,7 +1038,7 @@ export function useSettingsState({
     if (res.ok || res.cancelled) return
     setAwayModeError(
       res.reason === 'no-input-watch'
-        ? 'Needs Accessibility access to notice when you come back to this Mac. Grant it in System Settings > Privacy & Security > Accessibility, then try again.'
+        ? 'Needs Accessibility access to notice when you come back to this computer. Grant it in System Settings > Privacy & Security > Accessibility, then try again.'
         : (res.error ?? "Couldn't cover the screen.")
     )
   }

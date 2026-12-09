@@ -117,7 +117,7 @@ export function KokoroVoiceCard(): JSX.Element | null {
   return (
     <div className="max-w-[380px] flex flex-col gap-3">
       <div className="text-muted text-sm">
-        A human-sounding voice that runs on your Mac. No account, no cost, and it
+        A human-sounding voice that runs on your computer. No account, no cost, and it
         works offline. Takes about {mb(sizeBytes)} of disk space.
       </div>
 

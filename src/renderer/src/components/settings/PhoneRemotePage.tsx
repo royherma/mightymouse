@@ -55,7 +55,7 @@ export function PhoneRemotePage({ s }: { s: SettingsCtx }): JSX.Element {
         >
           <div className={cardCls}>
             <SettingRow
-              title="Use your phone as a trackpad and mic for your Mac"
+              title="Use your phone as a trackpad and mic for your computer"
               control={<Switch on={phoneRemoteEnabled} onChange={togglePhoneRemote} />}
             />
             {phoneRemoteEnabled && pairing.canRetry && (
@@ -118,7 +118,7 @@ export function PhoneRemotePage({ s }: { s: SettingsCtx }): JSX.Element {
                     panel would strand LAN users with a sleeping screen. */}
                 <SettingRow
                   className="mt-4 pt-4 border-t border-surface3"
-                  title="Keep this Mac awake"
+                  title="Keep this computer awake"
                   control={
                     <Switch on={phoneRemoteStayAwake} onChange={toggleStayAwakeWithClamshell} />
                   }
@@ -140,7 +140,7 @@ export function PhoneRemotePage({ s }: { s: SettingsCtx }): JSX.Element {
                     control={<Switch on={phoneRemoteClamshell} onChange={toggleClamshell} />}
                   >
                     <div className="text-muted text-sm">
-                      Keeps this Mac reachable after you shut it, and your agents keep working until
+                      Keeps this computer reachable after you shut it, and your agents keep working until
                       they finish. Asks for your password, and changes a system setting until you
                       turn it off. Leave it plugged in - a closed Mac gets warm.
                     </div>
@@ -151,17 +151,17 @@ export function PhoneRemotePage({ s }: { s: SettingsCtx }): JSX.Element {
                 )}
 
                 {/* Peer of clamshell, not a child of keep-awake: this one is
-                    about who can SEE the Mac, not whether it stays powered,
-                    and it's just as useful on a Mac that sleeps normally. */}
+                    about who can SEE the computer, not whether it stays powered,
+                    and it's just as useful on a computer that sleeps normally. */}
                 <SettingRow
                   className="mt-3"
                   title="Protect this screen while you use your phone"
                   control={<Switch on={phoneRemoteAwayMode} onChange={toggleAwayMode} />}
                 >
                   <div className="text-muted text-sm">
-                    Nobody near this Mac sees what you're doing. We cover it once you stop using it,
+                    Nobody near this computer sees what you're doing. We cover it once you stop using it,
                     while your phone keeps showing the live screen. If someone sits down and touches
-                    it, the Mac locks.
+                    it, the computer locks.
                   </div>
                   {awayModeError && (
                     <div className="text-red-400 text-sm mt-1">{awayModeError}</div>
@@ -182,7 +182,7 @@ export function PhoneRemotePage({ s }: { s: SettingsCtx }): JSX.Element {
                     }
                   >
                     <div className="text-muted text-sm">
-                      Covers this Mac right now. After that, touching it locks the Mac.
+                      Covers this computer right now. After that, touching it locks the computer.
                     </div>
                   </SettingRow>
                 )}
@@ -196,7 +196,7 @@ export function PhoneRemotePage({ s }: { s: SettingsCtx }): JSX.Element {
                   control={<Switch on={siriScreenAnswer} onChange={toggleSiriScreenAnswer} />}
                 >
                   <div className="text-muted text-sm">
-                    Ask Siri what's on your Mac and get an answer out loud, without touching it.
+                    Ask Siri what's on your computer and get an answer out loud, without touching it.
                     Your screen stays covered while you're away.
                   </div>
                 </SettingRow>

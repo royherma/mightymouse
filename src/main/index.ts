@@ -87,6 +87,7 @@ import { TOUR } from '../shared/tour/constants'
 import type { WelcomeVariant } from '../shared/types'
 import { SETTINGS_SECTION } from '../shared/types'
 import { needsOnboarding, applyLoginShellPath, context } from './platform'
+import { restoreAllUserWindows } from './agent-relay/origin-resolver'
 import {
   startCapture,
   stopCapture,
@@ -155,7 +156,7 @@ import { revertClamshellOnLaunch, disableClamshell, setClamshellAgentProbe } fro
 import { clearIdleLockSuppressionOnLaunch } from './phone-remote/idle-lock-suppressor'
 import { handback, beginAwayMode, isAwayModeHeld, startAwayModeLockWatch } from './phone-remote/away-mode'
 import { releaseDefaultInput } from './capture/phone-mic-device'
-import { IS_DEV, IS_DEVTEST, envVar } from '../shared/env'
+import { IS_DEV, IS_DEVTEST, envVar, devLog } from '../shared/env'
 import { CHANNELS } from '../shared/ipc'
 import { HIDEOUT_NAME } from '../shared/hideout'
 import { openHideout } from './hideout'
@@ -209,13 +210,13 @@ function trackTrayMenu(menu: Menu): Menu {
   menu.on('menu-will-show', () => {
     trayMenuOpen = true
     trayMenuShownAt = Date.now()
-    console.log(`[surface] tray menu-will-show t=${Date.now()}`)
+    devLog.log(`[surface] tray menu-will-show t=${Date.now()}`)
     prewarmDeviceCache().then(refreshTrayMenu)
   })
   menu.on('menu-will-close', () => {
     trayMenuOpen = false
     trayMenuClosedAt = Date.now()
-    console.log(`[surface] tray menu-will-close t=${Date.now()}`)
+    devLog.log(`[surface] tray menu-will-close t=${Date.now()}`)
     if (trayRefreshPending) {
       trayRefreshPending = false
       refreshTrayMenu()
@@ -1068,8 +1069,8 @@ function buildTrayMenu(): Menu {
     { label: `${HIDEOUT_NAME}…`, click: () => openHideout() },
     { label: 'Ask a Specialist…', click: () => showSpecialistWindow() },
     { label: 'Report a Bug…', click: () => showBugReportWindow() },
-    { type: 'separator' },
     { label: 'Follow us on X', click: () => void shell.openExternal(CONFIG.X_URL) },
+    { type: 'separator' },
     ...(advanced ? phoneRemoteItems : []),
     ...(advanced ? [advancedSubmenuItem] : []),
     ...adminSubmenuItems,
@@ -1485,11 +1486,11 @@ if (!gotTheLock) {
     // this to have landed before the user gets there.
     void ensureFfmpegInBackground()
 
-    console.log(`${CONFIG.APP_NAME} is active in background.`)
+    devLog.log(`${CONFIG.APP_NAME} is active in background.`)
   })
 
   app.on('will-quit', () => {
-    console.log('[quit] will-quit')
+    devLog.log('[quit] will-quit')
     logComputerUseQuit()
     stopCapture()
     stopContextLogging()
@@ -1521,7 +1522,7 @@ if (!gotTheLock) {
     // still burning tokens. Each kill fires the run's own failure path, which settles
     // its pending history row on the way out.
     const killed = abortAllRuns()
-    if (killed > 0) console.log(`Aborted ${killed} in-flight run(s) on quit.`)
+    if (killed > 0) devLog.log(`Aborted ${killed} in-flight run(s) on quit.`)
     disposeSpares(true)
     // Skips Node teardown: uiohook's exit-time stop joins a hook thread that dispatch_syncs to main on any keypress, hanging quit forever.
     ;(process as unknown as { reallyExit: (code: number) => never }).reallyExit(0)
@@ -1538,7 +1539,7 @@ if (!gotTheLock) {
   }
   app.on('before-quit', (e) => {
     if (analyticsFlushed) return
-    console.log('[quit] before-quit')
+    devLog.log('[quit] before-quit')
     e.preventDefault()
     analyticsFlushed = true
     // Cap the wait so a hung network call can't block quit forever.
@@ -1556,7 +1557,8 @@ if (!gotTheLock) {
         disableClamshell(),
         handback('disconnect', { relock: false }),
         releaseDefaultInput(),
-        flushSessionsForHardExit()
+        flushSessionsForHardExit(),
+        restoreAllUserWindows()
       ]),
       new Promise((r) => setTimeout(r, 2000))
     ]).finally(done)
@@ -1583,7 +1585,7 @@ if (!gotTheLock) {
     // top of the card they were still using.
     if (voiceRouteCardOpen() || replyWindowFocused() || canvasWindowShown()) return
     if (hudCardInUse()) {
-      console.log('[surface] skip hud card')
+      devLog.log('[surface] skip hud card')
       return
     }
     // `isFocusable()` is the load-bearing filter. Several always-on windows are
@@ -1611,7 +1613,7 @@ if (!gotTheLock) {
     // Prefer the panel when it's up; otherwise focus the most recent window.
     const panel = restorable.find((w) => w === getPanelWindow())
     const target = panel ?? restorable[restorable.length - 1]
-    console.log(`[surface] focus win=${target.id} via=${via}`)
+    devLog.log(`[surface] focus win=${target.id} via=${via}`)
     target.focus()
   }
 
@@ -1652,7 +1654,7 @@ if (!gotTheLock) {
 
 function toggleVoiceMode(): void {
   const next = !PREFS.getLiveMode()
-  console.log(`[companion] voice mode ${next ? 'on' : 'off'} via hotkey or tray`)
+  devLog.log(`[companion] voice mode ${next ? 'on' : 'off'} via hotkey or tray`)
   PREFS.setLiveMode(next)
   // Ending the conversation drops the session — the same reset
   // ipc/settings.ts's settingsSetCompanion handler does.

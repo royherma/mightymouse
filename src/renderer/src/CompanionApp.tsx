@@ -3,6 +3,7 @@ import { Component, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Ear, Sparkles, MessageCircle, Smile, Circle, X, ChevronDown } from 'lucide-react'
 import { CONFIG } from '../../shared/config'
+import { devLog } from '../../shared/env'
 import { COMPANION_STATE_LABEL, type CompanionState, type LiveTurnResult } from '../../shared/companion-state'
 import {
   COMPANION_DEBUG_MAX_EVENTS,
@@ -249,7 +250,10 @@ export default function CompanionApp(): JSX.Element {
         const saved = toCompanionSize(prefs.companionSize)
         const opening = saved === COMPANION_SIZE_DEBUG ? COMPANION_SIZE_MINI : saved
         setSize(opening)
-        if (opening !== saved) window.api.settingsSetCompanionSize(opening).catch(() => {})
+        if (opening !== saved)
+          window.api
+            .settingsSetCompanionSize(opening)
+            .catch((err) => devLog.warn('[companion] set size failed', err))
       })
       .catch(() => setLiveEnabled(false))
   }, [])
@@ -258,7 +262,9 @@ export default function CompanionApp(): JSX.Element {
   // reload restores the same visualization; the local state drives the swap now.
   const handleRendererChange = useCallback((next: CompanionRendererId) => {
     setRenderer(next)
-    window.api.settingsSetCompanionRenderer(next).catch(() => {})
+    window.api
+      .settingsSetCompanionRenderer(next)
+      .catch((err) => devLog.warn('[companion] set renderer failed', err))
   }, [])
 
   // Minimize / expand. Main re-applies the window bounds off the same pref, so
@@ -266,7 +272,9 @@ export default function CompanionApp(): JSX.Element {
   // untouched — this only changes how much screen it takes.
   const handleSizeChange = useCallback((next: CompanionSize) => {
     setSize(next)
-    window.api.settingsSetCompanionSize(next).catch(() => {})
+    window.api
+      .settingsSetCompanionSize(next)
+      .catch((err) => devLog.warn('[companion] set size failed', err))
   }, [])
 
   // Dismiss the companion (available to EVERY user, not dev-only). Flips Live
@@ -284,7 +292,9 @@ export default function CompanionApp(): JSX.Element {
       setCaption(null)
       return
     }
-    window.api.settingsSetCompanion(false).catch(() => {})
+    window.api
+      .settingsSetCompanion(false)
+      .catch((err) => devLog.warn('[companion] disable failed', err))
   }, [quiet])
 
   // Monotonic id for the turn currently in flight. liveTurnSubmit is
@@ -361,7 +371,7 @@ export default function CompanionApp(): JSX.Element {
           if (draft.addressed && wakeArmedRef.current && stateRef.current === 'listening') scheduleArmTimeout()
           showCaption({ heard: draft.text, forMe: draft.addressed })
         })
-        .catch(() => {})
+        .catch((err) => devLog.warn('[companion] draft transcribe failed', err))
         .finally(() => {
           draftBusyRef.current = false
         })
@@ -691,7 +701,9 @@ export default function CompanionApp(): JSX.Element {
       if (next === over) return
       over = next
       setChatHover(next)
-      window.api.companionSetInteractive(next).catch(() => {})
+      window.api
+        .companionSetInteractive(next)
+        .catch((err) => devLog.warn('[companion] set interactive failed', err))
     }
     const onMove = (e: MouseEvent): void => {
       setOver(e.target instanceof Element && e.target.closest('.companion-pill, .companion-chat') !== null)
@@ -807,7 +819,11 @@ export default function CompanionApp(): JSX.Element {
           onStop={handleStop}
           onClose={handleClose}
           closeHides={quiet}
-          onTurnOff={() => window.api.settingsSetCompanion(false).catch(() => {})}
+          onTurnOff={() =>
+            window.api
+              .settingsSetCompanion(false)
+              .catch((err) => devLog.warn('[companion] turn off failed', err))
+          }
           onContextMenu={(e) => {
             e.preventDefault()
             handleSizeChange(debugOpen ? COMPANION_SIZE_MINI : COMPANION_SIZE_DEBUG)
@@ -847,7 +863,9 @@ export default function CompanionApp(): JSX.Element {
           reply={reply}
           events={stageEvents}
           onInteractiveChange={(interactive) =>
-            window.api.companionSetInteractive(interactive).catch(() => {})
+            window.api
+              .companionSetInteractive(interactive)
+              .catch((err) => devLog.warn('[companion] set interactive failed', err))
           }
           onSubmitText={handleSubmitText}
           onTypingChange={setTyping}

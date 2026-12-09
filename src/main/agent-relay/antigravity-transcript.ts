@@ -212,11 +212,23 @@ export function readAntigravityTranscript(session: TranscriptSession, home: stri
 }
 
 const MODEL_LINE = /Propagating selected model override to backend: label="([^"]{1,60})"/g
+const CASCADE_RUNNING = 'CASCADE_RUN_STATUS_RUNNING'
+const CASCADE_IDLE = 'CASCADE_RUN_STATUS_IDLE'
 const FACTS_TTL_MS = 5000
-const factsCache = new Map<string, { at: number; facts: AntigravityFacts }>()
+const factsCache = new Map<string, { at: number; stamp: string; facts: AntigravityFacts }>()
 const logByPid = new Map<string, string>()
 
-export type AntigravityFacts = { title?: string; model?: string }
+export type AntigravityFacts = {
+  title?: string
+  model?: string
+  busySince?: number
+  lastActivityAt?: number
+  lastTurnEndedAt?: number
+}
+
+export function clearAntigravityFactsCache(): void {
+  factsCache.clear()
+}
 
 function logPathFor(pid: number, key: string): string {
   const hit = logByPid.get(key)
@@ -241,17 +253,62 @@ function lastModel(log: string): string | undefined {
   }
 }
 
-function titleOf(home: string, conversation: string): string | undefined {
+function parseSqlTime(raw: unknown): number | undefined {
+  if (typeof raw !== 'string' || !raw.trim()) return undefined
+  const ms = Date.parse(raw.includes('T') ? raw : raw.replace(' ', 'T'))
+  return Number.isFinite(ms) ? ms : undefined
+}
+
+function summaryStamp(home: string): string {
+  const base = join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db')
+  return [base, `${base}-wal`]
+    .map((p) => {
+      try {
+        return statSync(p).mtimeMs
+      } catch {
+        return 0
+      }
+    })
+    .join(':')
+}
+
+type SummaryRow = {
+  title?: string
+  status?: string
+  not_fully_idle?: number
+  killed?: number
+  last_modified_time?: string
+  last_user_input_time?: string
+}
+
+function summaryOf(home: string, conversation: string): Omit<AntigravityFacts, 'model'> {
   try {
     const db = new Database(join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db'), { readonly: true, fileMustExist: true })
     try {
-      const row = db.prepare('select title from conversation_summaries where conversation_id = ?').get(conversation) as { title?: string } | undefined
-      return row?.title?.trim() || undefined
+      const row = db.prepare('select * from conversation_summaries where conversation_id = ?').get(conversation) as SummaryRow | undefined
+      if (!row) return {}
+      const out: Omit<AntigravityFacts, 'model'> = {}
+      const title = row.title?.trim()
+      if (title) out.title = title
+      const modifiedAt = parseSqlTime(row.last_modified_time)
+      const inputAt = parseSqlTime(row.last_user_input_time)
+      const running =
+        !row.killed &&
+        (row.status === CASCADE_RUNNING || (row.not_fully_idle === 1 && row.status !== CASCADE_IDLE))
+      if (running) {
+        const start = inputAt ?? modifiedAt
+        const active = Math.max(modifiedAt ?? 0, inputAt ?? 0) || undefined
+        if (start !== undefined) out.busySince = start
+        if (active !== undefined) out.lastActivityAt = active
+      } else if (modifiedAt !== undefined) {
+        out.lastTurnEndedAt = modifiedAt
+      }
+      return out
     } finally {
       db.close()
     }
   } catch {
-    return undefined
+    return {}
   }
 }
 
@@ -259,16 +316,21 @@ export function antigravityFacts(session: TranscriptSession, home: string): Anti
   if (session.facts?.agent?.toLowerCase() !== 'antigravity' || !runsAgy(session)) return undefined
   const pid = session.facts.agentPid as number
   const key = `${pid}:${session.since ?? 0}`
+  const stamp = summaryStamp(home)
   const cached = factsCache.get(key)
-  if (cached && Date.now() - cached.at < FACTS_TTL_MS) return cached.facts
+  if (cached && cached.stamp === stamp && Date.now() - cached.at < FACTS_TTL_MS) return cached.facts
   const dir = join(home, '.gemini', 'antigravity-cli', 'conversations')
   const own = session.sessionId && CONVERSATION_ID.test(session.sessionId) ? session.sessionId : ''
   const conversation = own || argConversation(pid) || (existsSync(dir) ? conversationFromLog(pid, key, dir) : '')
+  const summary = conversation ? summaryOf(home, conversation) : {}
   const facts: AntigravityFacts = {
-    title: conversation ? titleOf(home, conversation) : undefined,
-    model: lastModel(logPathFor(pid, key))
+    title: summary.title,
+    model: lastModel(logPathFor(pid, key)),
+    ...(summary.busySince !== undefined ? { busySince: summary.busySince } : {}),
+    ...(summary.lastActivityAt !== undefined ? { lastActivityAt: summary.lastActivityAt } : {}),
+    ...(summary.lastTurnEndedAt !== undefined ? { lastTurnEndedAt: summary.lastTurnEndedAt } : {})
   }
-  factsCache.set(key, { at: Date.now(), facts })
+  factsCache.set(key, { at: Date.now(), stamp, facts })
   return facts
 }
 

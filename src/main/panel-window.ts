@@ -1,3 +1,4 @@
+import { devLog } from '../shared/env'
 import { app, BrowserWindow, screen } from 'electron'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
@@ -157,7 +158,7 @@ function resolvePanelWindow(): BrowserWindow | null {
   // Re-adopt so the next call takes the fast path and `closed` can clear it. The
   // log is the whole point of keeping this branch loud: a recovery means the
   // cache went stale, which is the bug — the recovery is only the safety net.
-  console.log('[panel] recovered stale panelWindow reference')
+  devLog.log('[panel] recovered stale panelWindow reference')
   panelWindow = live
   return live
 }
@@ -429,13 +430,13 @@ export function yieldIfLastRestorable(except?: BrowserWindow | null): void {
       (w.isVisible() || w.isMinimized())
   )
   if (restorable.length > 0) {
-    console.log(`[surface] yield skip restorable=${restorable.map((w) => w.id).join(',')}`)
+    devLog.log(`[surface] yield skip restorable=${restorable.map((w) => w.id).join(',')}`)
     return
   }
   const overlays = BrowserWindow.getAllWindows().filter(
     (w) => w !== except && !w.isDestroyed() && w.isVisible() && !w.isFocusable()
   )
-  console.log(`[surface] yield overlays=${overlays.map((w) => w.id).join(',')}`)
+  devLog.log(`[surface] yield overlays=${overlays.map((w) => w.id).join(',')}`)
   lastYieldAt = Date.now()
   if (overlays.length > 0) {
     const previous = currentForeignFrontmostBundleId()

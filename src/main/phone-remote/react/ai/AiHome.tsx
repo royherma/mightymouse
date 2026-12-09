@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, ArrowUp, Check, Laptop, ChevronDown, CircleOff, FolderPlus, MessageCircle, Mic, Monitor, Mouse, RefreshCw, Settings, Square } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Check, Laptop, ChevronDown, CircleOff, FolderPlus, MessageCircle, Mic, Monitor, Mouse, RefreshCw, Search, Settings, Square, X } from 'lucide-react'
 import { THOUGHT_MIC_CLASS } from '../mic-nodes'
 import { CONFIG } from '@shared/config'
 import type { AgentRelaySessionInfo } from '@shared/types'
 import type { RelayProjectWire } from '@shared/phone-remote-protocol'
 import type { ProjectIdea } from '@shared/project-ideas'
-import { matchesSession, sessionActiveAt, sessionHaystack, sessionRow, shortAge, type SessionRow } from '@shared/relay-status'
+import { fuzzyMatch } from '@shared/fuzzy'
+import { sessionActiveAt, sessionHaystack, sessionMatchScore, sessionRow, shortAge, type SessionRow } from '@shared/relay-status'
 import type { ChatSessionSummary } from '../chat-steps'
 import { ProjectMark } from '../SessionDetail'
 import { hapticTick } from '../haptics'
@@ -21,8 +22,8 @@ import { useRecordingElapsed } from '../use-recording-elapsed'
 import { Button } from '@shared/ui/Button'
 import { TALK_LABELS } from '@shared/talk'
 
-const IN_IOS_APP = capabilities.shell === 'native' || PREVIEW_MODE
-const CAN_GO_BACK = nativeBridge.canHideDeck() || PREVIEW_MODE
+export const IN_IOS_APP = capabilities.shell === 'native' || PREVIEW_MODE
+export const CAN_GO_BACK = nativeBridge.canHideDeck() || PREVIEW_MODE
 
 export type AiMode = 'code' | 'chat'
 
@@ -32,12 +33,12 @@ const TINTS = ['', 'b', 'g', 'p']
 export const SHOW_IDEAS = false
 
 const IDEA_TAGS: Record<ProjectIdea['kind'], string> = { finish: 'Finish', next: 'Next', fix: 'Fix', try: 'Try' }
-const STATUS_WORDS: Partial<Record<SessionRow['health'], string>> = {
+export const STATUS_WORDS: Partial<Record<SessionRow['health'], string>> = {
   waiting: 'Your turn',
   'your-turn': 'Your turn',
   ended: 'Ended'
 }
-const AGENTS_SHOWN = 12
+export const AGENTS_SHOWN = 12
 const CHATS_PER_GROUP = 5
 
 export interface HomeMemory {
@@ -46,7 +47,7 @@ export interface HomeMemory {
   openGroups?: ReadonlySet<number>
   scrollTop?: number
 }
-function MoreButton(props: { hidden: number; onClick: () => void }): React.JSX.Element | null {
+export function MoreButton(props: { hidden: number; onClick: () => void }): React.JSX.Element | null {
   if (props.hidden <= 0) return null
   return (
     <Button variant="bare" type="button" className="aiMore" onClick={props.onClick}>
@@ -55,7 +56,7 @@ function MoreButton(props: { hidden: number; onClick: () => void }): React.JSX.E
   )
 }
 
-type Row = { session: AgentRelaySessionInfo; row: SessionRow; group: string; activeAt: number }
+export type Row = { session: AgentRelaySessionInfo; row: SessionRow; group: string; activeAt: number }
 
 type Held = { order: string[]; needs: Set<string> }
 
@@ -63,7 +64,7 @@ function holdOf(rows: Row[], needsYou: (r: Row) => boolean): Held {
   return { order: rows.map((r) => r.session.label), needs: new Set(rows.filter(needsYou).map((r) => r.session.label)) }
 }
 
-function useHeldRows(
+export function useHeldRows(
   rows: Row[],
   needsYou: (r: Row) => boolean
 ): { rows: Row[]; needsYou: (r: Row) => boolean; updated: number; settle: () => void } {
@@ -95,7 +96,7 @@ function useHeldRows(
   }
 }
 
-function groupOf(session: AgentRelaySessionInfo, row: SessionRow): string {
+export function groupOf(session: AgentRelaySessionInfo, row: SessionRow): string {
   return session.project?.name ?? row.repo ?? 'Other'
 }
 
@@ -185,36 +186,101 @@ function Ideas(props: {
   )
 }
 
+export function SearchField(props: {
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  label?: string
+}): React.JSX.Element {
+  const inputRef = useRef<HTMLInputElement>(null)
+  return (
+    <div className="aiSearchWrap">
+      <Search size={15} className="aiSearchIcon" aria-hidden="true" />
+      <input
+        ref={inputRef}
+        className="aiSearch"
+        type="search"
+        placeholder={props.placeholder}
+        aria-label={props.label ?? props.placeholder}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+      />
+      {props.value && (
+        <Button
+          variant="bare"
+          type="button"
+          className="aiSearchClear"
+          aria-label="Clear search"
+          onClick={() => {
+            props.onChange('')
+            inputRef.current?.focus()
+          }}
+        >
+          <X size={14} />
+        </Button>
+      )}
+    </div>
+  )
+}
+
+export function HighlightText({ text, query }: { text: string; query?: string }): React.JSX.Element {
+  const terms = query?.trim().split(/\s+/).filter(Boolean) ?? []
+  if (terms.length === 0) return <>{text}</>
+  let best: { index: number; length: number; score: number } | null = null
+  for (const term of terms) {
+    const m = fuzzyMatch(text, term)
+    if (m.score > 0 && (best === null || m.score > best.score || (m.score === best.score && m.index < best.index))) {
+      best = m
+    }
+  }
+  if (!best || best.index < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, best.index)}
+      <mark className="aiHit">{text.slice(best.index, best.index + best.length)}</mark>
+      {text.slice(best.index + best.length)}
+    </>
+  )
+}
+
 export function ProjectPicker(props: {
   projects: RelayProjectWire[] | null
   current: string | null
   onPick: (project: RelayProjectWire | null) => void
   onClose: () => void
   allowNone?: boolean
+  /** Shown under the title, above search. The one-box home puts its two model rows here. */
+  extra?: React.ReactNode
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const nameCount = new Map<string, number>()
   for (const p of props.projects ?? []) nameCount.set(p.name, (nameCount.get(p.name) ?? 0) + 1)
+  const q = query.trim()
   const shown = (props.projects ?? [])
-    .filter((p) => !query.trim() || p.name.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+    .map((p) => {
+      if (!q) return { p, score: 1 }
+      const base = sessionMatchScore(`${p.name} ${p.folderName}`, q)
+      if (base === 0) return { p, score: 0 }
+      return { p, score: base + sessionMatchScore(p.name, q) * 2 }
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => (q ? b.score - a.score : 0) || Number(Boolean(b.p.pinned)) - Number(Boolean(a.p.pinned)))
+    .map((entry) => entry.p)
   return (
     <Sheet label="Pick a project" onClose={props.onClose}>
       <h1>Project</h1>
-      <input
-        className="aiSearch"
-        type="search"
-        placeholder="Search projects"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      {props.extra}
+      <SearchField value={query} onChange={setQuery} placeholder="Search projects" />
       {props.projects === null ? (
         <div className="aiEmpty">Loading your projects…</div>
-      ) : shown.length === 0 && (!props.allowNone || query.trim()) ? (
+      ) : shown.length === 0 && (!props.allowNone || q) ? (
         <div className="aiEmpty">No projects match</div>
       ) : (
         <div className="aiPick">
-          {props.allowNone && !query.trim() && (
+          {props.allowNone && !q && (
             <Button
               variant="bare"
               type="button"
@@ -249,7 +315,7 @@ export function ProjectPicker(props: {
             >
               <Avatar project={p} />
               <div className="aiRowText">
-                <b>{p.name}</b>
+                <b><HighlightText text={p.name} query={q} /></b>
                 {(nameCount.get(p.name) ?? 0) > 1 && p.folderName !== p.name && <span>{p.folderName}</span>}
               </div>
               {p.id === props.current && <em>Current</em>}
@@ -356,6 +422,7 @@ function SessionRows(props: {
   isPinned: (session: AgentRelaySessionInfo) => boolean
   onOpen: (label: string) => void
   showProject?: boolean
+  query?: string
 }): React.JSX.Element {
   const now = Date.now()
   return (
@@ -364,13 +431,17 @@ function SessionRows(props: {
         const waiting = props.waitingFor(session)
         const health = waiting > 0 ? 'waiting' : row.health
         const stateText = STATUS_WORDS[health] ? null : row.state_text
+        const title = row.tldr ?? group
         return (
           <Button variant="bare" key={session.label} type="button" className="aiRow" onClick={() => props.onOpen(session.label)}>
             <Avatar project={session.project} />
             <div className="aiRowText">
-              <b>{`${props.isPinned(session) ? '📌 ' : ''}${row.tldr ?? group}`}</b>
+              <b>
+                {props.isPinned(session) ? '📌 ' : ''}
+                <HighlightText text={title} query={props.query} />
+              </b>
               <span>
-                {row.tldr && props.showProject && <b className="aiPj">{group}</b>}
+                {row.tldr && props.showProject && <b className="aiPj"><HighlightText text={group} query={props.query} /></b>}
                 {stateText && (row.tldr && props.showProject ? ` · ${stateText}` : stateText)}
               </span>
             </div>
@@ -385,15 +456,15 @@ function SessionRows(props: {
   )
 }
 
-function ChatRows(props: { chats: ChatSessionSummary[]; now: number; onOpen: (id: string) => void }): React.JSX.Element {
+function ChatRows(props: { chats: ChatSessionSummary[]; now: number; onOpen: (id: string) => void; query?: string }): React.JSX.Element {
   return (
     <div className="aiList">
       {props.chats.map((c) => (
         <Button variant="bare" key={c.id} type="button" className="aiRow" onClick={() => props.onOpen(c.id)}>
           <Avatar project={c.project}>{c.project ? undefined : <MessageCircle size={16} />}</Avatar>
           <div className="aiRowText">
-            <b>{c.title}</b>
-            <span>{c.running ? (c.phase ?? 'Working…') : c.preview}</span>
+            <b><HighlightText text={c.title} query={props.query} /></b>
+            <span>{c.running ? (c.phase ?? 'Working…') : <HighlightText text={c.preview} query={props.query} />}</span>
           </div>
           <span className="aiRowMeta">
             <time>{shortAge(props.now - Date.parse(c.updated))}</time>
@@ -406,7 +477,7 @@ function ChatRows(props: { chats: ChatSessionSummary[]; now: number; onOpen: (id
 }
 
 // Opening the remote takes a few seconds to hear from the Mac; don't flash "not connected" meanwhile.
-const LINK_DOWN_TOAST_DELAY_MS = 5_000
+export const LINK_DOWN_TOAST_DELAY_MS = 5_000
 
 export function AiHome(props: {
   mode: AiMode
@@ -480,15 +551,31 @@ export function AiHome(props: {
   }, [kept])
   useEffect(() => remember({ query, agentLimit, openGroups }), [remember, query, agentLimit, openGroups])
   const searching = query.trim() !== ''
-  const filtered = live.rows
-    .filter((r) => !query.trim() || matchesSession(sessionHaystack(r.session, r.row), query))
-    .sort((a, b) => Number(props.isPinned(b.session)) - Number(props.isPinned(a.session)))
+  const filtered = searching
+    ? live.rows
+        .map((r) => {
+          const base = sessionMatchScore(sessionHaystack(r.session, r.row), query)
+          if (base === 0) return { r, score: 0 }
+          return { r, score: base + sessionMatchScore(r.row.tldr ?? r.group, query) * 2 }
+        })
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score || Number(props.isPinned(b.r.session)) - Number(props.isPinned(a.r.session)))
+        .map((entry) => entry.r)
+    : [...live.rows].sort((a, b) => Number(props.isPinned(b.session)) - Number(props.isPinned(a.session)))
   const needs = filtered.filter(live.needsYou)
   const rest = filtered.filter((r) => !live.needsYou(r))
   const shownRest = searching ? rest : rest.slice(0, agentLimit)
-  const chats = props.chatSessions
-    .filter((c) => !query.trim() || `${c.title} ${c.preview}`.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => a.group - b.group || Date.parse(b.updated) - Date.parse(a.updated))
+  const chats = searching
+    ? props.chatSessions
+        .map((c) => {
+          const base = sessionMatchScore(`${c.title} ${c.preview} ${c.project?.name ?? ''}`, query)
+          if (base === 0) return { c, score: 0 }
+          return { c, score: base + sessionMatchScore(c.title, query) * 2 }
+        })
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score || Date.parse(b.c.updated) - Date.parse(a.c.updated))
+        .map((entry) => entry.c)
+    : [...props.chatSessions].sort((a, b) => a.group - b.group || Date.parse(b.updated) - Date.parse(a.updated))
   const chatGroups = [...new Set(chats.map((c) => c.group))].map((g) => chats.filter((c) => c.group === g))
 
   return (
@@ -537,52 +624,54 @@ export function AiHome(props: {
           remember({ scrollTop: e.currentTarget.scrollTop })
         }}
       >
-        <input
-          className="aiSearch"
-          type="search"
-          placeholder={props.mode === 'chat' ? 'Search chats' : 'Search agents'}
+        <SearchField
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={setQuery}
+          placeholder={props.mode === 'chat' ? 'Search chats' : 'Search agents'}
         />
         {linkDown && <div className="aiToast">Your Mac is not connected right now</div>}
-        <div className="aiAsk">
-          <h1>{props.mode === 'chat' ? 'Ask anything' : 'What should we build?'}</h1>
-          <div className="aiAskSub">
-            {props.mode === 'chat' && !props.onOpenModels ? null : (
-              <>
-                <Button variant="bare" type="button" className="aiPjChip" onClick={props.onOpenPicker}>
-                  {props.project ? (
-                    <Avatar project={props.project} size={20} />
-                  ) : (
-                    <span className="aiLogo">
-                      {props.mode === 'chat' ? <FolderPlus size={12} /> : <CircleOff size={12} />}
-                    </span>
-                  )}
-                  <span className="aiChipText">
-                    {props.project?.name ?? (props.mode === 'chat' ? 'Add project' : CONFIG.UI_LABELS.CODE_NO_PROJECT)}
-                  </span>
-                  <ChevronDown size={14} strokeWidth={2.5} />
-                </Button>
-                {props.onOpenModels && <ModelChip models={props.models} onOpen={props.onOpenModels} />}
-              </>
-            )}
-          </div>
-        </div>
-        <Composer
-          bare
-          placeholder={
-            props.mode === 'chat'
-              ? 'Message…'
-              : props.project
-                ? `Tell it what to build in ${props.project.name}…`
-                : 'Tell it what to do…'
-          }
-          allowPhoto={props.mode === 'code'}
-          mic={props.mic}
-          error={props.mode === 'code' ? props.startError : undefined}
-          onSend={(text, file) => (props.mode === 'chat' ? props.onChatAsk(text) : props.onStart(text, file))}
-        />
-        {!searching && props.startHere}
+        {!searching && (
+          <>
+            <div className="aiAsk">
+              <h1>{props.mode === 'chat' ? 'Ask anything' : 'What should we build?'}</h1>
+              <div className="aiAskSub">
+                {props.mode === 'chat' && !props.onOpenModels ? null : (
+                  <>
+                    <Button variant="bare" type="button" className="aiPjChip" onClick={props.onOpenPicker}>
+                      {props.project ? (
+                        <Avatar project={props.project} size={20} />
+                      ) : (
+                        <span className="aiLogo">
+                          {props.mode === 'chat' ? <FolderPlus size={12} /> : <CircleOff size={12} />}
+                        </span>
+                      )}
+                      <span className="aiChipText">
+                        {props.project?.name ?? (props.mode === 'chat' ? 'Add project' : CONFIG.UI_LABELS.CODE_NO_PROJECT)}
+                      </span>
+                      <ChevronDown size={14} strokeWidth={2.5} />
+                    </Button>
+                    {props.onOpenModels && <ModelChip models={props.models} onOpen={props.onOpenModels} />}
+                  </>
+                )}
+              </div>
+            </div>
+            <Composer
+              bare
+              placeholder={
+                props.mode === 'chat'
+                  ? 'Message…'
+                  : props.project
+                    ? `Tell it what to build in ${props.project.name}…`
+                    : 'Tell it what to do…'
+              }
+              allowPhoto={props.mode === 'code'}
+              mic={props.mic}
+              error={props.mode === 'code' ? props.startError : undefined}
+              onSend={(text, file) => (props.mode === 'chat' ? props.onChatAsk(text) : props.onStart(text, file))}
+            />
+            {props.startHere}
+          </>
+        )}
 
         {SHOW_IDEAS && props.mode === 'code' && props.project && (
           <Ideas state={props.ideas} onRefresh={props.onRefreshIdeas} onStart={props.onStartIdea} />
@@ -608,14 +697,22 @@ export function AiHome(props: {
                     isPinned={props.isPinned}
                     onOpen={props.onOpenSession}
                     showProject
+                    query={searching ? query : undefined}
                   />
                 )}
               </div>
             )}
             {shownRest.length > 0 && (
               <>
-                <h2>Recent</h2>
-                <SessionRows rows={shownRest} waitingFor={props.waitingFor} isPinned={props.isPinned} onOpen={props.onOpenSession} showProject />
+                <h2>{searching ? `Matches · ${shownRest.length}` : 'Recent'}</h2>
+                <SessionRows
+                  rows={shownRest}
+                  waitingFor={props.waitingFor}
+                  isPinned={props.isPinned}
+                  onOpen={props.onOpenSession}
+                  showProject
+                  query={searching ? query : undefined}
+                />
               </>
             )}
             {!searching && (
@@ -666,34 +763,40 @@ export function AiHome(props: {
                 </Button>
               )}
             </h2>
-            {chats.length === 0 && <div className="aiEmpty">No chats yet. Ask anything above.</div>}
-            {chatGroups.map((group) => {
-              const first = group[0]
-              const open = searching || openGroups.has(first.group)
-              return (
-                <Fragment key={first.group}>
-                  <h2>
-                    {first.pinned ? (
-                      CONFIG.UI_LABELS.SIDEBAR_PINNED
-                    ) : first.project ? (
-                      <>
-                        <Avatar project={first.project} size={18} />
-                        {first.project.name}
-                      </>
-                    ) : (
-                      CONFIG.UI_LABELS.SIDEBAR_CHATS
+            {chats.length === 0 && (
+              <div className="aiEmpty">{searching ? 'No chats match' : 'No chats yet. Ask anything above.'}</div>
+            )}
+            {searching ? (
+              chats.length > 0 && <ChatRows chats={chats} now={now} onOpen={props.onOpenChat} query={query} />
+            ) : (
+              chatGroups.map((group) => {
+                const first = group[0]
+                const open = openGroups.has(first.group)
+                return (
+                  <Fragment key={first.group}>
+                    <h2>
+                      {first.pinned ? (
+                        CONFIG.UI_LABELS.SIDEBAR_PINNED
+                      ) : first.project ? (
+                        <>
+                          <Avatar project={first.project} size={18} />
+                          {first.project.name}
+                        </>
+                      ) : (
+                        CONFIG.UI_LABELS.SIDEBAR_CHATS
+                      )}
+                    </h2>
+                    <ChatRows chats={open ? group : group.slice(0, CHATS_PER_GROUP)} now={now} onOpen={props.onOpenChat} />
+                    {!open && (
+                      <MoreButton
+                        hidden={group.length - CHATS_PER_GROUP}
+                        onClick={() => setOpenGroups((s) => new Set(s).add(first.group))}
+                      />
                     )}
-                  </h2>
-                  <ChatRows chats={open ? group : group.slice(0, CHATS_PER_GROUP)} now={now} onOpen={props.onOpenChat} />
-                  {!open && (
-                    <MoreButton
-                      hidden={group.length - CHATS_PER_GROUP}
-                      onClick={() => setOpenGroups((s) => new Set(s).add(first.group))}
-                    />
-                  )}
-                </Fragment>
-              )
-            })}
+                  </Fragment>
+                )
+              })
+            )}
           </>
         )}
       </div>

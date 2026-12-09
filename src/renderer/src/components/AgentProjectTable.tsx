@@ -24,6 +24,8 @@ import { matchesSession, recapLine, sessionHaystack } from '../../../shared/rela
 import { startedAt, shortWhen } from './session-facts'
 import { PriorityToolbar } from './SessionPriority'
 import type { SessionPriorityState } from '../hooks/useSessionPriority'
+import { useNavigatorContext } from '../hooks/useNavigatorContext'
+import type { NavigatorContextAction } from '../../../shared/navigator-targets'
 import {
   PRIORITY_COPY,
   priorityKey,
@@ -123,6 +125,7 @@ type Row = { entry: SessionEntry; group: AgentGroup }
 
 type GroupBy = 'none' | 'project' | 'model' | 'status' | 'started' | 'stopped'
 const GROUP_KEY = 'mm.agent-project.group-by.v1'
+const GROUP_PICKS_KEY = 'mm.agent-project.group-by-per-project.v1'
 const GROUP_OPTIONS: { key: GroupBy; label: string }[] = [
   { key: 'none', label: L.CODE_AGENTS_GROUP_NONE },
   { key: 'project', label: L.CODE_AGENTS_GROUP_PROJECT },
@@ -133,10 +136,23 @@ const GROUP_OPTIONS: { key: GroupBy; label: string }[] = [
 ]
 const DAY_MS = 86_400_000
 
-function readGroupBy(): GroupBy {
+function isGroupBy(value: unknown): value is GroupBy {
+  return GROUP_OPTIONS.some((o) => o.key === value)
+}
+
+function readGroupPicks(): Record<string, GroupBy> {
+  try {
+    const picks = JSON.parse(localStorage.getItem(GROUP_PICKS_KEY) ?? '{}') as Record<string, unknown>
+    return Object.fromEntries(Object.entries(picks).filter((e): e is [string, GroupBy] => isGroupBy(e[1])))
+  } catch {
+    return {}
+  }
+}
+
+function readDefaultGroupBy(): GroupBy {
   try {
     const saved = localStorage.getItem(GROUP_KEY)
-    return GROUP_OPTIONS.some((o) => o.key === saved) ? (saved as GroupBy) : 'project'
+    return isGroupBy(saved) ? saved : 'project'
   } catch {
     return 'project'
   }
@@ -319,11 +335,15 @@ export function AgentProjectTable({
   onSettings,
   onPick,
   onBack,
+  backTo,
   home,
   loads,
   renderPane,
   onNewSession,
-  onNewWindow
+  onNewWindow,
+  subprojectIcons,
+  active = true,
+  chats
 }: {
   groups: AgentGroup[]
   title: string
@@ -332,11 +352,15 @@ export function AgentProjectTable({
   onSettings: () => void
   onPick: (session: AgentRelaySessionInfo) => void
   onBack: () => void
+  backTo?: string
   home?: ProjectHome
   loads?: Record<string, SessionLoad>
   renderPane?: (session: AgentRelaySessionInfo, headActions?: ReactNode) => ReactNode
   onNewSession?: () => Promise<string | null>
   onNewWindow?: () => void
+  subprojectIcons?: { on: boolean; onToggle: () => void }
+  active?: boolean
+  chats?: { count: number; slot: (el: HTMLElement | null) => void }
 }): JSX.Element {
   const [view, setViewState] = useState(readView)
   const setView = (next: View): void => {
@@ -354,11 +378,15 @@ export function AgentProjectTable({
   const [sortDesc, setSortDesc] = useState(true)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
-  const [pickedGroup, setPickedGroup] = useState(readGroupBy)
+  const groupScope = groups.length === 1 ? groups[0].id : 'all'
+  const [groupPicks, setGroupPicks] = useState(readGroupPicks)
+  const [defaultGroup] = useState(readDefaultGroupBy)
+  const pickedGroup = groupPicks[groupScope] ?? defaultGroup
   const setGroupBy = (next: GroupBy): void => {
-    setPickedGroup(next)
+    const picks = { ...readGroupPicks(), [groupScope]: next }
+    setGroupPicks(picks)
     try {
-      localStorage.setItem(GROUP_KEY, next)
+      localStorage.setItem(GROUP_PICKS_KEY, JSON.stringify(picks))
     } catch {
       return
     }
@@ -428,6 +456,72 @@ export function AgentProjectTable({
     c.all = all.length - c.finished
     return c
   }, [all])
+
+  const navigatorActions = useMemo<NavigatorContextAction[]>(() => {
+    if (!active) return []
+    return [
+      {
+        id: 'view:table',
+        label: 'Table view',
+        detail: 'See sessions in a sortable table.',
+        icon: 'Rows3',
+        keywords: 'table list rows view mode display layout',
+        active: !panes && !timeline
+      },
+      ...(renderPane
+        ? [
+            {
+              id: 'view:panes',
+              label: 'Panes view',
+              detail: 'See sessions side by side with live chat.',
+              icon: 'Columns2',
+              keywords: 'panes cards grid split columns side by side view mode display layout',
+              active: panes
+            }
+          ]
+        : []),
+      {
+        id: 'view:timeline',
+        label: 'Timeline view',
+        detail: 'See every session on one time line.',
+        icon: 'GanttChart',
+        keywords: 'timeline gantt schedule history activity view mode display layout',
+        active: timeline
+      },
+      ...GROUP_OPTIONS.map((o) => ({
+        id: `group:${o.key}`,
+        label: o.key === 'none' ? o.label : `Group ${o.label.toLowerCase()}`,
+        icon: 'ListFilter',
+        keywords: `group grouping ${o.label.toLowerCase()} ${o.key === 'none' ? 'ungroup flat' : ''}`,
+        active: groupBy === o.key,
+        searchOnly: true
+      })),
+      ...STATUS_FILTERS.filter((f) => f.key === 'all' || counts[f.key] > 0).map((f) => ({
+        id: `status:${f.key}`,
+        label: f.key === 'all' ? 'Show all sessions' : `Filter: ${f.label}`,
+        icon: 'Filter',
+        keywords: `filter status ${f.label.toLowerCase()} ${f.key}`,
+        active: status === f.key,
+        searchOnly: true
+      })),
+      {
+        id: 'back',
+        label: 'Back to agents',
+        icon: 'ArrowLeft',
+        keywords: 'back agents overview return',
+        searchOnly: true
+      }
+    ]
+  }, [active, panes, timeline, renderPane, groupBy, counts, status])
+
+  useNavigatorContext('agent-project-table', navigatorActions, (actionId) => {
+    if (actionId === 'view:table') setView('table')
+    else if (actionId === 'view:panes' && renderPane) setView('panes')
+    else if (actionId === 'view:timeline') setView('timeline')
+    else if (actionId.startsWith('group:')) setGroupBy(actionId.slice('group:'.length) as GroupBy)
+    else if (actionId.startsWith('status:')) setStatus(actionId.slice('status:'.length) as StatusFilter)
+    else if (actionId === 'back') onBack()
+  })
 
   const rows = useMemo(() => {
     const filtered = all.filter(
@@ -528,7 +622,7 @@ export function AgentProjectTable({
   const rank = (): void => {
     setSortKey('priority')
     setSortDesc(true)
-    setPickedGroup('none')
+    setGroupPicks((picks) => ({ ...picks, [groupScope]: 'none' }))
     void priority.rank()
   }
 
@@ -611,9 +705,9 @@ export function AgentProjectTable({
   return (
     <div className="agent-project-table-pane">
       <div className="agent-project-table-bar">
-        <Button variant="bare" className="code-detail-back" onClick={onBack}>
+        <Button variant="bare" className="code-detail-back" onClick={onBack} title={backTo ? L.CODE_AGENTS_BACK_TO.replace('{name}', backTo) : undefined}>
           <ChevronLeft size={13} strokeWidth={2.5} />
-          Agents
+          <span className="code-detail-back-name">{backTo ?? 'Agents'}</span>
         </Button>
         <h2 className="agent-project-table-title">
           {title}
@@ -743,41 +837,46 @@ export function AgentProjectTable({
           </label>
         </div>
       </div>
-      {all.length === 0 ? (
+      {all.length === 0 && chats && chats.count > 0 ? (
+        <div className="agent-project-table-scroll" ref={chats.slot} />
+      ) : all.length === 0 ? (
         <div className="agent-project-table-empty">No agents in this project.</div>
-      ) : timeline ? (
-        <SessionTimeline
-          now={now}
-          onOpen={onPick}
-          lanes={sections.flatMap((section) =>
-            section.rows.map(({ entry }) => ({
-              session: entry.session,
-              title: agentName(entry) || L.CODE_AGENTS_TABLE_UNTITLED,
-              agent: agentLabel(entry),
-              status: stateText(entry),
-              alert: sessionHasAlert(entry)
-            }))
-          )}
-        />
-      ) : panes && renderPane ? (
-        <div className="agent-project-panes">
-          <SessionPanes
-            sessions={sections.flatMap((s) => s.rows.map((r) => r.entry.session))}
-            bucketOf={paneBucket}
-            bucketMark={(session) => {
-              const section = sectionOf.get(session)
-              return section ? sectionMark(section) : null
-            }}
-            loads={loads ?? {}}
-            onOpen={onPick}
-            renderDetail={renderPane}
-            barSlot={barSlot}
-            onNewSession={onNewSession}
-          />
-        </div>
       ) : (
         <div className="agent-project-table-scroll">
-          <table className="agent-project-table">
+          {timeline ? (
+            <SessionTimeline
+              now={now}
+              onOpen={onPick}
+              lanes={sections.flatMap((section) =>
+                section.rows.map(({ entry }) => ({
+                  session: entry.session,
+                  title: agentName(entry) || L.CODE_AGENTS_TABLE_UNTITLED,
+                  agent: agentLabel(entry),
+                  status: stateText(entry),
+                  alert: sessionHasAlert(entry)
+                }))
+              )}
+            />
+          ) : panes && renderPane ? (
+            <div className="agent-project-panes">
+              <SessionPanes
+                sessions={sections.flatMap((s) => s.rows.map((r) => r.entry.session))}
+                bucketOf={paneBucket}
+                bucketMark={(session) => {
+                  const section = sectionOf.get(session)
+                  return section ? sectionMark(section) : null
+                }}
+                loads={loads ?? {}}
+                onOpen={onPick}
+                renderDetail={renderPane}
+                barSlot={barSlot}
+                scopeKey={groupScope}
+                onNewSession={onNewSession}
+                subprojectIcons={subprojectIcons}
+              />
+            </div>
+          ) : (
+            <table className="agent-project-table">
             <thead>
               <tr>
                 {columns.map((col, i) => {
@@ -862,6 +961,8 @@ export function AgentProjectTable({
               })
             )}
           </table>
+          )}
+          {chats && <div ref={chats.slot} />}
         </div>
       )}
     </div>

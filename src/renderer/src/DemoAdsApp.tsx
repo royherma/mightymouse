@@ -39,10 +39,11 @@ async function shrink(src: string, max: number, type: 'image/jpeg' | 'image/png'
     img.onerror = () => reject(new Error('image failed to load'))
     img.src = src
   })
-  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight))
+  const longest = Math.max(img.naturalWidth, img.naturalHeight) || max
+  const scale = src.startsWith('data:image/svg') ? max / longest : Math.min(1, max / longest)
   const canvas = document.createElement('canvas')
-  canvas.width = Math.round(img.naturalWidth * scale)
-  canvas.height = Math.round(img.naturalHeight * scale)
+  canvas.width = Math.round((img.naturalWidth || max) * scale)
+  canvas.height = Math.round((img.naturalHeight || max) * scale)
   canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height)
   return canvas.toDataURL(type, 0.85)
 }
@@ -58,7 +59,7 @@ async function readSite(url: string): Promise<{ site: string; title: string; des
     window.api.linkPreview(LOGO_SERVICE + encodeURIComponent(hostOf(url))).catch(() => null)
   ])
   if (!p) return null
-  const logoPath = mark?.isImage && mark.image ? mark.image : p.icon
+  const logoPath = p.logo ?? (mark?.isImage && mark.image ? mark.image : p.icon)
   const [image, logo] = await Promise.all([
     p.image ? localImage(p.image, PHOTO_MAX_PX, 'image/jpeg').catch(() => '') : Promise.resolve(''),
     logoPath ? localImage(logoPath, LOGO_MAX_PX, 'image/png').catch(() => '') : Promise.resolve('')

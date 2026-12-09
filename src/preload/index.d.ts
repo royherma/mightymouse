@@ -36,6 +36,7 @@ import {
   MightyArtifact,
   MightySettings,
   MightyProject,
+  SubprojectInfo,
   ProjectRepoLink,
   ProjectFolderScan,
   MightyPhasePayload,
@@ -489,6 +490,7 @@ interface CustomAPI {
     pickProjectImage: (projectId: string) => Promise<MightyProject | null>
     clearProjectImage: (projectId: string) => Promise<MightyProject | null>
     discoverProjectImages: () => Promise<number>
+    listSubprojects: (projectId: string) => Promise<SubprojectInfo[]>
     setSessionBackend: (sessionId: string, backend: BackendId) => Promise<boolean>
     setSessionPinned: (sessionId: string, pinned: boolean) => Promise<boolean>
     setSessionTitle: (sessionId: string, title: string) => Promise<boolean>
@@ -524,6 +526,7 @@ interface CustomAPI {
     getSidebarShown: () => Promise<boolean>
     setSidebarShown: (on: boolean) => Promise<void>
     setLastMode: (mode: 'all' | 'chat' | 'code') => Promise<void>
+    sendRoute: (message: string, inProject: boolean) => Promise<'chat' | 'agent'>
     setLastCodeSession: (ref: string) => Promise<void>
     getContextRailShown: () => Promise<boolean>
     setContextRailShown: (on: boolean) => Promise<void>
@@ -561,9 +564,17 @@ interface CustomAPI {
       query: string,
       refs: import('../shared/navigator-targets').NavigatorSearchRef[]
     ) => Promise<import('../shared/navigator-targets').NavigatorContentHit[]>
+    setContext: (
+      sourceId: string,
+      actions: import('../shared/navigator-targets').NavigatorContextAction[]
+    ) => void
+    getContext: () => Promise<import('../shared/navigator-targets').NavigatorContextEntry[]>
+    onRunContext: (
+      callback: (payload: import('../shared/navigator-targets').NavigatorRunContextPayload) => void
+    ) => () => void
   }
-  analyticsRequest: (range: string) => Promise<AnalyticsData>
-  analyticsInsight: (range: string) => Promise<string>
+  analyticsRequest: (query: string | import('../shared/types').AnalyticsQuery) => Promise<AnalyticsData>
+  analyticsInsight: (query: string | import('../shared/types').AnalyticsQuery) => Promise<string>
   analyticsInitialRange: () => Promise<AnalyticsRange>
   openPath: (dir: string) => Promise<void>
   openMedia: (file: string) => Promise<void>
@@ -970,6 +981,7 @@ interface CustomAPI {
     think?: boolean
     effort?: ReasoningEffort
     plan?: boolean
+    ownCopy?: boolean
   }) => Promise<{ ok: true; pane: string } | { ok: false; reason: string }>
   codeRouteTask: (task: string, sessions: { ref: string; title: string; recap?: string }[]) => Promise<string | null>
   codeConductorWorkspaces: () => Promise<import('../shared/conductor').ConductorWorkspace[]>

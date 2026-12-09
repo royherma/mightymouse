@@ -24,8 +24,8 @@ function statusLine(record: BackendProbeRecord): string {
 }
 
 function disconnectQuestion(id: BackendId, label: string): string {
-  if (id === 'mightymouse') return 'Sign out of MightyMouse on this Mac?'
-  if (id === 'openrouter') return 'Remove your OpenRouter key from this Mac?'
+  if (id === 'mightymouse') return 'Sign out of MightyMouse on this computer?'
+  if (id === 'openrouter') return 'Remove your OpenRouter key from this computer?'
   return `Sign out of ${label}? This also signs you out of ${label} in your terminal.`
 }
 

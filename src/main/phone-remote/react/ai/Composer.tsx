@@ -17,6 +17,7 @@ export interface ComposerMic {
 
 export interface ComposerFill {
   text: string
+  file?: File | null
   n: number
 }
 
@@ -47,6 +48,7 @@ export function Composer(props: {
   useEffect(() => {
     if (!props.fill) return
     setText(props.fill.text)
+    if (props.fill.file) setFile(props.fill.file)
     inputRef.current?.focus()
   }, [props.fill])
 

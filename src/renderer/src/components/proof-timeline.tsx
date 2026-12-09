@@ -1,41 +1,14 @@
 import { useState } from 'react'
 import { Camera, Globe } from 'lucide-react'
-import type { AgentTranscriptTurn } from '../../../shared/types'
-import { findPaths, isMediaPath, MediaTile } from './local-path'
-import { RailSection } from './agent-context-rail'
+import { MediaTile } from './local-path'
+import type { ProofMoment } from './proof-moments'
+import { RailSection } from './rail-section'
 import { Button } from './Button'
 import { shortWhen } from './session-facts'
 import { useMediaViewer } from './media-viewer'
 import { linkMenu, openWeb } from '../hooks/useRailMode'
 
-const URL_RE = /https?:\/\/[^\s<>()"'`\]]+/g
 const MOMENTS_SHOWN = 5
-
-interface ProofMoment {
-  at: number
-  who: 'You' | 'Agent'
-  media: string[]
-  links: string[]
-}
-
-export function proofMoments(turns: readonly AgentTranscriptTurn[], cwd?: string): ProofMoment[] {
-  const seen = new Set<string>()
-  const fresh = (key: string): boolean => !seen.has(key) && !!seen.add(key)
-  const moments: ProofMoment[] = []
-  for (const turn of [...turns].reverse()) {
-    if (turn.role === 'tool') continue
-    const paths = [...(turn.files ?? []), ...findPaths(turn.text, cwd).map((f) => f.path)]
-    const media = paths.filter(isMediaPath).filter(fresh)
-    const links =
-      turn.role === 'agent'
-        ? [...turn.text.matchAll(URL_RE)].map((m) => m[0].replace(/[.,:;!?*_]+$/, '')).filter(fresh)
-        : []
-    if (media.length || links.length) {
-      moments.push({ at: turn.at, who: turn.role === 'you' ? 'You' : 'Agent', media, links })
-    }
-  }
-  return moments
-}
 
 function linkParts(url: string): { host: string; rest: string } {
   try {

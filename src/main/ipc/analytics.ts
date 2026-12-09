@@ -18,6 +18,8 @@ import { OutcomeStore, SUGGESTION_DECISIONS } from '../insights/outcome-store'
 import type {
   AnalyticsData,
   AnalyticsInsightSeed,
+  AnalyticsPrevious,
+  AnalyticsQuery,
   AnalyticsRange,
   HistoryEntry,
   SpeechData,
@@ -51,34 +53,173 @@ function localDateKey(d: Date): string {
   return `${y}-${m}-${day}`
 }
 
-/** How many recent corrections the Feedback & learning section lists (newest 20). */
 const ANALYTICS_FEEDBACK_RECENT = 20
 
-function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentSpendRow[] = []): {
+const MS_PER_DAY = 86400000
+
+const PRESET_DAYS: Partial<Record<AnalyticsRange, number>> = {
+  daily: 1,
+  yesterday: 1,
+  weekly: 7,
+  '14d': 14,
+  monthly: 30,
+  '90d': 90,
+  year: 365
+}
+
+function startOfLocalDay(d: Date): Date {
+  const copy = new Date(d)
+  copy.setHours(0, 0, 0, 0)
+  return copy
+}
+
+function endOfLocalDay(d: Date): Date {
+  const copy = new Date(d)
+  copy.setHours(23, 59, 59, 999)
+  return copy
+}
+
+function addDays(d: Date, delta: number): Date {
+  const copy = new Date(d)
+  copy.setDate(copy.getDate() + delta)
+  return copy
+}
+
+function parseLocalDateKey(key: string | undefined): Date | null {
+  if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return null
+  const [y, m, day] = key.split('-').map(Number)
+  const d = new Date(y, m - 1, day)
+  if (d.getFullYear() !== y || d.getMonth() !== m - 1 || d.getDate() !== day) return null
+  return startOfLocalDay(d)
+}
+
+function formatRangeLabel(start: Date | null, end: Date | null): string {
+  if (!start || !end) return 'All time'
+  const sameDay = localDateKey(start) === localDateKey(end)
+  if (sameDay) {
+    return start.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  }
+  const sameYear = start.getFullYear() === end.getFullYear()
+  const startFmt = start.toLocaleDateString(
+    undefined,
+    sameYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }
+  )
+  const endFmt = end.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  return `${startFmt} - ${endFmt}`
+}
+
+function mondayOf(d: Date): Date {
+  const m = startOfLocalDay(d)
+  const dow = (m.getDay() + 6) % 7
+  m.setDate(m.getDate() - dow)
+  return m
+}
+
+function normalizeQuery(input: AnalyticsRange | AnalyticsQuery = 'alltime'): AnalyticsQuery {
+  if (typeof input === 'string') return { range: input }
+  return {
+    range: input.range ?? 'alltime',
+    granularity: input.granularity,
+    from: input.from,
+    to: input.to,
+    offset: typeof input.offset === 'number' && Number.isFinite(input.offset) ? Math.min(0, Math.trunc(input.offset)) : 0
+  }
+}
+
+interface ResolvedWindow {
+  start: Date | null
+  end: Date | null
+  spanDays: number
+  label: string
+  prevStart: Date | null
+  prevEnd: Date | null
+  prevLabel: string
+}
+
+function resolveWindow(query: AnalyticsQuery, now: Date): ResolvedWindow {
+  const todayStart = startOfLocalDay(now)
+  const offset = query.offset ?? 0
+
+  if (query.range === 'alltime') {
+    return { start: null, end: null, spanDays: 0, label: 'All time', prevStart: null, prevEnd: null, prevLabel: '' }
+  }
+
+  let start: Date
+  let end: Date
+
+  if (query.range === 'custom') {
+    let from = parseLocalDateKey(query.from) ?? addDays(todayStart, -6)
+    let to = parseLocalDateKey(query.to) ?? todayStart
+    if (from > to) [from, to] = [to, from]
+    if (to > todayStart) to = todayStart
+    if (from > to) from = to
+    const span = Math.max(1, Math.round((to.getTime() - from.getTime()) / MS_PER_DAY) + 1)
+    start = addDays(from, offset * span)
+    end = endOfLocalDay(addDays(to, offset * span))
+  } else {
+    const span = PRESET_DAYS[query.range] ?? 7
+    const anchorEnd = query.range === 'yesterday' ? addDays(todayStart, -1) : todayStart
+    const shiftedEnd = addDays(anchorEnd, offset * span)
+    start = addDays(shiftedEnd, -(span - 1))
+    end = endOfLocalDay(shiftedEnd)
+  }
+
+  const spanDays = Math.max(1, Math.round((startOfLocalDay(end).getTime() - start.getTime()) / MS_PER_DAY) + 1)
+  const prevEnd = endOfLocalDay(addDays(start, -1))
+  const prevStart = addDays(start, -spanDays)
+
+  return {
+    start,
+    end,
+    spanDays,
+    label: formatRangeLabel(start, end),
+    prevStart,
+    prevEnd,
+    prevLabel: formatRangeLabel(prevStart, prevEnd)
+  }
+}
+
+function defaultGranularity(range: AnalyticsRange, spanDays: number): SeriesGranularity {
+  if (range === 'daily' || range === 'yesterday') return 'hour'
+  if (range === 'weekly' || range === '14d' || range === 'monthly') return 'day'
+  if (range === '90d' || range === 'year' || range === 'alltime') return 'week'
+  if (spanDays <= 2) return 'hour'
+  if (spanDays <= 60) return 'day'
+  if (spanDays <= 365) return 'week'
+  return 'month'
+}
+
+function resolveGranularity(range: AnalyticsRange, spanDays: number, requested?: SeriesGranularity): SeriesGranularity {
+  if (requested) {
+    if (requested === 'hour' && range !== 'alltime' && spanDays <= 7) return 'hour'
+    if (requested === 'day' && (range === 'alltime' || spanDays <= 366)) return 'day'
+    if (requested === 'week') return 'week'
+    if (requested === 'month') return 'month'
+  }
+  return defaultGranularity(range, spanDays)
+}
+
+function buildAnalyticsData(
+  input: AnalyticsRange | AnalyticsQuery = 'alltime',
+  spendRows: AgentSpendRow[] = []
+): {
   data: AnalyticsData
   insightSeed: AnalyticsInsightSeed
 } {
-  // ── 1. Read history (decoded + decrypted via the store, so analytics works
-  // whether or not encryption is on) ────────────────────────────────────────
+  const query = normalizeQuery(input)
+  const range = query.range
   const allEntries: HistoryEntry[] = HISTORY.readAllEntries()
-
-  // ── 2. Apply range filter for KPIs / charts (heatmap always uses all) ────
   const now = new Date()
-  const cutoff = new Date(now)
-  if (range === 'daily') cutoff.setHours(0, 0, 0, 0)
-  else if (range === 'weekly') cutoff.setDate(now.getDate() - 7)
-  else if (range === 'monthly') cutoff.setDate(now.getDate() - 30)
-  else cutoff.setFullYear(1970)
+  const win = resolveWindow(query, now)
+
+  const inBounds = (d: Date, s: Date | null, e: Date | null): boolean =>
+    (!s || d >= s) && (!e || d <= e)
 
   const entries = allEntries.filter((e) => {
     if (!e.ts) return false
-    return parseTs(e.ts) >= cutoff
+    return inBounds(parseTs(e.ts), win.start, win.end)
   })
 
-  // ── 3. KPIs ───────────────────────────────────────────────────────────────
-  // Captures (screenshot / recording) live in the same history but are NOT LLM
-  // runs — split them out so they don't inflate the run KPIs. Listen is already
-  // tracked via SPEECH below, so "captures" here = screenshots + recordings only.
   const captureEntries = entries.filter(
     (e) => e.capture_kind === 'screenshot' || e.capture_kind === 'recording'
   )
@@ -104,15 +245,11 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
   const ctxCount = runEntries.filter((e) => e.ctx_attached).length
   const ctxAttachedPct = totalRuns > 0 ? ctxCount / totalRuns : 0
 
-  // Listens (dictation) read up-front so they can feed both the time-saved KPI
-  // and the per-bucket Activity stack below. Range-filtered like the runs.
   const allSpeech = SPEECH.readAll()
-  const speechInRange = allSpeech.filter((r) => r.ts && new Date(r.ts) >= cutoff)
+  const speechInRange = allSpeech.filter((r) => r.ts && inBounds(parseTs(r.ts), win.start, win.end))
   const totalListens = speechInRange.length
   const listenSeconds = speechInRange.reduce((s, r) => s + (r.duration_s ?? 0), 0)
 
-  // Time saved = ~3min per LLM run (generous but fun) + the real minutes spent
-  // dictating (speaking beats typing, so the listen time itself is the saving).
   const estimatedMinsSaved = Math.round(totalRuns * 3 + listenSeconds / 60)
 
   const modelCounts: Record<string, number> = {}
@@ -125,8 +262,6 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
     .sort((a, b) => b.count - a.count)
   const topModel = byModel[0]?.model ?? ''
 
-  // ── 4. Streaks (always computed from all history, not range-filtered) ─────
-  // Local-date keyed so a late-night run counts toward the right calendar day.
   const allDates = new Set(
     allEntries.map((e) => (e.ts ? localDateKey(parseTs(e.ts)) : null)).filter(Boolean) as string[]
   )
@@ -150,93 +285,103 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
     }
     const prev = new Date(sortedDates[i - 1])
     const curr = new Date(sortedDates[i])
-    const diff = (curr.getTime() - prev.getTime()) / 86400000
+    const diff = (curr.getTime() - prev.getTime()) / MS_PER_DAY
     run = diff === 1 ? run + 1 : 1
     if (run > longestStreak) longestStreak = run
   }
   if (run > longestStreak) longestStreak = run
 
-  // ── 5. Range-aware time series ────────────────────────────────────────────
-  // ONE series drives both the Activity grid and the trend charts. Granularity
-  // matches the picked range so switching ranges visibly changes every chart:
-  //   daily   → 24 hourly buckets (today, midnight→now)
-  //   weekly  → 7 daily buckets
-  //   monthly → 30 daily buckets
-  //   alltime → 52 weekly buckets (Mon-anchored), the calendar overview
-  // Buckets are built from the range-filtered `entries` so empty leading buckets
-  // are intentional (they show "no activity in that slot"), not a clamp artifact.
-  const granularity: SeriesGranularity =
-    range === 'daily' ? 'hour' : range === 'alltime' ? 'week' : 'day'
+  const granularity: SeriesGranularity = resolveGranularity(range, win.spanDays, query.granularity)
 
-  // Empty bucket scaffold keyed by the granularity unit, in chronological order.
-  // Each entry is assigned to a bucket via the same keying fn, so placement and
-  // the date label can never drift apart (the old heatmap bug).
   const buckets: SeriesBucket[] = []
-  const bucketIndex = new Map<string, number>() // key → buckets[] index
+  const bucketIndex = new Map<string, number>()
 
   const pushBucket = (key: string, label: string): void => {
     bucketIndex.set(key, buckets.length)
-    buckets.push({ key, label, count: 0, ok: 0, avgDur: 0, chars: 0, modes: { rewrite: 0, ask: 0, act: 0, write: 0 }, listens: 0, captures: 0 })
+    buckets.push({
+      key,
+      label,
+      count: 0,
+      ok: 0,
+      avgDur: 0,
+      chars: 0,
+      modes: { rewrite: 0, ask: 0, act: 0, write: 0 },
+      listens: 0,
+      captures: 0
+    })
   }
+
+  const todayStart = startOfLocalDay(now)
+  const effectiveStart = win.start ?? addDays(todayStart, -89)
+  const effectiveEnd = win.end ? startOfLocalDay(win.end) : todayStart
 
   if (granularity === 'hour') {
-    for (let h = 0; h < 24; h++) {
-      const label = `${(h % 12) || 12}${h < 12 ? 'am' : 'pm'}`
-      pushBucket(String(h), label)
+    const dayCount = Math.max(1, Math.min(7, win.spanDays || 1))
+    const baseStart = win.start ?? todayStart
+    for (let dayIdx = 0; dayIdx < dayCount; dayIdx++) {
+      const d = addDays(baseStart, dayIdx)
+      const datePrefix = localDateKey(d)
+      const dayLabel = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+      for (let h = 0; h < 24; h++) {
+        const hLabel = `${(h % 12) || 12}${h < 12 ? 'am' : 'pm'}`
+        const label = dayCount === 1 ? hLabel : `${dayLabel} ${hLabel}`
+        pushBucket(`${datePrefix}T${String(h).padStart(2, '0')}`, label)
+      }
     }
   } else if (granularity === 'day') {
-    const dayCount = range === 'weekly' ? 7 : 30
-    for (let i = dayCount - 1; i >= 0; i--) {
-      const d = new Date(now)
-      d.setDate(d.getDate() - i)
-      const key = localDateKey(d)
-      const label = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    const cursor = new Date(effectiveStart)
+    while (cursor <= effectiveEnd) {
+      const key = localDateKey(cursor)
+      const label = cursor.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
       pushBucket(key, label)
+      cursor.setDate(cursor.getDate() + 1)
+    }
+  } else if (granularity === 'week') {
+    const endMon = mondayOf(effectiveEnd)
+    const startMon = win.start ? mondayOf(effectiveStart) : addDays(endMon, -7 * 51)
+    const cursor = new Date(startMon)
+    while (cursor <= endMon) {
+      const key = localDateKey(cursor)
+      const label = `Wk of ${cursor.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+      pushBucket(key, label)
+      cursor.setDate(cursor.getDate() + 7)
     }
   } else {
-    // 52 weekly buckets, anchored to the Monday of each week (local time).
-    const monday = (d: Date): Date => {
-      const m = new Date(d)
-      const dow = (m.getDay() + 6) % 7 // 0 = Monday
-      m.setDate(m.getDate() - dow)
-      m.setHours(0, 0, 0, 0)
-      return m
+    const endMonth = new Date(effectiveEnd.getFullYear(), effectiveEnd.getMonth(), 1)
+    let startMonth: Date
+    if (win.start) {
+      startMonth = new Date(effectiveStart.getFullYear(), effectiveStart.getMonth(), 1)
+    } else {
+      const earliest = sortedDates[0] ? parseLocalDateKey(sortedDates[0]) : null
+      const floorMonth = new Date(endMonth.getFullYear(), endMonth.getMonth() - 11, 1)
+      const capMonth = new Date(endMonth.getFullYear(), endMonth.getMonth() - 35, 1)
+      const earliestMonth = earliest ? new Date(earliest.getFullYear(), earliest.getMonth(), 1) : floorMonth
+      startMonth = earliestMonth < floorMonth ? (earliestMonth < capMonth ? capMonth : earliestMonth) : floorMonth
     }
-    const start = monday(now)
-    start.setDate(start.getDate() - 7 * 51) // 52 weeks back
-    for (let i = 0; i < 52; i++) {
-      const d = new Date(start)
-      d.setDate(d.getDate() + 7 * i)
-      const key = localDateKey(d)
-      const label = `Wk of ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+    const cursor = new Date(startMonth)
+    while (cursor <= endMonth) {
+      const key = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`
+      const label = cursor.toLocaleDateString(undefined, { month: 'short', year: '2-digit' })
       pushBucket(key, label)
+      cursor.setMonth(cursor.getMonth() + 1)
     }
   }
 
-  // Key an entry's timestamp to its bucket. Returns null if it falls outside the
-  // scaffold (shouldn't happen — `entries` is already range-filtered — but guards
-  // a future-dated row from landing in a bucket it doesn't belong to). All local.
-  const keyFor = (d: Date): string | null => {
-    if (granularity === 'hour') return String(d.getHours())
+  const keyFor = (d: Date): string => {
+    if (granularity === 'hour') {
+      return `${localDateKey(d)}T${String(d.getHours()).padStart(2, '0')}`
+    }
     if (granularity === 'day') return localDateKey(d)
-    const m = new Date(d)
-    const dow = (m.getDay() + 6) % 7
-    m.setDate(m.getDate() - dow)
-    m.setHours(0, 0, 0, 0)
-    return localDateKey(m)
+    if (granularity === 'week') return localDateKey(mondayOf(d))
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   }
 
-  // For all-time the series uses ALL history (52 weeks), not the range-filtered
-  // `entries` (which for alltime == all anyway). Hour/day use range-filtered.
-  const seriesSource = granularity === 'week' ? allEntries : entries
   const durSumByBucket: number[] = new Array(buckets.length).fill(0)
-  for (const e of seriesSource) {
+  for (const e of entries) {
     if (!e.ts) continue
-    const idx = bucketIndex.get(keyFor(parseTs(e.ts)) ?? '')
+    const idx = bucketIndex.get(keyFor(parseTs(e.ts)))
     if (idx === undefined) continue
     const b = buckets[idx]
-    // Captures (screenshot / recording) ride their own per-bucket lane like
-    // listens — they don't inflate the run count, modes, chars, or durations.
     if (e.capture_kind === 'screenshot' || e.capture_kind === 'recording') {
       b.captures++
       continue
@@ -245,30 +390,21 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
     if (e.ok !== false) b.ok++
     b.chars += e.result_chars ?? 0
     durSumByBucket[idx] += e.duration_s ?? 0
-    const m = e.mode === 'ask' || e.mode === 'act' ? e.mode : 'rewrite'
+    const m: AppMode = e.mode === 'ask' || e.mode === 'act' || e.mode === 'write' ? e.mode : 'rewrite'
     b.modes[m]++
   }
   for (let i = 0; i < buckets.length; i++) {
     buckets[i].avgDur = buckets[i].count > 0 ? durSumByBucket[i] / buckets[i].count : 0
   }
-  // Listens share the run buckets so the Activity chart can stack them. All-time
-  // uses ALL speech (matches `seriesSource`); narrower ranges use the filtered set.
-  const listenSource = granularity === 'week' ? allSpeech : speechInRange
-  for (const r of listenSource) {
+  for (const r of speechInRange) {
     if (!r.ts) continue
-    const idx = bucketIndex.get(keyFor(parseTs(r.ts)) ?? '')
+    const idx = bucketIndex.get(keyFor(parseTs(r.ts)))
     if (idx !== undefined) buckets[idx].listens++
   }
   const series = buckets
 
-  // ── 6. Daily calendar (all-time only) ─────────────────────────────────────
-  // GitHub-style 7×52 grid of the last 364 days. Built ONLY for all-time (where
-  // a day-textured year view is meaningful); other ranges leave it empty and use
-  // the `series` strip. Cell i sits at column floor(i/7), row i%7, and is DATED
-  // by the same sequential offset — placement and label can't drift (the prior
-  // future-date bug placed by weekday but dated by index).
   const heatmap: HeatCell[] = []
-  if (range === 'alltime') {
+  if (range === 'alltime' || range === 'year') {
     const heatCountMap: Record<string, number> = {}
     const heatCaptureMap: Record<string, number> = {}
     for (const e of allEntries) {
@@ -280,19 +416,16 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
       }
       heatCountMap[d] = (heatCountMap[d] ?? 0) + 1
     }
-    // Listens get their own per-day tally so the cell can color by runs + listens
-    // and the tooltip can split them. Uses ALL speech (matches the runs source).
     const heatListenMap: Record<string, number> = {}
     for (const r of allSpeech) {
       if (!r.ts) continue
       const d = localDateKey(parseTs(r.ts))
       heatListenMap[d] = (heatListenMap[d] ?? 0) + 1
     }
-    const heatStart = new Date(now)
-    heatStart.setDate(heatStart.getDate() - 363)
+    const heatEnd = win.end ? startOfLocalDay(win.end) : todayStart
+    const heatStart = addDays(heatEnd, -363)
     for (let i = 0; i < 364; i++) {
-      const d = new Date(heatStart)
-      d.setDate(d.getDate() + i)
+      const d = addDays(heatStart, i)
       const dateStr = localDateKey(d)
       heatmap.push({
         week: Math.floor(i / 7),
@@ -395,12 +528,13 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
     }
   }
 
-  const sessionRows = AGENT_SESSIONS.readAll().filter((r) => parseTs(r.ts) >= cutoff)
+  const allAgentSessions = AGENT_SESSIONS.readAll()
+  const sessionRows = allAgentSessions.filter((r) => inBounds(parseTs(r.ts), win.start, win.end))
   let agentSessions: AgentSessionsData | null = null
   if (sessionRows.length > 0) {
     const byBucket = series.map((b) => ({ label: b.label, started: 0, archived: 0 }))
     for (const r of sessionRows) {
-      const idx = bucketIndex.get(keyFor(parseTs(r.ts)) ?? '')
+      const idx = bucketIndex.get(keyFor(parseTs(r.ts)))
       if (idx !== undefined) byBucket[idx][r.kind]++
     }
     agentSessions = {
@@ -410,7 +544,7 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
     }
   }
 
-  const spendInRange = spendRows.filter((r) => r.at >= cutoff.getTime())
+  const spendInRange = spendRows.filter((r) => inBounds(new Date(r.at), win.start, win.end))
   let agentSpend: AgentSpendData | null = null
   if (spendInRange.length > 0) {
     const zero = (): AgentSpendTotals => ({ usd: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
@@ -425,18 +559,50 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
     const byBucket = series.map((b) => ({ label: b.label, ...zero() }))
     for (const r of spendInRange) {
       add(totals, r)
-      const idx = bucketIndex.get(keyFor(new Date(r.at)) ?? '')
+      const idx = bucketIndex.get(keyFor(new Date(r.at)))
       if (idx !== undefined) add(byBucket[idx], r)
     }
     agentSpend = { ...totals, sessions: spendInRange.length, byBucket }
   }
 
-  // ── 13. Suggestions (proactive cursor companion — its OWN block) ──────────
-  // Read from OutcomeStore: one row per SHOWN suggestion, `accepted` is the
-  // outcome, `gen_ms` the LLM latency. A different interaction from runs (it
-  // appears and writes), so it never touches the run KPIs above. Null when the
-  // user has been shown nothing in range, so the renderer hides the section.
-  const suggestionRows = OutcomeStore.readAll().filter((o) => o.ts && parseTs(o.ts) >= cutoff)
+  const activeDaySet = new Set<string>()
+  for (const e of entries) if (e.ts) activeDaySet.add(localDateKey(parseTs(e.ts)))
+  for (const r of speechInRange) if (r.ts) activeDaySet.add(localDateKey(parseTs(r.ts)))
+  for (const r of sessionRows) activeDaySet.add(localDateKey(parseTs(r.ts)))
+  const activeDays = activeDaySet.size
+
+  let previous: AnalyticsPrevious | null = null
+  if (win.prevStart && win.prevEnd) {
+    const prevEntries = allEntries.filter((e) => e.ts && inBounds(parseTs(e.ts), win.prevStart, win.prevEnd))
+    const prevRuns = prevEntries.filter((e) => !e.capture_kind)
+    const prevCaptures = prevEntries.filter(
+      (e) => e.capture_kind === 'screenshot' || e.capture_kind === 'recording'
+    )
+    const prevSpeech = allSpeech.filter((r) => r.ts && inBounds(parseTs(r.ts), win.prevStart, win.prevEnd))
+    const prevSessions = allAgentSessions.filter((r) => inBounds(parseTs(r.ts), win.prevStart, win.prevEnd))
+    const prevSpend = spendRows.filter((r) => inBounds(new Date(r.at), win.prevStart, win.prevEnd))
+    const prevOk = prevRuns.filter((e) => e.ok !== false).length
+    const prevDurSum = prevRuns.reduce((s, e) => s + (e.duration_s ?? 0), 0)
+    const prevListenSec = prevSpeech.reduce((s, r) => s + (r.duration_s ?? 0), 0)
+    const prevDaySet = new Set<string>()
+    for (const e of prevEntries) if (e.ts) prevDaySet.add(localDateKey(parseTs(e.ts)))
+    for (const r of prevSpeech) if (r.ts) prevDaySet.add(localDateKey(parseTs(r.ts)))
+    for (const r of prevSessions) prevDaySet.add(localDateKey(parseTs(r.ts)))
+    previous = {
+      label: win.prevLabel,
+      totalRuns: prevRuns.length,
+      totalListens: prevSpeech.length,
+      totalCaptures: prevCaptures.length,
+      estimatedMinsSaved: Math.round(prevRuns.length * 3 + prevListenSec / 60),
+      successRate: prevRuns.length > 0 ? prevOk / prevRuns.length : 0,
+      avgDurationS: prevRuns.length > 0 ? prevDurSum / prevRuns.length : 0,
+      totalCharsGenerated: prevRuns.reduce((s, e) => s + (e.result_chars ?? 0), 0),
+      activeDays: prevDaySet.size,
+      agentSpendUsd: prevSpend.reduce((s, r) => s + r.usd, 0)
+    }
+  }
+
+  const suggestionRows = OutcomeStore.readAll().filter((o) => o.ts && inBounds(parseTs(o.ts), win.start, win.end))
   let suggestions: SuggestionsData | null = null
   if (suggestionRows.length > 0) {
     const shown = suggestionRows.length
@@ -559,11 +725,11 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
     let down = 0
     let corrections = 0
     let praises = 0
-    for (const e of seriesSource) {
+    for (const e of entries) {
       if (!e.ts) continue
       const fb = fbAll[e.run_id]
       if (!fb) continue
-      const idx = bucketIndex.get(keyFor(parseTs(e.ts)) ?? '')
+      const idx = bucketIndex.get(keyFor(parseTs(e.ts)))
       if (idx === undefined) continue
       const slot = fbBuckets[idx]
       if (fb.rating === 'up') {
@@ -667,6 +833,12 @@ function buildAnalyticsData(range: AnalyticsRange = 'alltime', spendRows: AgentS
       firstRunTs,
       lastRunTs,
       dataSpanDays,
+      activeDays,
+      rangeDays: win.spanDays,
+      rangeStart: win.start ? localDateKey(win.start) : null,
+      rangeEnd: win.end ? localDateKey(win.end) : null,
+      rangeLabel: win.label,
+      previous,
       speech,
       agentSessions,
       agentSpend,
@@ -721,22 +893,17 @@ export function registerAnalyticsHandlers(): void {
   // of snapping back to All Time. Read once on mount by the renderer.
   ipcMain.handle(CHANNELS.analyticsInitialRange, () => PREFS.getAnalyticsRange())
 
-  // Stats only — fast, no LLM. The renderer paints these immediately, then
-  // requests the (slow) AI insight separately via analyticsInsight. Persist the
-  // range on every request so the next window open restores the same view.
-  ipcMain.handle(CHANNELS.analyticsRequest, async (_, range: AnalyticsRange = 'alltime') => {
-    PREFS.setAnalyticsRange(range)
+  ipcMain.handle(CHANNELS.analyticsRequest, async (_, input: AnalyticsRange | AnalyticsQuery = 'alltime') => {
+    const query = normalizeQuery(input)
+    PREFS.setAnalyticsRange(query.range)
     const spendRows = await readAgentSpend().catch((err) => {
       console.error('Agent spend scan failed:', err)
       return []
     })
-    return buildAnalyticsData(range, spendRows).data
+    return buildAnalyticsData(query, spendRows).data
   })
 
-  // AI insight — user-triggered only (manual button in the renderer). Routes
-  // through runBackend (honors the selected backend). Recomputes the seed (cheap,
-  // no file-spawn) rather than threading it back through the wire.
-  ipcMain.handle(CHANNELS.analyticsInsight, (_, range: AnalyticsRange = 'alltime') => {
-    return buildAnalyticsInsight(buildAnalyticsData(range).insightSeed)
+  ipcMain.handle(CHANNELS.analyticsInsight, (_, input: AnalyticsRange | AnalyticsQuery = 'alltime') => {
+    return buildAnalyticsInsight(buildAnalyticsData(input).insightSeed)
   })
 }

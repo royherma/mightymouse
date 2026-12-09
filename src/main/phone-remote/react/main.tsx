@@ -11,6 +11,8 @@ import { installCursorlessWatch } from './cursorless-host'
 import { capabilities } from './host-capabilities'
 import { primeDeviceHints } from './device-hints'
 import './theme.css'
+import './theme-relay.css'
+import './theme-deck.css'
 /* Skin blocks, split out of theme.css. Each is scoped entirely to
    `.proRoot[data-skin='<id>']`, so they are independent of each other.
 

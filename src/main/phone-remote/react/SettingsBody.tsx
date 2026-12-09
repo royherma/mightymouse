@@ -51,6 +51,7 @@ import {
   setVirtualKeyboardEnabled
 } from './virtual-keyboard-pref'
 import { getLazyModeEnabled, setLazyModeEnabled } from './lazy-mode-pref'
+import { setOneAppPhone, useOneAppPhone } from './one-app-phone'
 import {
   setScreenShareLayout,
   useScreenShareLayout,
@@ -389,6 +390,7 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
   // A plain confirm step rather than a direct toggle: pressing this quits and
   // relaunches the Mac app, which is not something to do by brushing a row.
   const [envConfirm, setEnvConfirm] = useState<SupabaseEnvName | null>(null)
+  const oneAppPhone = useOneAppPhone()
 
   // Collapsed by default: re-pairing is a recovery action, and an always-open
   // code field in Settings reads like something you're supposed to fill in.
@@ -1133,6 +1135,23 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
               Which Supabase project the Mac app talks to. Staging is safe to break.
             </div>
           )}
+          <div className="row">
+            <span className="label">{CONFIG.UI_LABELS.ONE_APP_TITLE}</span>
+            <label className="mirrorToggle">
+              <input
+                type="checkbox"
+                checked={oneAppPhone}
+                onChange={(e) => {
+                  hapticTick()
+                  setOneAppPhone(e.target.checked)
+                }}
+              />
+              <span className="mirrorToggleTrack" />
+            </label>
+          </div>
+          <div className="settingHint">
+            One home and one box on this phone. Turn it off to go back to the Chat and Code tabs.
+          </div>
         </SettingsSection>
       ) : null}
 

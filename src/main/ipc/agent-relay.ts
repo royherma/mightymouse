@@ -14,7 +14,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'nod
 import { dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { PATHS } from '../store/paths'
-import { resolveBinary } from '../platform'
+import { context, resolveBinary } from '../platform'
+import { isOwnBundleId } from '../../shared/app-context'
 import { HARNESS_NAMES } from '../../shared/coordination'
 import { CHANNELS } from '../../shared/ipc'
 import {
@@ -27,7 +28,7 @@ import {
   type ProjectIdeasMode
 } from '../agent-relay/project-ideas'
 import { continueConductorWorkspace, listConductorWorkspaces } from '../agent-relay/conductor-import'
-import { antigravityFacts } from '../agent-relay/antigravity-transcript'
+import { providerFacts, syncProviderStates, watchProviderStates } from '../agent-relay/provider-state'
 import { agentMessageBody, browserPageTag, cleanAttachmentPaths } from '../../shared/attachments'
 import type { AgentHarness, AgentRelayStatus, AgentRelaySessionInfo, ChangeScope, McpClientId, SessionMark } from '../../shared/types'
 import { importSessionArchive, markSession, rememberedSession, withRememberedSessions } from '../agent-relay/session-archive'
@@ -68,7 +69,7 @@ import { computeAttention } from '../agent-relay/coordination/attention'
 import { MIGHTY } from '../store/mighty'
 import { modelEfforts, modelFavorites, projectImageBase64, setModelEffort, setModelFavorite } from './phone-remote-chat'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
-import { resolveOrigin, cachedWhereLabel, warmTabName, livesInApp, fitHiddenPane, growUserWindow, restoreUserWindow, restoreStrayWindows } from '../agent-relay/origin-resolver'
+import { resolveOrigin, cachedWhereLabel, warmTabName, livesInApp, fitHiddenPane, growUserWindow, restoreUserWindow, restoreStrayWindows, suspendWindowsForHostApp, resumeSuspendedWindows } from '../agent-relay/origin-resolver'
 import { paneImage, watchPane } from '../agent-relay/pane-stream'
 import { sessionLoads } from '../agent-relay/session-load'
 import { cachedHostApp, warmHostApp } from '../agent-relay/host-app-icon'
@@ -143,12 +144,12 @@ function idHead(label: string): string | undefined {
   return cut === -1 ? undefined : label.slice(cut + 3).trim() || undefined
 }
 
-export function rowName(s: AgentSession): string | undefined {
+export function rowName(s: AgentSession, providerTitle?: string): string | undefined {
   const stated = s.stated ?? publishedNameFor(idHead(s.label)) ?? idHead(s.label)
   const { repo, branch } = splitIdentity(s.label)
   if (stated && !isGeneratedTag(stated) && !isPlaceholderName(stated, branch ?? repo)) return stated
   const late = pastNamingWait(s)
-  const title = late && sessionAiTitle(late.cwd, late.sessionId)
+  const title = providerTitle?.trim() || (late && sessionAiTitle(late.cwd, late.sessionId))
   if (title) return title
   const ask = sentTurnsFor(s)[0]?.text ?? (late && sessionFirstAsk(late.cwd, late.sessionId))
   return nameFromMessage(ask || undefined) ?? (isGeneratedTag(stated) ? undefined : stated)
@@ -204,7 +205,7 @@ export function currentStatus(): AgentRelayStatus {
       warmTabName(s.origin, onOriginResolved)
       const hostApp = cachedHostApp(hostBundleId)
       const project = mightyProjectForCwd(s.cwd, openProjects)
-      const agy = s.staleSince === undefined ? antigravityFacts(s, homedir()) : undefined
+      const provider = providerFacts(s, homedir())
       return {
         label: s.label,
         project: project
@@ -213,8 +214,8 @@ export function currentStatus(): AgentRelayStatus {
         // A shim too old to send its own name still has one published on this
         // Mac -- recovering it here is what turns a row of hex back into
         // "mm-look-last-commits-repo" without waiting for the agent to restart.
-        stated: rowName(s),
-        aiTitle: (s.cwd && s.sessionId ? sessionAiTitle(s.cwd, s.sessionId) : undefined) ?? agy?.title,
+        stated: rowName(s, provider?.title),
+        aiTitle: (s.cwd && s.sessionId ? sessionAiTitle(s.cwd, s.sessionId) : undefined) ?? provider?.title,
         stale: s.staleSince !== undefined,
         // Both, not one: `stale` is what every surface branches on today, while
         // the raw stamp is what lets a card age the word ("Ended 3m ago").
@@ -227,7 +228,7 @@ export function currentStatus(): AgentRelayStatus {
         // agent is running" -- no protocol change, no shim republish.
         agent: s.facts?.agent,
         effort: s.facts?.effort,
-        model: s.facts?.model ?? agy?.model,
+        model: s.facts?.model ?? provider?.model,
         entrypoint: s.facts?.entrypoint,
         sessionId: s.sessionId,
         origin: s.origin,
@@ -242,10 +243,10 @@ export function currentStatus(): AgentRelayStatus {
         // Straight off the session, not joined by sender name like `idleSince`:
         // the hooks address a row by session id, so this needs no matching and
         // cannot land on the wrong pane in a checkout that shares a name.
-        busySince: s.busySince,
-        lastActivityAt: s.lastActivityAt,
-        lastTurnEndedAt: s.lastTurnEndedAt,
-        compactingSince: sessionCompactingSince(s.sessionId),
+        busySince: s.busySince ?? provider?.busySince,
+        lastActivityAt: s.lastActivityAt ?? provider?.lastActivityAt,
+        lastTurnEndedAt: s.lastTurnEndedAt ?? provider?.lastTurnEndedAt,
+        compactingSince: sessionCompactingSince(s.sessionId) ?? provider?.compactingSince,
         canWrapUp: canWrapUp(s),
         tldr: s.tldr,
         // Straight off the session like `busySince`: the agent declares how far
@@ -462,6 +463,7 @@ export async function startCodeSession(
           think?: unknown
           effort?: unknown
           plan?: unknown
+          ownCopy?: unknown
         })
       : null
   const askedProject = typeof row?.project === 'string' ? row.project : ''
@@ -476,7 +478,7 @@ export async function startCodeSession(
     return { ok: false as const, reason: 'That folder is not on this Mac.' }
   }
   const resuming = typeof row?.resume === 'string' && row.resume.trim() !== ''
-  if (!loose && !resuming && SETTINGS.get().codeOwnCopy === true) {
+  if (!loose && !resuming && (row?.ownCopy === true || SETTINGS.get().codeOwnCopy === true)) {
     const copy = await makeConversationCopy(cwd, typeof row?.message === 'string' ? row.message : '')
     if ('error' in copy) return { ok: false as const, reason: copy.error }
     cwd = copy.cwd
@@ -561,6 +563,11 @@ export async function startCodeSession(
 
 export function registerAgentRelayHandlers(): void {
   void restoreStrayWindows()
+  context.onFrontmostAppChange((bundleId) => {
+    if (!bundleId) return
+    if (isOwnBundleId(bundleId)) void resumeSuspendedWindows()
+    else void suspendWindowsForHostApp(bundleId)
+  })
   // Hooks run this copy, not the bundled one, so a stale copy silently runs old code.
   if (getCoordinationService().isEnabled()) {
     try { refreshCoordinationScript() } catch { /* A read-only data dir must not stop startup. */ }
@@ -615,7 +622,11 @@ export function registerAgentRelayHandlers(): void {
     start: (input) => startCodeSession({ ...input, inApp: true }),
     byPane: (pane) => listedAgentSessions().find((s) => s.staleSince === undefined && s.origin?.tmuxPane === pane)
   })
-  watchCodexThreads(broadcastStatus)
+  watchCodexThreads(() => {
+    syncProviderStates()
+    broadcastStatus()
+  })
+  watchProviderStates(broadcastStatus)
 
   // A person typing into a session answers its "your turn" ping by construction,
   // so the lock-screen card naming it is dead the moment this fires. Those
@@ -859,7 +870,7 @@ export function registerAgentRelayHandlers(): void {
     const session = resolveSessionRef(ref)
     if (!session || session.staleSince !== undefined) return false
     if (await fitHiddenPane(session.origin, cols, rows)) return true
-    return grow === true && growUserWindow(session.origin, cols, rows)
+    return grow === true && growUserWindow(session.origin, cols, rows, context.frontmostBundleId())
   })
 
   ipcMain.handle(CHANNELS.agentRelaySessionReturn, async (_e, ref: string) => {

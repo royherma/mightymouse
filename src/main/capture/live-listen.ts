@@ -1,3 +1,4 @@
+import { devLog } from '../../shared/env'
 import { isCompanionMicPaused, sendCompanionStageEvent, sendToCompanion } from '../companion-window'
 import {
   runCompanionAskTurn,
@@ -170,10 +171,10 @@ async function handleLiveTurn(
   const textWake = matchWakePhrase(transcribed.text)
   // The wake model already heard the name; a misheard "They might…" must not throw the turn away.
   const wake = wakeHeard && !textWake.addressed ? matchHeardWake(transcribed.text) : textWake
-  if (wake !== textWake) console.log(`[voice-turn] wake model vouched for heard=${JSON.stringify(transcribed.text)}`)
+  if (wake !== textWake) devLog.log(`[voice-turn] wake model vouched for heard=${JSON.stringify(transcribed.text)}`)
   const heard = wake.addressed || isStopUtterance(transcribed.text) ? transcribed.text : stripEcho(transcribed.text, echoTail)
   if (!heard) {
-    console.log(`[voice-turn] dropped own voice heard=${JSON.stringify(transcribed.text)}`)
+    devLog.log(`[voice-turn] dropped own voice heard=${JSON.stringify(transcribed.text)}`)
     return { ok: false, ignored: true, transcript: '', reply: '', error: 'own voice' }
   }
 
@@ -254,7 +255,7 @@ function queueFollowUp(request: string): Promise<LiveTurnResult> {
   const stopAt = stopCount
   followUpWaiting = true
   sendStep(`Got it, after this: ${request}`)
-  console.log(`[voice-turn] follow-up queued behind running turn said=${JSON.stringify(request)}`)
+  devLog.log(`[voice-turn] follow-up queued behind running turn said=${JSON.stringify(request)}`)
   return enqueueTurn(() => (stopAt === stopCount ? startTurn(request) : Promise.resolve(stoppedTurn(request))))
 }
 
@@ -570,7 +571,7 @@ async function finishLocal(said: string, done: FastDone[], startedAt: number, ho
   const lines = done.map((d) => d.line)
   turnFast = done.length
   turnRoute = `${how}×${done.length}`
-  console.log(`[plan-turn] route=${turnRoute} ms=${Date.now() - startedAt} said=${JSON.stringify(said.slice(0, 60))} did=${JSON.stringify(lines.join(' · ').slice(0, 120))}`)
+  devLog.log(`[plan-turn] route=${turnRoute} ms=${Date.now() - startedAt} said=${JSON.stringify(said.slice(0, 60))} did=${JSON.stringify(lines.join(' · ').slice(0, 120))}`)
   rememberVoiceTurn(said, lines.join(' '))
   recordTalkTurn('voice', said, lines.join(' · '), { steps: turnSteps, durationMs: Date.now() - startedAt })
   if (done.some((d) => d.answer)) return voicedReply(said, lines.join(' '), undefined, SPOKEN_SENTENCES)
@@ -596,7 +597,7 @@ async function runFastAction(said: string, ack: Ack): Promise<FastDone | null> {
   clauseLane = takeVoiceLane(runId)
   const top = card?.proposals[0]
   const typesItLiterally = top?.actionId === TYPE_ACTION_ID && isAskNotDictation(said)
-  if (typesItLiterally) console.log(`[voice-turn] not typing a request literally said=${JSON.stringify(said)}`)
+  if (typesItLiterally) devLog.log(`[voice-turn] not typing a request literally said=${JSON.stringify(said)}`)
   if (!top?.preselected || typesItLiterally) {
     if (card) expireProposals(runId)
     return null
@@ -632,7 +633,7 @@ async function quickAnswer(said: string): Promise<{ text: string; ms: number } |
     timeoutMs: QUICK_ANSWER_TIMEOUT_MS
   })
   if (!r.ok || !r.text.trim()) {
-    console.log(`[voice-turn] quick answer failed: ${r.ok ? 'empty' : r.reason}`)
+    devLog.log(`[voice-turn] quick answer failed: ${r.ok ? 'empty' : r.reason}`)
     return null
   }
   const text = r.text.trim()
@@ -717,7 +718,7 @@ function logTurn(heard: string, result: LiveTurnResult, startedAt: number): void
   if (quick) quick.usd = jevUsd
   if (!result.ignored) recordHideoutTurn(turnHops.filter((h) => h !== quick || turnFast > 0 || jevTok > 0), turnFirstSound)
   const agent = turnUsage ? ` agentTok=${turnUsage.inputTokens}/${turnUsage.outputTokens} agentUsd=${agentUsd}` : ''
-  console.log(
+  devLog.log(
     `[voice-turn] heard=${JSON.stringify(heard)} route=${route} ms=${Date.now() - startedAt} jevTok=${jevTok} jevUsd=${jevUsd.toFixed(5)}${agent}`
   )
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { CONFIG } from '@shared/config'
-import type { TurnUndoState } from '@shared/types'
+import type { ChangeScope, ChangeSet, TurnUndoState } from '@shared/types'
 import type { ModelScope, PhoneRemoteEvent, RelayProjectWire, SessionGitOp } from '@shared/phone-remote-protocol'
 import type { ProjectIdea } from '@shared/project-ideas'
 import { foldSteps } from '@shared/session-steps'
@@ -21,6 +21,7 @@ export type ThreadItem =
 export type TranscriptTurn = Extract<PhoneRemoteEvent, { type: 'relayTranscript' }>['turns'][number]
 export type SessionInfoWire = Omit<Extract<PhoneRemoteEvent, { type: 'relayInfo' }>, 'type'>
 export type SessionGitWire = Omit<Extract<PhoneRemoteEvent, { type: 'relaySessionGitState' }>, 'type'>
+export type SessionChangesState = { scope: ChangeScope; value: ChangeSet | 'loading' | 'error' }
 export type GitNote = { text: string; failed: boolean }
 export type Models = Omit<Extract<PhoneRemoteEvent, { type: 'models' }>, 'type' | 'scope'>
 export type IdeasState = { ideas: ProjectIdea[]; at?: number; stale?: boolean; loading: boolean }
@@ -99,6 +100,10 @@ export function codeThreadItems(label: string, turns: TranscriptTurn[], showStep
 
 export { matchStartedSession } from '@shared/relay-sessions'
 
+export type SendRoute = 'chat' | 'agent'
+/** Under the design's 2 s: the Mac's own limit plus the trip. */
+const ROUTE_WAIT_MS = 1800
+
 interface UseAiSessionArgs {
   bus: SocketBus
   send: UseConnectionResult['send']
@@ -111,6 +116,7 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
   const [transcripts, setTranscripts] = useState<Record<string, TranscriptTurn[]>>({})
   const [info, setInfo] = useState<Record<string, SessionInfoWire>>({})
   const [git, setGit] = useState<Record<string, SessionGitWire>>({})
+  const [gitChanges, setGitChanges] = useState<Record<string, SessionChangesState>>({})
   const [gitBusy, setGitBusy] = useState<Record<string, SessionGitOp>>({})
   const [gitNote, setGitNote] = useState<Record<string, GitNote | undefined>>({})
   const [pulse, setPulse] = useState<Record<string, PulseState>>({})
@@ -123,6 +129,7 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
   gitBusyRef.current = gitBusy
   const startRef = useRef(start)
   startRef.current = start
+  const routeWaits = useRef(new Map<string, (route: SendRoute) => void>())
 
   useEffect(() => {
     const offs = [
@@ -150,10 +157,19 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
             : { text: `Merged #${msg.pull?.number} into ${base}`, failed: false }
         setGitNote((prev) => ({ ...prev, [msg.label]: note }))
       }),
+      bus.subscribe('relaySessionChangesState', (msg) =>
+        setGitChanges((prev) => ({
+          ...prev,
+          [msg.label]: { scope: msg.scope, value: msg.changes ?? 'error' }
+        }))
+      ),
       bus.subscribe('relaySessionUndone', (msg) =>
         setUndoError(msg.result.ok ? null : { label: msg.label, at: msg.at, error: msg.result.error })
       ),
       bus.subscribe('pulseState', (msg) => setPulse((prev) => ({ ...prev, [msg.label]: msg.state }))),
+      bus.subscribe('sendRouteResult', (msg) => {
+        routeWaits.current.get(msg.id)?.(msg.route)
+      }),
       bus.subscribe('relaySessionStarted', (msg) => {
         if (startRef.current?.requestId !== msg.requestId) return
         setStart((prev) =>
@@ -236,6 +252,15 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
     [send]
   )
   const clearGitNote = useCallback((label: string) => setGitNote((prev) => ({ ...prev, [label]: undefined })), [])
+  const requestChanges = useCallback(
+    (label: string, scope: ChangeScope = 'message') => {
+      setGitChanges((prev) => ({ ...prev, [label]: { scope, value: 'loading' } }))
+      if (!send({ type: 'relaySessionChanges', label, scope })) {
+        setGitChanges((prev) => ({ ...prev, [label]: { scope, value: 'error' } }))
+      }
+    },
+    [send]
+  )
   const requestPulse = useCallback((label: string) => send({ type: 'pulseGet', label }), [send])
   const scorePulse = useCallback(
     (label: string, force: boolean) => send({ type: 'pulseScore', label, force }),
@@ -302,6 +327,23 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
 
   const clearStart = useCallback(() => setStart(null), [])
 
+  const pickRoute = useCallback(
+    (text: string, projectId: string | null): Promise<SendRoute> =>
+      new Promise((resolve) => {
+        const fallback: SendRoute = projectId ? 'agent' : 'chat'
+        const id = `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        const finish = (route: SendRoute): void => {
+          window.clearTimeout(timer)
+          routeWaits.current.delete(id)
+          resolve(route)
+        }
+        const timer = window.setTimeout(() => finish(fallback), ROUTE_WAIT_MS)
+        routeWaits.current.set(id, finish)
+        if (!send({ type: 'sendRoute', id, text, projectId: projectId ?? undefined })) finish(fallback)
+      }),
+    [send]
+  )
+
   return {
     projects,
     ideas,
@@ -310,9 +352,11 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
     undoTurn,
     info,
     git,
+    gitChanges,
     gitBusy,
     gitNote,
     requestGit,
+    requestChanges,
     clearGitNote,
     pulse,
     requestPulse,
@@ -334,7 +378,8 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
     watchTranscript,
     chooseProject,
     startSession,
-    clearStart
+    clearStart,
+    pickRoute
   }
 }
 

@@ -49,6 +49,7 @@ import type { Suggestion } from '../../shared/swipe-suggest'
 import { buildDeck } from '../../shared/swipe-triage'
 import { senderMatchKey, cardSummary } from '../../shared/relay-cards'
 import { RELAY_TAP_OUTCOMES, type ChatProjectWire } from '../../shared/phone-remote-protocol'
+import { pickSendRouteFor } from '../send-route'
 import { sendToPhone, type PhoneRemoteMessage } from '../phone-remote/server'
 import { bumpPhoneMessage, bumpPhoneMoves, bumpPhoneClicks, bumpPhoneChatTurns } from './phone-remote-audio'
 
@@ -204,22 +205,29 @@ export function sendChatSession(id: string): void {
   })
 }
 
-export async function handleChatSend(sessionId: string | undefined, rawText: string, projectId?: string): Promise<void> {
+export async function handleChatSend(
+  sessionId: string | undefined,
+  rawText: string,
+  projectId?: string,
+  attachLabel?: string
+): Promise<void> {
   // Bound the free text server-side. The phone also disables send past this, but
   // this is the side that matters: it's the only phone message carrying free text
   // into a run, so it doesn't get to trust the client about length.
   const text = rawText.trim().slice(0, CONFIG.PHONE_REMOTE.CHAT_MESSAGE_MAX_CHARS)
-  if (text === '') return
+  const imagePath = typeof attachLabel === 'string' ? takeReplyImagePath(attachLabel) : undefined
+  if (text === '' && !imagePath) return
 
   const session = sessionId ? MIGHTY.getSession(sessionId) : null
   const project = typeof projectId === 'string' ? MIGHTY.getProject(projectId) : null
-  const target = session ?? MIGHTY.newSession(text, project?.id)
+  const target = session ?? MIGHTY.newSession(text || 'Photo', project?.id)
   sendToPhone({ type: 'chatTurnStart', sessionId: target.id, title: target.title })
 
   try {
     const result = await runMighty({
       message: text,
       sessionId: target.id,
+      attachments: imagePath ? [{ path: imagePath, kind: 'image' }] : undefined,
       source: 'phone',
       // Phase fires on every backend; chunks are claude-only (adapter-gated).
       // Both ride the same event so the phone renders from whichever it gets —
@@ -627,7 +635,16 @@ export async function handleChatSetModel(id: string): Promise<void> {
 }
 
 export function handleChatSendMsg(msg: Msg<'chatSend'>): void {
-  void handleChatSend(msg.sessionId, msg.text, msg.projectId)
+  void handleChatSend(msg.sessionId, msg.text, msg.projectId, msg.attachLabel)
+}
+
+/** The phone's one box asks chat or agent. Same question as the computer's New
+ *  box (`askSendRoute`), same rules: on-device models = chat, a failure = agent in a project, else chat. */
+export async function handleSendRoute(msg: Msg<'sendRoute'>): Promise<void> {
+  if (typeof msg.id !== 'string' || msg.id.length > 64 || typeof msg.text !== 'string') return
+  const project = typeof msg.projectId === 'string' ? MIGHTY.getProject(msg.projectId) : null
+  const route = await pickSendRouteFor(msg.text, project?.defaultBackend ?? PREFS.getBackend(), Boolean(project?.repoFolder))
+  sendToPhone({ type: 'sendRouteResult', id: msg.id, route })
 }
 
 export function handleRelayRespond(msg: Msg<'relayRespond'>): void {

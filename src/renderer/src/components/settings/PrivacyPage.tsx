@@ -150,7 +150,7 @@ export function PrivacyPage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={historyEncryption} onChange={toggleHistoryEncryption} />}
           >
             <div className="text-muted text-sm">
-              Lock your saved history on this Mac so backups and other apps can not read it. We save
+              Lock your saved history on this computer so backups and other apps can not read it. We save
               a copy first, so turning this on or off never loses anything.
             </div>
           </SettingRow>

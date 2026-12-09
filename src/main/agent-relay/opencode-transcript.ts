@@ -1,15 +1,27 @@
 import Database from 'better-sqlite3'
 import { statSync } from 'fs'
 import { join } from 'path'
+import { BUSY_MAX_MS } from '../../shared/relay-status'
 import type { AgentTranscriptTurn } from '../../shared/types'
 import type { TranscriptSession } from './session-transcript'
 
 const START_SKEW_MS = 60_000
 const TEXT_MAX = 4000
 const TOOL_DETAIL_MAX = 80
+const FINISH_TOOL_CALLS = 'tool-calls'
+
+export type OpencodeFacts = {
+  title?: string
+  model?: string
+  busySince?: number
+  lastActivityAt?: number
+  lastTurnEndedAt?: number
+  compactingSince?: number
+}
 
 type Cached = { stamp: string; turns: AgentTranscriptTurn[] }
 const cache = new Map<string, Cached>()
+const factsCache = new Map<string, { stamp: string; facts: OpencodeFacts }>()
 
 function stampOf(dbPath: string): string | null {
   try {
@@ -98,6 +110,87 @@ export function readOpencodeTranscript(session: TranscriptSession, home: string)
     return turns
   } catch {
     return []
+  } finally {
+    db?.close()
+  }
+}
+
+type OpencodeSessionRow = {
+  id: string
+  title?: string
+  time_created: number
+  time_updated?: number
+  time_compacting?: number | null
+}
+
+type OpencodeMsgInfo = {
+  role?: string
+  finish?: string | null
+  modelID?: string
+  time?: { created?: number; completed?: number }
+  error?: unknown
+}
+
+function parseFacts(db: Database.Database, session: TranscriptSession): OpencodeFacts {
+  const since = session.since ?? 0
+  const rows = db
+    .prepare('SELECT * FROM session WHERE directory = ? AND parent_id IS NULL AND time_created >= ?')
+    .all(session.cwd, since - START_SKEW_MS) as OpencodeSessionRow[]
+  if (!rows.length) return {}
+  const row = rows.reduce((a, b) => (Math.abs(b.time_created - since) < Math.abs(a.time_created - since) ? b : a))
+  const out: OpencodeFacts = {}
+  const title = row.title?.trim()
+  if (title) out.title = title
+  if (typeof row.time_compacting === 'number' && row.time_compacting > 0 && Date.now() - row.time_compacting < BUSY_MAX_MS) {
+    out.compactingSince = row.time_compacting
+  }
+  const msgs = db
+    .prepare('SELECT time_created, data FROM message WHERE session_id = ? ORDER BY time_created DESC, id DESC LIMIT 12')
+    .all(row.id) as { time_created: number; data: string }[]
+  let latest: { at: number; info: OpencodeMsgInfo } | undefined
+  let lastUserAt: number | undefined
+  for (const m of msgs) {
+    let info: OpencodeMsgInfo
+    try {
+      info = JSON.parse(m.data) as OpencodeMsgInfo
+    } catch {
+      continue
+    }
+    if (!latest) latest = { at: m.time_created, info }
+    if (!out.model && typeof info.modelID === 'string' && info.modelID.trim()) out.model = info.modelID.trim()
+    if (lastUserAt === undefined && info.role === 'user') lastUserAt = info.time?.created ?? m.time_created
+  }
+  if (!latest) return out
+  const { at, info } = latest
+  const updatedAt = Math.max(row.time_updated ?? 0, at)
+  const working =
+    info.role === 'user' ||
+    (info.role === 'assistant' && !info.error && (!info.time?.completed || info.finish === FINISH_TOOL_CALLS))
+  if (working && Date.now() - updatedAt < BUSY_MAX_MS) {
+    out.busySince = lastUserAt ?? info.time?.created ?? at
+    out.lastActivityAt = updatedAt
+  } else {
+    out.lastTurnEndedAt = info.time?.completed ?? updatedAt
+  }
+  return out
+}
+
+export function opencodeFacts(session: TranscriptSession, home: string): OpencodeFacts | undefined {
+  if (!(session.facts?.agent ?? '').toLowerCase().includes('opencode') || !session.cwd) return undefined
+  const dbPath = join(home, '.local', 'share', 'opencode', 'opencode.db')
+  const stamp = stampOf(dbPath)
+  if (!stamp) return undefined
+  const key = `${dbPath}|${session.cwd}|${session.since ?? 0}`
+  const hit = factsCache.get(key)
+  if (hit?.stamp === stamp) return hit.facts
+  let db: Database.Database | undefined
+  try {
+    db = new Database(dbPath, { readonly: true, fileMustExist: true })
+    const facts = parseFacts(db, session)
+    factsCache.set(key, { stamp, facts })
+    return facts
+  } catch {
+    return hit?.facts
   } finally {
     db?.close()
   }

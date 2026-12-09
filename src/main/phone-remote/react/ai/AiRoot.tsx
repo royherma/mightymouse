@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { ChevronRight, MessageCircle, X } from 'lucide-react'
 import type { AgentRelaySessionInfo, AgentRelayStatus } from '@shared/types'
 import type {
   PhoneRemoteMessage,
@@ -33,8 +33,10 @@ import type { SessionMicProps, SessionPeekOutcome } from '../SessionList'
 import SwipeDeckSheet from '../SwipeDeckSheet'
 import { nativeBridge } from '../native-bridge'
 import { Welcome, type FirstStepsState } from '../FirstSteps'
-import { AiHome, ModelPicker, ProjectPicker, SHOW_IDEAS, type AiMode, type HomeMemory } from './AiHome'
-import type { ComposerMic } from './Composer'
+import { AiHome, Avatar, ModelPicker, ProjectPicker, SHOW_IDEAS, type AiMode, type HomeMemory } from './AiHome'
+import { AiOneHome } from './AiOneHome'
+import type { ComposerFill, ComposerMic } from './Composer'
+import { useOneAppPhone } from '../one-app-phone'
 import { Conversation } from './Conversation'
 import { DecisionCard } from './DecisionCard'
 import { ScreenView } from './ScreenView'
@@ -206,7 +208,7 @@ export interface AiChat {
   onExit: () => void
   onOpenSession: (id: string) => void
   onNewSession: () => void
-  onSend: (text: string, projectId?: string) => boolean
+  onSend: (text: string, projectId?: string, file?: File | null) => boolean
   onStop: () => void
   mic?: ComposerMic
   thoughtRecording?: boolean
@@ -246,6 +248,7 @@ export default function AiRoot(props: {
 }): React.JSX.Element | null {
   const { code, chat, ai } = props
   const open = code.open || chat.open
+  const oneAppPhone = useOneAppPhone()
   const { pending, resolved, onRespond, imageSrc } = code
   const [route, setRoute] = useState<Route>({ name: 'home' })
   const [mode, setMode] = useState<AiMode>('code')
@@ -281,6 +284,12 @@ export default function AiRoot(props: {
   const [sendError, setSendError] = useState<string | undefined>()
   const [watching, setWatching] = useState(false)
   const [outbox, setOutbox] = useState<{ label: string; text: string; at: number; photo?: string }[]>([])
+  const [deciding, setDeciding] = useState(false)
+  const decidingRef = useRef(false)
+  const [homeFill, setHomeFill] = useState<ComposerFill | null>(null)
+  const [pendingWork, setPendingWork] = useState<{ text: string; file: File | null; fromChat?: boolean } | null>(null)
+  const [startedBanner, setStartedBanner] = useState<{ projectName: string; label?: string } | null>(null)
+  const [modelScope, setModelScope] = useState<AiMode>('code')
   const mirrorStartedHere = useRef(false)
   const shownRefusal = useRefusal(code.refusal)
 
@@ -351,24 +360,71 @@ export default function AiRoot(props: {
     [ai.projects, ai.chatProjectId]
   )
   const { requestModels } = ai
+  const sendMsg = props.send
+  const linkOk = code.linkOk !== false
   useEffect(() => {
-    if (open) requestModels(mode)
-  }, [open, mode, requestModels])
+    if (!open) return
+    if (oneAppPhone) {
+      if (linkOk) sendMsg({ type: 'chatListSessions' })
+      requestModels('chat')
+      requestModels('code')
+    } else {
+      requestModels(mode)
+    }
+  }, [open, oneAppPhone, linkOk, mode, requestModels, sendMsg])
   useEffect(() => {
-    if (overlay === 'modelPicker') requestModels(mode)
-  }, [overlay, mode, requestModels])
+    if (overlay === 'modelPicker') requestModels(oneAppPhone ? modelScope : mode)
+  }, [overlay, oneAppPhone, modelScope, mode, requestModels])
   const projectId = project?.id
   const haveIdeas = projectId ? ai.ideas[projectId] !== undefined : true
   useEffect(() => {
     if (SHOW_IDEAS && open && mode === 'code' && projectId && !haveIdeas) requestIdeas(projectId, 'cached')
   }, [open, mode, projectId, haveIdeas, requestIdeas])
 
-  const start = (text: string, file: File | null): void => {
-    if (!text.trim()) return
-    void ai.startSession({ project, text: text.trim(), file: file ?? undefined })
+  const startInProject = (target: RelayProjectWire | null, text: string, file: File | null, withBanner = false): void => {
+    if (!text.trim() && !file) return
+    void ai.startSession({ project: target, text: text.trim(), file: file ?? undefined })
+    setStartedBanner(withBanner ? { projectName: target?.name ?? '' } : null)
     goTo({ name: 'starting' })
   }
+  const start = (text: string, file: File | null): void => startInProject(project, text, file)
   const startIdea = (idea: ProjectIdea): void => start(idea.prompt, null)
+
+  const openOneChat = (text: string, file: File | null, projectId?: string): boolean => {
+    setOpeningChat(null)
+    chat.onNewSession()
+    if (!chat.onSend(text, projectId, file)) {
+      setHomeFill({ text, file, n: Date.now() })
+      return false
+    }
+    goTo({ name: 'chat' })
+    return true
+  }
+
+  const sendOneApp = (text: string, file: File | null): boolean => {
+    const trimmed = text.trim()
+    if ((!trimmed && !file) || decidingRef.current) return false
+    decidingRef.current = true
+    setDeciding(true)
+    void ai
+      .pickRoute(trimmed, project?.id ?? null)
+      .then((picked) => {
+        if (picked === 'chat') {
+          openOneChat(trimmed, file, project?.id)
+          return
+        }
+        if (project) {
+          startInProject(project, trimmed, file, true)
+          return
+        }
+        setPendingWork({ text: trimmed, file })
+      })
+      .finally(() => {
+        decidingRef.current = false
+        setDeciding(false)
+      })
+    return true
+  }
 
   const [startQueue, setStartQueue] = useState<string[]>([])
   const started = matchStartedSession(ai.start, live)
@@ -385,6 +441,7 @@ export default function AiRoot(props: {
       ...sent.map((text, i) => ({ label: started.label, text, at: at + i }))
     ])
     setStartQueue([])
+    setStartedBanner((prev) => (prev && !prev.label ? { ...prev, label: started.label } : prev))
     setRoute({ name: 'code', label: started.label, sessionId: started.sessionId })
     clearStart()
   }, [route.name, started, clearStart, startQueue, startText, onSessionReply])
@@ -623,6 +680,13 @@ export default function AiRoot(props: {
         subtitle={[current.project?.name ?? row.repo, row.state_text].filter(Boolean).join(' · ')}
         project={current.project}
         health={row.health}
+        banner={
+          startedBanner?.label === current.label ? (
+            <div className="aiBanner">
+              {startedBanner.projectName ? `Agent started in ${startedBanner.projectName}` : 'Agent started'}
+            </div>
+          ) : undefined
+        }
         items={items}
         statusText={busy ? row.state_text : waiting.length ? 'Sending to Claude…' : null}
         decisions={decisionNodes(currentDecisions.filter((r) => !isIdleNotify(r)))}
@@ -670,6 +734,13 @@ export default function AiRoot(props: {
         title={s?.projectName || 'New agent'}
         subtitle={s?.error ? 'Did not start' : 'Starting Claude'}
         project={retryProject}
+        banner={
+          startedBanner && !s?.error ? (
+            <div className="aiBanner">
+              {startedBanner.projectName ? `Agent started in ${startedBanner.projectName}` : 'Agent started'}
+            </div>
+          ) : undefined
+        }
         items={items}
         statusText={s && !s.error ? (s.projectName ? `Starting Claude in ${s.projectName}…` : 'Starting Claude…') : null}
         onBack={() => {
@@ -691,6 +762,19 @@ export default function AiRoot(props: {
   } else if (route.name === 'chat') {
     const last = chat.steps[chat.steps.length - 1]
     const thread = openingChat === null ? chat.thread : null
+    const handoffChat = (): void => {
+      if (!thread) return
+      if (chat.busy) chat.onStop()
+      const body = thread.turns
+        .map((t) => `Me: ${t.q}${t.a ? `\n\nYou: ${t.a}` : ''}`)
+        .join('\n\n')
+      const intro = `${CONFIG.UI_LABELS.ONE_APP_HANDOFF}\n\n`
+      const prompt = intro + body.slice(intro.length - CONFIG.PHONE_REMOTE.CHAT_MESSAGE_MAX_CHARS)
+      const chatProjName = chat.sessions.find((c) => c.id === thread.id)?.project?.name
+      const target = (chatProjName ? ai.projects?.find((p) => p.name === chatProjName) : null) ?? project ?? null
+      if (target) startInProject(target, prompt, null, true)
+      else setPendingWork({ text: prompt, file: null, fromChat: true })
+    }
     screen = (
       <Conversation
         title={thread?.title || chat.sessions.find((c) => c.id === openingChat)?.title || 'New chat'}
@@ -700,15 +784,64 @@ export default function AiRoot(props: {
         items={thread ? chatThreadItems(thread, showSteps) : []}
         streamed={chat.streamed}
         statusText={chat.busy ? (last ? [last.phase, last.detail].filter(Boolean).join(' ') : 'Thinking…') : null}
+        actionBar={
+          oneAppPhone && thread && thread.turns.length > 0 ? (
+            <div className="aiActionBar">
+              <Button variant="ghost" type="button" onClick={handoffChat}>
+                {CONFIG.UI_LABELS.ONE_APP_PHONE_HAND_OFF}
+              </Button>
+            </div>
+          ) : undefined
+        }
         onBack={goBack}
         onWatch={onWatch}
         onMore={() => setOverlay('chatInfo')}
         placeholder="Ask a follow-up"
         busy={chat.busy}
+        allowPhoto={oneAppPhone}
         onStop={chat.onStop}
         mic={chat.mic}
         emptyText="Ask anything"
-        onSend={(text) => text.trim() !== '' && chat.onSend(text.trim())}
+        onSend={(text, file) => (text.trim() !== '' || file !== null) && chat.onSend(text.trim(), undefined, file)}
+      />
+    )
+  } else if (oneAppPhone) {
+    screen = (
+      <AiOneHome
+        onClose={close}
+        project={project}
+        onOpenPicker={() => setOverlay('picker')}
+        onSend={sendOneApp}
+        deciding={deciding}
+        fill={homeFill}
+        startError={ai.start?.error}
+        chatSessions={chat.sessions}
+        onOpenChat={(id) => {
+          setOpeningChat(chat.thread?.id === id ? null : id)
+          chat.onOpenSession(id)
+          goTo({ name: 'chat' })
+        }}
+        sessions={archive.sessions}
+        recall={recallHome}
+        remember={rememberHome}
+        waitingFor={waitingFor}
+        isPinned={archive.isPinned}
+        onOpenSession={openSession}
+        looseDecisions={loose.length > 0 ? decisionNodes(loose, true) : undefined}
+        deckCount={deckCount}
+        onOpenDeck={openDeck}
+        answeredCount={previous.length}
+        onOpenAnswered={() => setOverlay('answered')}
+        archivedCount={archive.count}
+        showArchived={archive.showArchived}
+        onShowArchived={archive.setShowArchived}
+        mic={chat.mic ?? mic}
+        thoughtRecording={chat.thoughtRecording}
+        onOpenNotes={props.onOpenNotes}
+        onTalk={props.onTalk}
+        onOpenSettings={props.onOpenSettings}
+        onWatch={onWatch}
+        linkOk={code.linkOk !== false}
       />
     )
   } else {
@@ -865,9 +998,14 @@ export default function AiRoot(props: {
           onClose={() => setOverlay(null)}
           git={{
             state: ai.git[current.label],
+            changes: ai.gitChanges[current.label],
             busy: ai.gitBusy[current.label],
             note: ai.gitNote[current.label],
             onAsk: (op) => ai.requestGit(current.label, op),
+            onLoadChanges: (scope) => ai.requestChanges(current.label, scope),
+            onCommentLine: code.onSessionReply
+              ? (message) => code.onSessionReply?.(current.label, message)
+              : undefined,
             onClearNote: () => ai.clearGitNote(current.label)
           }}
           actions={{
@@ -921,28 +1059,128 @@ export default function AiRoot(props: {
           projects={ai.projects}
           current={project?.id ?? null}
           allowNone
+          extra={
+            oneAppPhone ? (
+              <div className="aiModelRows">
+                <Button
+                  variant="bare"
+                  type="button"
+                  className="aiRow"
+                  onClick={() => {
+                    setModelScope('chat')
+                    setOverlay('modelPicker')
+                  }}
+                >
+                  <div className="aiRowText">
+                    <b>{CONFIG.UI_LABELS.ONE_APP_PHONE_MODEL_CHAT}</b>
+                    <span>
+                      {ai.models.chat?.options.find((o) => o.id === ai.models.chat?.current)?.label ?? 'Auto'}
+                    </span>
+                  </div>
+                  <ChevronRight size={16} />
+                </Button>
+                <Button
+                  variant="bare"
+                  type="button"
+                  className="aiRow"
+                  onClick={() => {
+                    setModelScope('code')
+                    setOverlay('modelPicker')
+                  }}
+                >
+                  <div className="aiRowText">
+                    <b>{CONFIG.UI_LABELS.ONE_APP_PHONE_MODEL_CODE}</b>
+                    <span>
+                      {ai.models.code?.options.find((o) => o.id === ai.models.code?.current)?.label ?? 'Claude'}
+                    </span>
+                  </div>
+                  <ChevronRight size={16} />
+                </Button>
+              </div>
+            ) : undefined
+          }
           onClose={() => setOverlay(null)}
           onPick={(p) => {
             ai.chooseProject(p?.id ?? null)
+            if (oneAppPhone) ai.chooseChatProject(p?.id ?? null)
             setOverlay(null)
           }}
         />
       )}
 
-      {overlay === 'modelPicker' && (
-        <ModelPicker
-          models={ai.models[mode]}
-          title={mode === 'chat' ? 'Model' : 'Coding agent'}
-          note={mode === 'chat' ? 'Your Mac chats use this model too' : 'New agents from your Mac use this too'}
-          onClose={() => setOverlay(null)}
-          onFavorite={(id, on) => ai.favoriteModel(mode, id, on)}
-          onEffort={ai.setModelEffort}
-          onThink={ai.setChatThink}
-          onPick={(id) => {
-            ai.chooseModel(mode, id)
-            setOverlay(null)
+      {overlay === 'modelPicker' && (() => {
+        const activeScope = oneAppPhone ? modelScope : mode
+        return (
+          <ModelPicker
+            models={ai.models[activeScope]}
+            title={activeScope === 'chat' ? 'Model' : 'Coding agent'}
+            note={activeScope === 'chat' ? 'Your Mac chats use this model too' : 'New agents from your Mac use this too'}
+            onClose={() => setOverlay(null)}
+            onFavorite={(id, on) => ai.favoriteModel(activeScope, id, on)}
+            onEffort={ai.setModelEffort}
+            onThink={ai.setChatThink}
+            onPick={(id) => {
+              ai.chooseModel(activeScope, id)
+              setOverlay(null)
+            }}
+          />
+        )
+      })()}
+
+      {pendingWork && (
+        <Sheet
+          label={CONFIG.UI_LABELS.ONE_APP_PHONE_WHERE}
+          onClose={() => {
+            const kept = pendingWork
+            setPendingWork(null)
+            if (!kept.fromChat) setHomeFill({ text: kept.text, file: kept.file, n: Date.now() })
           }}
-        />
+        >
+          <h1>{CONFIG.UI_LABELS.ONE_APP_PHONE_WHERE}</h1>
+          {!pendingWork.fromChat && pendingWork.text && <div className="aiWhereQuote">{pendingWork.text}</div>}
+          <div className="aiPick">
+            {!pendingWork.fromChat && (
+              <Button
+                variant="bare"
+                type="button"
+                className="aiRow"
+                onClick={() => {
+                  const kept = pendingWork
+                  setPendingWork(null)
+                  openOneChat(kept.text, kept.file)
+                }}
+              >
+                <Avatar>
+                  <MessageCircle size={16} />
+                </Avatar>
+                <div className="aiRowText">
+                  <b>{CONFIG.UI_LABELS.ONE_APP_PHONE_JUST_ANSWER}</b>
+                  <span>{CONFIG.UI_LABELS.ONE_APP_PHONE_JUST_ANSWER_HINT}</span>
+                </div>
+              </Button>
+            )}
+            {(ai.projects ?? []).map((p) => (
+              <Button
+                variant="bare"
+                key={p.id}
+                type="button"
+                className="aiRow"
+                onClick={() => {
+                  const kept = pendingWork
+                  setPendingWork(null)
+                  ai.chooseProject(p.id)
+                  ai.chooseChatProject(p.id)
+                  startInProject(p, kept.text, kept.file, true)
+                }}
+              >
+                <Avatar project={p} />
+                <div className="aiRowText">
+                  <b>{p.name}</b>
+                </div>
+              </Button>
+            ))}
+          </div>
+        </Sheet>
       )}
 
       {overlay === 'chatPicker' && (

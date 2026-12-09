@@ -134,7 +134,7 @@ export function HideoutVitalsCard({ v }: { v: HideoutVitals | null }): JSX.Eleme
     return (
       <section className="vitals">
         {head}
-        <div className="empty">Reading this Mac...</div>
+        <div className="empty">Reading this computer...</div>
       </section>
     )
   }

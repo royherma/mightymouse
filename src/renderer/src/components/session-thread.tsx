@@ -326,8 +326,9 @@ function ReplySuggestions(props: {
   draft: string
   onPick: (text: string) => void
   onSend: (text: string) => void
+  onTopSuggestion?: (text: string | undefined) => void
 }): React.JSX.Element | null {
-  const { session, said, draft, onPick, onSend } = props
+  const { session, said, draft, onPick, onSend, onTopSuggestion } = props
   const [state, setState] = useState<{ key: string; items?: Suggestion[] }>({ key: '' })
   const [dismissedKey, setDismissedKey] = useState('')
   const context = suggestContext(session, session.stated ?? session.label)
@@ -360,6 +361,10 @@ function ReplySuggestions(props: {
   const items = loading ? [] : (state.items ?? [])
   const hidden = !context || dismissedKey === key
   const first = items[0]?.text
+  useEffect(() => {
+    onTopSuggestion?.(hidden ? undefined : first)
+    return () => onTopSuggestion?.(undefined)
+  }, [hidden, first, onTopSuggestion])
   const auto = useAutoPick(hidden ? undefined : first, key, draft !== '', onSend)
   if (hidden) return null
 
@@ -656,6 +661,7 @@ export function SessionThread(props: {
   const replyWhyId = useId()
 
   const [draft, setDraft] = useRememberedText(`reply:${sessionRef}`)
+  const [predictedReply, setPredictedReply] = useState<string | undefined>(undefined)
   const [draftEvidence, setDraftEvidence] = useState<AgentTranscriptTurn | undefined>(undefined)
   const [sendFailed, setSendFailed] = useState(false)
   const [resumeFailed, setResumeFailed] = useState<string | undefined>(undefined)
@@ -1137,6 +1143,7 @@ export function SessionThread(props: {
             setDraftEvidence(undefined)
             void submit(text)
           }}
+          onTopSuggestion={setPredictedReply}
         />
       )}
       {asides.map((item) => (
@@ -1207,7 +1214,9 @@ export function SessionThread(props: {
                 ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER
                 : thinking && isClaude && showBtwHint
                   ? CONFIG.UI_LABELS.CODE_SESSION_BUSY_PLACEHOLDER
-                  : CONFIG.UI_LABELS.CODE_SESSION_REPLY_PLACEHOLDER
+                  : predictedReply
+                    ? `${predictedReply} (Tab)`
+                    : CONFIG.UI_LABELS.CODE_SESSION_REPLY_PLACEHOLDER
               : booting || resumed
                 ? CONFIG.UI_LABELS.CODE_SESSION_REPLY_AFTER_START
                 : ''
@@ -1215,6 +1224,12 @@ export function SessionThread(props: {
           onChange={(e) => { setDraft(e.target.value); if (!e.target.value) setDraftEvidence(undefined) }}
           onKeyDown={(e) => {
             if (slash.onKeyDown(e)) return
+            if (e.key === 'Tab' && !e.shiftKey && draft === '' && predictedReply) {
+              e.preventDefault()
+              setDraft(predictedReply)
+              setDraftEvidence(undefined)
+              return
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               void submit()

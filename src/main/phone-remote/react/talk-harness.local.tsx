@@ -8,6 +8,8 @@ import { Button } from '@shared/ui/Button'
 import TalkSheet from './TalkSheet'
 import type { TalkState, TalkTurnView } from './hooks/use-talk'
 import './theme.css'
+import './theme-relay.css'
+import './theme-deck.css'
 import './ai/ai.css'
 
 // ?state= or #state= one of: button|empty|listening|deciding|counting|choosing|running|done|photo|failed|all

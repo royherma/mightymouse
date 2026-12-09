@@ -42,6 +42,7 @@ import { AgentScreen } from './agent-screen'
 import { cmuxCommand, usePanePrefixKeys } from '../mighty/pane-prefix-keys'
 import { SessionThread } from './session-thread'
 import { ProjectAvatar } from './ProjectIcon'
+import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectAvatar'
 import { ConversationMediaProvider } from './media-viewer'
 import { mediaIn } from './local-path'
 import { SHOW_STEPS_KEY, useSharedFlag, useTerminalView } from './ViewModeMenu'
@@ -247,6 +248,11 @@ export function SessionDetail(props: {
 
   const firstAsk = nameFromMessage(transcriptNow.turns.find((t) => t.role === 'you')?.text)
   const title = ((!row.name || isPlaceholderName(row.name, row.branch ?? row.repo)) && firstAsk) || row.name || row.repo
+  const subprojects = useSubprojects(props.project?.id, props.project?.showSubprojectIcons === true)
+  const subproject = useMemo(
+    () => matchSubproject(subprojects, session, transcriptNow.turns),
+    [subprojects, session, transcriptNow.turns]
+  )
 
   const actionsBlock = (
     <div className="session-detail-actions">
@@ -297,7 +303,23 @@ export function SessionDetail(props: {
       {session.sessionId && !session.sessionId.startsWith('agy-') && (
         <CopyButton showLabel className="session-detail-action" label="Copy link" text={`${CONFIG.PROTOCOL_SCHEME}://code?session=${encodeURIComponent(session.sessionId)}`} />
       )}
-      {session.cwd && <GitActions sessionRef={sessionRef} canAsk={!ended} />}
+      {session.cwd && (
+        <GitActions
+          sessionRef={sessionRef}
+          canAsk={!ended}
+          onFork={async () => {
+            const result = await window.api.codeStartAgent({
+              project: row.repo,
+              cwd: session.cwd!,
+              harness: resumeHarness ?? undefined,
+              inApp: true,
+              ownCopy: true,
+              message: `Forked from ${title}. Ready for a fresh direction on this branch.`
+            })
+            return result.ok ? null : result.reason
+          }}
+        />
+      )}
     </div>
   )
 
@@ -381,6 +403,7 @@ export function SessionDetail(props: {
               {backLabel}
             </Button>
           )}
+          {subproject && <SubprojectAvatar subproject={subproject} size={16} />}
           <h3 className="session-detail-title">
             {row.unnamed ? <span className="session-title-skeleton skeleton" aria-label="Naming this session" /> : title}
           </h3>

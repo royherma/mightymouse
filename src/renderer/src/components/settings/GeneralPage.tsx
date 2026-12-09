@@ -10,8 +10,10 @@ import { Section, SettingRow } from './sections'
 import { TRANSCRIPT_FORMATS } from '../../../../shared/transcript-format'
 import { cardCls, bucketCls, inputCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
+import { useOneAppSwitch } from '../../mighty/one-app'
 
 export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
+  const [oneApp, setOneApp] = useOneAppSwitch()
   const {
     query,
     soundEnabled,
@@ -67,6 +69,22 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
           </div>
         </div>
       </Section>
+
+      {advancedMenu && (
+        <Section
+          sectionKey="oneApp"
+          title={SECTIONS.oneApp.title}
+          keywords={SECTIONS.oneApp.keywords}
+          query={query}
+          collapse={collapse}
+        >
+          <div className={cardCls}>
+            <SettingRow title={CONFIG.UI_LABELS.ONE_APP_TITLE} control={<Switch on={oneApp} onChange={setOneApp} />}>
+              <div className="text-muted text-sm">{CONFIG.UI_LABELS.ONE_APP_HINT}</div>
+            </SettingRow>
+          </div>
+        </Section>
+      )}
 
       <Section
         sectionKey="sound"
@@ -152,12 +170,12 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             </SettingRow>
 
             {/* The one thing worth deciding BEFORE you start talking: whether it
-            may touch your Mac. Shown whether or not a conversation is running,
+            may touch your computer. Shown whether or not a conversation is running,
             because it is the answer to "is this safe to try?" — the question
             people have before they press Start, not after. */}
             <div className="mt-4 pt-4 border-t border-surface3">
               <SettingRow
-                title="Let it use your Mac"
+                title="Let it use your computer"
                 control={<Switch on={liveActs} onChange={toggleLiveActs} />}
               >
                 <div className="text-muted text-sm">

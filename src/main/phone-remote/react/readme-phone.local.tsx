@@ -9,6 +9,8 @@ import { cardSuggestKey } from '@shared/swipe-suggest'
 import { sessionActivity } from '@shared/relay-cards'
 import { sessionRow } from '@shared/relay-status'
 import './theme.css'
+import './theme-relay.css'
+import './theme-deck.css'
 
 const root = document.documentElement
 for (const [key, value] of Object.entries(CONFIG.THEME_TOKENS)) {

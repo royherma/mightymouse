@@ -1,5 +1,7 @@
+import { devLog } from '../../shared/env'
 import React, { useEffect, useRef, useState } from 'react'
 import { Sparkles, Loader2, X } from 'lucide-react'
+import { Button } from './components/Button'
 import { CONFIG } from '../../shared/config'
 import { CursorStyleId, DEFAULT_CURSOR_STYLE, toCursorStyle } from '../../shared/cursor-styles'
 import type { Suggestion, SuggestState } from '../../shared/types'
@@ -982,8 +984,8 @@ function CancelHint(): React.ReactElement {
 function CloseButton({ onClose }: { onClose: () => void }): React.ReactElement {
   const [hover, setHover] = useState(false)
   return (
-    <button
-      type="button"
+    <Button
+      variant="bare"
       data-no-drag
       onClick={onClose}
       onMouseEnter={() => setHover(true)}
@@ -1007,8 +1009,8 @@ function CloseButton({ onClose }: { onClose: () => void }): React.ReactElement {
         transition: 'background 120ms ease, color 120ms ease'
       }}
     >
-      <X size={13} strokeWidth={2.4} />
-    </button>
+      <X size={13} />
+    </Button>
   )
 }
 
@@ -1061,7 +1063,7 @@ function SuggestionList({
   // Which chip's write-preview is currently open (null = none). Lifted here so
   // opening one chip's preview closes every other — at most one panel on screen.
   const [openPreviewIndex, setOpenPreviewIndex] = useState<number | null>(null)
-  console.log(
+  devLog.log(
     `[cursor] SuggestionList render: count=${shown.length} openPreviewIndex=${openPreviewIndex} kinds=[${shown.map((s) => s.kind).join(',')}]`
   )
   if (shown.length === 0) return null
@@ -1169,7 +1171,7 @@ function SuggestionChip({
   const openPreview = (): void => {
     // [cursor]-tagged so main forwards it to ~/MightyMouse/cursor-renderer.log.
     // Pin down WHY a hover does/doesn't open the panel: is it a write? has a draft?
-    console.log(
+    devLog.log(
       `[cursor] hover chip i=${i} kind=${s.kind} hasDraft=${hasDraft} draftLen=${(s.text || '').length} previewOpen=${previewOpen}`
     )
     if (hasDraft) onOpenPreview()
@@ -1266,7 +1268,7 @@ function SuggestionChip({
       </span>
       </div>
       {(() => {
-        console.log(
+        devLog.log(
           `[cursor] render chip i=${i} previewOpen=${previewOpen} hasDraft=${hasDraft} -> panel=${previewOpen && hasDraft}`
         )
         return null

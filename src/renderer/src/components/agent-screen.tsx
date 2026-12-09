@@ -131,11 +131,18 @@ type PaneKey = { text: string } | { key: string } | { paste: string }
 
 const LAST_SCREENS = new Map<string, Screen>()
 const LAST_SCREENS_MAX = 60
+const LAST_FITTED = new Map<string, boolean>()
 
 function rememberScreen(ref: string, screen: Screen): void {
   LAST_SCREENS.delete(ref)
   LAST_SCREENS.set(ref, screen)
   if (LAST_SCREENS.size > LAST_SCREENS_MAX) LAST_SCREENS.delete(LAST_SCREENS.keys().next().value!)
+}
+
+function rememberFitted(ref: string, ok: boolean): void {
+  LAST_FITTED.delete(ref)
+  LAST_FITTED.set(ref, ok)
+  if (LAST_FITTED.size > LAST_SCREENS_MAX) LAST_FITTED.delete(LAST_FITTED.keys().next().value!)
 }
 type Link = { start: number; end: number; href: string; kind: 'url' | 'path' }
 
@@ -225,11 +232,17 @@ function paneKey(e: React.KeyboardEvent): PaneKey | 'paste' | null {
   if (e.metaKey) {
     if (e.key === 'v' && !e.shiftKey) return 'paste'
     if (e.key === 'Backspace') return { key: 'C-u' }
+    if (e.key === 'Delete') return { key: 'C-k' }
+    if (e.key === 'ArrowLeft') return { key: 'C-a' }
+    if (e.key === 'ArrowRight') return { key: 'C-e' }
     return null
   }
   if (e.key === 'Enter' && (e.shiftKey || e.altKey)) return { key: 'M-Enter' }
   if (e.key === 'Tab' && e.shiftKey) return { key: 'BTab' }
   if (e.key === 'Backspace' && e.altKey) return { key: 'C-w' }
+  if (e.key === 'Delete' && e.altKey) return { key: 'M-d' }
+  if ((e.altKey || e.ctrlKey) && e.key === 'ArrowLeft') return { key: 'M-b' }
+  if ((e.altKey || e.ctrlKey) && e.key === 'ArrowRight') return { key: 'M-f' }
   if (e.ctrlKey && /^[a-z]$/i.test(e.key)) return { key: `C-${e.key.toLowerCase()}` }
   if (NAMED_KEYS[e.key]) return { key: NAMED_KEYS[e.key] }
   if (e.key.length === 1 && !e.ctrlKey) return { text: e.key }
@@ -318,7 +331,7 @@ export function AgentScreen(props: {
   const [back, setBack] = useState(0)
   const [cmdHeld, setCmdHeld] = useState(false)
   const [dropping, setDropping] = useState(false)
-  const [fitted, setFitted] = useState<boolean | null>(null)
+  const [fitted, setFitted] = useState<boolean | null>(() => LAST_FITTED.get(props.sessionRef) ?? null)
   const backRef = useRef(0)
   const wheelRest = useRef(0)
   const screenRef = useRef<Screen | null>(null)
@@ -335,7 +348,7 @@ export function AgentScreen(props: {
   const refresh = useRef<() => void>(() => {})
   const boxRef = useRef<HTMLDivElement>(null)
   const asked = useRef<{ cols: number; rows: number; tries: number } | null>(null)
-  const refit = useRef<() => void>(() => {})
+  const refit = useRef<(force?: boolean) => void>(() => {})
   const glassRef = useRef<HTMLDivElement>(null)
   const zoomTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const drag = useRef<{ x: number; y: number; view: View } | null>(null)
@@ -347,6 +360,7 @@ export function AgentScreen(props: {
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
     setScreen(LAST_SCREENS.get(props.sessionRef) ?? null)
+    setFitted(LAST_FITTED.get(props.sessionRef) ?? null)
     setFontPx(savedFont(props.sessionRef))
     setView({ scale: 1, x: 0, y: 0 })
     backRef.current = 0
@@ -493,9 +507,8 @@ export function AgentScreen(props: {
   useEffect(() => {
     const box = boxRef.current
     if (!props.fill || !box) return
-    box.focus()
     let timer: ReturnType<typeof setTimeout> | undefined
-    const fit = (): void => {
+    const fit = (force = false): void => {
       clearTimeout(timer)
       timer = setTimeout(() => {
         if (box.clientWidth === 0 || !box.checkVisibility()) return
@@ -504,21 +517,22 @@ export function AgentScreen(props: {
         const rows = Math.floor((box.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom)) / (fontPx * 1.2))
         const want = { cols: Math.max(40, Math.min(400, cols)), rows: Math.max(10, Math.min(200, rows)) }
         const prev = asked.current
+        if (!force && prev && prev.cols === want.cols && prev.rows === want.rows) return
         asked.current = prev?.cols === want.cols && prev.rows === want.rows ? prev : { ...want, tries: 0 }
         void window.api.agentRelaySessionFit(props.sessionRef, cols, rows, true).then((ok) => {
+          rememberFitted(props.sessionRef, ok)
           setFitted(ok)
           refresh.current()
         })
       }, 150)
     }
     refit.current = fit
-    const observer = new ResizeObserver(fit)
+    const observer = new ResizeObserver(() => fit(false))
     observer.observe(box)
-    window.addEventListener('focus', fit)
     return () => {
       observer.disconnect()
-      window.removeEventListener('focus', fit)
       clearTimeout(timer)
+      asked.current = null
       refit.current = () => {}
     }
   }, [props.fill, hasScreen, props.sessionRef, fontPx])
@@ -526,20 +540,7 @@ export function AgentScreen(props: {
   useEffect(() => {
     if (!props.fill) return
     const ref = props.sessionRef
-    let away: ReturnType<typeof setTimeout> | undefined
-    const giveBack = (): void => {
-      clearTimeout(away)
-      away = setTimeout(() => {
-        if (!document.hasFocus()) void window.api.agentRelaySessionReturn(ref)
-      }, 1500)
-    }
-    const cancel = (): void => clearTimeout(away)
-    window.addEventListener('blur', giveBack)
-    window.addEventListener('focus', cancel)
     return () => {
-      window.removeEventListener('blur', giveBack)
-      window.removeEventListener('focus', cancel)
-      clearTimeout(away)
       void window.api.agentRelaySessionReturn(ref)
     }
   }, [props.fill, props.sessionRef])
@@ -576,7 +577,7 @@ export function AgentScreen(props: {
     // Something else resized the pane under us; take it back, but give up after 3 so two views never fight forever.
     if (want.tries >= 3) return
     want.tries++
-    refit.current()
+    refit.current(true)
   }, [props.fill, fitted, screen?.cols, screen?.rows])
 
   useEffect(() => {
@@ -781,16 +782,12 @@ export function AgentScreen(props: {
           <EyeOff size={13} strokeWidth={2} />
         </Button>
       )}
-      {(controlling || props.fill) && (
+      {(sendFailed || (props.fill ? back > 0 : controlling)) && (
         <p className="agent-screen-hint" data-failed={sendFailed || undefined}>
           {sendFailed
             ? "Couldn't reach this agent. Click outside, then try again."
             : props.fill
-              ? back > 0
-                ? `Scrolled up ${back} lines. Type anything to jump back.`
-                : controlling
-                  ? 'Everything you type goes to this agent. ⌘-click a link to open it, or drop files in.'
-                  : 'Click the screen to type into this agent.'
+              ? `Scrolled up ${back} lines. Type anything to jump back.`
               : 'Typing goes to this agent. Click outside to stop.'}
         </p>
       )}

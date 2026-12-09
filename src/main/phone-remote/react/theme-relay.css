@@ -1,0 +1,2087 @@
+/* ── Code relay ────────────────────────────────────── */
+
+/* Third slot in the same top-right row: history +10, chat +52, code +94. */
+.codeBtn {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 12px) + var(--top-banner-h, 0px));
+  right: calc(env(safe-area-inset-right, 0px) + 94px);
+  width: 34px;
+  height: 34px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted-medium);
+  z-index: var(--z-cluster);
+  transition: transform 0.08s ease-out;
+}
+.codeBtn.open {
+  color: var(--accent);
+}
+.codeBtn:active {
+  transform: scale(0.88);
+}
+.codeBtnDot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--pro-bg, var(--surface1));
+}
+
+.codeCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+  border: 1px solid var(--surface3);
+  border-radius: 12px;
+  background: var(--surface2);
+  touch-action: pan-y;
+}
+/* A card that is hard to undo has to be separable from a yes/no preference at
+   a glance, before any text is read -- hence the border and the tint, not just
+   a word. */
+.codeCard[data-risk='high'] {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface2));
+}
+
+/* Severity, carried on the card itself rather than the emoji alone: the glyph
+   is one small character in a heading, and an `error` has to be separable from
+   a `success` before any text is read. `info` is deliberately unstyled -- a
+   marker on every routine update stops reading as a signal on the ones that
+   matter (same rule as levelEmoji, which returns null for it).
+
+   Literal hex, not a token: --warn/--success are not defined here, and an
+   undefined var() silently resolves to nothing (see --danger's note above,
+   which shipped exactly that way). */
+.codeCard[data-level='error'] {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--red) 7%, var(--surface2));
+}
+.codeCard[data-level='warn'] {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 7%, var(--surface2));
+}
+.codeCard[data-level='success'] {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 7%, var(--surface2));
+}
+/* Risk is the stronger claim: a high-risk approve stays red even when the
+   sender also labelled it a success. */
+.codeCard[data-risk='high'][data-level] {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface2));
+}
+/* The card a notification tap opened straight to -- same "here it is, once"
+   role as .historyRow.highlight, not a permanent state. Applied via a class
+   rather than an attribute selector so it can be removed on animationend
+   without a re-render fighting a live risk/level tint underneath it. */
+.codeCard.justOpened {
+  animation: codeCardHighlight 1.6s ease-out;
+}
+@keyframes codeCardHighlight {
+  0% {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.codeCardVerb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted-medium);
+}
+.codeCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.codeCardHead .codeCardVerb {
+  flex: 1;
+  min-width: 0;
+}
+.codeCardHead .codeWaiting {
+  flex: none;
+}
+.codeDismiss {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted-medium);
+}
+.codeDismiss:active {
+  background: var(--surface1);
+}
+.codeRiskTag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: var(--on-accent);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+/* Who is asking. Single line with an ellipsis: a long repo/branch must never
+   push the question itself down the card. */
+.codeSender {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* Tappable when the sender has a live session; the reset keeps the button
+   pixel-identical to the plain chip. */
+button.codeSender {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+}
+button.codeSender:active .codeSenderName {
+  color: var(--text);
+}
+.codeSenderGo {
+  flex: none;
+  color: var(--text-muted-medium);
+}
+.codeSenderWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.codeSenderWhy {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin: -8px -8px -8px -2px;
+  padding: 8px;
+  background: none;
+  border: 0;
+  color: var(--text-muted-medium);
+}
+.codeSenderWhy:active,
+.codeSenderWhy[aria-expanded='true'] {
+  color: var(--text);
+}
+.codeSenderWhyNote {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted-medium);
+}
+.codeSenderDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid var(--text-muted-medium);
+}
+.codeSenderName {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-muted-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.codeWaiting {
+  font-size: 12px;
+  color: var(--text-muted-medium);
+}
+.codeWaiting[data-urgent] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* A group's own chip sits above its cards; the cards keep their own margin. */
+.codeGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.codeGroup > .codeSender {
+  padding: 0 2px;
+}
+
+.codeTabs {
+  display: flex;
+  gap: 2px;
+  margin: 0 14px 10px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface2);
+  flex-shrink: 0;
+}
+.codeTab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.codeTab[data-active] {
+  background: var(--surface1);
+  color: var(--on-surface);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+.codeTabCount {
+  min-width: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: var(--on-accent);
+  font-size: 12px;
+  line-height: 19px;
+}
+/* How many agents are open is neutral information -- nothing is wrong, so it
+   must not wear the same alert red as the count of things waiting on you. */
+.codeTabCount[data-neutral] {
+  background: var(--surface3);
+  color: var(--text-muted-medium);
+}
+
+/* ---- Agents: the status strip + the session list -------------------------
+   Every string here comes from @shared/relay-status, the same formatter the
+   Mac panel uses. Only the shell is phone-specific: a full-width tappable row
+   instead of a hover popover, which has no touch equivalent. */
+.codeStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 24px);
+  margin: 0 12px 10px;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--surface3);
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  flex-shrink: 0;
+}
+.codeStatus:disabled {
+  opacity: 0.75;
+}
+.codeStatusText {
+  flex: 1;
+  min-width: 0;
+}
+.codeStatusDot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted-medium);
+}
+/* Ready and mac-only are both "someone can reach you" -- the difference is
+   whether the phone is in that set, which the SENTENCE states. Colour cannot
+   carry that distinction, so it does not try. */
+.codeStatus[data-health='ready'] .codeStatusDot,
+.codeStatus[data-health='mac-only'] .codeStatusDot {
+  background: var(--green);
+}
+.codeStatus[data-health='off'] .codeStatusDot,
+.codeStatus[data-health='no-agent'] .codeStatusDot {
+  background: var(--amber);
+}
+
+/* The deck's copy of the strip. Same plate and same dot rules as `.codeStatus`
+   -- only the box differs: the deck already pads its own edges, so this one is
+   full-width inside them instead of carrying the sheet's 12px margins. */
+.swipeDeckStatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--surface3);
+  color: var(--text-muted-medium);
+  font-size: 13px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.swipeDeckStatus[data-health='ready'] .codeStatusDot,
+.swipeDeckStatus[data-health='mac-only'] .codeStatusDot {
+  background: var(--green);
+}
+.swipeDeckStatus[data-health='off'] .codeStatusDot,
+.swipeDeckStatus[data-health='no-agent'] .codeStatusDot {
+  background: var(--amber);
+}
+
+.codeSessions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+  /* Without this the column widens to its widest child instead of clamping it,
+     which is what let a long agent name push its card past the sheet edge. */
+  min-width: 0;
+}
+/* Sticks to the top of the list's own scroller. The negative side margins undo
+   the list's 12px padding so the bar reaches the edges and rows pass UNDER it
+   rather than beside it. No fill of its own -- it only appears once you are
+   scrolling, so a solid band would read as a second sheet stacked on the
+   first. The blur is what keeps the text legible over the rows behind it. */
+.codeSessionSearch {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 -12px;
+  padding: 8px 12px;
+  background: transparent;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-muted-medium);
+  /* Slides down from under the top edge, so it reads as the thing the pull
+     just uncovered rather than a box that popped into the middle of the list. */
+  animation: codeSessionSearchIn 0.18s ease-out;
+}
+@keyframes codeSessionSearchIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .codeSessionSearch {
+    animation: none;
+  }
+}
+.codeSessionSearchInput {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--surface3);
+  border-radius: 10px;
+  background: var(--surface2);
+  color: var(--on-surface);
+  font-family: inherit;
+  /* 16px or iOS zooms the page on focus and the list never scrolls back. */
+  font-size: 16px;
+}
+.codeSessionSearchInput::-webkit-search-cancel-button {
+  display: none;
+}
+.codeSessionSearchClear {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: var(--surface3);
+  color: var(--text-muted-medium);
+}
+.codeSession {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  /* width:100% alone does not bind here -- the card is a flex item in the
+     scrolling list, so a long unbreakable name grows it past its own border. */
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 14px 14px 13px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--surface2);
+  color: var(--on-surface);
+  font-family: inherit;
+  text-align: left;
+  transition:
+    background 0.12s,
+    transform 0.08s;
+}
+/* A phone has no hover, so the press IS the whole affordance -- without it a tap
+   that opens a sheet feels like the sheet appeared on its own. */
+.codeSession[data-clickable]:active {
+  background: var(--surface3);
+  transform: scale(0.985);
+}
+.codeSession[data-health='waiting'],
+.codeSession[data-waiting] {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+/* Blue, not a second amber: "your turn" is an unread reply — act when ready —
+   where amber's waiting card is a question demanding an answer. */
+.codeSession[data-health='your-turn'] {
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+.codeSession[data-health='ended'] {
+  opacity: 0.55;
+}
+/* min-width:0 on the ROW, not just the name: a nested flex container floors at
+   its content width, so without it the name's ellipsis never fires and a long
+   agent name runs past the card border. */
+/* width:100%, not min-width:0 alone: as a flex item of the column card the row
+   sizes to max-content -- measured 444px inside a 315px card on device, so the
+   title ellipsized against 444 and still ran past the border. */
+.codeSessionTop {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+/* The checkout belongs to the title above it, not to the chips below -- pulled
+   back so the card reads as titled blocks rather than one evenly-spaced stack. */
+.codeSessionTop + .codeSessionPlace {
+  margin-top: -4px;
+}
+.codeSessionFace {
+  flex-shrink: 0;
+  line-height: 0;
+}
+/* The padding is what the ellipsis renders INTO on a row with no age beside it:
+   flush against the card edge a clipped name reads as a rendering bug rather
+   than a shortened title. */
+/* basis 0, not auto: with no age beside it the heading has a single child and
+   an auto basis sizes it to that child, which is how a long name grew the row
+   past the card border instead of ellipsizing inside it. */
+.codeSessionHeading {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+}
+/* basis 0, not auto: an auto basis sizes the name to the full string and iOS
+   Safari then spills it past the parent's overflow:hidden instead of
+   ellipsizing -- 12px of title rendered outside the card border on device. */
+.codeSessionName {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-right: 4px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A pill rather than tinted text: the state is the one thing on the card worth
+   acting on, and a shape reads at list-scroll speed where a coloured word does
+   not. Colour comes from the health rules below, which set `color` and let the
+   background pick it up. */
+/* shrink:1 with min-width:0, not shrink:0: an unshrinkable nowrap chip keeps its
+   full intrinsic width after the title has already squeezed to zero, so the pair
+   overflowed the card's padding by ~20px on device. */
+.codeSessionStateChip {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted-medium);
+}
+.codeSessionStateDot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* The clock rides inside the chip because it measures that state and nothing
+   else. Lighter than the label so the state is still what you read first. */
+.codeSessionStateAge {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+.codeSessionPlace {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted-medium);
+}
+/* A checkout path carries no spaces to wrap at -- the repo gives up room first,
+   because the branch is the half that tells two rows in one checkout apart. */
+.codeSessionPlace > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.codeSessionPlace > * + *::before {
+  content: '·';
+  margin-right: 5px;
+}
+.codeSessionRepo {
+  color: var(--on-surface);
+  font-weight: 700;
+}
+.codeSessionBranch {
+  flex-shrink: 0;
+}
+.codeArchivedLink {
+  align-self: center;
+  margin: 6px auto 4px;
+  padding: 10px 14px;
+  background: transparent;
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.codeSessionMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.codeSessionChip {
+  padding: 2px 7px;
+  border-radius: 7px;
+  line-height: 1.35;
+  background: var(--surface3);
+  font-size: 11px;
+  color: var(--text-muted-medium);
+  /* A shim-generated tag has no spaces to wrap at, so without this it sets the
+     row's width and pushes the card past the sheet. */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A shim-generated tag is not a name anyone chose, so it recedes -- it is here
+   only because two unnamed panes in one checkout are otherwise identical. */
+.codeSessionChip[data-generated] {
+  opacity: 0.7;
+}
+.codeSessionStarted {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted-medium);
+}
+/* Tabular, so a column of ages does not shift width as the digits tick. */
+.codeSessionWait {
+  font-variant-numeric: tabular-nums;
+}
+/* A tint of the state's own colour rather than the neutral plate: on the card's
+   already-tinted background a grey pill reads as disabled. */
+/* Amber is the one signal colour with no `--*-rgb` triplet, so it takes its
+   ready-made subtle plate instead of a computed tint. */
+.codeSession[data-health='waiting'] .codeSessionStateChip {
+  background: var(--amber-bg-subtle);
+  color: var(--amber);
+}
+.codeSession[data-health='your-turn'] .codeSessionStateChip {
+  background: rgba(var(--blue-rgb), 0.16);
+  color: var(--blue);
+}
+/* The only state that means "changing while you look at it", so it is the only
+   one that moves. Opacity alone: a transform would jitter the row's baseline. */
+.codeSession[data-health='working'] .codeSessionStateChip {
+  background: rgba(var(--green-rgb), 0.18);
+  color: var(--green);
+  animation: codeSessionResponding 1.6s ease-in-out infinite;
+}
+@keyframes codeSessionResponding {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .codeSession[data-health='working'] .codeSessionStateChip {
+    animation: none;
+  }
+}
+
+.codeSessionLast {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted-medium);
+  overflow-wrap: anywhere;
+}
+
+/* Marks the line as the agent's declared subject rather than its last message
+   -- the two render identically otherwise and sit in the same slot. */
+.codeSessionTldrTag {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface3);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: 1px;
+  color: var(--text-muted-medium);
+}
+
+/* Sits between the title and the place row, so the subject is readable without
+   opening Details. */
+.codeSessionDetailTldr {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--on-surface);
+  overflow-wrap: anywhere;
+}
+
+/* min-WIDTH, not just min-height: a flex item floors at its content's minimum,
+   so an unbreakable agent name widened this pane and pushed the cards inside it
+   past the sheet edge. The name only ellipsizes once the pane itself is bound. */
+.codeSessionPane {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.codeSessionPane > .codeSessions,
+.codeSessionPane > .codeSessionDetail,
+.codeSessionPane > .codeEmpty {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* .codeEmpty centres itself with `margin: auto` inside a scroller, but here it
+   is a flex CHILD told to fill the pane -- so the auto margins have no slack
+   left to distribute and it would sit top-aligned. Centre its own column
+   instead. */
+.codeSessionPane > .codeEmpty {
+  justify-content: center;
+}
+/* A scroll container sizes its CONTENT box to its content, so an unbreakable
+   title grew the list past the pane and overflow-x:hidden then cut the card off
+   flat at the pane edge -- a hard mid-word clip with no ellipsis, because the
+   name fit its own oversized parent and never had to truncate. Pinning the
+   content width to the pane is what makes the card's width:100% mean the pane. */
+.codeSessionPane > .codeSessions {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* One agent on its own, inside the Code sheet. Same padding as the list it
+   replaces, so opening a row does not shift the page under the thumb. The
+   composer lives INSIDE the scrolling body, under the last message, so the
+   reply reads as part of the thread -- it scrolls itself into view on focus
+   rather than being pinned above the keyboard. */
+.codeSessionDetail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 12px 10px;
+}
+.codeSessionDetailBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.codeSessionDetailBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  flex-shrink: 0;
+}
+/* A phone back control needs a real thumb target, hence the padding and the
+   negative left margin that keeps the text optically aligned with the list. */
+.codeSessionBack {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: -6px;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.codeSessionDetailState {
+  font-size: 12px;
+  color: var(--text-muted-medium);
+  /* Takes the slack so the arrows sit against the right edge, where the thumb
+     already is, rather than being spread out beside the state word. */
+  margin-left: auto;
+}
+/* Step to the agent above/below in the list you came from. Same negative margin
+   trick as the back button: real thumb targets, optically flush with the edge. */
+.codeSessionStep {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  margin-right: -6px;
+}
+.codeSessionStepBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+}
+.codeSessionStepBtn:disabled {
+  opacity: 0.3;
+}
+/* Lit while the picture is up, so the bar says which state the toggle is in
+   without a label -- the pane itself is the other half of the answer. */
+.codeSessionScreenBtn[data-on] {
+  color: var(--accent);
+  opacity: 1;
+}
+.codeSessionScreenBtn:not([data-on]) {
+  color: var(--text-muted-medium);
+}
+/* Same override the deck needs: the trackpad's copy is absolutely positioned
+   against .proRoot to sit full-bleed under the status bar, which here would
+   escape the sheet and land on the messages. An ordinary block in the detail's
+   own column instead. */
+.codeSessionDetail .proMirrorPane {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  margin: 0 0 10px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex: 0 0 auto;
+  z-index: 0;
+}
+.codeSessionDetailState[data-health='waiting'] {
+  color: var(--amber);
+  font-weight: 600;
+}
+.codeSessionDetailState[data-health='your-turn'] {
+  color: var(--blue);
+  font-weight: 600;
+}
+.codeSessionDetailState[data-health='working'] {
+  color: var(--green);
+  font-weight: 600;
+  animation: codeSessionResponding 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .codeSessionDetailState[data-health='working'] {
+    animation: none;
+  }
+}
+.codeSessionDetailHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 10px;
+}
+/* Takes over the row's spacer so it reads as a caption ON the refresh, not a
+   floating label; the button then sits flush beside it. */
+.codeSessionPeekVerdict {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted-medium);
+  white-space: nowrap;
+}
+.codeSessionPeekVerdict + .codeSessionRefresh {
+  margin-left: 2px;
+}
+.codeSessionRefresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  /* iOS has no hover, so the press itself was the only frame that could
+     acknowledge the tap -- and it rendered identically to the idle state. */
+  transition: opacity 0.12s;
+}
+.codeSessionRefresh:active {
+  opacity: 0.45;
+}
+/* Spins until the Mac's snapshot lands, not for a fixed duration. */
+.codeSessionRefresh[data-spinning] svg {
+  animation: codeSessionRefreshSpin 0.7s linear infinite;
+}
+@keyframes codeSessionRefreshSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .codeSessionRefresh[data-spinning] svg {
+    animation: none;
+  }
+  .codeSessionRefresh[data-spinning] {
+    opacity: 0.45;
+  }
+}
+.codeBtnApprove[data-spinning] svg {
+  animation: codeSessionRefreshSpin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .codeBtnApprove[data-spinning] svg {
+    animation: none;
+  }
+  .codeBtnApprove[data-spinning] {
+    opacity: 0.45;
+  }
+}
+.codeSessionDetailPlace {
+  align-items: center;
+  flex-wrap: wrap;
+  margin: -4px 0 10px;
+}
+.codeSessionDetailPlace::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--text-muted-medium);
+}
+.codeSessionDetailPlace[data-health='working']::before {
+  background: var(--green);
+}
+.codeSessionDetailPlace[data-health='waiting']::before {
+  background: var(--amber);
+}
+.codeSessionDetailPlace[data-health='your-turn']::before {
+  background: var(--blue);
+}
+.codeSessionDetailPlace .codeSessionDetailState {
+  margin-left: 0;
+  font-size: inherit;
+}
+.codeSessionActionRow > .codeSessionAction {
+  border-color: var(--surface3);
+  background: var(--surface2);
+}
+.codeSessionFooterRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+.codeSessionFooterRow > .codeSessionDisclosure {
+  width: auto;
+}
+.codeSessionFooterBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 4px;
+  background: transparent;
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.codeSessionDetailTitle {
+  margin: 0;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* The title as the door to the full conversation. Carries the heading's own
+   type, so tapping it is the only difference a reader sees -- the chevron is
+   what says it goes somewhere. */
+.codeSessionTitleBtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  /* NOT `font: inherit` -- the shorthand resets font-size and font-weight, so
+     it wiped the 16px/700 this element gets from .codeSessionDetailTitle and
+     the agent's name rendered thin. Inherit the family only. */
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.codeSessionTitleBtn:active {
+  opacity: 0.6;
+}
+.codeSessionTitleBtn svg {
+  flex: 0 0 auto;
+  opacity: 0.5;
+}
+.codeSessionLastBlock {
+  margin: 0 0 10px;
+  box-sizing: border-box;
+  min-height: 96px;
+  padding: 12px 10px;
+  border-radius: 10px;
+  background: var(--surface2);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  /* Scrolls past ~10 lines instead of clamping: a long message was unreadable
+     with no affordance saying so. Capped in em so it tracks the font size. */
+  max-height: 14em;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* Its own line, not trailing the text: the block is `pre-wrap`, so an inline
+   stamp lands wherever the last line happened to end. */
+.codeSessionLastWhen {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-muted-medium);
+}
+.codeSessionNote {
+  flex: 0 0 auto;
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--text-muted-medium);
+}
+/* The last message and the box you answer it in, as one surface. The message
+   keeps its own tinted plate; this block adds the outline around the pair and
+   the clipping that keeps that plate flush inside the top corners. */
+.codeSessionThread {
+  margin-bottom: 10px;
+  border: 1px solid var(--surface3);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface1);
+}
+/* The plate already fills the block's top -- its own margin and rounding would
+   inset it from an edge this container is now drawing. */
+.codeSessionThread > .codeSessionLastBlock {
+  margin: 0;
+  border-radius: 0;
+}
+.codeSessionThread > .codeSessionNote {
+  margin: 0;
+  padding: 8px 10px 0;
+}
+/* In flow under the message rather than pinned to the sheet. The separator is
+   the seam between what was said and what you say back. */
+.codeSessionThread > .chatComposer {
+  margin: 0;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--surface3);
+}
+.codeSessionThread > .codeSessionNote + .chatComposer {
+  border-top: none;
+  padding-top: 4px;
+}
+.codeSessionDisclosure {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-left: -4px;
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.codeSessionDisclosure svg {
+  transition: transform 0.15s ease;
+}
+.codeSessionDisclosure svg[data-open] {
+  transform: rotate(90deg);
+}
+.codeSessionFacts {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--surface3);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.codeSessionFact {
+  display: flex;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--surface1);
+  font-size: 12px;
+}
+/* Fixed label column so the values line up into a scannable second column. */
+.codeSessionFactLabel {
+  flex-shrink: 0;
+  width: 78px;
+  color: var(--text-muted-medium);
+}
+.codeSessionFactValue {
+  flex: 1;
+  min-width: 0;
+  /* `anywhere`, not `break-word`: a cwd or a session id has no spaces to break
+     at, and on a phone width it would otherwise push the sheet sideways. */
+  overflow-wrap: anywhere;
+}
+/* getFileIcon returns a @2x bitmap, so the box has to be explicit or it draws
+   at 32px and blows the row height out. */
+.codeSessionFactAppIcon {
+  width: 14px;
+  height: 14px;
+  vertical-align: -3px;
+  margin-right: 5px;
+}
+.codeSessionFactValue[data-mono] {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--text-muted-medium);
+}
+.codeSessionAction {
+  margin-top: 10px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--amber-border-subtle);
+  border-radius: 10px;
+  background: var(--amber-bg-subtle);
+  color: var(--on-surface);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+/* The icon must not shrink under a long label -- flex would otherwise squash
+   the SVG rather than wrap the text. */
+.codeSessionAction > svg {
+  flex-shrink: 0;
+}
+/* Equal columns, so the two read as one pair rather than a primary and an
+   afterthought. 1fr not auto: the labels differ in length and auto would size
+   the buttons by their text. */
+/* Auto columns, not `1fr 1fr`: a session with no addressable origin renders
+   only the mirror button, and a fixed two-column grid would leave it half-width
+   beside an empty cell. */
+.codeSessionActionRow {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+/* The row owns the spacing above the pair now, and a narrow column needs to be
+   allowed to shrink under its label. */
+.codeSessionActionRow > .codeSessionAction {
+  margin-top: 0;
+  padding-inline: 6px;
+  min-width: 0;
+}
+.codeSessionAction:disabled {
+  opacity: 0.55;
+}
+/* Quieter than the pair above it: ending an agent is not the thing you came to
+   this sheet to do, so it must not out-shout replying to one. */
+.codeSessionWrapButton {
+  width: 100%;
+  border-color: color-mix(in srgb, var(--on-surface) 18%, transparent);
+  background: transparent;
+  color: var(--text-muted-medium);
+}
+.codeSessionActionDanger {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+.codeSessionWrapConfirm {
+  margin-top: 10px;
+}
+.codeSessionWrapTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.codeSessionWrapNote {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted-medium);
+}
+.codeSessionSection {
+  margin: 18px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted-medium);
+}
+.codeSessionChips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 8px;
+  flex-shrink: 0;
+}
+.codeSessionChipTabs {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+/* Far edge of the row, opposite the state chips: it narrows what they filtered
+   rather than being another one of them. `margin-left: auto` and not
+   space-between, because with no state chips it must still sit right. */
+.codeFolderFilter {
+  position: relative;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 45%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--surface3);
+  border-radius: 999px;
+  color: var(--text-muted-medium);
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+.codeFolderFilter[data-active] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* A picked folder is a path segment, so it has to be free to ellipsize -- the
+   icon beside it is what keeps the control readable when it does. */
+.codeFolderFilterText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The real <select> covers the whole chip and is invisible: iOS only opens its
+   wheel picker for a genuine select, and only where the touch lands on one. */
+.codeFolderFilterSel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-family: inherit;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.codeSessionChipTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--surface3);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+.codeSessionChipTab[data-active] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent, #fff);
+}
+.codeSessionChipTab[data-active] .codeTabCount[data-neutral] {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--on-accent, #fff);
+}
+.codeSessionMsg {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--surface3);
+  font-size: 13px;
+}
+/* One exchange: what the agent said, then what you answered. The bubble
+   geometry is the chat surface's (.chatFull-chat) deliberately -- one bubble
+   language in the app, not a second one that drifts. The SIDES invert, though:
+   on the chat screen the user asks and the agent replies, and here the agent
+   asks and the user answers, so the agent takes the left/surface2 side. */
+.codeSessionExchange {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--surface3);
+}
+.codeSessionSaid {
+  align-self: flex-start;
+  max-width: 92%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--surface2);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.codeSessionAnswered {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--accent-wash);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+/* Right-aligned under the exchange: the timestamp belongs to the pair, and a
+   baseline row would put it beside a bubble it does not describe. */
+.codeSessionExchange .codeSessionMsgWhen {
+  align-self: flex-end;
+}
+.codeSessionMsgText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.codeSessionMsgWhen {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-muted-medium);
+}
+/* The idle empty state. `margin: auto` centres it in the scroller, which is
+   what makes the sheet's min-height read as deliberate space rather than a
+   short list stuck under the tabs. */
+.codeEmpty {
+  margin: auto;
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-muted-medium);
+}
+.codeEmptyIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface2);
+  color: var(--text-muted-medium);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.codeEmptyIcon[data-calm] {
+  background: rgba(var(--green-rgb), 0.14);
+  color: var(--green);
+}
+.codeEmptyHeadline {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.codeEmptyBody {
+  max-width: 32ch;
+  margin: 5px 0 0;
+  line-height: 1.45;
+}
+
+/* A picture of a card, dimmed and pointer-inert so it reads as an example and
+   never as something you can answer. Plain divs, not .codeCard, so a change to
+   the real card's tap/swipe behaviour can never leak in here. */
+.codeSample {
+  margin-top: 20px;
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  pointer-events: none;
+  user-select: none;
+}
+.codeSampleCard {
+  width: 100%;
+  -webkit-mask-image: linear-gradient(to bottom, #000 40%, transparent);
+  mask-image: linear-gradient(to bottom, #000 40%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  text-align: left;
+  border: 1px solid var(--surface3);
+  border-radius: 12px;
+  background: var(--surface2);
+  opacity: 0.5;
+}
+.codeSampleHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted-medium);
+}
+.codeSampleBody {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--on-surface);
+}
+.codeSampleActions {
+  display: flex;
+  gap: 8px;
+}
+.codeSampleBtn {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  /* Shorter than the real 44px button: this one is never tapped, and a
+     full-height pair would dominate a screen whose subject is the copy. */
+  min-height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--surface3);
+  background: var(--surface1);
+  color: var(--on-surface);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* The second line of an empty state -- what to DO about it. Block so it breaks
+   off the sentence above rather than running on as one grey paragraph. */
+.codeEmptyHint {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-muted-strong, var(--text-muted-medium));
+}
+.codeAlertsOffRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 22px;
+  font-size: 13px;
+  color: var(--text-muted-medium);
+}
+.codeAlertsOffLink {
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.codeEmptyLink {
+  display: block;
+  margin: 10px auto 0;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--surface3);
+  color: var(--on-surface);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.codePushChip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: none;
+  border-radius: 999px;
+  font-size: 12px;
+  font-family: inherit;
+  white-space: nowrap;
+}
+/* Both states are <button> now, so the shared class carries the UA reset --
+   without it Safari paints its default grey plate behind the "on" chip. */
+.codePushChipOn {
+  background: transparent;
+  color: var(--text-muted-medium);
+}
+.codePushChipOff {
+  background: var(--surface2);
+  color: var(--text-muted-medium);
+}
+
+/* The alerts screen. Replaces the sheet's contents, so it owns the whole column
+   and scrolls on its own -- the sheet's height is capped by useFreeViewport. */
+.codeAlerts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.codeAlertsBody {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 14px 18px;
+}
+/* The iOS grant, stated before the switches: with this off, every switch below
+   it is moot, so it reads first and looks like the problem when it is one. */
+.codeAlertsPerm {
+  background: rgba(var(--red-rgb, 255, 90, 90), 0.12);
+  border: 1px solid rgba(var(--red-rgb, 255, 90, 90), 0.45);
+  border-radius: 14px;
+  padding: 13px;
+  margin-bottom: 20px;
+}
+.codeAlertsPerm[data-on] {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.codeAlertsPermLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--on-surface);
+}
+/* The icon carries the verdict, so it takes the state color while the sentence
+   stays plain -- a whole red paragraph reads as an error, not a status. */
+.codeAlertsPermIcon {
+  flex: none;
+  display: flex;
+  margin-top: 1px;
+  color: rgb(var(--red-rgb, 255, 90, 90));
+}
+.codeAlertsPerm[data-on] .codeAlertsPermIcon {
+  color: var(--accent);
+}
+.codeAlertsPermState {
+  font-weight: 650;
+}
+/* Full-width row with the chevron pinned right: the old centered label with no
+   affordance read as a caption rather than something you can press. */
+.codeAlertsPermBtn {
+  margin-top: 11px;
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+.codeAlertsPermBtn > svg {
+  flex: none;
+  opacity: 0.5;
+}
+.codeAlertsTitle {
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted-medium);
+  margin-bottom: 8px;
+}
+/* `.row`/`.label` are scoped `.settingsPanel .row` -- outside that ancestor
+   they have NO rules, so the switches flowed inline and overlapped the labels. */
+.codeAlertsList {
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.12));
+  border-radius: 12px;
+  overflow: hidden;
+}
+.codeAlertsRow {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 13px;
+}
+/* Fixed width so all four labels start on one line regardless of emoji metrics
+   -- iOS renders these at different advance widths. */
+.codeAlertsEmoji {
+  flex: none;
+  width: 22px;
+  font-size: 17px;
+  line-height: 1;
+  text-align: center;
+}
+.codeAlertsRow + .codeAlertsRow {
+  border-top: 1px solid var(--hairline, rgba(255, 255, 255, 0.1));
+}
+.codeAlertsRow .label {
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--on-surface);
+}
+/* Indented to the emoji column, so it reads as belonging to the switch above
+   rather than as a fifth kind of alert. */
+.codeAlertsSubRow {
+  padding-left: 46px;
+  background: var(--surface2, rgba(255, 255, 255, 0.03));
+}
+.codeAlertsSubHint {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted-medium);
+}
+.codeAlerts .mirrorToggle {
+  flex: none;
+}
+/* A switch nobody can answer for yet must not look answered: without this the
+   unknown state renders as a normal "off", which is a claim, not a blank. */
+.codeAlerts .mirrorToggle input:disabled + .mirrorToggleTrack {
+  opacity: 0.4;
+}
+.codeAlerts .settingHint {
+  margin-top: 10px;
+}
+/* Sits ABOVE the question, quiet: it orients ("2 of 3") without competing with
+   the thing being asked. */
+.codeCardStep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--on-surface-muted, var(--on-surface));
+  opacity: 0.7;
+  margin-bottom: 2px;
+}
+.codeCardStepNav {
+  display: flex;
+  gap: 2px;
+}
+/* 32px so the arrows clear the 44px-ish thumb target without the pill growing
+   taller than the label row. */
+.codeCardStepBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px 0;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+}
+.codeCardStepBtn:disabled {
+  opacity: 0.3;
+}
+.codeCardStepBtn:not(:disabled):active {
+  background: var(--surface2);
+}
+.codeCardHint {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-muted-medium);
+}
+.codeCardBody {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--on-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.codeCardDetail {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted-medium);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.codeCardImage {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--surface3);
+}
+
+.codeChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.codeChip {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--surface3);
+  background: var(--surface1);
+  color: var(--on-surface);
+  font-size: 14px;
+}
+/* Marks the answer already held for this question, so stepping back reads as
+   "here's what you said" rather than an unanswered question. */
+.codeChip[data-picked] {
+  border-color: var(--accent);
+  background: var(--surface2);
+  font-weight: 600;
+}
+
+.codeActions {
+  display: flex;
+  gap: 8px;
+}
+.codeBtnApprove,
+.codeBtnDeny {
+  flex: 1 1 0;
+  min-height: 44px;
+}
+
+/* One card, whole sheet. min-height:0 on the scroller is what stops a long
+   question pushing the nav buttons off the bottom of a flex column. */
+.codeDetail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.codeDetailScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 12px;
+}
+.codeDetailBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 8px;
+}
+.codeDetailBack {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+.codeDetailPos {
+  font-size: 13px;
+  color: var(--text-muted-medium);
+  font-variant-numeric: tabular-nums;
+}
+/* No safe-area inset: .chatSheet is a floating card with its own bottom
+   padding, never flush against the home indicator. */
+.codeDetailNav {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+.codeDetailNavBtn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--surface3);
+  background: var(--surface1);
+  color: var(--text-muted-dark);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+/* Kept visible, not hidden, at the ends of the queue: a button that vanishes
+   moves the one beside it under the thumb mid-tap. */
+.codeDetailNavBtn:disabled {
+  opacity: 0.35;
+}
+
+.codeExpand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.codeViewBar {
+  display: flex;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+/* 44px tall: it sits directly above a list of tap targets, so a short control
+   here is the one most likely to be missed. */
+.codeViewSel {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--surface3);
+  background: var(--surface1);
+  color: var(--text-muted-medium);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.codeHiddenNote {
+  padding: 0 4px 4px;
+  font-size: 12px;
+  color: var(--text-muted-medium);
+}
+
+/* Above the tabs, outside the scroller: the card it refers to is already gone
+   from the list, so it must not scroll away with the list. */
+.codeRefusal {
+  margin: 0 12px 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--amber-border-subtle);
+  background: var(--amber-bg-subtle);
+  color: var(--amber);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.codeDismissBar {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--surface3);
+  background: var(--surface1);
+}
+.codeDismissSweep {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  animation: codeDismissDrain linear forwards;
+}
+@keyframes codeDismissDrain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .codeDismissSweep {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+.codeDismissAsk {
+  position: relative;
+  flex: 1;
+  font-size: 13px;
+  color: var(--text-muted-medium);
+}
+.codeDismissCancel {
+  position: relative;
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--surface3);
+  background: var(--surface2);
+  color: var(--on-surface);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Previous is a LIST OF PAST THINGS, so it takes the same hairline-row shape as
+   the History list rather than the boxed card shape of Needs-you. A card reads
+   as "do something"; on this tab there is nothing left to do. No border, no
+   fill, no radius -- just a rule between one finished thing and the next.
+
+   Recedes by SURFACE, never by fading its text: a blanket opacity here also
+   washed out the agent's own words and the outcome line, the two things a
+   finished item exists to tell you. */
+.codeResolvedRow {
+  display: flex;
+  flex-direction: column;
+  /* Bigger than the 4px it was: the question and its answer are one thought,
+     and at 4px the gap between two ROWS read the same as the gap inside one,
+     so five rows scanned as one block of text. */
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  padding: 14px 0 15px;
+  /* Darker than --surface3: with no card border left to carry the eye, the rule
+     between two rows IS the structure, and 224 on a 240 sheet is 1.1:1 -- gone. */
+  border-top: 1px solid var(--surface3);
+  background: none;
+  color: inherit;
+  font: inherit;
+  touch-action: pan-y;
+}
+.codeResolvedRow:first-child {
+  border-top: none;
+}
+.codeResolvedRow.tappable:active {
+  background: var(--surface2);
+}
+/* The row a notification tap opened straight to -- same "here it is, once" role
+   as .historyRow.highlight. A background wash, not the card's ring: a row has no
+   box for a ring to trace. */
+.codeResolvedRow.justOpened {
+  animation: codeResolvedHighlight 1.6s ease-out;
+}
+@keyframes codeResolvedHighlight {
+  0% {
+    background: var(--accent-wash);
+  }
+  100% {
+    background: transparent;
+  }
+}
+/* Same wash on the agent's own history: tapping a Previous row lands here, and
+   without it you arrive at a list of eight with no idea which one you came from.
+   Negative margin plus matching padding so the tint reads as a row rather than a
+   band cut flush with the text. */
+.codeSessionMsg.justOpened,
+.codeSessionExchange.justOpened {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  animation: codeResolvedHighlight 1.6s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .codeResolvedRow.justOpened,
+  .codeSessionMsg.justOpened,
+  .codeSessionExchange.justOpened {
+    animation: none;
+  }
+}
+.codeResolvedTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.codeResolvedVerb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted-medium);
+}
+/* The agent's own words -- the loudest thing in the row, because it is what
+   the user is scanning for. */
+.codeResolvedRow.tappable .codeResolvedBody {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.codeResolvedBody {
+  margin-top: 4px;
+  font-size: 15px;
+  /* Semibold against the answer's regular. One family gets ONE real contrast
+     axis, and it is weight -- a size step alone left both lines reading as the
+     same voice at slightly different sizes. */
+  font-weight: 600;
+  line-height: 1.35;
+  /* A question runs long; prose wrapping keeps a one-word last line off the
+     end of a five-line row. */
+  text-wrap: pretty;
+  color: var(--on-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* What you DID is the second half of the sentence the body starts, so it reads
+   at full ink rather than the muted grey an answered card used -- on a bare row
+   there is no card edge left to hold a pale line in place.
+
+   Regular against the question's semibold: the answer used to be HEAVIER than
+   the question it answered, which is backwards, and with both at full ink a
+   five-line row and its reply merged into one paragraph. The rail is the
+   second half of the split -- weight says which voice, indent says which is
+   the reply, so the pair separates even where a row wraps to five lines. */
+.codeResolvedRow .codeCardOutcome {
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--text-muted-dark);
+}
+.codeResolvedRow .codeCardOutcome:not([data-answered]) {
+  font-weight: 600;
+  color: var(--accent);
+}
+.codeResolvedRow .codeCardOutcome .codeOutcomeIcon {
+  margin: 3px 0 0;
+  color: var(--text-muted-medium);
+}
+.codeResolvedRow .codeCardOutcome:not([data-answered]) .codeOutcomeIcon {
+  color: var(--accent);
+}
+.codeResolvedRow .codeOutcomeIcon[data-kind='yes'] {
+  color: var(--green);
+}
+.codeResolvedRow .codeOutcomeText {
+  flex: 1;
+  min-width: 0;
+}
+.codeResolvedRow.tappable .codeOutcomeText {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.codeResolvedRow .codeUndo {
+  margin: -6px 0;
+}
+/* On a list where every row names its agent, the sender is the least useful
+   line on screen -- it steps back so the question is the first thing read. */
+.codeResolvedRow .codeSenderName {
+  font-size: 11px;
+}
+.codeResolvedDetail {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted-medium);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.codeResolvedRow.tappable .codeResolvedDetail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Capped, unlike the card's full-bleed version: a screenshot at full row width
+   turns a scannable list into a photo album you have to scroll past. */
+.codeResolvedImage {
+  width: 100%;
+  margin-top: 4px;
+  max-height: 120px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+}
+.codeCardTopRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.codeCardWhen {
+  margin-left: auto;
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted-medium);
+}
+.codeCardOutcome {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+/* An answered card's outcome is a fact, not a call to action -- the accent is
+   reserved for the timed-out row, which is the only one still worth chasing. */
+.codeCardOutcome[data-answered] {
+  color: var(--text-muted-medium);
+}
+.codeCardOutcome .codeOutcomeIcon {
+  flex: none;
+  margin-right: -4px;
+}
+.codeOutcomeIcon[data-kind='yes'] {
+  color: var(--green);
+}
+
+/* 44px min target, quiet styling: this is a rare escape hatch on a card that
+   is already over, not the row's main action. */
+.codeUndo {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--on-surface);
+  font-size: 13px;
+  font-weight: 600;
+}
+

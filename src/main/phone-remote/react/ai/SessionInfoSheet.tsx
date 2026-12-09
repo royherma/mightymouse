@@ -16,15 +16,16 @@ import {
   PinOff,
   SquarePen
 } from 'lucide-react'
-import type { AgentRelaySessionInfo } from '@shared/types'
+import type { AgentRelaySessionInfo, ChangeScope } from '@shared/types'
 import { isOriginResolvable, sessionRow } from '@shared/relay-status'
 import { InfoCard, InfoRow, SessionInfoBody } from '@shared/session-info'
 import { Button } from '@shared/ui/Button'
+import { ChangedFiles } from '@shared/ui/ChangedFiles'
 import { Avatar } from './AiHome'
 import { hapticTick } from '../haptics'
 import { Sheet } from './Sheet'
 import type { SessionGitOp } from '@shared/phone-remote-protocol'
-import type { GitNote, SessionGitWire, SessionInfoWire } from './use-ai-session'
+import type { GitNote, SessionChangesState, SessionGitWire, SessionInfoWire } from './use-ai-session'
 
 export interface SessionInfoActions {
   onGoTo?: (label: string) => void
@@ -43,17 +44,28 @@ export interface SessionInfoActions {
 
 export interface SessionGitActions {
   state?: SessionGitWire
+  changes?: SessionChangesState
   busy?: SessionGitOp
   note?: GitNote
   onAsk: (op: SessionGitOp) => void
+  onLoadChanges?: (scope: ChangeScope) => void
+  onCommentLine?: (message: string, path: string, line: number) => void
   onClearNote: () => void
 }
+
+const CHANGE_SCOPES: Array<[ChangeScope, string]> = [
+  ['message', 'Last message'],
+  ['branch', 'Whole branch'],
+  ['uncommitted', 'Uncommitted']
+]
 
 const SECURE_URL = /^https:\/\//
 const CONFIRM_BTN = 'min-h-[44px] flex-1 rounded-[12px] bg-surface2 px-3 text-center text-[15px] font-semibold text-inherit no-underline'
 
 function SessionGitBlock(props: { git: SessionGitActions; confirming: boolean; onConfirming: (on: boolean) => void }): React.JSX.Element | null {
   const { git, confirming } = props
+  const [showDiff, setShowDiff] = useState(false)
+  const [scope, setScope] = useState<ChangeScope>('message')
   const pull = git.state?.pull?.state === 'open' ? git.state.pull : null
   const files = git.state?.files ?? 0
   const status = git.busy
@@ -61,8 +73,23 @@ function SessionGitBlock(props: { git: SessionGitActions; confirming: boolean; o
       ? 'Opening the pull request on GitHub…'
       : `Merging #${pull?.number} into ${pull?.base}…`
     : null
-  const changes = files > 0 ? `Changes: ${files} file${files === 1 ? '' : 's'} +${git.state?.added} -${git.state?.removed}` : null
-  if (!confirming && !status && !git.note && !changes) return null
+  const summary = files > 0 ? `${files} file${files === 1 ? '' : 's'} +${git.state?.added} -${git.state?.removed}` : null
+  const canDiff = Boolean(git.onLoadChanges && (files > 0 || (git.state?.dirty ?? 0) > 0))
+  const loadScope = (next: ChangeScope): void => {
+    setScope(next)
+    git.onLoadChanges?.(next)
+  }
+  const toggleDiff = (): void => {
+    hapticTick()
+    if (showDiff) {
+      setShowDiff(false)
+      return
+    }
+    setShowDiff(true)
+    loadScope(scope)
+  }
+  if (!confirming && !status && !git.note && !summary && !canDiff) return null
+  const diffState = git.changes?.value
   return (
     <div className="mt-2 flex flex-col gap-2 text-[14px]" role="status">
       {confirming && pull && !git.busy && (
@@ -109,7 +136,55 @@ function SessionGitBlock(props: { git: SessionGitActions; confirming: boolean; o
           )}
         </p>
       )}
-      {changes && <p className="text-center text-muted">{changes}</p>}
+      {canDiff && (
+        <div className="flex flex-col gap-2">
+          <Button
+            variant="bare"
+            className="mx-auto rounded-md px-3 py-1.5 text-[13px] font-medium text-muted underline"
+            onClick={toggleDiff}
+            aria-expanded={showDiff}
+          >
+            {showDiff ? 'Hide changes' : summary ? `View changes (${summary})` : 'View changes'}
+          </Button>
+          {showDiff && (
+            <div className="flex flex-col gap-2 rounded-[12px] border border-surface3 bg-surface1 p-2.5 text-left">
+              <div className="flex flex-wrap gap-1">
+                {CHANGE_SCOPES.map(([id, label]) => (
+                  <Button
+                    key={id}
+                    variant={scope === id ? 'secondary' : 'text'}
+                    className="!min-h-7 !px-2 !text-xs"
+                    onClick={() => loadScope(id)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {!diffState || diffState === 'loading' ? (
+                <span className="text-xs text-muted">Reading the changes…</span>
+              ) : diffState === 'error' ? (
+                <span className="text-xs text-red">
+                  Couldn&apos;t read the changes.{' '}
+                  <Button variant="text" className="!px-1 !text-xs underline" onClick={() => loadScope(scope)}>
+                    Try again
+                  </Button>
+                </span>
+              ) : (
+                <>
+                  <span className="text-xs text-muted">Compared with {diffState.base}</span>
+                  <ChangedFiles
+                    files={diffState.files}
+                    patch={diffState.patch}
+                    truncated={diffState.truncated}
+                    empty="No changes"
+                    onCommentLine={git.onCommentLine}
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -293,7 +368,7 @@ export function SessionInfoSheet(props: {
             />
           </div>
         }
-        note={git?.state?.github ? <SessionGitBlock git={git} confirming={confirmingMerge} onConfirming={setConfirmingMerge} /> : undefined}
+        note={git?.state ? <SessionGitBlock git={git} confirming={confirmingMerge} onConfirming={setConfirmingMerge} /> : undefined}
       />
     </Sheet>
   )

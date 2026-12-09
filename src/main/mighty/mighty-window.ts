@@ -9,6 +9,7 @@ import { CONFIG } from '../../shared/config'
 import { THEME_APPEARANCE_PARAM } from '../../shared/config/theme-tokens'
 import { SETTINGS } from '../store/settings'
 import { showSettingsWindow } from '../settings-window'
+import { devLog } from '../../shared/env'
 import type { CodeTab, CodeTabHandoff, WindowBounds, ZoomKey } from '../../shared/types'
 
 let agentForCodeTab: CodeTabHandoff | null = null
@@ -176,6 +177,10 @@ export function showMightyWindow(
   // reflow from 100% → the saved level.
   mightyWindow.webContents.on('did-finish-load', () => {
     mightyWindow?.webContents.setZoomLevel(PREFS.getMightyZoomLevel())
+    devLog.log('[code-nav] window loaded (start or reload)')
+  })
+  mightyWindow.webContents.on('console-message', (_e, _level, message) => {
+    if (message.startsWith('[code-nav]')) devLog.log(message)
   })
 
   // Zoom keys go to the renderer, which zooms the pane under the pointer (pane-zoom.tsx).

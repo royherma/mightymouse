@@ -1,3 +1,4 @@
+import { devLog } from '../shared/env'
 import { BrowserWindow, screen, shell } from 'electron'
 import { statSync } from 'fs'
 import { join } from 'path'
@@ -191,17 +192,17 @@ function handBackIfCardHeldApp(win: BrowserWindow): boolean {
   if (focused !== win && !onCard) return false
   cardActivatedApp = false
   const handed = yieldToForeignApp()
-  console.log(`[surface] card held app, handed back=${handed}`)
+  devLog.log(`[surface] card held app, handed back=${handed}`)
   return handed
 }
 
 export function dismissHud(runId: string): void {
   const card = activeHuds.get(runId)
   if (!card) {
-    console.log(`[hud] dismiss MISS runId=${runId} open=[${hudOrder.join(',')}]`)
+    devLog.log(`[hud] dismiss MISS runId=${runId} open=[${hudOrder.join(',')}]`)
     return
   }
-  console.log(`[hud] dismiss runId=${runId} open=[${hudOrder.join(',')}]`)
+  devLog.log(`[hud] dismiss runId=${runId} open=[${hudOrder.join(',')}]`)
   hudClosedAt = Date.now()
 
   if (card.dismissTimeout) {
@@ -329,7 +330,7 @@ export function startHud(
   // `starting` on mount. Re-raising is now an update of the live card.
   const existing = activeHuds.get(runId)
   if (existing && !existing.window.isDestroyed()) {
-    console.log(`[hud] re-raise ignored, updating in place: runId=${runId}`)
+    devLog.log(`[hud] re-raise ignored, updating in place: runId=${runId}`)
     morphHud(runId, capture, title, subtitle)
     return
   }
@@ -405,7 +406,7 @@ export function startHud(
   }
 
   const onReady = (): void => {
-    console.log(`[hud] shown runId=${runId} +${Date.now() - t0}ms ${spareWin ? 'warm' : 'cold'}`)
+    devLog.log(`[hud] shown runId=${runId} +${Date.now() - t0}ms ${spareWin ? 'warm' : 'cold'}`)
     // showInactive (NOT show) — show() activates our app and steals focus off the
     // user's frontmost app (Finder/editor), losing their selection + context. A HUD
     // card is a passive overlay, so it must appear WITHOUT activating. Mirrors the
@@ -439,7 +440,7 @@ export function startHud(
   // Replace the spare we just consumed (or make the first one), off the hot path.
   setImmediate(warmHud)
 
-  console.log(`[hud] start runId=${runId} mode=${mode} capture=${capture} open=[${hudOrder.join(',')}]`)
+  devLog.log(`[hud] start runId=${runId} mode=${mode} capture=${capture} open=[${hudOrder.join(',')}]`)
 
   relayoutHuds()
 }
@@ -872,7 +873,7 @@ export function runningHud(runId: string, title: string, subtitle: string, etaMs
 export function handleHudClick(runId: string): boolean {
   const card = activeHuds.get(runId)
   if (!card) return false
-  console.log(`[hud] body click runId=${runId} session=${card.mightySessionId !== undefined} reveal=${card.revealPath !== undefined}`)
+  devLog.log(`[hud] body click runId=${runId} session=${card.mightySessionId !== undefined} reveal=${card.revealPath !== undefined}`)
 
   const isSmartDictation = card.capture === HUD_CAPTURE.smartListen
   if (isSmartDictation) {

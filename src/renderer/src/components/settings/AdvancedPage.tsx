@@ -544,8 +544,8 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
                     <div>
                       <div className="text-sm text-muted mb-1">
                         {mcpClients.length > 0
-                          ? 'Connect the coding apps on this Mac'
-                          : 'Point any MCP client at this Mac'}
+                          ? 'Connect the coding apps on this computer'
+                          : 'Point any MCP client at this computer'}
                       </div>
 
                       {mcpClients.length > 0 && (

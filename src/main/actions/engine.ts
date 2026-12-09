@@ -1,3 +1,4 @@
+import { devLog } from '../../shared/env'
 // Observe -> Decide -> Act: the one place that turns a trigger into a ranked
 // ActionCardPayload, and a picked proposal into a run.
 import { randomUUID } from 'crypto'
@@ -124,7 +125,7 @@ export async function prepareActions(
   transcript: string
 ): Promise<PreparedActions | null> {
   if (!ACTION_PREFS.getEnabled()) {
-    console.log(`[actions] ${runId} skip: disabled in settings`)
+    devLog.log(`[actions] ${runId} skip: disabled in settings`)
     return null
   }
   const t0 = Date.now()
@@ -132,7 +133,7 @@ export async function prepareActions(
   const { context, candidates } = (warm && (await warm.catch(() => null))) || (await observe(trigger))
   const tContext = Date.now()
   const actions = candidates.filter((a) => isReserved(a.id) || !isMuted(a.id, context.frontApp))
-  console.log(
+  devLog.log(
     `[actions] ${runId} trigger=${trigger} front=${context.frontApp} candidates=${candidates.length} afterMute=${actions.length} observe=${tContext - t0}ms${warm ? ' primed' : ''} said="${transcript.slice(0, 40)}"`
   )
   if (actions.length === 0) return null
@@ -248,7 +249,7 @@ export function resolveActions(
     inputTokens: meta.inputTokens
   })
 
-  console.log(
+  devLog.log(
     `[actions] ${prepared.runId} decided isCommand=${isCommand} ranked=${
       boosted.map((b) => `${b.actionId}@${b.probability.toFixed(2)}`).join(',') || 'none'
     } ms=${meta.latencyMs} via=${meta.via}`
@@ -256,14 +257,14 @@ export function resolveActions(
 
   if (prepared.trigger === 'idle') {
     if (boosted.length === 0 || !clearsPreselectFloor('idle', boosted[0].probability)) {
-      console.log(
+      devLog.log(
         `[actions] ${prepared.runId} drop: idle below ${CONFIG.ACTIONS.IDLE_MIN_PROBABILITY}`
       )
       return null
     }
   }
   if (boosted.length === 0) {
-    console.log(`[actions] ${prepared.runId} drop: no action parsed from the answers`)
+    devLog.log(`[actions] ${prepared.runId} drop: no action parsed from the answers`)
     return null
   }
 
@@ -375,7 +376,7 @@ export async function planVoiceTurn(runId: string, said: string): Promise<VoiceP
   if (!result) return null
   const steps = parsePlanAnswers(actions, result.answers, said)
   const lane = result.answers['lane'] as { choice?: unknown; confidence?: unknown } | undefined
-  console.log(`[actions] ${runId} plan ${result.latencyMs}ms said="${said.slice(0, 60)}" steps=${steps.map((s) => (s.kind === 'action' ? `${s.actionId}${JSON.stringify(s.slots)}@${s.confidence.toFixed(2)}` : s.kind)).join(' | ') || 'none'}`)
+  devLog.log(`[actions] ${runId} plan ${result.latencyMs}ms said="${said.slice(0, 60)}" steps=${steps.map((s) => (s.kind === 'action' ? `${s.actionId}${JSON.stringify(s.slots)}@${s.confidence.toFixed(2)}` : s.kind)).join(' | ') || 'none'}`)
   const defOf = (id: string): ActionDefinition | undefined => actions.find((a) => a.id === id)
   return {
     steps,

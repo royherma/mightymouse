@@ -7,7 +7,9 @@ import {
   type FactoryTask,
   type FactoryTranscriptEntry
 } from '../../../shared/factory'
-import { FilesSection, FolderActions, RailSection, ChecklistStep, workingOn } from './agent-context-rail'
+import { FilesSection, FolderActions, ChecklistStep } from './agent-context-rail'
+import { RailSection } from './rail-section'
+import { workingOn } from './working-on'
 import { Button } from './Button'
 import { exactUptime, shortWhen, startedAt } from './session-facts'
 import './AgentScreen.css'

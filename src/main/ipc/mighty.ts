@@ -19,7 +19,7 @@ import { showMightyViewWindow } from '../mighty/mighty-view-window'
 import { route } from '../routing'
 import { MIGHTY } from '../store/mighty'
 import { discoverAgentFolders } from '../agent-relay/session-discovery'
-import { copyProjectImage, removeProjectImageFiles } from '../store/project-image'
+import { copyProjectImage, discoverSubprojects, removeProjectImageFiles, resolveProjectRepoFolder } from '../store/project-image'
 import { runMighty } from '../mighty/run-mighty'
 import { exportSession } from '../mighty/export-session'
 import { broadcastMightyTurnAppended } from '../mighty/broadcast'
@@ -47,7 +47,8 @@ import type {
   ChatWorkspaceTab
 } from '../../shared/types'
 import { isMightyMode } from '../../shared/types'
-import { TALK, type TalkRoutePush } from '../../shared/talk'
+import { TALK, type SendRoute, type TalkRoutePush } from '../../shared/talk'
+import { askSendRoute } from '../send-route'
 import { cancelTalk, isTalkSession, pickTalk, runTalk, talkSession } from '../talk/talk-turn'
 
 // Mirrors project() in bin/mm-coord byte for byte: a different root or hash and agents file under a project nobody linked.
@@ -333,6 +334,12 @@ export function registerMightyHandlers(): void {
     return saved
   })
   ipcMain.handle(CHANNELS.mightyDiscoverProjectImages, () => MIGHTY.backfillProjectImages())
+  ipcMain.handle(CHANNELS.mightyListSubprojects, (_, projectId: string) => {
+    const project = MIGHTY.getProject(projectId)
+    if (!project) return []
+    const repo = resolveProjectRepoFolder(project)
+    return repo ? discoverSubprojects(project.id, repo) : []
+  })
   ipcMain.handle(CHANNELS.mightyClearProjectImage, (_, projectId: string) => {
     const project = MIGHTY.getProject(projectId)
     if (!project?.imagePath) return null
@@ -491,6 +498,7 @@ export function registerMightyHandlers(): void {
   ipcMain.handle(CHANNELS.mightySetLastMode, (_, mode: unknown) => {
     if (isMightyMode(mode)) PREFS.setMightyLastMode(mode)
   })
+  ipcMain.handle(CHANNELS.mightySendRoute, (_, message: unknown, inProject: unknown): Promise<SendRoute> => askSendRoute(message, inProject === true))
   ipcMain.handle(CHANNELS.mightySetLastCodeSession, (_, ref: unknown) => {
     if (typeof ref === 'string' && ref.length < 512) PREFS.setMightyLastCodeSession(ref)
   })

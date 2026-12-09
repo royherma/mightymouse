@@ -1130,7 +1130,37 @@ export interface StoredSettings {
 
 // ── Analytics ────────────────────────────────────────────────────────────────
 
-export type AnalyticsRange = 'daily' | 'weekly' | 'monthly' | 'alltime'
+export type AnalyticsRange =
+  | 'daily'
+  | 'yesterday'
+  | 'weekly'
+  | '14d'
+  | 'monthly'
+  | '90d'
+  | 'year'
+  | 'alltime'
+  | 'custom'
+
+export interface AnalyticsQuery {
+  range: AnalyticsRange
+  granularity?: SeriesGranularity
+  from?: string
+  to?: string
+  offset?: number
+}
+
+export interface AnalyticsPrevious {
+  label: string
+  totalRuns: number
+  totalListens: number
+  totalCaptures: number
+  estimatedMinsSaved: number
+  successRate: number
+  avgDurationS: number
+  totalCharsGenerated: number
+  activeDays: number
+  agentSpendUsd: number
+}
 
 export interface HeatCell {
   week: number
@@ -1143,7 +1173,7 @@ export interface HeatCell {
 
 /** Granularity of the range-aware time series: hour buckets for "Today",
  *  day buckets for week/month, week buckets for all-time. Drives axis labels. */
-export type SeriesGranularity = 'hour' | 'day' | 'week'
+export type SeriesGranularity = 'hour' | 'day' | 'week' | 'month'
 
 /** One range-aware time-series bucket. `label` is built server-side (the axis /
  *  tooltip text) so the renderer never re-derives dates from an index. `key` is a
@@ -1277,6 +1307,12 @@ export interface AnalyticsData {
   firstRunTs: string | null
   lastRunTs: string | null
   dataSpanDays: number
+  activeDays: number
+  rangeDays: number
+  rangeStart: string | null
+  rangeEnd: string | null
+  rangeLabel: string
+  previous: AnalyticsPrevious | null
   /** Dictation metrics. Null when the user has no listen runs yet. */
   speech: SpeechData | null
   agentSessions: AgentSessionsData | null
@@ -2271,8 +2307,15 @@ export interface MightyProject {
   imageRemoved?: boolean
   archived?: boolean
   pinned?: boolean
+  showSubprojectIcons?: boolean
   /** Sidebar position the user dragged it to; absent sorts after, oldest first. */
   order?: number
+}
+
+export interface SubprojectInfo {
+  name: string
+  folder: string
+  imagePath?: string
 }
 
 export interface ProjectRepoLink {
@@ -3983,6 +4026,7 @@ export interface LinkPreview {
   description?: string
   image?: string
   icon?: string
+  logo?: string
   isImage?: boolean
 }
 

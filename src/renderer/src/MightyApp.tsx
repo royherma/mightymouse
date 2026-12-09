@@ -39,6 +39,7 @@ import { JobsTab, MadeTab } from './mighty/MightySecondaryTabs'
 import SettingsApp from './SettingsApp'
 import { PaneToggleGroup } from './mighty/MightyConversationView'
 import { ChatTab } from './mighty/MightyChatTab'
+import { OneAppProvider, useOneAppSwitch } from './mighty/one-app'
 import { MightySidebar, type SidebarMode } from './mighty/MightySidebar'
 import { RecoveredRecordingSheet } from './mighty/RecoveredRecordingSheet'
 import { usePaneZoomKeys } from './mighty/pane-zoom'
@@ -67,16 +68,20 @@ export default function MightyApp(): JSX.Element {
   const [bubbaOpened, setBubbaOpened] = useState(false)
   if (tab === 'bubba' && !bubbaOpened) setBubbaOpened(true)
   const relay = useAgentRelay()
-  const inAll = allMode && (relay.enabled || !relay.known)
-  if (inAll && !codeOpened) setCodeOpened(true)
-  const sidebarMode: SidebarMode = inAll ? 'all' : mode
-  const pickedMode: SidebarMode = allMode ? 'all' : mode
+  const [simple] = useState(() => new URLSearchParams(window.location.search).has('simple'))
+  const [oneAppOn] = useOneAppSwitch()
+  const codeHere = relay.enabled || !relay.known
+  const oneApp = oneAppOn && codeHere && !simple
+  const inAll = !oneApp && allMode && codeHere
+  if ((inAll || oneApp) && !codeOpened) setCodeOpened(true)
+  const sidebarMode: SidebarMode = oneApp ? 'code' : inAll ? 'all' : mode
+  const pickedMode: SidebarMode = allMode && !oneApp ? 'all' : mode
   useEffect(() => void window.api.mighty.setLastMode(pickedMode), [pickedMode])
-  const chatOwnsSidebar = inAll || mode === 'chat'
+  const chatOwnsSidebar = !oneApp && (inAll || mode === 'chat')
+  const codeOwnsSidebar = oneApp || (!inAll && mode === 'code')
   // Keep Code in the bar while it's the open tab even if the relay reports off,
   // so the bounce below is what moves the user — never a tab vanishing from
   // under the pane they're reading.
-  const [simple] = useState(() => new URLSearchParams(window.location.search).has('simple'))
   const tabs = useMemo(() => visibleTabs(relay.enabled || tab === 'code', simple), [relay.enabled, tab, simple])
   // Turning the relay off in Settings while standing on Code would otherwise
   // leave the body rendering under a bar that no longer has that tab. Waits for
@@ -303,11 +308,12 @@ export default function MightyApp(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [tabs, nerdMode, setNerdMode, tab, mode, isAdmin, gridOnCode, toggleRail, nav])
 
+  const backLabel = nav.back && !(oneApp && (nav.back === 'chat' || nav.back === 'code')) ? tabLabel(nav.back) : null
   const titleProject =
     tab === 'chat' ? chatProject : tab === 'code' && (codeTab ?? 'agents') === 'agents' ? codeProject : undefined
 
   return (
-    <>
+    <OneAppProvider on={oneApp}>
       <UpdateNudge readyInSidebar={showList && tab !== 'settings'} />
       <RecoveredRecordingSheet onOpen={openCapture} />
       <WindowFrame
@@ -318,11 +324,11 @@ export default function MightyApp(): JSX.Element {
               variant="bare"
               onClick={nav.goBack}
               title="Back (⌘[)"
-              aria-label={`Back to ${tabLabel(nav.back)}`}
+              aria-label={backLabel ? `Back to ${backLabel}` : CONFIG.UI_LABELS.ONE_APP_BACK}
               className="inline-flex h-7 items-center gap-0.5 rounded-md pl-1 pr-2 text-sm font-medium text-muted transition-colors hover:bg-surface2/60 hover:text-on-surface"
             >
               <ChevronLeft size={14} />
-              {tabLabel(nav.back)}
+              {backLabel ?? CONFIG.UI_LABELS.ONE_APP_BACK}
             </Button>
           )
         }
@@ -332,6 +338,8 @@ export default function MightyApp(): JSX.Element {
             ? titleProject.name
             : tab === 'chat'
             ? CONFIG.MIGHTY.WINDOW_TITLE
+            : oneApp && tab === 'code' && (codeTab ?? 'agents') === 'agents'
+              ? CONFIG.PRODUCT_NAME
             : tab === 'code'
               ? codeViewTitle(codeTab)
               : tab === 'bubba'
@@ -378,6 +386,7 @@ export default function MightyApp(): JSX.Element {
             <MightySidebar
               tab={tab}
               mode={sidebarMode}
+              oneApp={oneApp}
               codeAvailable={relay.enabled || tab === 'code'}
               codePending={relay.pending.length}
               codeView={codeTab}
@@ -432,9 +441,9 @@ export default function MightyApp(): JSX.Element {
               <div className={tab === 'code' && !gridOnCode ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} style={{ height: bodyHeight }}>
                 <CodePanel
                   showAgentList={showList}
-                  listSlot={inAll ? agentsSlot : mode === 'code' ? listSlot : null}
+                  listSlot={inAll ? agentsSlot : codeOwnsSidebar ? listSlot : null}
                   listHeading={inAll ? CONFIG.UI_LABELS.SIDEBAR_AGENTS : undefined}
-                  actionsSlot={!inAll && mode === 'code' ? actionsSlot : null}
+                  actionsSlot={codeOwnsSidebar ? actionsSlot : null}
                   onOpenCount={setOpenSessions}
                   onProjectInView={setCodeProject}
                   active={tab === 'code'}
@@ -507,7 +516,7 @@ export default function MightyApp(): JSX.Element {
           </div>
         </div>
       </WindowFrame>
-    </>
+    </OneAppProvider>
   )
 }
 

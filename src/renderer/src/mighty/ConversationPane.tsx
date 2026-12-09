@@ -24,6 +24,7 @@ import { TalkButton, TalkSendButton } from '../components/TalkButton'
 import { Row, Stack } from '../components/Layout'
 import { useSpokenReplies } from '../hooks/useSpokenReplies'
 import { useAttachments, useComposerInbox } from '../hooks/useAttachments'
+import { toAttachment } from '../../../shared/attachments'
 import { useInterval } from '../hooks/useInterval'
 import { CONFIG } from '../../../shared/config'
 import { devLog } from '../../../shared/env'
@@ -44,6 +45,32 @@ import { ProjectAvatar } from '../components/ProjectIcon'
 import { ProjectScopePicker } from '../components/ProjectScopePicker'
 import { useChatShowSteps, useShowTiming } from './chat-details'
 import type { BackendId, HistoryItem, MediaAttachment, MightyProject, MightySession } from '../../../shared/types'
+
+type LiveRun = { run?: string; timeline: TimelineItem[]; phase: string; seq: number }
+const liveRuns = new Map<string, LiveRun>()
+let watchingRuns = false
+
+function liveRunFor(sessionId: string, run?: string): LiveRun {
+  const kept = liveRuns.get(sessionId)
+  if (kept && kept.run === run) return kept
+  const fresh: LiveRun = { run, timeline: [], phase: '', seq: 0 }
+  liveRuns.set(sessionId, fresh)
+  return fresh
+}
+
+function watchLiveRuns(): void {
+  if (watchingRuns) return
+  watchingRuns = true
+  window.api.mighty.onPhase((p) => {
+    if (p.sessionId) liveRunFor(p.sessionId, p.clientRunId).phase = p.phase
+  })
+  window.api.mighty.onEvent(({ sessionId, clientRunId, event }) => {
+    if (!sessionId || event.kind === RUN_EVENT.usage) return
+    const live = liveRunFor(sessionId, clientRunId)
+    live.timeline = foldRunEvent(live.timeline, event, () => live.seq++)
+  })
+  window.api.mighty.onTurnAppended(({ sessionId }) => liveRuns.delete(sessionId))
+}
 
 /** A History-tab row handed to whichever pane is focused when Reuse/Continue is
  *  clicked. `nonce` makes each handoff a distinct value even for the same run_id
@@ -112,6 +139,8 @@ export interface ConversationPaneProps {
   onPendingSourcesChange?: (paths: string[]) => void
   onSessionsChanged?: () => void
   onRouteToAgent?: (cwd: string, message: string, paths: string[]) => void
+  firstSend?: { message: string; paths: string[] }
+  onFirstSendTaken?: () => void
 }
 
 /** One pane's mutable session-scoped state, all local to this component instance —
@@ -139,7 +168,9 @@ export function ConversationPane({
   onRegisterAttach,
   onPendingSourcesChange,
   onSessionsChanged,
-  onRouteToAgent
+  onRouteToAgent,
+  firstSend,
+  onFirstSendTaken
 }: ConversationPaneProps): React.ReactElement {
   const [session, setSession] = useState<MightySession | null>(null)
   const [titleDraft, setTitleDraft] = useState<string | null>(null)
@@ -213,6 +244,7 @@ export function ConversationPane({
   }, [paneId])
 
   useEffect(() => {
+    watchLiveRuns()
     void window.api.mighty.getRenderMarkup().then(setRenderMarkup)
   }, [])
 
@@ -317,6 +349,12 @@ export function ConversationPane({
       setSession(s)
       setResolving(false)
       sessionIdRef.current = s.id
+      const live = s.runId !== undefined ? liveRuns.get(s.id) : undefined
+      if (live) {
+        liveSeq.current = live.seq
+        setLiveTimeline(live.timeline)
+        setPhase(live.phase)
+      }
       // Whatever the user had typed belonged to the PREVIOUS session. Clearing it here
       // is what stops a draft leaking across a chat switch; the pending-draft effect
       // below then seeds this session's own unsent turn, if it has one.
@@ -632,6 +670,20 @@ export function ConversationPane({
     ]
   )
 
+  const sendRef = useRef(send)
+  useEffect(() => {
+    sendRef.current = send
+  })
+  useEffect(() => {
+    if (!firstSend) return
+    const timer = setTimeout(() => {
+      void sendRef.current(firstSend.message, firstSend.paths.map(toAttachment))
+      onFirstSendTaken?.()
+    }, 0)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstSend])
+
   const [regenerateFailed, setRegenerateFailed] = useState(false)
   const replaceLastTurn = useCallback(
     async (text: string) => {
@@ -718,6 +770,7 @@ export function ConversationPane({
   )
   const [elapsedMs, setElapsedMs] = useState(0)
   const runStartRef = useRef<number | null>(null)
+  const beforeMountMs = useRef(0)
 
   useEffect(() => {
     if (!inFlight) {
@@ -725,8 +778,11 @@ export function ConversationPane({
       setElapsedMs(0)
       return
     }
+    const sentAt = Date.parse(session?.turns[session.turns.length - 1]?.ts ?? '')
+    if (runStartRef.current === null) beforeMountMs.current = Number.isNaN(sentAt) ? 0 : Math.max(0, Date.now() - sentAt)
     runStartRef.current ??= Date.now()
     setElapsedMs(Date.now() - runStartRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inFlight])
 
   useInterval(
@@ -1035,7 +1091,7 @@ export function ConversationPane({
               pending={(busy || running) && i === turns.length - 1 && t.a === ''}
               phase={phase}
               liveTimeline={i === turns.length - 1 ? liveTimeline : EMPTY_TIMELINE}
-              elapsedMs={i === turns.length - 1 ? elapsedMs : 0}
+              elapsedMs={i === turns.length - 1 && elapsedMs > 0 ? elapsedMs + beforeMountMs.current : 0}
               renderMarkup={renderMarkup}
               detail={showResponseTime}
               showSteps={showSteps}

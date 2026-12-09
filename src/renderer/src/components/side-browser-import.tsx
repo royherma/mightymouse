@@ -12,7 +12,7 @@ type Phase =
 const FAILURE: Record<'missing' | 'denied' | 'unreadable', string> = {
   missing: 'That browser profile is gone. Pick another one.',
   denied: 'macOS didn’t give permission, so nothing was brought over.',
-  unreadable: 'The sign-ins in that profile couldn’t be read on this Mac.'
+  unreadable: 'The sign-ins in that profile couldn’t be read on this computer.'
 }
 
 function sourceKey(s: SideBrowserImportSource): string {
@@ -75,7 +75,7 @@ export function SideBrowserImport({ onClose }: { onClose: () => void }): JSX.Ele
     return (
       <div className="side-browser-empty">
         <KeyRound size={22} />
-        <p>No Chrome, Brave, Edge or Arc sign-ins found on this Mac.</p>
+        <p>No Chrome, Brave, Edge or Arc sign-ins found on this computer.</p>
         <Button variant="ghost" onClick={onClose}>
           Close
         </Button>

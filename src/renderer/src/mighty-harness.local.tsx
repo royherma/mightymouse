@@ -11,7 +11,7 @@ const projects: MightyProject[] =
   state === 'empty'
     ? []
     : [
-        { id: 'pr1', name: 'Online shop', created: ago(9000), updated: ago(30), pinned: true },
+        { id: 'pr1', name: 'Online shop', created: ago(9000), updated: ago(30), pinned: true, repoFolder: state === 'one' || state === 'oneoff' ? '/Users/me/shop' : undefined },
         { id: 'pr2', name: 'Taxes 2025', created: ago(8000), updated: ago(600) },
         { id: 'pr3', name: 'Marketing site', created: ago(7000), updated: ago(2000) }
       ]
@@ -225,8 +225,11 @@ const swatch = (): string => {
   g.fillRect(0, 0, 64, 64)
   return c.toDataURL()
 }
+const runEvents = new Set<(p: unknown) => void>()
 const explicit: Record<string, unknown> = {
   settingsGetPrefs: async () => prefs,
+  settingsGet: async () => ({ codeOwnCopy: false }),
+  codeModelPrefs: async () => ({ favorites: [], efforts: {} }),
   getRecoveredRecordings: async () => ({ working: false, items: [] }),
   getModelCatalog: async () => CONFIG.MODEL_CATALOG,
   settingsListLocalModels: async () => [],
@@ -240,11 +243,12 @@ const explicit: Record<string, unknown> = {
       ? { enabled: true, running: true, agentSessions: delegateSessions }
       : state === 'table'
       ? { enabled: true, running: true, agentSessions: tableSessions }
-      : state === 'trail' || state === 'home' || pasted
+      : state === 'trail' || state === 'home' || state === 'one' || state === 'oneoff' || pasted
       ? { enabled: true, running: true, agentSessions: trailSessions }
       : { enabled: false, running: false, agentSessions: [] },
   agentRelayListClients: async () => [],
   codeConductorWorkspaces: async () => [],
+  codeNoProjectFolder: async () => '/Users/me/none',
   codeRouteTask: (said: string) =>
     new Promise((done) => setTimeout(() => done(homeLog('route', /phone/i.test(said) ? 'trail-1' : null)), 2500)),
   agentRelaySessionReply: async (ref: string, said: string) =>
@@ -291,17 +295,45 @@ const explicit: Record<string, unknown> = {
       if (state === 'chat') setTimeout(() => cb(openId), 400)
       return noop
     },
-    chat: async (message: string, sentTo?: string) => {
+    sendRoute: (message: string) => new Promise((r) => setTimeout(() => r(homeLog('send-route', /button|build/i.test(message) ? 'agent' : 'chat')), 600)),
+    onEvent: (cb: (p: unknown) => void) => {
+      runEvents.add(cb)
+      return () => runEvents.delete(cb)
+    },
+    stopRun: async (id: string) => {
+      const chat = (sessions as unknown as { runId?: string; turns: { a: string }[] }[]).find((x) => x.runId === id)
+      if (chat) setTimeout(() => Object.assign(chat, { runId: undefined, turns: chat.turns.map((t) => ({ ...t, a: 'Half of the answer' })) }), 600)
+      return homeLog('stop', id)
+    },
+    chat: async (message: string, sentTo?: string, _files?: unknown, projectId?: string, _backend?: unknown, clientRunId?: string) => {
+      if (message.startsWith('slow')) {
+        const id = `slow${sessions.length}`
+        const ts = new Date().toISOString()
+        ;(sessions as unknown[]).unshift({ schema_version: 1, id, projectId, created: ts, updated: ts, title: message, runId: 'run-slow', turns: [{ source: 'chat', q: message, a: '', ts, ok: true, backend: 'claude' }] })
+        for (let i = 1; i <= 40; i++) {
+          await new Promise((r) => setTimeout(r, 1000))
+          runEvents.forEach((cb) => cb({ sessionId: id, clientRunId, event: { kind: 'text', text: `Update ${i}. ` } }))
+        }
+        return { sessionId: id, answer: 'Done' }
+      }
       console.log('[harness-chat] sentTo=' + (sentTo ?? 'NEW'))
       await new Promise((r) => setTimeout(r, 800))
       const now = new Date().toISOString()
-      const fresh = { schema_version: 1, id: 'sent1', created: now, updated: now, title: message, turns: [{ source: 'chat', q: message, a: 'Stub reply', ts: now, ok: true, backend: 'claude' }] }
+      const id = `sent${sessions.length}`
+      const fresh = { schema_version: 1, id, projectId, created: now, updated: now, title: message, turns: [{ source: 'chat', q: message, a: 'Stub reply', ts: now, ok: true, backend: 'claude' }] }
       ;(sessions as unknown[]).unshift(fresh)
-      return { sessionId: 'sent1', answer: 'Stub reply' }
+      return { sessionId: id, answer: 'Stub reply' }
     },
     listSessions: async () => sessions,
     getSession: async (id: string) => sessions.find((s) => s.id === id) ?? null,
-    listProjects: async () => projects,
+    listProjects: async () => [...projects],
+    makeProjectFolder: async (name: string) => ({ repoFolder: `/Users/me/${name}` }),
+    upsertProject: async (p: MightyProject) => {
+      const saved = { ...p, id: p.id || `new${projects.length}` }
+      projects.push(saved)
+      return saved
+    },
+    setProjectPinned: async (id: string, pinned: boolean) => Boolean(Object.assign(projects.find((p) => p.id === id) ?? {}, { pinned })),
     listJobs: async () => [],
     listRegistry: async () => [],
     getSettings: async () => settings,
@@ -311,7 +343,7 @@ const explicit: Record<string, unknown> = {
     getZoomLevel: async () => 0,
     getSidebarWidth: async () => 260,
     getSidebarShown: async () => true,
-    getContextRailShown: async () => pasted,
+    getContextRailShown: async () => pasted || state === 'one',
     getWorkspaces: async () => [],
     foundProjects: async () => []
   }

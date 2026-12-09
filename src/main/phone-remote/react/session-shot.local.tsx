@@ -21,6 +21,8 @@ import { cardSuggestKey } from '@shared/swipe-suggest'
 import { sessionActivity } from '@shared/relay-cards'
 import { sessionRow } from '@shared/relay-status'
 import './theme.css'
+import './theme-relay.css'
+import './theme-deck.css'
 import './session-shot.local.css'
 
 /** The server injects these at first paint on device (injectLayoutPrefs), so

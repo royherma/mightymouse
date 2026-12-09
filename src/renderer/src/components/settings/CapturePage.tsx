@@ -209,13 +209,14 @@ export function CapturePage({ s }: { s: SettingsCtx }): JSX.Element {
         <ActionsSettingsSection />
       </Section>
 
-      <Section
-        sectionKey="voiceRouting"
-        title={SECTIONS.voiceRouting.title}
-        keywords={SECTIONS.voiceRouting.keywords}
-        query={query}
-        collapse={collapse}
-      >
+      {advancedMenu && (
+        <Section
+          sectionKey="voiceRouting"
+          title={SECTIONS.voiceRouting.title}
+          keywords={SECTIONS.voiceRouting.keywords}
+          query={query}
+          collapse={collapse}
+        >
         <div className={cardCls}>
           <SettingRow
             title={
@@ -290,7 +291,8 @@ export function CapturePage({ s }: { s: SettingsCtx }): JSX.Element {
             </SettingRow>
           )}
         </div>
-      </Section>
+        </Section>
+      )}
 
       {/* Suggestions — advanced-only (power knob, not for the simple view) */}
       {advancedMenu && (

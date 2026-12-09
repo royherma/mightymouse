@@ -1,6 +1,6 @@
 import { basename } from '../../shared/attachments'
 import type { PhoneRemoteMessage, RelayProjectWire } from '../../shared/phone-remote-protocol'
-import type { MightyProject, RepoPull } from '../../shared/types'
+import type { ChangeScope, MightyProject, RepoPull } from '../../shared/types'
 import { MIGHTY, onProjectsWritten } from '../store/mighty'
 import { sendToPhone } from '../phone-remote/server'
 import { nativeImage } from 'electron'
@@ -199,6 +199,14 @@ export function handleRelaySessionInfo(msg: Msg<'relaySessionInfo'>): void {
 }
 
 const GIT_OPS = new Set<string>(['status', 'open', 'merge'])
+const CHANGE_SCOPES = new Set<ChangeScope>(['message', 'branch', 'uncommitted'])
+
+export async function handleRelaySessionChanges(msg: Msg<'relaySessionChanges'>): Promise<void> {
+  if (typeof msg.label !== 'string' || msg.label.trim() === '') return
+  const scope: ChangeScope = msg.scope && CHANGE_SCOPES.has(msg.scope) ? msg.scope : 'message'
+  const changes = await repoGitChanges(msg.label, scope).catch(() => null)
+  sendToPhone({ type: 'relaySessionChangesState', label: msg.label, scope, changes })
+}
 
 export async function handleRelaySessionGit(msg: Msg<'relaySessionGit'>): Promise<void> {
   if (typeof msg.label !== 'string' || msg.label.trim() === '') return

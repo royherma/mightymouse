@@ -1,0 +1,146 @@
+import { existsSync, watch, type FSWatcher } from 'fs'
+import { homedir } from 'os'
+import { join } from 'path'
+import { antigravityFacts, clearAntigravityFactsCache } from './antigravity-transcript'
+import { codexThreadRows } from './codex-threads'
+import { cursorFacts } from './cursor-transcript'
+import { liveAgentSessions, syncAgentSessionActivity, type AgentSession } from './mcp/http-listener'
+import { opencodeFacts } from './opencode-transcript'
+
+export interface ProviderFacts {
+  title?: string
+  model?: string
+  busySince?: number
+  lastActivityAt?: number
+  lastTurnEndedAt?: number
+  compactingSince?: number
+}
+
+const DEBOUNCE_MS = 300
+const POLL_MS = 5_000
+const AGY_SUMMARY_PREFIX = 'conversation_summaries.db'
+const OPENCODE_DB_PREFIX = 'opencode.db'
+
+let watchers: FSWatcher[] = []
+let pollTimer: NodeJS.Timeout | null = null
+
+export function providerFacts(session: AgentSession, home = homedir()): ProviderFacts | undefined {
+  if (session.staleSince !== undefined) return undefined
+  const agent = session.facts?.agent?.toLowerCase() ?? ''
+  if (agent === 'antigravity') return antigravityFacts(session, home)
+  if (agent.includes('opencode')) return opencodeFacts(session, home)
+  if (agent.includes('cursor')) return cursorFacts(session, home)
+  return undefined
+}
+
+function isFileBackedAgent(session: AgentSession): boolean {
+  const agent = session.facts?.agent?.toLowerCase() ?? ''
+  return agent === 'antigravity' || agent.includes('opencode') || agent.includes('cursor') || agent === 'codex'
+}
+
+export function syncProviderStates(home = homedir()): boolean {
+  const live = liveAgentSessions()
+  let anyChanged = false
+  const codexById = new Map(codexThreadRows().map((r) => [r.sessionId, r]))
+  for (const session of live) {
+    const agent = session.facts?.agent?.toLowerCase() ?? ''
+    if (agent === 'codex') {
+      const chat = session.sessionId ? codexById.get(session.sessionId) : undefined
+      if (!chat) continue
+      if (
+        syncAgentSessionActivity(
+          { sessionId: session.sessionId, pid: session.facts?.pid },
+          { busySince: chat.busySince, lastActivityAt: chat.lastActivityAt, lastTurnEndedAt: chat.lastTurnEndedAt }
+        )
+      ) {
+        anyChanged = true
+      }
+      continue
+    }
+    const facts = providerFacts(session, home)
+    if (!facts) continue
+    if (
+      facts.busySince === undefined &&
+      facts.lastActivityAt === undefined &&
+      facts.lastTurnEndedAt === undefined &&
+      facts.compactingSince === undefined
+    ) {
+      continue
+    }
+    if (
+      syncAgentSessionActivity(
+        { sessionId: session.sessionId, pid: session.facts?.pid },
+        {
+          busySince: facts.busySince,
+          lastActivityAt: facts.lastActivityAt,
+          lastTurnEndedAt: facts.lastTurnEndedAt,
+          compactingSince: facts.compactingSince
+        }
+      )
+    ) {
+      anyChanged = true
+    }
+  }
+  return anyChanged
+}
+
+export function watchProviderStates(onChange: () => void, home = homedir()): void {
+  for (const w of watchers) w.close()
+  watchers = []
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+
+  let timer: NodeJS.Timeout | null = null
+  const fire = (clearAgy = false): void => {
+    if (clearAgy) clearAntigravityFactsCache()
+    if (timer) return
+    timer = setTimeout(() => {
+      timer = null
+      const changed = syncProviderStates(home)
+      if (changed || clearAgy) onChange()
+    }, DEBOUNCE_MS)
+  }
+
+  const dirs: Array<{ dir: string; recursive: boolean; match: (name: string) => boolean; clearAgy?: boolean }> = [
+    {
+      dir: join(home, '.gemini', 'antigravity-cli'),
+      recursive: false,
+      match: (name) => name.startsWith(AGY_SUMMARY_PREFIX),
+      clearAgy: true
+    },
+    {
+      dir: join(home, '.local', 'share', 'opencode'),
+      recursive: false,
+      match: (name) => name.startsWith(OPENCODE_DB_PREFIX)
+    },
+    {
+      dir: join(home, '.cursor', 'chats'),
+      recursive: true,
+      match: (name) => name.endsWith('.db') || name.endsWith('.db-wal')
+    }
+  ]
+
+  for (const spec of dirs) {
+    if (!existsSync(spec.dir)) continue
+    try {
+      const w = watch(spec.dir, { recursive: spec.recursive, persistent: false }, (_e, name) => {
+        if (!name || spec.match(String(name))) fire(spec.clearAgy)
+      })
+      w.on('error', () => undefined)
+      watchers.push(w)
+    } catch {
+      continue
+    }
+  }
+
+  // Fallback poll covers WAL writes or provider dirs created after app startup.
+  pollTimer = setInterval(() => {
+    if (!liveAgentSessions().some(isFileBackedAgent)) return
+    syncProviderStates(home)
+  }, POLL_MS)
+  pollTimer.unref()
+
+  syncProviderStates(home)
+}

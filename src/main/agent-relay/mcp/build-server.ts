@@ -12,6 +12,27 @@ import { PREFS } from '../../store/prefs'
 import { setAgentSessionProgress } from './http-listener'
 import type { AgentOrigin } from './http-listener'
 
+const RELAY_PROMPTS: ReadonlyArray<{ name: string; title: string; description: string; text: string }> = [
+  {
+    name: 'ping-phone',
+    title: 'Ping phone with update',
+    description: 'Send a short update to the user on their phone via MightyMouse.',
+    text: 'Call the `notify` tool from `mightymouse-code` with a concise plain-English summary of what you just finished and what is ready to review.'
+  },
+  {
+    name: 'ask-phone',
+    title: 'Ask phone for a decision',
+    description: 'Send a decision card to the user on their phone and wait for their answer.',
+    text: 'Call the `ask` tool from `mightymouse-code` with one short question and 2-4 concrete choices, then wait for the reply before making further edits.'
+  },
+  {
+    name: 'recap-here',
+    title: 'Post session recap',
+    description: 'Update the MightyMouse session card with a plain-English recap of current progress.',
+    text: 'Call the `recap` tool from `mightymouse-code` with a 1-2 sentence plain-English summary of what changed so far and what remains.'
+  }
+]
+
 /** `derivedFrom` (repo/branch, from the npx shim) is a per-REQUEST fact, never a
  *  module global -- two agents calling at once must not see each other's label. */
 export function buildAgentRelayMcpServer(
@@ -81,6 +102,12 @@ export function buildAgentRelayMcpServer(
         })
       }
     )
+  }
+
+  for (const prompt of RELAY_PROMPTS) {
+    server.registerPrompt(prompt.name, { title: prompt.title, description: prompt.description }, () => ({
+      messages: [{ role: 'user' as const, content: { type: 'text' as const, text: prompt.text } }]
+    }))
   }
 
   return server

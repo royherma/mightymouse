@@ -108,7 +108,8 @@ import {
   handleRelaySessionZoom,
   handleRelaySuggest,
   handleRelaySessionWrap,
-  handleChatStop
+  handleChatStop,
+  handleSendRoute
 } from './phone-remote-chat'
 import {
   importAgentSessionArchive,
@@ -122,6 +123,7 @@ import {
   handleRelayProjects,
   handleRelaySessionInfo,
   handleRelaySessionGit,
+  handleRelaySessionChanges,
   handlePulseGet,
   handlePulseScore,
   handlePulseSetScope,
@@ -231,6 +233,7 @@ export const PHONE_MESSAGE_HANDLERS: { [T in PhoneRemoteMessage['type']]: Handle
   chatListSessions: handleChatListSessions,
   chatGetSession: handleChatGetSession,
   chatSend: handleChatSendMsg,
+  sendRoute: (msg) => void handleSendRoute(msg),
   sessionMark: (msg) => markAgentSession(msg.session, msg.change, 'phone'),
   sessionArchiveImport: (msg) => importAgentSessionArchive(msg.entries),
   relayRespond: handleRelayRespond,
@@ -256,6 +259,7 @@ export const PHONE_MESSAGE_HANDLERS: { [T in PhoneRemoteMessage['type']]: Handle
   relaySessionUndo: handleRelaySessionUndo,
   relaySessionInfo: handleRelaySessionInfo,
   relaySessionGit: handleRelaySessionGit,
+  relaySessionChanges: handleRelaySessionChanges,
   pulseGet: handlePulseGet,
   pulseScore: handlePulseScore,
   pulseSetScope: handlePulseSetScope,

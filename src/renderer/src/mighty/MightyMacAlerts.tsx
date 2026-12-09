@@ -59,7 +59,7 @@ export function MightyMacAlerts(): JSX.Element | null {
   return (
     <div className="block space-y-2.5">
       <div className="flex items-center justify-between">
-        <span className="text-md font-medium">Alerts on this Mac</span>
+        <span className="text-md font-medium">Alerts on this computer</span>
         <Switch on={mac.enabled} onChange={(on) => save({ ...mac, enabled: on })} />
       </div>
       <span className="block text-sm text-muted">

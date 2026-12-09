@@ -1,23 +1,23 @@
 .ai {
-  --ai-bg: #faf9f7;
-  --ai-card: #ffffff;
-  --ai-text: #1c1a18;
-  --ai-muted: #6f6962;
-  --ai-faint: #a39c95;
-  --ai-line: #ece8e3;
-  --ai-soft: #f1eeea;
-  --ai-me: #fbe4d1;
+  --ai-bg: var(--bg);
+  --ai-card: var(--surface-solid);
+  --ai-text: var(--on-surface);
+  --ai-muted: var(--muted);
+  --ai-faint: var(--gray-muted);
+  --ai-line: var(--surface3);
+  --ai-soft: var(--surface2);
+  --ai-me: var(--accent-wash);
   --ai-me-text: var(--accent-text);
   --ai-accent: var(--accent-brand);
   --ai-accent-deep: var(--accent-brand);
   --ai-accent-text: var(--accent-text);
-  --ai-accent-soft: #fff6ee;
-  --ai-blue: #3b82f6;
-  --ai-blue-soft: #d8e6fb;
+  --ai-accent-soft: var(--accent-bg-subtle);
+  --ai-blue: var(--blue);
+  --ai-blue-soft: var(--blue-bg-subtle);
   --ai-warn: var(--ai-accent);
   --ai-warn-soft: var(--ai-accent-soft);
-  --ai-danger: #d7443e;
-  --ai-ok: #2d9a5d;
+  --ai-danger: var(--red);
+  --ai-ok: var(--green);
   --ai-mono: ui-monospace, 'SF Mono', Menlo, monospace;
   position: fixed;
   inset: 0;
@@ -436,21 +436,55 @@
   display: inline-flex;
   align-items: center;
 }
-.aiSearch {
-  box-sizing: border-box;
-  width: 100%;
+.aiSearchWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   height: 38px;
   border-radius: 12px;
-  border: 0;
   background: var(--ai-soft);
+  padding: 0 10px 0 12px;
+  margin: 2px 0 8px;
+}
+.aiSearchIcon {
+  flex: none;
+  color: var(--ai-faint);
+}
+.aiSearch {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
   color: var(--ai-text);
-  padding: 0 12px;
+  padding: 0;
   font: inherit;
   font-size: 16px;
-  margin: 2px 0 8px;
+  outline: none;
+}
+.aiSearch::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 .aiSearch::placeholder {
   color: var(--ai-faint);
+}
+.ai .aiSearchClear {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ai-muted);
+}
+.aiHit {
+  background: var(--ai-me);
+  color: var(--ai-me-text);
+  border-radius: 4px;
+  padding: 0 2px;
 }
 .aiEmpty {
   text-align: center;
@@ -2348,4 +2382,36 @@ body:has(.settingsPanel.open) .ai {
   padding: 4px 8px;
   color: var(--ai-accent);
   font-weight: 600;
+}
+.aiBanner {
+  align-self: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--ai-card);
+  color: var(--ai-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.aiActionBar {
+  display: flex;
+  justify-content: center;
+  padding: 4px 12px 6px;
+}
+.aiWhereQuote {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ai-card);
+  color: var(--ai-text);
+  font-size: 14px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  max-height: 110px;
+  overflow-y: auto;
+}
+.aiModelRows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, ArrowUp, MessageSquare } from 'lucide-react'
+import { ArrowRight, ArrowUp, Loader2, MessageSquare } from 'lucide-react'
 import { Button } from './Button'
 import { BranchPicker } from './BranchPicker'
 import { CONFIG } from '../../../shared/config'
@@ -32,6 +32,7 @@ export type AgentDraft = {
   projectId?: string
   icon?: string
   imagePath?: string
+  agentOnly?: boolean
 }
 
 export function AgentDraftPane({
@@ -48,11 +49,12 @@ export function AgentDraftPane({
   failure,
   memoryKey,
   compact,
-  onOpenSideBySide
+  onOpenSideBySide,
+  anything = false
 }: {
   draft: AgentDraft
   projects: MightyProject[]
-  onSend: (message: string, paths: string[], model: AgentModelChoice | null, effort?: ReasoningEffort, count?: number, plan?: boolean) => Promise<void>
+  onSend: (message: string, paths: string[], model: AgentModelChoice | null, effort?: ReasoningEffort, count?: number, plan?: boolean) => Promise<void | false>
   resume?: SessionEntry[]
   onContinue?: (session: AgentRelaySessionInfo) => void
   onProjectChange?: (projectId: string | undefined) => void
@@ -64,6 +66,7 @@ export function AgentDraftPane({
   memoryKey?: string
   compact?: boolean
   onOpenSideBySide?: (count: number) => void
+  anything?: boolean
 }): React.JSX.Element {
   const railKey = `draft:${draft.cwd}`
   const [railMode, setRailMode] = useRailMode(railKey)
@@ -76,6 +79,7 @@ export function AgentDraftPane({
   const [failed, setFailed] = useState(false)
   const [dropping, setDropping] = useState(false)
   const [agents, setAgents] = useState(1)
+  const [sending, setSending] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const [talkLive, setTalkLive] = useState(false)
   const att = useAttachments()
@@ -94,11 +98,12 @@ export function AgentDraftPane({
     const message = text.trim()
     const files = att.attachments
     // An attachment on its own is a message: the agent opens the file itself.
-    if (!message && files.length === 0) return
+    if ((!message && files.length === 0) || sending) return
     setFailed(false)
     setProblem('')
+    if (anything) setSending(true)
     try {
-      await onSend(
+      const sent = await onSend(
         message,
         files.map((a) => a.path),
         models.selected,
@@ -106,18 +111,23 @@ export function AgentDraftPane({
         compact ? 1 : agents,
         models.plan
       )
+      if (sent === false) return
       setText('')
       att.clear()
       if (!compact) releaseDraftBrowserKey(railKey)
     } catch {
       setFailed(true)
       setTimeout(() => setFailed(false), 2600)
+    } finally {
+      setSending(false)
     }
   }
 
-  const [before, after] = (
-    draft.projectId ? CONFIG.UI_LABELS.CODE_AGENTS_DRAFT_HEADLINE : CONFIG.UI_LABELS.CODE_AGENTS_DRAFT_HEADLINE_NO_PROJECT
-  ).split('{name}')
+  const headline = anything
+    ? draft.projectId ? L.ONE_APP_HEADLINE : L.ONE_APP_HEADLINE_NO_PROJECT
+    : draft.projectId ? L.CODE_AGENTS_DRAFT_HEADLINE : L.CODE_AGENTS_DRAFT_HEADLINE_NO_PROJECT
+  const [before, after] = headline.split('{name}')
+  const placeholder = anything ? L.ONE_APP_PLACEHOLDER : L.CODE_AGENTS_DRAFT_PLACEHOLDER
   const empty = text.trim() === '' && att.attachments.length === 0
 
   return (
@@ -171,8 +181,9 @@ export function AgentDraftPane({
                 }
               }}
               rows={2}
-              placeholder={att.attachments.length > 0 ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER : CONFIG.UI_LABELS.CODE_AGENTS_DRAFT_PLACEHOLDER}
-              aria-label={CONFIG.UI_LABELS.CODE_AGENTS_DRAFT_PLACEHOLDER}
+              placeholder={att.attachments.length > 0 ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER : placeholder}
+              readOnly={sending}
+              aria-label={placeholder}
               className="agent-draft-input"
             />
             <div className="agent-draft-row">
@@ -204,10 +215,10 @@ export function AgentDraftPane({
                   variant="bare"
                   className="agent-draft-send"
                   onClick={() => void submit()}
-                  disabled={empty}
-                  aria-label="Start agent"
+                  disabled={empty || sending}
+                  aria-label={anything ? L.CODE_PROJECT_HOME_SEND : 'Start agent'}
                 >
-                  <ArrowUp size={16} strokeWidth={2.5} />
+                  {sending ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} strokeWidth={2.5} />}
                 </Button>
               )}
             </div>

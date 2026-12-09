@@ -2178,7 +2178,7 @@ export const PREFS = {
   // Last analytics range picked, so reopening the window restores the same view
   // instead of always snapping back to All Time. Default 'alltime' when unset.
   getAnalyticsRange(): AnalyticsRange {
-    const valid: AnalyticsRange[] = ['daily', 'weekly', 'monthly', 'alltime']
+    const valid: AnalyticsRange[] = ['daily', 'yesterday', 'weekly', '14d', 'monthly', '90d', 'year', 'alltime']
     if (!existsSync(PATHS.ANALYTICS_RANGE)) return 'alltime'
     try {
       const r = readFileSync(PATHS.ANALYTICS_RANGE, 'utf-8').trim()
@@ -2189,6 +2189,7 @@ export const PREFS = {
   },
 
   setAnalyticsRange(range: AnalyticsRange): void {
+    if (range === 'custom') return
     try {
       writeFileSync(PATHS.ANALYTICS_RANGE, range, 'utf-8')
     } catch (err) {

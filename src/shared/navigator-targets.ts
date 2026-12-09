@@ -1,7 +1,28 @@
 import { VISIBLE_SHORTCUTS, comboGlyphs, type ShortcutId } from './shortcuts'
 import type { Snippet } from './fuzzy'
 
-export type NavigatorCategory = 'shortcut' | 'screen' | 'project' | 'session' | 'chat'
+export type NavigatorCategory = 'context' | 'shortcut' | 'screen' | 'project' | 'session' | 'chat'
+
+export const CONTEXT_ID_SEP = '::'
+
+export interface NavigatorContextAction {
+  id: string
+  label: string
+  detail?: string
+  icon: NavigatorIcon
+  keywords?: string
+  active?: boolean
+  searchOnly?: boolean
+}
+
+export interface NavigatorContextEntry extends NavigatorContextAction {
+  sourceId: string
+}
+
+export interface NavigatorRunContextPayload {
+  sourceId: string
+  actionId: string
+}
 
 // The lucide icon name the renderer resolves. Kept as a string so this module
 // stays importable from main, which has no React.
@@ -33,6 +54,8 @@ export interface NavigatorTarget {
   keywords?: string
   adminOnly?: boolean
   named?: boolean
+  active?: boolean
+  searchOnly?: boolean
 }
 
 // Icon per shortcut. A shortcut without a row here falls back to Command.

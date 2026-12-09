@@ -1,3 +1,4 @@
+import { devLog } from '../../shared/env'
 import { useEffect, useRef } from 'react'
 import { CONFIG } from '../../shared/config'
 import type { UserInputSource } from '../../shared/types'
@@ -30,7 +31,7 @@ import { PipAudioEncoder } from './pip-audio-encoder'
 let setParamsSeq = 0
 function logSetParams(site: string, p: RTCRtpSendParameters): void {
   const e = p.encodings?.[0]
-  console.log(
+  devLog.log(
     `[${stamp()}] [mirror] SETPARAMS #${++setParamsSeq} site=${site} ` +
       `max=${e?.maxBitrate ?? '-'} scale=${e?.scaleResolutionDownBy ?? '-'} ` +
       `degrade=${p.degradationPreference ?? '-'}`
@@ -195,13 +196,13 @@ export default function WebrtcCaptureApp(): null {
         // Mac's own audio back out of the Mac's speakers on top of itself.
 
         const [track] = dest.stream.getAudioTracks()
-        console.log('[mirror] mac audio graph ready')
+        devLog.log('[mirror] mac audio graph ready')
         // Guarded: the graph is built by now, so a PiP-encoder throw must not
         // reach the catch below and cost the mirror its audio track entirely.
         if (pipRef.current?.running) attachPipAudioSafely()
         return track ?? null
       } catch (err) {
-        console.log(`[mirror] mac audio graph failed: ${String(err)}`)
+        devLog.log(`[mirror] mac audio graph failed: ${String(err)}`)
         return null
       }
     }
@@ -242,9 +243,9 @@ export default function WebrtcCaptureApp(): null {
         const src = ctx.createMediaStreamSource(stream)
         micSrcRef.current = src
         src.connect(node)
-        console.log('[mirror] mac mic graph ready')
+        devLog.log('[mirror] mac mic graph ready')
       } catch (err) {
-        console.log(`[mirror] mac mic graph failed: ${String(err)}`)
+        devLog.log(`[mirror] mac mic graph failed: ${String(err)}`)
       }
     }
 
@@ -297,7 +298,7 @@ export default function WebrtcCaptureApp(): null {
       // photographic content it was never meant for.
       if (quality === 'glasses') {
         track.contentHint = videoModeOn() ? 'motion' : 'text'
-        console.log(
+        devLog.log(
           `[mirror] VIDEOMODE capture hint=${track.contentHint}` +
             ` (video=${videoModeOn()} mode=${String(CONFIG.PHONE_REMOTE.MIRROR_GLASSES_VIDEO_MODE)})`
         )
@@ -352,14 +353,14 @@ export default function WebrtcCaptureApp(): null {
       if (startGenerationRef.current !== generation) return
       recoveringRef.current = true
       window.api.webrtcCaptureStalled()
-      console.log('[webrtc-capture] stall detected, re-acquiring capture')
+      devLog.log('[webrtc-capture] stall detected, re-acquiring capture')
       try {
         await swapCapture(generation, sender, quality)
         stalledPollsRef.current = 0
         window.api.webrtcCaptureRecovered()
-        console.log('[webrtc-capture] recovered, framesSent resuming')
+        devLog.log('[webrtc-capture] recovered, framesSent resuming')
       } catch (err) {
-        console.log(`[webrtc-capture] recovery failed: ${String(err)}`)
+        devLog.log(`[webrtc-capture] recovery failed: ${String(err)}`)
       } finally {
         recoveringRef.current = false
       }
@@ -375,11 +376,11 @@ export default function WebrtcCaptureApp(): null {
       quality: MirrorQuality
     ): void {
       track.onmute = () => {
-        console.log('[webrtc-capture] track muted')
+        devLog.log('[webrtc-capture] track muted')
         void recoverCapture(generation, sender, quality)
       }
       track.onended = () => {
-        console.log('[webrtc-capture] track ended')
+        devLog.log('[webrtc-capture] track ended')
         void recoverCapture(generation, sender, quality)
       }
     }
@@ -395,7 +396,7 @@ export default function WebrtcCaptureApp(): null {
       // so its mic transceiver negotiates normally.
       audioOnly: boolean
     ): Promise<void> {
-      console.log(
+      devLog.log(
         '[webrtc-capture] handleStart',
         quality,
         `shareAudio=${shareAudio}`,
@@ -422,7 +423,7 @@ export default function WebrtcCaptureApp(): null {
         if (captureTrack) {
           applyContentHint(captureTrack, quality)
           const s = captureTrack.getSettings()
-          console.log(`[mirror] mac capture ${s.width}x${s.height}@${s.frameRate} (${quality})`)
+          devLog.log(`[mirror] mac capture ${s.width}x${s.height}@${s.frameRate} (${quality})`)
         }
 
         // Servers come from main (phone-remote/ice-servers.ts) so this end and
@@ -435,7 +436,7 @@ export default function WebrtcCaptureApp(): null {
             ? iceServers
             : [...CONFIG.PHONE_REMOTE.MIRROR_ICE_SERVERS]) as RTCIceServer[]
         })
-        console.log(`[mirror] mac using ${iceServers?.length ?? 0} ICE entries from main`)
+        devLog.log(`[mirror] mac using ${iceServers?.length ?? 0} ICE entries from main`)
         pcRef.current = pc
 
         // The phone's mic arrives here. Its m-line is always negotiated (the
@@ -443,7 +444,7 @@ export default function WebrtcCaptureApp(): null {
         // when the mic is off -- it just carries silence until the user unmutes.
         pc.ontrack = (e) => {
           if (e.track.kind !== 'audio') return
-          console.log('[mirror] mac inbound mic track')
+          devLog.log('[mirror] mac inbound mic track')
           void consumeMicTrack(e.track)
         }
 
@@ -464,7 +465,7 @@ export default function WebrtcCaptureApp(): null {
           const audioStream = audioDestRef.current?.stream
           if (audioTrack && audioStream) {
             pc.addTrack(audioTrack, audioStream)
-            console.log('[mirror] mac audio track added')
+            devLog.log('[mirror] mac audio track added')
           }
         }
 
@@ -483,23 +484,23 @@ export default function WebrtcCaptureApp(): null {
           if (e.candidate) {
             // candidate line format: "candidate:<foundation> <comp> <proto> <pri> <ip> <port> typ <TYPE> ..."
             const type = e.candidate.candidate.split(' typ ')[1]?.split(' ')[0] ?? 'unknown'
-            console.log(`[mirror] mac ICE candidate typ=${type}`)
+            devLog.log(`[mirror] mac ICE candidate typ=${type}`)
             window.api.webrtcCaptureIceCandidateOut(
               e.candidate.candidate,
               e.candidate.sdpMid,
               e.candidate.sdpMLineIndex
             )
           } else {
-            console.log('[mirror] mac ICE gathering complete')
+            devLog.log('[mirror] mac ICE gathering complete')
           }
         }
 
         pc.oniceconnectionstatechange = () => {
-          console.log(`[mirror] mac iceConnectionState=${pc.iceConnectionState}`)
+          devLog.log(`[mirror] mac iceConnectionState=${pc.iceConnectionState}`)
         }
 
         pc.onconnectionstatechange = () => {
-          console.log(`[mirror] mac connectionState=${pc.connectionState}`)
+          devLog.log(`[mirror] mac connectionState=${pc.connectionState}`)
           // Only the CURRENT peer connection may report a failure. A deliberate
           // teardown (mirrorStop, or the restart every quality/mode switch and
           // WS reconnect performs) closes the old pc, and close() drives it to
@@ -522,7 +523,7 @@ export default function WebrtcCaptureApp(): null {
         // runtime writing b=TIAS as kbps*1024 produces.
         const bLines = offerSdp.match(/^b=.*$/gm) ?? []
         const fbLines = offerSdp.match(/^a=rtcp-fb:.*$/gm) ?? []
-        console.log(
+        devLog.log(
           `[mirror] mac offer b=[${bLines.join('|') || 'none'}] ` +
             `fb=[${[...new Set(fbLines.map((l) => l.split(' ').slice(1).join(' ')))].join('|')}]`
         )
@@ -554,7 +555,7 @@ export default function WebrtcCaptureApp(): null {
           // iv= bumps on every instrumentation edit: the hidden capture window
           // does not reliably hot-reload, and one run already executed stale
           // code silently -- the stamp is what makes a run's logs trustworthy.
-          console.log(
+          devLog.log(
             `[${stamp()}] [mirror] mac bwe-fb iv=10 offer: ${fb(videoSection(remoteSdp))} | answer: ${fb(videoSection(sdp ?? ''))}`
           )
         }
@@ -562,7 +563,7 @@ export default function WebrtcCaptureApp(): null {
         // Drain queued candidates now: setRemoteDescription has run, which is
         // the precondition addIceCandidate requires.
         if (pendingIceRef.current.length > 0) {
-          console.log(`[mirror] mac draining ${pendingIceRef.current.length} queued ICE candidates`)
+          devLog.log(`[mirror] mac draining ${pendingIceRef.current.length} queued ICE candidates`)
           const queued = pendingIceRef.current
           pendingIceRef.current = []
           for (const c of queued) {
@@ -570,7 +571,7 @@ export default function WebrtcCaptureApp(): null {
               candidate: c.candidate,
               sdpMid: c.sdpMid ?? undefined,
               sdpMLineIndex: c.sdpMLineIndex ?? undefined
-            }).catch((err) => console.log(`[mirror] mac queued addIceCandidate failed: ${String(err)}`))
+            }).catch((err) => devLog.log(`[mirror] mac queued addIceCandidate failed: ${String(err)}`))
           }
         }
 
@@ -626,11 +627,11 @@ export default function WebrtcCaptureApp(): null {
           try {
             logSetParams('acquire', params)
             await sender.setParameters(params)
-            console.log(
+            devLog.log(
               `[mirror] mac maxBitrate=${maxBitrate} (${quality}) degradation=${params.degradationPreference ?? 'default'}`
             )
           } catch (err) {
-            console.log(`[mirror] mac setParameters failed (uncapped): ${String(err)}`)
+            devLog.log(`[mirror] mac setParameters failed (uncapped): ${String(err)}`)
           }
         }
 
@@ -644,7 +645,7 @@ export default function WebrtcCaptureApp(): null {
           try {
             await audioSender.setParameters(aParams)
           } catch (err) {
-            console.log(`[mirror] mac audio setParameters failed (uncapped): ${String(err)}`)
+            devLog.log(`[mirror] mac audio setParameters failed (uncapped): ${String(err)}`)
           }
         }
 
@@ -805,7 +806,7 @@ export default function WebrtcCaptureApp(): null {
                   // screen capture emits nothing while the screen is static, so
                   // a freeze the bench reports may be an idle desktop rather
                   // than the encoder. Equal rates = the bench saw idle content.
-                  console.log(
+                  devLog.log(
                     `[${stamp()}] [mirror] mac limitation=${limitation} sending ${w}x${h}@${fps} ` +
                       `sent=${frames} codec=${codec} estimate=${Math.round(estimate / 1000)}k ` +
                       `target=${targetK}k sendK=${sendK}k limMs=bw:${limMs('bandwidth')}/cpu:${limMs('cpu')}/` +
@@ -854,8 +855,8 @@ export default function WebrtcCaptureApp(): null {
                     logSetParams('re-assert', p)
                     void sender
                       .setParameters(p)
-                      .catch((err) => console.log(`[mirror] mac re-assert setParameters failed: ${String(err)}`))
-                    console.log(`[mirror] mac re-assert on dip estimate=${Math.round(estimateForReassert / 1000)}k`)
+                      .catch((err) => devLog.log(`[mirror] mac re-assert setParameters failed: ${String(err)}`))
+                    devLog.log(`[mirror] mac re-assert on dip estimate=${Math.round(estimateForReassert / 1000)}k`)
                   }
                 }
                 // Latch unconditionally. Gating this on `> 0` was the bug: a
@@ -906,7 +907,7 @@ export default function WebrtcCaptureApp(): null {
                     logSetParams('trickle', p)
                     void sender
                       .setParameters(p)
-                      .catch((err) => console.log(`[mirror] mac trickle setParameters failed: ${String(err)}`))
+                      .catch((err) => devLog.log(`[mirror] mac trickle setParameters failed: ${String(err)}`))
                   }
                 }
                 // A still screen is NOT a dead capture, and conflating them is
@@ -932,7 +933,7 @@ export default function WebrtcCaptureApp(): null {
                 if (delta === 0 && trackDead) {
                   stalledPollsRef.current++
                   if (stalledPollsRef.current >= CONFIG.PHONE_REMOTE.MIRROR_STALL_THRESHOLD_POLLS) {
-                    console.log(
+                    devLog.log(
                       `[mirror] mac re-acquire reason=track-${!capture ? 'missing' : capture.muted ? 'muted' : capture.readyState}` +
                         ` sent=${frames} polls=${stalledPollsRef.current}`
                     )
@@ -1004,7 +1005,7 @@ export default function WebrtcCaptureApp(): null {
         // `rendererReady` (main's gate) only means the listeners are wired,
         // NOT that a peer connection exists.
         pendingIceRef.current.push({ candidate, sdpMid, sdpMLineIndex })
-        console.log(`[mirror] mac queued inbound ICE (${pendingIceRef.current.length} pending)`)
+        devLog.log(`[mirror] mac queued inbound ICE (${pendingIceRef.current.length} pending)`)
         return
       }
       pcRef.current
@@ -1013,7 +1014,7 @@ export default function WebrtcCaptureApp(): null {
           // A candidate arriving after teardown (race with mirrorStop) is safe
           // to drop, but a REJECTED candidate on a live connection is a real
           // failure -- never swallow it silently again.
-          console.log(`[mirror] mac addIceCandidate failed: ${String(err)}`)
+          devLog.log(`[mirror] mac addIceCandidate failed: ${String(err)}`)
         })
     })
     const unsubStop = window.api.onWebrtcCaptureStop(() => teardown())
@@ -1092,7 +1093,7 @@ export default function WebrtcCaptureApp(): null {
           }
         })
         dropped = srcReal > 0 ? srcReal - encoded : 0
-        console.log(
+        devLog.log(
           `[mirror] SWITCHTRACE ${tag} srcReal=${srcReal} srcFps=${srcFps.toFixed(1)}` +
             ` encoded=${encoded} sent=${sent}` +
             ` dropped=${dropped} kf=${keyFrames} dims=${dims} limit=${limitation}` +
@@ -1123,13 +1124,13 @@ export default function WebrtcCaptureApp(): null {
     function setVideoDetected(on: boolean, why: string): void {
       if (videoDetectedRef.current === on) return
       videoDetectedRef.current = on
-      console.log(`[mirror] VIDEOMODE ${on ? 'ON' : 'OFF'} (${why}) re-acquiring capture`)
+      devLog.log(`[mirror] VIDEOMODE ${on ? 'ON' : 'OFF'} (${why}) re-acquiring capture`)
       const live = liveEncodingRef.current
       if (!live) return
       swapCapture(live.generation, live.sender, live.quality as MirrorQuality)
         .then(() => {
           const track = streamRef.current?.getVideoTracks()[0]
-          console.log(
+          devLog.log(
             `[mirror] VIDEOMODE ${on ? 'ON' : 'OFF'} capture swapped` +
               ` hint=${track?.contentHint ?? 'no-track'}` +
               ` ${on ? CONFIG.PHONE_REMOTE.MIRROR_GLASSES_VIDEO_WIDTH : CONFIG.PHONE_REMOTE.MIRROR_GLASSES_WIDTH}px/` +
@@ -1140,7 +1141,7 @@ export default function WebrtcCaptureApp(): null {
           // Leave the flag flipped: the hint half did land via applyContentHint
           // on the next successful acquisition, and flipping back here would
           // fight the poller, which would immediately re-promote.
-          console.log(`[mirror] VIDEOMODE re-acquire failed: ${String(err)}`)
+          devLog.log(`[mirror] VIDEOMODE re-acquire failed: ${String(err)}`)
         })
     }
 
@@ -1187,7 +1188,7 @@ export default function WebrtcCaptureApp(): null {
         // alive", NOT "stale build" -- three sessions read it the wrong way and
         // discarded good runs. Trust the wall-clock stamp; held= dates the
         // interval, so held >> session age is the tell.
-        console.log(
+        devLog.log(
           `[${stamp()}] [mirror] VIDEOTICK vt=8 srcFps=${fps.toFixed(1)} mode=${videoDetectedRef.current ? 'video' : 'text'}` +
             ` deg=${liveEncodingRef.current?.sender.getParameters().degradationPreference ?? 'default'}` +
             ` on>=${onFps} off<${offFps} askFps=${CONFIG.PHONE_REMOTE.MIRROR_GLASSES_VIDEO_FRAME_RATE}` +
@@ -1199,7 +1200,7 @@ export default function WebrtcCaptureApp(): null {
         if (videoDetectedRef.current ? !idle : busy) {
           if (movingSinceRef.current === null) {
             movingSinceRef.current = now
-            console.log(
+            devLog.log(
               `[mirror] VIDEOMODE srcFps=${fps.toFixed(1)} crossed ${videoDetectedRef.current ? `${offFps} (staying video)` : `${onFps}, ${needMs}ms to video`}`
             )
           }
@@ -1213,7 +1214,7 @@ export default function WebrtcCaptureApp(): null {
         if (movingSinceRef.current !== null) {
           const heldMs = now - movingSinceRef.current
           movingSinceRef.current = null
-          console.log(
+          devLog.log(
             `[mirror] VIDEOMODE srcFps=${fps.toFixed(1)} fell below ${videoDetectedRef.current ? offFps : onFps} after ${heldMs}ms`
           )
           if (!videoDetectedRef.current) return
@@ -1278,7 +1279,7 @@ export default function WebrtcCaptureApp(): null {
               void sender.getStats().then((stats) => {
                 stats.forEach((r) => {
                   if (r.type === 'outbound-rtp' && r.kind === 'video') {
-                    console.log(
+                    devLog.log(
                       `[${stamp()}] [mirror] MOTIONSTATS after#${seq} +${delay}ms ` +
                         `encoded=${r.framesEncoded} kf=${r.keyFramesEncoded} ` +
                         `dims=${r.frameWidth}x${r.frameHeight} limit=${r.qualityLimitationReason}`
@@ -1288,13 +1289,13 @@ export default function WebrtcCaptureApp(): null {
               })
             }, delay)
           }
-          console.log(`[mirror] mac motion=${moving ? 'on' : 'off'} degrade=${want} via=${source}`)
+          devLog.log(`[mirror] mac motion=${moving ? 'on' : 'off'} degrade=${want} via=${source}`)
         })
         .catch((err) => {
           // Put it back: the encoder is still on the old preference, and a ref
           // that disagrees would make the next hint a no-op and strand it there.
           motionOnRef.current = !moving
-          console.log(`[mirror] mac motion setParameters failed: ${String(err)}`)
+          devLog.log(`[mirror] mac motion setParameters failed: ${String(err)}`)
         })
     }
     applyMotionScaleRef.current = applyMotionScale
@@ -1317,11 +1318,11 @@ export default function WebrtcCaptureApp(): null {
           onChunk: (bytes) => window.api.webrtcCapturePipAudioChunk(bytes),
           // Never webrtcCapturePipEnded: that tears down the PICTURE, and a
           // dead audio encoder must degrade to a silent mirror, not a black one.
-          onError: (reason) => console.log(`[webrtc-capture] pip audio ended: ${reason}`)
+          onError: (reason) => devLog.log(`[webrtc-capture] pip audio ended: ${reason}`)
         })
       }
       pipAudioRef.current.attach(track)
-      console.log('[webrtc-capture] pip audio encoder attached')
+      devLog.log('[webrtc-capture] pip audio encoder attached')
     }
 
     /** `onError` only covers an encoder that dies while RUNNING. A throw from
@@ -1331,7 +1332,7 @@ export default function WebrtcCaptureApp(): null {
       try {
         attachPipAudio()
       } catch (err) {
-        console.log(`[webrtc-capture] pip audio attach failed (silent mirror): ${String(err)}`)
+        devLog.log(`[webrtc-capture] pip audio attach failed (silent mirror): ${String(err)}`)
       }
     }
 
@@ -1349,13 +1350,13 @@ export default function WebrtcCaptureApp(): null {
         })
       }
       pipRef.current.attach(track)
-      console.log('[webrtc-capture] pip encoder attached')
+      devLog.log('[webrtc-capture] pip encoder attached')
       attachPipAudioSafely()
     })
     const unsubPipStop = window.api.onWebrtcCapturePipStop(() => {
       pipRef.current?.stop()
       pipAudioRef.current?.stop()
-      console.log('[webrtc-capture] pip encoder stopped')
+      devLog.log('[webrtc-capture] pip encoder stopped')
     })
 
     // Tell main this window's listeners are actually registered -- see

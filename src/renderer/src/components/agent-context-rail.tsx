@@ -1,10 +1,9 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowDownLeft,
   ArrowUpRight,
   Bot,
   Check,
-  ChevronRight,
   Circle,
   Coins,
   Layers,
@@ -26,6 +25,8 @@ import {
   MapPin,
   Play,
   SquareTerminal,
+  MessageSquare,
+  EyeOff,
   Tag,
   Target,
   UserRound,
@@ -52,11 +53,14 @@ import {
   workSubs
 } from '../../../shared/coordination-lines'
 import { Switch } from './Switch'
+import { useOneApp } from '../mighty/one-app'
 import { Button } from './Button'
 import { CopyButton } from './CopyButton'
 import { FileRow, fileFolder, findPaths, isFilePath, isMediaPath } from './local-path'
-import { ProofSection, proofMoments } from './proof-timeline'
+import { ProofSection } from './proof-timeline'
+import { proofMoments } from './proof-moments'
 import { McpConnectionsSection } from './mcp-connections'
+import { RailIslands, RailSection } from './rail-section'
 import { AffectsSection } from './affects-section'
 import { ReportsRailSection } from './ReportsPanel'
 import { AgentScreen } from './agent-screen'
@@ -88,60 +92,6 @@ export function Fact(props: {
         {props.mark}
         <span className="agent-rail-fact-text">{props.value}</span>
       </span>
-    </div>
-  )
-}
-
-const ISLANDS_MIN_WIDTH = 480
-const IslandsGrid = createContext(false)
-
-function RailIslands(props: { children: React.ReactNode }): React.JSX.Element {
-  const ref = useRef<HTMLDivElement>(null)
-  const [wide, setWide] = useState(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const observer = new ResizeObserver(([entry]) => setWide(entry.contentRect.width >= ISLANDS_MIN_WIDTH))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-  return (
-    <IslandsGrid.Provider value={wide}>
-      <div ref={ref} className="agent-rail-islands" data-grid={wide || undefined}>
-        {props.children}
-      </div>
-    </IslandsGrid.Provider>
-  )
-}
-
-export function RailSection(props: {
-  title: string
-  open: boolean
-  onToggle: () => void
-  badge?: React.ReactNode
-  pinned?: boolean
-  icon?: LucideIcon
-  children: React.ReactNode
-}): React.JSX.Element {
-  const Icon = props.icon
-  const inGrid = useContext(IslandsGrid)
-  const open = props.open || inGrid
-  const pinned = props.pinned || inGrid
-  return (
-    <div className="agent-rail-section">
-      <Button
-        variant="bare"
-        className="agent-rail-section-toggle"
-        aria-expanded={open}
-        onClick={pinned ? undefined : props.onToggle}
-        data-pinned={pinned || undefined}
-      >
-        {!pinned && <ChevronRight size={12} strokeWidth={2.5} data-open={open || undefined} />}
-        {Icon && <Icon className="agent-rail-section-icon" size={13} strokeWidth={2.25} />}
-        {props.title}
-        {props.badge && <span className="agent-rail-section-badge">{props.badge}</span>}
-      </Button>
-      {open && <div className="agent-rail-section-body">{props.children}</div>}
     </div>
   )
 }
@@ -204,24 +154,6 @@ function GoalEmpty(props: { sessionRef: string }): React.JSX.Element {
 
 function vendorMark(vendor: string | undefined): React.ReactNode {
   return vendor ? <ProviderIcon id={vendor as ProviderIconId} size={13} /> : undefined
-}
-
-const SAID_LINES = 3
-const SAID_CHARS = 280
-
-export function workingOn(tldr: string | undefined, said: string | undefined): string {
-  const recap = tldr?.trim()
-  if (recap) return recap
-  const text = said?.trim()
-  if (!text) return 'Nothing reported yet.'
-  const clipped = text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, SAID_LINES)
-    .join('\n')
-  if (clipped.length <= SAID_CHARS) return clipped
-  return `${clipped.slice(0, SAID_CHARS).trimEnd()}…`
 }
 
 const FILES_SHOWN = 6
@@ -392,6 +324,15 @@ export interface AgentContextRailProps {
   screen?: React.ReactNode
 }
 
+function AgentKind(): React.JSX.Element | null {
+  if (!useOneApp()) return null
+  return (
+    <div className="agent-rail-activity">
+      <Fact label={CONFIG.UI_LABELS.ONE_APP_TYPE} icon={SquareTerminal} value={CONFIG.UI_LABELS.ONE_APP_AGENT} />
+    </div>
+  )
+}
+
 export function AgentContextRail(props: AgentContextRailProps): React.JSX.Element {
   const { session, row, now, actions, shared, checklist, sessionRef } = props
   const [open, setOpen] = useState<Record<string, boolean>>({
@@ -427,7 +368,8 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
   return (
     <aside className="agent-rail" data-closes={RAIL_PANEL}>
       {props.head}
-      {props.screen ?? <RailScreen sessionRef={sessionRef} />}
+      <AgentKind />
+      <RailScreen sessionRef={sessionRef} chat={props.screen} />
 
       {session.progress !== undefined && relayProgressBand(session.progress) && (
         <div className="agent-rail-progress" data-band={relayProgressBand(session.progress)}>
@@ -606,31 +548,44 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
 }
 
 const RAIL_SCREEN_HIDDEN_KEY = 'agent-rail-screen-hidden'
+const RAIL_CHAT_HIDDEN_KEY = 'agent-rail-chat-hidden'
 
-function RailScreen(props: { sessionRef: string }): React.JSX.Element {
-  const [hidden, setHidden] = useState(() => {
+function RailScreen(props: { sessionRef: string; chat?: React.ReactNode }): React.JSX.Element {
+  const key = props.chat ? RAIL_CHAT_HIDDEN_KEY : RAIL_SCREEN_HIDDEN_KEY
+  const what = props.chat ? 'chat' : 'terminal'
+  const [hidden, setHidden] = useState<Record<string, boolean>>(() => {
+    const saved: Record<string, boolean> = {}
     try {
-      return localStorage.getItem(RAIL_SCREEN_HIDDEN_KEY) === '1'
+      for (const k of [RAIL_SCREEN_HIDDEN_KEY, RAIL_CHAT_HIDDEN_KEY]) saved[k] = localStorage.getItem(k) === '1'
     } catch {
-      return false
+      return saved
     }
+    return saved
   })
   const remember = (next: boolean): void => {
-    setHidden(next)
+    setHidden((prev) => ({ ...prev, [key]: next }))
     try {
-      localStorage.setItem(RAIL_SCREEN_HIDDEN_KEY, next ? '1' : '0')
+      localStorage.setItem(key, next ? '1' : '0')
     } catch {
       return
     }
   }
-  if (hidden)
+  if (hidden[key])
     return (
       <Button variant="bare" className="agent-screen-show" onClick={() => remember(false)}>
-        <SquareTerminal size={13} strokeWidth={2} />
-        Show terminal
+        {props.chat ? <MessageSquare size={13} strokeWidth={2} /> : <SquareTerminal size={13} strokeWidth={2} />}
+        Show {what}
       </Button>
     )
-  return <AgentScreen sessionRef={props.sessionRef} onHide={() => remember(true)} />
+  if (!props.chat) return <AgentScreen sessionRef={props.sessionRef} onHide={() => remember(true)} />
+  return (
+    <div className="agent-rail-chat-wrap">
+      {props.chat}
+      <Button variant="bare" className="agent-rail-chat-hide" title="Hide chat" aria-label="Hide chat" onClick={() => remember(true)}>
+        <EyeOff size={13} strokeWidth={2} />
+      </Button>
+    </div>
+  )
 }
 
 export function DraftRail(props: {
@@ -643,6 +598,7 @@ export function DraftRail(props: {
   return (
     <aside className="agent-rail" data-closes={RAIL_PANEL}>
       {props.head}
+      <AgentKind />
       <div className="agent-rail-activity">
         <Fact label="Agent replied" icon={Clock} value="Not started" />
         <Fact label="You sent" icon={Send} value="Not yet" />

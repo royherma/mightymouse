@@ -81,7 +81,7 @@ export function HideoutChain({ hops, firstSoundMs }: { hops: HideoutHop[]; first
               <div className="hstep">
                 <HopTile hop={h} />
                 <span className="lbl">{h.label}</span>
-                <span className="where">{h.local ? 'on this Mac' : 'cloud'}</span>
+                <span className="where">{h.local ? 'on this computer' : 'cloud'}</span>
                 <span className="nums">
                   {took(h.ms)} · <span className={h.usd === 0 || h.plan ? 'free' : ''}>{money(h.usd)}{h.plan ? ` on your ${h.plan}` : ''}</span>
                 </span>

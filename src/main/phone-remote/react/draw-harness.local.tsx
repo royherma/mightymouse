@@ -7,6 +7,8 @@ import { createSocketBus } from './socket-bus'
 import DrawPage from './DrawPage'
 import { Button } from '@shared/ui/Button'
 import './theme.css'
+import './theme-relay.css'
+import './theme-deck.css'
 
 // ?side=phone (default) is the Draw page; ?side=mac is the Mac ink layer. Two tabs talk over a BroadcastChannel.
 const side = new URLSearchParams(location.search).get('side') ?? 'phone'

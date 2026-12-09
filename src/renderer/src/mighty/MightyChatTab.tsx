@@ -43,11 +43,12 @@ import type {
 } from '../../../shared/types'
 
 import { SessionRow, ProjectSettingsModal } from './MightySessionNavigation'
+import { ARCHIVED_CHATS, groupChats, HomeChats, homeChats, LOOSE_CHATS, PINNED_CHATS, useOneApp } from './one-app'
 import { AllProjectsModal } from './AllProjectsModal'
 import { SidebarRow, SidebarSection } from './MightySidebar'
 import { useFolded } from '../hooks/useFolded'
 import { ContextRail } from './MightyConversationView'
-import { ChatDetails } from './chat-details'
+import { ChatDetails, ChatKind } from './chat-details'
 import { RailModeSwitch, SideBrowser } from '../components/side-browser'
 import { ConversationMediaProvider } from '../components/media-viewer'
 import { mediaIn } from '../components/local-path'
@@ -135,6 +136,7 @@ export function ChatTab({
   onProjectInView?: (project: MightyProject | undefined) => void
   allMode?: boolean
 }): JSX.Element {
+  const one = useOneApp()
   const [sessions, setSessions] = useState<MightySession[]>([])
   const [projects, setProjects] = useState<MightyProject[]>([])
   const [folded, fold] = useFolded('chat')
@@ -162,7 +164,8 @@ export function ChatTab({
   // list doesn't visibly cull itself a beat after opening.
   const [hiddenSources, setHiddenSources] = useState<string[]>([])
   const [showEmpty, setShowEmpty] = useState(false)
-  const [showArchived, setShowArchived] = useState(false)
+  const [archivedPicked, setShowArchived] = useState(false)
+  const showArchived = one ? one.view.archived : archivedPicked
   const [draftTitle, setDraftTitle] = useState<string | null>(null)
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false)
   const sourceMenuRef = useRef<HTMLDivElement>(null)
@@ -475,6 +478,7 @@ export function ChatTab({
     [updatePane]
   )
 
+  const [chatFirstSend, setChatFirstSend] = useState<Record<string, { message: string; paths: string[] }>>({})
   const [agentFirstSend, setAgentFirstSend] = useState<Record<string, { message: string; paths: string[] }>>({})
   const bindPaneAgent = useCallback(
     (tabId: string, paneId: string, agent: { label: string } | { cwd: string }) =>
@@ -505,7 +509,7 @@ export function ChatTab({
 
   const openSessionInActivePane = useCallback(
     (id: string) => {
-      if (nerdMode) return workspace.openSessionPlanned(id)
+      if (nerdMode) return void workspace.openSessionPlanned(id)
       if (!activeTab || !activePaneId) return
       if (activeTab.panes.find((p) => p.id === activePaneId)?.sessionId === id) return
       switchPaneSession(activeTab.id, activePaneId, id)
@@ -615,6 +619,21 @@ export function ChatTab({
     return () => window.removeEventListener('keydown', onKey)
   }, [visible, chatMode, newChatInActivePane, onShowChat])
 
+  const chatRequest = one?.chatRequest
+  const takeChat = one?.takeChat
+  useEffect(() => {
+    if (!chatRequest || !takeChat || !activeTab || !activePaneId) return
+    takeChat()
+    const { projectId, message, paths = [] } = chatRequest
+    const paneId = nerdMode ? workspace.openFreshPlanned(projectId) : activePaneId
+    if (!nerdMode) switchPaneSession(activeTab.id, activePaneId, null, projectId)
+    if (paneId && (message || paths.length > 0))
+      setChatFirstSend((prev) => ({ ...prev, [paneId]: { message: message ?? '', paths } }))
+    onShowChat()
+  }, [chatRequest, takeChat, activeTab, activePaneId, nerdMode, workspace, switchPaneSession, onShowChat])
+  const unified = one !== null
+  useEffect(() => void loadProjects(), [unified, loadProjects])
+
   const orderedSessions = sessions
   const activePane = activeTab?.panes.find((p) => p.id === activePaneId) ?? null
   const focusMode = activeTab !== null && tabDisplayViewMode(activeTab) === 'single'
@@ -688,6 +707,7 @@ export function ChatTab({
       }
       if (!e.metaKey || e.ctrlKey || e.altKey) return
       const k = e.key.toLowerCase()
+      if (unified && !e.shiftKey && (k === 'f' || k === 'n')) return
       if (k === 'f' && !e.shiftKey) {
         e.preventDefault()
         openFilter()
@@ -727,7 +747,8 @@ export function ChatTab({
     activeTab,
     focusMode,
     workspace,
-    onNerdMode
+    onNerdMode,
+    unified
   ])
 
   useEffect(() => {
@@ -752,7 +773,7 @@ export function ChatTab({
   // this is a plain in-memory pass — no IPC, nothing to await. It's debounced
   // anyway because scanning every turn's text is real work next to the old
   // title-only substring check, and it runs inside render.
-  const settledFilter = useDebouncedValue(filter, CONFIG.MIGHTY.SEARCH.DEBOUNCE_MS)
+  const settledFilter = useDebouncedValue(one ? one.view.query : filter, CONFIG.MIGHTY.SEARCH.DEBOUNCE_MS)
   const query = settledFilter.trim()
 
   const searchHits = useMemo((): Map<string, SearchHit> => {
@@ -853,9 +874,10 @@ export function ChatTab({
     <SessionRow
       key={s.id}
       s={s}
-      leading={place === 'pinned' ? <MessageSquare size={14} /> : undefined}
+      leading={place === 'pinned' || unified ? <MessageSquare size={14} /> : undefined}
       shortcut={rowNumber(s.id)}
-      nested={place === 'project'}
+      nested={place === 'project' || (unified && place === 'pinned')}
+      slim={unified}
       openState={visible ? chatOpenState(s.id, activePane, openElsewhere) : 'closed'}
       openColor={openColors?.get(s.id) ?? null}
       snippet={searchHits.get(s.id)?.snippet ?? null}
@@ -888,6 +910,132 @@ export function ChatTab({
       <Loader2 size={13} className="shrink-0 animate-spin text-muted" />
     </div>
   )
+
+  const sourceFilter = (
+    <>
+      <Button variant="bare"
+        ref={sourceBtnRef}
+        onClick={() => setSourceMenuOpen((v) => !v)}
+        className={`grid place-items-center rounded-md p-1.5 ${
+          sourceMenuOpen || sourceFilterActive ? 'text-blue' : 'text-muted hidden hover:text-blue group-hover:grid group-focus-within:grid'
+        }`}
+        title={CONFIG.UI_LABELS.SIDEBAR_FILTER}
+      >
+        <SlidersHorizontal size={14} />
+      </Button>
+      {sourceMenuOpen &&
+        createPortal(
+          <div
+            ref={sourceMenuRef}
+            className="fixed rounded-lg border border-surface3 bg-surface1 shadow-lg py-1 z-50"
+            style={{
+              top: sourceMenuPos.top,
+              left: sourceMenuPos.left,
+              width: SOURCE_MENU_W
+            }}
+          >
+            <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-muted">
+              {CONFIG.UI_LABELS.SIDEBAR_FILTER_HEAD}
+            </div>
+            {SIDEBAR_SOURCE_GROUPS.map((g) => {
+              const on = !hiddenSources.includes(g.key)
+              return (
+                <Button variant="bare"
+                  key={g.key}
+                  onClick={() => toggleSource(g.key)}
+                  className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-surface2"
+                >
+                  <span className="grid w-4 shrink-0 place-items-center text-blue">
+                    {on && <Check size={13} />}
+                  </span>
+                  <span className={on ? '' : 'text-muted'}>{g.label}</span>
+                </Button>
+              )
+            })}
+            <div className="my-1 border-t border-surface3" />
+            <Button variant="bare"
+              onClick={toggleShowEmpty}
+              className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-surface2"
+            >
+              <span className="grid w-4 shrink-0 place-items-center text-blue">
+                {showEmpty && <Check size={13} />}
+              </span>
+              <span className={showEmpty ? '' : 'text-muted'}>
+                {CONFIG.UI_LABELS.SIDEBAR_SHOW_EMPTY}
+              </span>
+            </Button>
+            {!unified && (
+              <Button variant="bare"
+                onClick={() => setShowArchived((v) => !v)}
+                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-surface2"
+              >
+                <span className="grid w-4 shrink-0 place-items-center text-blue">
+                  {showArchived && <Check size={13} />}
+                </span>
+                <span className={showArchived ? '' : 'text-muted'}>
+                  {CONFIG.UI_LABELS.SIDEBAR_SHOW_ARCHIVED}
+                </span>
+              </Button>
+            )}
+          </div>,
+          document.body
+        )}
+    </>
+  )
+
+  const chatGroups = unified ? groupChats(sessions, projects, matchesFilter) : {}
+  const setCounts = one?.setCounts
+  useEffect(() => {
+    if (!setCounts) return
+    const counts: Record<string, number> = { [ARCHIVED_CHATS]: sessions.filter((s) => s.archived).length }
+    for (const [id, chats] of Object.entries(chatGroups)) counts[id] = chats.length
+    for (const s of sessions) {
+      if (!s.projectId || s.archived || !hasRealExchange(s)) continue
+      counts[homeChats(s.projectId)] = (counts[homeChats(s.projectId)] ?? 0) + 1
+    }
+    setCounts(counts)
+  })
+  const renderChatSlot = (id: string): JSX.Element | null => {
+    const chats = rankForSearch(chatGroups[id] ?? [])
+    const loose = id === LOOSE_CHATS
+    const drafting = draftProjectId === (loose ? null : id)
+    if (chats.length === 0 && !drafting && (!loose || query !== '' || showArchived)) return null
+    const expanded = expandedLists[id] === true || query !== '' || id === PINNED_CHATS
+    const shut = loose && query === '' && folded[FOLD_CHATS] === true
+    const place = id === PINNED_CHATS ? 'pinned' : loose ? 'loose' : 'project'
+    return (
+      <>
+        {loose && (
+          <SidebarSection
+            label={CONFIG.UI_LABELS.SIDEBAR_CHATS}
+            collapsed={shut}
+            onToggle={() => fold(FOLD_CHATS, !shut)}
+            actions={
+              <>
+                {sourceFilter}
+                <Button variant="icon" onClick={() => setAllProjectsOpen(true)} title="All projects">
+                  <Folders size={14} />
+                </Button>
+                <Button variant="icon" onClick={() => one?.askChat({})} title={CONFIG.UI_LABELS.SIDEBAR_NEW_CHAT}>
+                  <Plus size={14} />
+                </Button>
+              </>
+            }
+          />
+        )}
+        {drafting && renderDraftRow()}
+        {!shut && (expanded ? chats : chats.slice(0, SIDEBAR_CHAT_CAP)).map((s) => renderRow(s, place))}
+        {!shut && query === '' && id !== PINNED_CHATS && chats.length > SIDEBAR_CHAT_CAP && (
+          <div className={`mx-2 ${loose ? 'pl-[26px]' : 'pl-[39px]'}`}>
+            <SidebarRow
+              label={<span className="text-muted">{expanded ? CONFIG.UI_LABELS.SIDEBAR_SHOW_LESS : CONFIG.UI_LABELS.SIDEBAR_SHOW_MORE}</span>}
+              onClick={() => setExpandedLists((prev) => ({ ...prev, [id]: !expanded }))}
+            />
+          </div>
+        )}
+      </>
+    )
+  }
 
   const renderProjectGroup = (p: MightyProject): JSX.Element | null => {
     const groupSessions = rankForSearch(
@@ -1004,6 +1152,14 @@ export function ChatTab({
                 }
               : undefined
           }
+          firstSend={chatFirstSend[pane.id]}
+          onFirstSendTaken={() =>
+            setChatFirstSend((prev) => {
+              const next = { ...prev }
+              delete next[pane.id]
+              return next
+            })
+          }
           onNewProject={() => setEditingProject({ id: '', name: '', created: '', updated: '' })}
           onEditProject={setEditingProject}
           onSessionsChanged={() => void loadSessions()}
@@ -1035,6 +1191,17 @@ export function ChatTab({
 
   return (
     <div ref={layoutRef} className="mighty-chat-layout flex h-full min-h-0">
+      {one && Object.entries(one.slots).map(([id, el]) => createPortal(renderChatSlot(id), el, id))}
+      {one && (
+        <HomeChats
+          one={one}
+          sessions={sessions}
+          onOpen={(id) => {
+            openSessionInActivePane(id)
+            onShowChat()
+          }}
+        />
+      )}
       {actionsSlot &&
         createPortal(
           <>
@@ -1122,71 +1289,7 @@ export function ChatTab({
                         >
                           <Search size={14} />
                         </Button>
-                        <Button variant="bare"
-                          ref={sourceBtnRef}
-                          onClick={() => setSourceMenuOpen((v) => !v)}
-                          className={`grid place-items-center rounded-md p-1.5 ${
-                            sourceMenuOpen || sourceFilterActive ? 'text-blue' : 'text-muted hidden hover:text-blue group-hover:grid group-focus-within:grid'
-                          }`}
-                          title={CONFIG.UI_LABELS.SIDEBAR_FILTER}
-                        >
-                          <SlidersHorizontal size={14} />
-                        </Button>
-                        {sourceMenuOpen &&
-                          createPortal(
-                            <div
-                              ref={sourceMenuRef}
-                              className="fixed rounded-lg border border-surface3 bg-surface1 shadow-lg py-1 z-50"
-                              style={{
-                                top: sourceMenuPos.top,
-                                left: sourceMenuPos.left,
-                                width: SOURCE_MENU_W
-                              }}
-                            >
-                              <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-muted">
-                                {CONFIG.UI_LABELS.SIDEBAR_FILTER_HEAD}
-                              </div>
-                              {SIDEBAR_SOURCE_GROUPS.map((g) => {
-                                const on = !hiddenSources.includes(g.key)
-                                return (
-                                  <Button variant="bare"
-                                    key={g.key}
-                                    onClick={() => toggleSource(g.key)}
-                                    className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-surface2"
-                                  >
-                                    <span className="grid w-4 shrink-0 place-items-center text-blue">
-                                      {on && <Check size={13} strokeWidth={3} />}
-                                    </span>
-                                    <span className={on ? '' : 'text-muted'}>{g.label}</span>
-                                  </Button>
-                                )
-                              })}
-                              <div className="my-1 border-t border-surface3" />
-                              <Button variant="bare"
-                                onClick={toggleShowEmpty}
-                                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-surface2"
-                              >
-                                <span className="grid w-4 shrink-0 place-items-center text-blue">
-                                  {showEmpty && <Check size={13} strokeWidth={3} />}
-                                </span>
-                                <span className={showEmpty ? '' : 'text-muted'}>
-                                  {CONFIG.UI_LABELS.SIDEBAR_SHOW_EMPTY}
-                                </span>
-                              </Button>
-                              <Button variant="bare"
-                                onClick={() => setShowArchived((v) => !v)}
-                                className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-surface2"
-                              >
-                                <span className="grid w-4 shrink-0 place-items-center text-blue">
-                                  {showArchived && <Check size={13} strokeWidth={3} />}
-                                </span>
-                                <span className={showArchived ? '' : 'text-muted'}>
-                                  {CONFIG.UI_LABELS.SIDEBAR_SHOW_ARCHIVED}
-                                </span>
-                              </Button>
-                            </div>,
-                            document.body
-                          )}
+                        {sourceFilter}
                         <Button variant="icon" onClick={() => setAllProjectsOpen(true)} title="All projects">
                           <Folders size={14} />
                         </Button>
@@ -1288,7 +1391,12 @@ export function ChatTab({
             </ConversationMediaProvider>
           ) : (
             <ContextRail
-              head={<RailModeSwitch mode={railMode} onMode={setRailMode} />}
+              head={
+                <>
+                  <RailModeSwitch mode={railMode} onMode={setRailMode} />
+                  <ChatKind turns={focusedPaneTurns} session={railSession} />
+                </>
+              }
               name={name}
               turns={focusedPaneTurns}
               pendingSources={focusedPendingSources}

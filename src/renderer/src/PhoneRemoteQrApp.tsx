@@ -144,7 +144,7 @@ export default function PhoneRemoteQrApp(): JSX.Element {
       <div className="p-5 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-3">
           <div className="text-muted text-sm max-w-[280px]">
-            Use your phone as a trackpad and mic for your Mac.
+            Use your phone as a trackpad and mic for your computer.
           </div>
           <Switch on={enabled} onChange={toggleEnabled} />
         </div>

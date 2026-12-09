@@ -38,7 +38,7 @@ export function tone(pct: number): 'busy' | 'warm' | 'idle' {
   return pct >= BUSY_PCT ? 'busy' : pct >= WARM_PCT ? 'warm' : 'idle'
 }
 
-function LoadTip({ load }: { load: SessionLoad }): React.JSX.Element {
+export function LoadTip({ load }: { load: SessionLoad }): React.JSX.Element {
   return (
     <span className="flex flex-col gap-0.5">
       <strong>

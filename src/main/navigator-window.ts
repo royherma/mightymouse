@@ -99,6 +99,10 @@ export function hideNavigatorWindow(): void {
   if (back && !back.isDestroyed() && back.isVisible()) back.focus()
 }
 
+export function getNavigatorReturnWindow(): BrowserWindow | null {
+  return returnTo && !returnTo.isDestroyed() ? returnTo : null
+}
+
 export function isNavigatorVisible(): boolean {
   return !!navWindow && !navWindow.isDestroyed() && navWindow.isVisible()
 }

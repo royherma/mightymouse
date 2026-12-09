@@ -1,12 +1,11 @@
 import { injectTheme } from './theme'
 import './index.css'
-import { StrictMode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import PanelApp from './PanelApp'
 import HudApp from './HudApp'
 import VoiceRouteApp from './VoiceRouteApp'
 import IslandApp from './IslandApp'
-import CompanionApp from './CompanionApp'
 import HandsFreeHostApp from './HandsFreeHostApp'
 import CursorApp from './CursorApp'
 import AgentCursorApp from './AgentCursorApp'
@@ -16,19 +15,12 @@ import InkApp from './InkApp'
 import SelectionBarApp from './SelectionBarApp'
 import SkillEditorApp from './SkillEditorApp'
 import TranscriptApp from './TranscriptApp'
-import DeckApp from './DeckApp'
-import CanvasApp from './CanvasApp'
 import PhoneRemoteQrApp from './PhoneRemoteQrApp'
-import CheatSheetApp from './CheatSheetApp'
 import NavigatorApp from './NavigatorApp'
+import CheatSheetApp from './CheatSheetApp'
 import SoundApp from './SoundApp'
-import PlaygroundApp from './PlaygroundApp'
-import AnalyticsApp from './AnalyticsApp'
 import ResourcesApp from './ResourcesApp'
-import { DemoAdsApp } from './DemoAdsApp'
 import ActionsApp from './ActionsApp'
-import MediaLibraryApp from './MediaLibraryApp'
-import MightyApp from './MightyApp'
 import BillingApp from './BillingApp'
 import UpgradeApp from './UpgradeApp'
 import AuthApp from './AuthApp'
@@ -40,8 +32,17 @@ import OnboardingOneScreen from './OnboardingOneScreen'
 import FirstRunApp from './FirstRunApp'
 import DragCoachApp from './DragCoachApp'
 import SetupCheckApp from './SetupCheckApp'
-import TourApp from './TourApp'
-import WebrtcCaptureApp from './WebrtcCaptureApp'
+
+const CompanionApp = lazy(() => import('./CompanionApp'))
+const DeckApp = lazy(() => import('./DeckApp'))
+const CanvasApp = lazy(() => import('./CanvasApp'))
+const PlaygroundApp = lazy(() => import('./PlaygroundApp'))
+const AnalyticsApp = lazy(() => import('./AnalyticsApp'))
+const DemoAdsApp = lazy(() => import('./DemoAdsApp').then((m) => ({ default: m.DemoAdsApp })))
+const MediaLibraryApp = lazy(() => import('./MediaLibraryApp'))
+const MightyApp = lazy(() => import('./MightyApp'))
+const TourApp = lazy(() => import('./TourApp'))
+const WebrtcCaptureApp = lazy(() => import('./WebrtcCaptureApp'))
 import { TOUR } from '../../shared/tour/constants'
 import { installDevErrorOverlay } from './devErrorOverlay'
 import { installRendererCrashHook } from './crash-hook'
@@ -133,6 +134,7 @@ installDevErrorOverlay()
 createRoot(rootElement).render(
   <StrictMode>
     <WindowBoundary route={windowType}>
+      <Suspense fallback={null}>
       {windowType === 'hud' ? (
         <HudApp />
       ) : windowType === 'voice-route' ? (
@@ -171,13 +173,13 @@ createRoot(rootElement).render(
         <CheatSheetApp />
       ) : windowType === 'sound' ? (
         <SoundApp />
-      ) : windowType === 'playground' ? (
+      ) : windowType === 'playground' && IS_DEV ? (
         <PlaygroundApp />
       ) : windowType === 'analytics' ? (
         <AnalyticsApp />
       ) : windowType === 'resources' ? (
         <ResourcesApp />
-      ) : windowType === 'demo-ads' ? (
+      ) : windowType === 'demo-ads' && IS_DEV ? (
         <DemoAdsApp />
       ) : windowType === 'actions' ? (
         <ActionsApp />
@@ -214,6 +216,7 @@ createRoot(rootElement).render(
       ) : (
         <PanelApp />
       )}
+      </Suspense>
     </WindowBoundary>
   </StrictMode>
 )

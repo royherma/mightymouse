@@ -219,6 +219,8 @@ export const CONFIG = {
     { id: 'anthropic/claude-sonnet-5.5', label: 'Sonnet 5.5', tier: 'mid' as const },
     { id: 'anthropic/claude-fable-5.2', label: 'Fable 5.2', tier: 'premium' as const },
     { id: 'anthropic/claude-haiku-5.5', label: 'Haiku 5.5', tier: 'cheap' as const },
+    { id: 'openai/gpt-6.2-astra', label: 'GPT-6.2 Astra', tier: 'premium' as const },
+    { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'mid' as const },
     { id: 'openai/gpt-6-astra', label: 'GPT-6 Astra', tier: 'premium' as const },
     { id: 'openai/gpt-6.1-sol', label: 'GPT-6.1 Sol', tier: 'mid' as const },
     { id: 'google/gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', tier: 'mid' as const },
@@ -1150,6 +1152,7 @@ export const CONFIG = {
     // slower than doing it by hand. Measured 2103-3711ms, so calls still die
     // here — the fix is making the call faster, not raising this number.
     DECIDE_TIMEOUT_MS: 3_000,
+    SEND_ROUTE_TIMEOUT_MS: 1_500,
     // Probability of the winning action, not its confidence — both are per-question.
     VOICE_PRESELECT_PROBABILITY: 0.6,
     PRIME_TTL_MS: 20_000,

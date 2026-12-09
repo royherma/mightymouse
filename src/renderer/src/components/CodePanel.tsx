@@ -10,6 +10,7 @@ import './SessionTable.css'
 import { PulseCell } from './session-pulse'
 import { usePulseFresh } from './session-pulse-mac'
 import { LoadBadge, LoadCell, useSessionLoads } from './session-load'
+import { SessionsTable } from './SessionsTable'
 import { SessionPanes, paneAt } from './SessionPanes'
 import type { SessionLoad } from '../../../shared/types'
 import type { PulseRow } from '../../../shared/session-pulse'
@@ -24,17 +25,15 @@ import { useIsAdmin } from '../hooks/useIsAdmin'
  * `@shared/relay-cards`, and nothing about how it looks is shared.
  */
 
-import { EMPTY_TRAIL, claimStepKey, trailBack, trailForward, trailMove, type AgentsTrail } from './agents-trail'
+import { EMPTY_TRAIL, claimStepKey, parseTrail, trailBack, trailForward, trailMove, type AgentsTrail } from './agents-trail'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
+import type { ComponentProps, CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import {
   AlertTriangle,
   Archive,
   ArchiveRestore,
   Check,
-  ChevronDown,
   ChevronRight,
-  ChevronUp,
   Folder,
   GitBranch,
   Layers,
@@ -116,18 +115,14 @@ import {
   SESSION_SORT_LABELS,
   SESSION_LIST_THRESHOLD,
   passesFilters,
-  lastEventAt,
-  sortByColumn,
-  COLUMN_DESC_FIRST
+  lastEventAt
 } from '../../../shared/relay-sessions'
 import type {
   SessionGroup,
   SessionSort,
   SessionFilter,
   SessionDensity,
-  SessionEntry,
-  SessionColumn,
-  ColumnSort
+  SessionEntry
 } from '../../../shared/relay-sessions'
 import { pruneDrafts } from '../../../shared/relay-drafts'
 import type { RelayRequestWire, RelayResponseWire } from '../../../shared/phone-remote-protocol'
@@ -140,11 +135,14 @@ import type {
   MightyProject,
   StartedAgent
 } from '../../../shared/types'
+import { homeChats, pickSendRoute, useOneApp } from '../mighty/one-app'
 import { ALL_SESSIONS_TABLE, AgentProjectList, groupByProject, type AgentGroup } from './AgentProjectList'
 import { isScriptedRun, mightyProjectForCwd } from '../../../shared/relay-sessions'
 import { AgentDraftPane, type AgentDraft } from './AgentDraftPane'
 import { ProjectScopePicker } from './ProjectScopePicker'
 import { AgentProjectTable } from './AgentProjectTable'
+import { useNavigatorContext } from '../hooks/useNavigatorContext'
+import type { NavigatorContextAction } from '../../../shared/navigator-targets'
 import { PreviousList } from './PreviousList'
 import { KeysPanel } from './KeysPanel'
 import { InfraPanel } from './InfraPanel'
@@ -186,6 +184,17 @@ const RESUME_COUNT = 3
 const sessionRowKey = (s: AgentRelaySessionInfo): string => s.sessionId ?? senderMatchKey(s.stated ?? s.label)
 // Agents re-register ~10s after an app restart; past this a saved session is treated as gone.
 const REOPEN_WAIT_MS = 20_000
+const AGENTS_TRAIL_KEY = 'mm.code.agentsTrail.v1'
+
+function restoreTrail(): AgentsTrail | null {
+  const q = new URLSearchParams(window.location.search)
+  if (q.has('codeSession') || q.has('agentTable')) return null
+  try {
+    return parseTrail(localStorage.getItem(AGENTS_TRAIL_KEY))
+  } catch {
+    return null
+  }
+}
 
 export function codeViewTitle(tab: CodeTab | undefined): string {
   return CODE_VIEW_TITLES[tab ?? 'agents']
@@ -363,6 +372,8 @@ export function CodePanel(props: {
   const [editingProject, setEditingProject] = useState<MightyProject | null>(null)
   const [creatingProject, setCreatingProject] = useState(false)
   const [openWhenListed, setOpenWhenListed] = useState<string | null>(null)
+  const one = useOneApp()
+  const placeBuild = useRef<((draft: AgentDraft | null) => void) | null>(null)
 
   const [sessionQuery, setSessionQuery] = useState('')
   // `now` is 0 on purpose: the haystack is built from the row's identity fields,
@@ -399,7 +410,7 @@ export function CodePanel(props: {
   // first", and neither should move when the other changes.
   const [sessionGroup, setSessionGroup] = useState<SessionGroup>(readSessionGroup)
   const [sessionSort, setSessionSort] = useState<SessionSort>(readSessionSort)
-  const [columnSort, setColumnSort] = useState<ColumnSort | null>(null)
+  const [columnsSlot, setColumnsSlot] = useState<HTMLElement | null>(null)
   // Opens on Handed back: that is what you come to the list for. With nothing
   // handed back the chip stays off and the list shows everything.
   const [sessionFilters, setSessionFilters] = useState<SessionFilter[] | null>(null)
@@ -439,13 +450,7 @@ export function CodePanel(props: {
     sessionGroup,
     sessionSort,
     onBoard ? [] : activeFilters
-  ).map((g) =>
-    columnSort && effectiveDensity === 'list'
-      ? { ...g, entries: sortByColumn(g.entries, columnSort, (e) => (e.session.sessionId ? loads[e.session.sessionId]?.cpuPct ?? 0 : 0)) }
-      : g
   )
-  const sortColumn = (col: SessionColumn): void =>
-    setColumnSort(columnSort?.col === col ? { col, desc: !columnSort.desc } : { col, desc: COLUMN_DESC_FIRST.has(col) })
   const paneTitles = new Map(sessionGroupViews.flatMap((g) => g.entries.map((e) => [e.session, g.ended ? 'Ended' : g.title] as const)))
   const paneBucket = sessionGroup === 'none' ? undefined : (session: AgentRelaySessionInfo): string => paneTitles.get(session) ?? ''
   const groupMark = (entry: SessionEntry | undefined): React.ReactNode =>
@@ -475,7 +480,6 @@ export function CodePanel(props: {
     writeSessionGroup(next)
   }
   const changeSessionSort = (next: SessionSort): void => {
-    setColumnSort(null)
     setSessionSort(next)
     writeSessionSort(next)
   }
@@ -565,8 +569,9 @@ export function CodePanel(props: {
 
   // The open session sheet, held by LABEL for the same reason a card is held by
   // id: sessions come and go under the view.
+  const [savedTrail] = useState(() => (variant === 'tab' ? restoreTrail() : null))
   const [reopenLabel] = useState(() =>
-    variant === 'tab' ? new URLSearchParams(window.location.search).get('codeSession') : null
+    variant === 'tab' ? (new URLSearchParams(window.location.search).get('codeSession') ?? savedTrail?.at.label ?? null) : null
   )
   const [detailLabel, setDetailLabel] = useState<string | null>(reopenLabel)
   const [reopening, setReopening] = useState(reopenLabel !== null)
@@ -576,15 +581,26 @@ export function CodePanel(props: {
   const [awaitingAgent, setAwaitingAgent] = useState<
     (Omit<StartedAgent, 'pane'> & { pane?: string; handedTo?: string }) | null
   >(null)
-  const [agentTableId, setAgentTableId] = useState<string | null>(null)
-  const [agentFromTable, setAgentFromTable] = useState(false)
-  const sheetLabelBeforeTable = useRef<string | null>(null)
+  const [agentTableId, setAgentTableId] = useState<string | null>(savedTrail?.at.tableId ?? null)
   const askedTable = useRef(new URLSearchParams(window.location.search).get('agentTable'))
-  const [agentsTrail, setAgentsTrail] = useState<AgentsTrail>(EMPTY_TRAIL)
+  const [agentFromTable, setAgentFromTable] = useState(savedTrail?.at.fromTable ?? false)
+  const sheetLabelBeforeTable = useRef<string | null>(null)
+  const navWhy = useRef(savedTrail ? 'restored after window load' : '')
+  const [agentsTrail, setAgentsTrail] = useState<AgentsTrail>(savedTrail ?? EMPTY_TRAIL)
   useEffect(() => {
     const next = { label: detailLabel, tableId: agentTableId, fromTable: agentFromTable }
+    console.log(`[code-nav] ${JSON.stringify(next)} why=${navWhy.current || 'other'}`)
+    navWhy.current = ''
     setAgentsTrail((t) => trailMove(t, next, tab === 'agents'))
   }, [detailLabel, agentTableId, agentFromTable])
+  useEffect(() => {
+    if (variant !== 'tab' || reopening) return
+    try {
+      localStorage.setItem(AGENTS_TRAIL_KEY, JSON.stringify(agentsTrail))
+    } catch {
+      return
+    }
+  }, [variant, reopening, agentsTrail])
 
   // Set only when the sheet was opened from Shared work. It carries that
   // agent's claims into the sheet, and sends Back to the tab the click came
@@ -622,7 +638,10 @@ export function CodePanel(props: {
     !listedDetail && last?.pid !== undefined
       ? archive.all.find((s) => !s.stale && s.pid === last.pid && s.cwd === last.cwd)
       : undefined
-  if (sameProcess) setDetailLabel(sessionRef(sameProcess))
+  if (sameProcess) {
+    navWhy.current = 'same agent, new session id'
+    setDetailLabel(sessionRef(sameProcess))
+  }
   const liveSession = listedDetail ?? sameProcess ?? null
   if (liveSession) lastDetail.current = liveSession
   if (reopening && (liveSession || detailLabel !== reopenLabel)) setReopening(false)
@@ -630,6 +649,7 @@ export function CodePanel(props: {
     if (!reopening) return
     const giveUp = setTimeout(() => {
       setReopening(false)
+      navWhy.current = 'saved session not found after reload'
       setDetailLabel((l) => (l === reopenLabel ? null : l))
     }, REOPEN_WAIT_MS)
     return () => clearTimeout(giveUp)
@@ -687,6 +707,17 @@ export function CodePanel(props: {
       : null
   const startInView =
     !!awaitingAgent && (!awaitingAgent.handedTo || awaitingAgent.handedTo === detailLabel)
+  const toggleSubprojectIcons = (projectId: string): void => {
+    const project = projects.find((p) => p.id === projectId)
+    if (!project) return
+    void window.api.mighty
+      .upsertProject({
+        ...project,
+        showSubprojectIcons: project.showSubprojectIcons ? undefined : true,
+        updated: new Date().toISOString()
+      })
+      .then(() => loadProjects())
+  }
   const detailKey = senderMatchKey(detailSession?.stated ?? detailSession?.label)
   const renderPane = (session: AgentRelaySessionInfo, headActions?: React.ReactNode): React.JSX.Element => {
     const key = senderMatchKey(session.stated ?? session.label)
@@ -713,11 +744,84 @@ export function CodePanel(props: {
   }, [activeTab])
   useEffect(() => onTabChange?.(activeTab), [activeTab, onTabChange])
 
+  const sessionsNavActive = props.active !== false && activeTab === 'sessions' && !detailSession
+  const sessionsNavActions = useMemo<NavigatorContextAction[]>(() => {
+    if (!sessionsNavActive) return []
+    return [
+      {
+        id: 'density:grid',
+        label: 'Cards view',
+        detail: 'See each session as a card.',
+        icon: 'LayoutGrid',
+        keywords: 'cards grid tiles view mode display layout',
+        active: effectiveDensity === 'grid'
+      },
+      {
+        id: 'density:board',
+        label: 'Board view',
+        detail: 'See sessions in columns by status.',
+        icon: 'Columns3',
+        keywords: 'board kanban columns view mode display layout',
+        active: effectiveDensity === 'board'
+      },
+      {
+        id: 'density:list',
+        label: 'Table view',
+        detail: 'See sessions in a sortable table.',
+        icon: 'Rows3',
+        keywords: 'table list rows view mode display layout',
+        active: effectiveDensity === 'list'
+      },
+      {
+        id: 'density:panes',
+        label: 'Panes view',
+        detail: 'See sessions side by side with live chat.',
+        icon: 'Columns2',
+        keywords: 'panes split side by side view mode display layout',
+        active: effectiveDensity === 'panes'
+      },
+      ...(onBoard
+        ? [
+            {
+              id: 'board:compact',
+              label: boardCompact ? 'Expand board cards' : 'Compact board cards',
+              icon: 'Rows3',
+              keywords: 'compact dense expand board cards one line',
+              searchOnly: true
+            }
+          ]
+        : []),
+      ...SESSION_GROUPS.map((g) => ({
+        id: `group:${g}`,
+        label: g === 'none' ? SESSION_GROUP_LABELS[g] : `Group by ${SESSION_GROUP_LABELS[g].toLowerCase()}`,
+        icon: 'ListFilter',
+        keywords: `group grouping ${SESSION_GROUP_LABELS[g].toLowerCase()} ${g}`,
+        active: sessionGroup === g,
+        searchOnly: true
+      })),
+      ...SESSION_SORTS.map((s) => ({
+        id: `sort:${s}`,
+        label: `Sort by ${SESSION_SORT_LABELS[s].toLowerCase()}`,
+        icon: 'ListFilter',
+        keywords: `sort order ${SESSION_SORT_LABELS[s].toLowerCase()} ${s}`,
+        active: sessionSort === s,
+        searchOnly: true
+      }))
+    ]
+  }, [sessionsNavActive, effectiveDensity, onBoard, boardCompact, sessionGroup, sessionSort])
+
+  useNavigatorContext('code-sessions', sessionsNavActions, (actionId) => {
+    if (actionId.startsWith('density:')) changeDensity(actionId.slice('density:'.length) as SessionDensity)
+    else if (actionId === 'board:compact') toggleBoardCompact()
+    else if (actionId.startsWith('group:')) changeGroup(actionId.slice('group:'.length) as SessionGroup)
+    else if (actionId.startsWith('sort:')) changeSessionSort(actionId.slice('sort:'.length) as SessionSort)
+  })
+
   const listedSessions =
     startingSession && !archive.showArchived && !startedSession(allSessions, awaitingAgent!)
       ? [startingSession, ...archive.sessions]
       : archive.sessions
-  const agentGroups = groupByProject(listedSessions, projects, activityFor, now)
+  const agentGroups = groupByProject(listedSessions, projects, activityFor, now, one !== null)
   const projectOf = (from?: string): SenderProject | undefined => {
     if (!from) return undefined
     const key = senderMatchKey(from)
@@ -735,7 +839,14 @@ export function CodePanel(props: {
           alerts: 0
         }
       : (agentGroups.find((g) => g.id === agentTableId) ?? null)
-  if (agentTableId && !agentTable) {
+  useEffect(() => {
+    const id = askedTable.current
+    if (!id || (id !== ALL_SESSIONS_TABLE && !agentGroups.some((g) => g.id === id))) return
+    askedTable.current = null
+    setAgentTableId(id)
+  }, [agentGroups])
+  if (agentTableId && !agentTable && status && projectsLoaded) {
+    navWhy.current = 'project left the list'
     setAgentTableId(null)
     setAgentFromTable(false)
   }
@@ -748,11 +859,16 @@ export function CodePanel(props: {
       ? (agentGroups.find((g) => g.id === agentsProjectFocus) ?? null)
       : null
   const openProjects = projects.filter((p) => !p.archived)
+  const activeTableProject =
+    agentTable && agentTable.id !== ALL_SESSIONS_TABLE
+      ? openProjects.find((p) => p.id === agentTable.id)
+      : undefined
   const agentsScopeProjectId =
     activeAgentGroup?.id === 'unassigned' ? undefined : (activeAgentGroup?.id ?? agentsProjectFocus)
   const projectInView = openProjects.find((p) => p.id === agentsScopeProjectId)
   useEffect(() => onProjectInView?.(projectInView), [projectInView, onProjectInView])
   const focusAgentsProject = useCallback((projectId: string | undefined) => {
+    navWhy.current = 'project picked in sidebar'
     setAgentTableId(null)
     setAgentFromTable(false)
     setAgentsProjectFocus(projectId)
@@ -771,6 +887,7 @@ export function CodePanel(props: {
   const agentsBack = agentsTrail.back.at(-1)
   const stepAgents = (to: AgentsTrail | null): void => {
     if (!to) return
+    navWhy.current = 'back/forward'
     setAgentsTrail(to)
     setAgentDraft(null)
     setAwaitingAgent(null)
@@ -810,12 +927,6 @@ export function CodePanel(props: {
           )
         : CONFIG.UI_LABELS.CODE_AGENTS_BACK_HOME
 
-  useEffect(() => {
-    const id = askedTable.current
-    if (!id || (id !== ALL_SESSIONS_TABLE && !agentGroups.some((g) => g.id === id))) return
-    askedTable.current = null
-    setAgentTableId(id)
-  }, [agentGroups])
   const [noProjectCwd, setNoProjectCwd] = useState('')
   useEffect(() => {
     void window.api.codeNoProjectFolder().then(setNoProjectCwd)
@@ -825,7 +936,7 @@ export function CodePanel(props: {
     setAwaitingAgent(null)
     setAgentDraft({ groupId: 'unassigned', name: CONFIG.UI_LABELS.CODE_NO_PROJECT, cwd: noProjectCwd })
   }
-  const prepareNewAgent = useCallback((group: AgentGroup) => {
+  const prepareNewAgent = useCallback((group: AgentGroup, agentOnly = false) => {
     const next = draftFor(group)
     if (!next) return
     setAgentTableId(null)
@@ -833,7 +944,7 @@ export function CodePanel(props: {
     setAgentsProjectFocus(next.projectId)
     setDetailLabel(null)
     setAwaitingAgent(null)
-    setAgentDraft(next)
+    setAgentDraft({ ...next, agentOnly })
   }, [])
   const homePin = useRef<string | null>(null)
   const homeGroup =
@@ -892,7 +1003,27 @@ export function CodePanel(props: {
       }
     }
 
-  const sendDraftAgent = startAgentIn(draft)
+  const askWhere = async (): Promise<AgentDraft | null> => {
+    setCreatingProject(true)
+    const place = await new Promise<AgentDraft | null>((done) => {
+      placeBuild.current = done
+    })
+    placeBuild.current = null
+    return place
+  }
+
+  const sendFromBox: ComponentProps<typeof AgentDraftPane>['onSend'] = async (message, paths, model, effort, count = 1, plan = false) => {
+    let into = draft
+    if (one && draft && !draft.agentOnly && count === 1 && !plan && !message.startsWith('/')) {
+      const route = await pickSendRoute(message, projects.find((p) => p.id === draft.projectId))
+      if (route === 'chat') return one.askChat({ projectId: draft.projectId, message, paths })
+      if (!draft.projectId) {
+        into = await askWhere()
+        if (!into) return false
+      }
+    }
+    return startAgentIn(into)(message, paths, model, effort, count, plan)
+  }
   const homeDraft = agentTable && agentTable.id !== ALL_SESSIONS_TABLE ? draftFor(agentTable) : null
 
   const retryStart = (): void => {
@@ -913,6 +1044,7 @@ export function CodePanel(props: {
     const take = (): void => {
       void window.api.codeTakeStartedAgent().then((started) => {
         if (!started) return
+        navWhy.current = `app handed a session over (${Object.keys(started).join(',')})`
         setTab('agents')
         setAgentTableId(null)
         setAgentDraft(null)
@@ -1092,6 +1224,7 @@ export function CodePanel(props: {
     onShow?.()
     setTab('agents')
     if (homeGroup) prepareNewAgent(homeGroup)
+    else if (one && noProjectCwd) openNoProject()
     else if (openProjects.length === 0) void addFirstProject()
   }
   const [newSessionIn, setNewSessionIn] = useState<{ projectId: string | null } | null>(null)
@@ -1108,7 +1241,26 @@ export function CodePanel(props: {
     setOpenWhenListed(null)
     onShow?.()
     setTab('agents')
-    prepareNewAgent(group)
+    if (placeBuild.current) placeBuild.current(draftFor(group))
+    else prepareNewAgent(group)
+  })
+  const agentRequest = one?.agentRequest
+  useEffect(() => {
+    if (!one || !agentRequest || !projectsLoaded) return
+    one.takeAgent()
+    const { projectId, message, paths } = agentRequest
+    const group = projectId ? agentGroups.find((g) => g.id === projectId) : undefined
+    void (async () => {
+      const into = (group && draftFor(group)) ?? (await askWhere())
+      if (!into) return
+      navWhy.current = 'chat switched to an agent'
+      onShow?.()
+      setTab('agents')
+      setAgentTableId(null)
+      setAgentFromTable(false)
+      setDetailLabel(null)
+      await startAgentIn(into)(message, paths, null)
+    })()
   })
   const searchSessions = (): void => setSearchRequest((n) => n + 1)
   const shortcutsRef = useRef({ startNewSession, searchSessions })
@@ -1116,7 +1268,7 @@ export function CodePanel(props: {
     shortcutsRef.current = { startNewSession, searchSessions }
   })
   useEffect(() => {
-    if (!active || !actionsSlot) return
+    if ((!active && !one) || !actionsSlot) return
     const onKey = (e: KeyboardEvent): void => {
       if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
@@ -1127,7 +1279,7 @@ export function CodePanel(props: {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, actionsSlot])
+  }, [active, one, actionsSlot])
 
   const inlineAgentList = showAgentList && !listSlot
   const pickAgentSession = (session: AgentRelaySessionInfo): void => {
@@ -1182,12 +1334,31 @@ export function CodePanel(props: {
       onPrepareNewAgent={(group) => {
         onShow?.()
         setTab('agents')
-        prepareNewAgent(group)
+        prepareNewAgent(group, true)
       }}
+      onPinProject={(id, pinned) => void window.api.mighty.setProjectPinned(id, pinned).then(loadProjects)}
       onNewProject={() => setCreatingProject(true)}
       searchRequest={searchRequest}
       onConductorStarted={setFocusPane}
       onOpenTable={(id) => {
+        if (id !== ALL_SESSIONS_TABLE && !archive.showArchived) {
+          const group = agentGroups.find((g) => g.id === id)
+          const hasLive = group?.entries.some((e) => e.row.health !== 'ended') ?? false
+          const hasChats = (one?.counts[homeChats(id)] ?? 0) > 0
+          if (!hasLive && !hasChats) {
+            if (group && draftFor(group)) {
+              onShow?.()
+              setTab('agents')
+              prepareNewAgent(group)
+              return
+            }
+            if (one) {
+              one.askChat({ projectId: id === 'unassigned' ? undefined : id })
+              return
+            }
+          }
+        }
+        navWhy.current = 'project table opened from sidebar'
         onShow?.()
         setTab('agents')
         if (agentTableId === null) sheetLabelBeforeTable.current = detailLabel
@@ -1198,6 +1369,7 @@ export function CodePanel(props: {
       onEditProject={(id) =>
         setEditingProject(projects.find((p) => p.id === id) ?? null)
       }
+      onToggleSubprojectIcons={toggleSubprojectIcons}
     />
   )
 
@@ -1427,7 +1599,7 @@ export function CodePanel(props: {
             <SidebarRow
               card
               icon={<SquarePen size={16} />}
-              label={CONFIG.UI_LABELS.CODE_SIDEBAR_NEW_SESSION}
+              label={one ? CONFIG.UI_LABELS.ONE_APP_NEW : CONFIG.UI_LABELS.CODE_SIDEBAR_NEW_SESSION}
               trailing={<span className="text-xs text-muted">⌘N</span>}
               onClick={startNewSession}
             />
@@ -1470,7 +1642,8 @@ export function CodePanel(props: {
                     withRail={showAgentRail}
                     onToggleRail={props.onToggleAgentRail}
                     projects={openProjects}
-                    onSend={sendDraftAgent}
+                    onSend={sendFromBox}
+                    anything={one !== null && !draft.agentOnly}
                     resume={agentGroups
                       .find((g) => g.id === draft.groupId)
                       ?.entries.filter((e) => e.row.health !== 'ended' && (e.session.tldr || e.session.stated))
@@ -1486,7 +1659,7 @@ export function CodePanel(props: {
                         return
                       }
                       const group = agentGroups.find((g) => g.id === id)
-                      if (group) prepareNewAgent(group)
+                      if (group) prepareNewAgent(group, agentDraft.agentOnly)
                     }}
                     onEditProject={(p) => setEditingProject(p)}
                     onNewProject={() => setCreatingProject(true)}
@@ -1509,8 +1682,10 @@ export function CodePanel(props: {
                     )}
                     {agentTable && (!agentFromTable || !projectsPick) ? (
                       <AgentProjectTable
+                        active={props.active !== false && activeTab === 'agents'}
                         groups={agentTable.id === ALL_SESSIONS_TABLE ? agentGroups : [agentTable]}
                         title={agentTable.name}
+                        backTo={agentsBackName}
                         now={now}
                         priority={priority}
                         onSettings={() => setTab('work')}
@@ -1522,11 +1697,20 @@ export function CodePanel(props: {
                           setDetailLabel(backTo)
                         }}
                         onPick={(session) => {
+                          navWhy.current = 'pane picked in project table'
                           setAgentFromTable(true)
                           setDetailLabel(sessionRef(session))
                         }}
                         loads={loads}
                         renderPane={renderPane}
+                        subprojectIcons={
+                          activeTableProject?.repoFolder
+                            ? {
+                                on: activeTableProject.showSubprojectIcons === true,
+                                onToggle: () => toggleSubprojectIcons(activeTableProject.id)
+                              }
+                            : undefined
+                        }
                         onNewWindow={() => void window.api.mighty.openCopy(agentTable.id)}
                         onNewSession={
                           homeDraft
@@ -1536,15 +1720,23 @@ export function CodePanel(props: {
                               }
                             : undefined
                         }
+                        chats={
+                          one && agentTable.id !== ALL_SESSIONS_TABLE
+                            ? { count: one.counts[homeChats(agentTable.id)] ?? 0, slot: one.slotRef(homeChats(agentTable.id)) }
+                            : undefined
+                        }
                         home={
-                          homeDraft
+                          homeDraft || (one && agentTable.id !== ALL_SESSIONS_TABLE)
                             ? {
-                                name: homeDraft.name,
+                                name: agentTable.name,
                                 onOpen: (ref) => {
                                   setAgentFromTable(true)
                                   setDetailLabel(ref)
                                 },
-                                onStartNew: (text) => {
+                                onStartNew: async (text) => {
+                                  const projectId = agentTable.id === 'unassigned' ? undefined : agentTable.id
+                                  const route = one && homeDraft ? await pickSendRoute(text, projects.find((p) => p.id === projectId)) : null
+                                  if (one && (route === 'chat' || !homeDraft)) return one.askChat({ projectId, message: text })
                                   setAgentFromTable(true)
                                   setDetailLabel(null)
                                   return startAgentIn(homeDraft)(text, [], null)
@@ -1816,46 +2008,54 @@ export function CodePanel(props: {
           ) : (
             <>
               <div className="code-session-head" data-density={effectiveDensity}>
-              <PriorityToolbar priority={priority} onRank={() => {
-                changeSessionSort('priority')
-                changeGroup('none')
-                void priority.rank()
-              }} onSettings={() => setTab('work')} />
-              <ArchiveSuggestions
-                sessions={archive.sessions}
-                priority={priority}
-                onArchive={(sessions, archived) => sessions.forEach((s) => archive.setArchived(s, archived))}
-              />
-              {allSessions.length > 3 && (
-                <div className="code-session-search" data-density={effectiveDensity}>
-                  <Search size={13} strokeWidth={2.5} aria-hidden="true" />
-                  <input
-                    className="code-session-search-input"
-                    type="search"
-                    value={sessionQuery}
-                    onChange={(e) => setSessionQuery(e.target.value)}
-                    placeholder={CONFIG.UI_LABELS.CODE_SESSIONS_SEARCH}
-                    aria-label="Search sessions"
-                  />
-                  {sessionQuery && (
-                    <Button
-                      variant="bare"
-                      className="code-session-search-clear"
-                      onClick={() => setSessionQuery('')}
-                      title="Clear"
-                    >
-                      <X size={12} strokeWidth={2.5} />
-                    </Button>
+                <div className="sessions-bar-top">
+                  {allSessions.length > 3 && !onBoard && (
+                    <SegmentedControl
+                      items={sessionSegments}
+                      active={activeFilters[0] ?? 'all'}
+                      onChange={(id) => setSessionFilters(id === 'all' ? [] : [id])}
+                      textSize="text-xs"
+                      className="code-session-segments"
+                    />
                   )}
+                  <div className="sessions-bar-top-right">
+                    <PriorityToolbar
+                      priority={priority}
+                      onRank={() => {
+                        changeSessionSort('priority')
+                        changeGroup('none')
+                        void priority.rank()
+                      }}
+                      onSettings={() => setTab('work')}
+                    />
+                    {allSessions.length > 3 && (
+                      <div className="code-session-search" data-density={effectiveDensity}>
+                        <Search size={13} aria-hidden="true" />
+                        <input
+                          className="code-session-search-input"
+                          type="search"
+                          value={sessionQuery}
+                          onChange={(e) => setSessionQuery(e.target.value)}
+                          placeholder={CONFIG.UI_LABELS.CODE_SESSIONS_SEARCH}
+                          aria-label="Search sessions"
+                        />
+                        {sessionQuery && (
+                          <Button
+                            variant="bare"
+                            className="code-session-search-clear"
+                            onClick={() => setSessionQuery('')}
+                            title="Clear"
+                          >
+                            <X size={12} />
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-              {/* The controls the repeated card fields earn: the folder every
-                  card prints becomes the grouping, and the state word becomes
-                  the chips. Only once there is enough to be worth organising --
-                  four agents need no toolbar. */}
-              {allSessions.length > 3 && (
-                <div className="code-session-tools" data-density={effectiveDensity}>
-                  <>
+                {allSessions.length > 3 && (
+                  <div className="code-session-tools" data-density={effectiveDensity}>
+                    <div className="sessions-tools-left">
                       {sessionProjects.length > 1 && (
                         <label className="code-session-select">
                           Project
@@ -1882,87 +2082,88 @@ export function CodePanel(props: {
                           ))}
                         </select>
                       </label>
-                      <label className="code-session-select">
-                        Sort
-                        <select
-                          value={sessionSort}
-                          onChange={(e) => changeSessionSort(e.target.value as SessionSort)}
-                        >
-                          {SESSION_SORTS.map((s) => (
-                            <option key={s} value={s}>
-                              {SESSION_SORT_LABELS[s]}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {!onBoard && (
-                        <SegmentedControl
-                          items={sessionSegments}
-                          active={activeFilters[0] ?? 'all'}
-                          onChange={(id) => setSessionFilters(id === 'all' ? [] : [id])}
-                          textSize="text-xs"
-                          className="code-session-segments"
-                        />
+                      {effectiveDensity !== 'list' && (
+                        <label className="code-session-select">
+                          Sort
+                          <select
+                            value={sessionSort}
+                            onChange={(e) => changeSessionSort(e.target.value as SessionSort)}
+                          >
+                            {SESSION_SORTS.map((s) => (
+                              <option key={s} value={s}>
+                                {SESSION_SORT_LABELS[s]}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
                       )}
-                  </>
+                    </div>
 
-                  {onBoard && (
-                    <Button
-                      variant="bare"
-                      className="code-session-filter"
-                      data-on={boardCompact || undefined}
-                      aria-pressed={boardCompact}
-                      onClick={toggleBoardCompact}
-                      title="One line each"
-                    >
-                      Compact
-                    </Button>
-                  )}
-                  <div className="code-session-density" role="group" aria-label="How much to show">
-                    <Button
-                      variant="bare"
-                      className="code-session-density-btn"
-                      data-on={effectiveDensity === 'grid' || undefined}
-                      aria-pressed={effectiveDensity === 'grid'}
-                      onClick={() => changeDensity('grid')}
-                    >
-                      <LayoutGrid size={13} strokeWidth={2.5} />
-                      Cards
-                    </Button>
-                    <Button
-                      variant="bare"
-                      className="code-session-density-btn"
-                      data-on={effectiveDensity === 'board' || undefined}
-                      aria-pressed={effectiveDensity === 'board'}
-                      onClick={() => changeDensity('board')}
-                    >
-                      <Columns3 size={13} strokeWidth={2.5} />
-                      Board
-                    </Button>
-                    <Button
-                      variant="bare"
-                      className="code-session-density-btn"
-                      data-on={effectiveDensity === 'list' || undefined}
-                      aria-pressed={effectiveDensity === 'list'}
-                      onClick={() => changeDensity('list')}
-                    >
-                      <Rows3 size={13} strokeWidth={2.5} />
-                      List
-                    </Button>
-                    <Button
-                      variant="bare"
-                      className="code-session-density-btn"
-                      data-on={effectiveDensity === 'panes' || undefined}
-                      aria-pressed={effectiveDensity === 'panes'}
-                      onClick={() => changeDensity('panes')}
-                      title="Several sessions side by side, each with its chat and a reply box"
-                    >
-                      <Columns2 size={13} strokeWidth={2.5} />
-                      Panes
-                    </Button>
+                    <div className="sessions-tools-right">
+                      {onBoard && (
+                        <Button
+                          variant="bare"
+                          className="code-session-filter"
+                          data-on={boardCompact || undefined}
+                          aria-pressed={boardCompact}
+                          onClick={toggleBoardCompact}
+                          title="One line each"
+                        >
+                          Compact
+                        </Button>
+                      )}
+                      {effectiveDensity === 'list' && <div className="sessions-cols-slot" ref={setColumnsSlot} />}
+                      <div className="code-session-density" role="group" aria-label="How much to show">
+                        <Button
+                          variant="bare"
+                          className="code-session-density-btn"
+                          data-on={effectiveDensity === 'list' || undefined}
+                          aria-pressed={effectiveDensity === 'list'}
+                          onClick={() => changeDensity('list')}
+                        >
+                          <Rows3 size={13} />
+                          Table
+                        </Button>
+                        <Button
+                          variant="bare"
+                          className="code-session-density-btn"
+                          data-on={effectiveDensity === 'grid' || undefined}
+                          aria-pressed={effectiveDensity === 'grid'}
+                          onClick={() => changeDensity('grid')}
+                        >
+                          <LayoutGrid size={13} />
+                          Cards
+                        </Button>
+                        <Button
+                          variant="bare"
+                          className="code-session-density-btn"
+                          data-on={effectiveDensity === 'board' || undefined}
+                          aria-pressed={effectiveDensity === 'board'}
+                          onClick={() => changeDensity('board')}
+                        >
+                          <Columns3 size={13} />
+                          Board
+                        </Button>
+                        <Button
+                          variant="bare"
+                          className="code-session-density-btn"
+                          data-on={effectiveDensity === 'panes' || undefined}
+                          aria-pressed={effectiveDensity === 'panes'}
+                          onClick={() => changeDensity('panes')}
+                          title="Several sessions side by side, each with its chat and a reply box"
+                        >
+                          <Columns2 size={13} />
+                          Panes
+                        </Button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+                <ArchiveSuggestions
+                  sessions={archive.sessions}
+                  priority={priority}
+                  onArchive={(sessions, archived) => sessions.forEach((s) => archive.setArchived(s, archived))}
+                />
               </div>
 
               {shown === 0 ? (
@@ -2052,12 +2253,26 @@ export function CodePanel(props: {
                     ))}
                   </div>
                 </div>
+              ) : effectiveDensity === 'list' ? (
+                <SessionsTable
+                  groups={sessionGroupViews}
+                  sessionGroup={sessionGroup}
+                  activeProject={activeProject}
+                  openProjects={openProjects}
+                  ranked={ranked}
+                  collapsed={collapsed}
+                  pulses={pulses}
+                  loads={loads}
+                  now={now}
+                  archived={archive.showArchived}
+                  columnsSlot={columnsSlot}
+                  onToggleGroup={toggleGroup}
+                  onOpen={(session) => openSession(session.sessionId || session.label)}
+                  onArchive={archiveSession}
+                />
               ) : (
                 <div className="code-session-groups">
                   {sessionGroupViews.map((group) => {
-                    // One group under "Group by: Nothing" is the whole list, so
-                    // it gets no header -- a heading over everything names
-                    // nothing.
                     const headed = sessionGroup !== 'none' || group.ended
                     const isCollapsed = headed && collapsed.includes(group.key)
                     return (
@@ -2079,8 +2294,6 @@ export function CodePanel(props: {
                             {!group.ended && groupMark(group.entries[0])}
                             <span className="code-session-group-name">{group.title}</span>
                             <span className="code-session-group-count">{group.entries.length}</span>
-                            {/* Visible while collapsed: a folded group must
-                                still say something inside wants an answer. */}
                             {group.waiting > 0 && (
                               <span className="code-session-group-waiting">
                                 {group.waiting} waiting
@@ -2094,42 +2307,6 @@ export function CodePanel(props: {
                             data-density={effectiveDensity}
                             role="list"
                           >
-                            {effectiveDensity === 'list' && (
-                              <div className="code-session-cols">
-                                {(
-                                  [
-                                    ['name', L.CODE_SESSIONS_COL_SESSION],
-                                    ['project', L.CODE_SESSIONS_COL_PROJECT],
-                                    ['model', L.CODE_SESSIONS_COL_MODEL],
-                                    ['state', L.CODE_SESSIONS_COL_STATE],
-                                    [null, L.CODE_SESSIONS_COL_PULSE],
-                                    ['load', L.CODE_SESSIONS_COL_LOAD],
-                                    ['activity', L.CODE_SESSIONS_COL_ACTIVITY]
-                                  ] as const
-                                ).map(([col, label]) =>
-                                  col === null ? (
-                                    <span key={label}>{label}</span>
-                                  ) : (
-                                    <span key={label}>
-                                      <Button
-                                        variant="bare"
-                                        className="code-session-col-sort"
-                                        data-active={columnSort?.col === col || undefined}
-                                        onClick={() => sortColumn(col)}
-                                      >
-                                        {label}
-                                        {columnSort?.col === col &&
-                                          (columnSort.desc ? (
-                                            <ChevronDown size={11} />
-                                          ) : (
-                                            <ChevronUp size={11} />
-                                          ))}
-                                      </Button>
-                                    </span>
-                                  )
-                                )}
-                              </div>
-                            )}
                             {group.entries.map((entry) => (
                               <SessionCard
                                 entry={entry}
@@ -2140,8 +2317,6 @@ export function CodePanel(props: {
                                 key={priorityKey(entry.session)}
                                 archived={archive.showArchived}
                                 onArchive={() => archiveSession(entry.session)}
-                                // Every card opens, not just ones with cards
-                                // waiting: a healthy agent still has a history.
                                 onOpen={() => openSession(entry.session.sessionId || entry.session.label)}
                               />
                             ))}
@@ -2179,7 +2354,10 @@ export function CodePanel(props: {
       {creatingProject && (
         <CreateProjectModal
           noFolderHint="Starts in a new empty folder"
-          onCancel={() => setCreatingProject(false)}
+          onCancel={() => {
+            setCreatingProject(false)
+            placeBuild.current?.(null)
+          }}
           onCreate={async (p) => {
             const link = p.repoFolder ? {} : await window.api.mighty.makeProjectFolder(p.name)
             const saved = await window.api.mighty.upsertProject({ ...p, ...link })

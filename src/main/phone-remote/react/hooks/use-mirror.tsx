@@ -1786,6 +1786,7 @@ export function useMirror({ onReady }: AppProps = {}) {
   } = useChat({
     bus,
     send,
+    sendBinary,
     showToast,
     setStatus,
     settleClip,

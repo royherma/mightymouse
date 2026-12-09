@@ -202,8 +202,8 @@ export function PairedDeviceList({
           title={pending.connected ? 'Disconnect this device?' : 'Forget this device?'}
           body={
             pending.connected
-              ? `${pending.displayLabel} will lose control of this Mac right away and needs a new code to pair again.`
-              : `${pending.displayLabel} will need a new code before it can control this Mac again.`
+              ? `${pending.displayLabel} will lose control of this computer right away and needs a new code to pair again.`
+              : `${pending.displayLabel} will need a new code before it can control this computer again.`
           }
           confirmLabel={pending.connected ? 'Disconnect' : 'Forget'}
           onConfirm={() => void revoke(pending)}
@@ -214,7 +214,7 @@ export function PairedDeviceList({
       {confirmAll && (
         <ConfirmDialog
           title="Forget all paired devices?"
-          body="Every phone you've paired will need a new code before it can control this Mac again."
+          body="Every phone you've paired will need a new code before it can control this computer again."
           confirmLabel="Forget all"
           onConfirm={() => void forgetAll()}
           onCancel={() => setConfirmAll(false)}

@@ -464,7 +464,30 @@ export async function planAccountFor(backend: PlanBackend, dir: string): Promise
 
 const AGY_USAGE_TIMEOUT_MS = 20_000
 
-export function parseAgyUsage(stdout: string): PlanWindow[] {
+interface AgyUsageJson {
+  response?: unknown
+  command?: {
+    data?: {
+      groups?: Array<{
+        name?: unknown
+        buckets?: Array<{
+          window?: unknown
+          name?: unknown
+          remaining_fraction?: unknown
+          reset_time?: unknown
+        }>
+      }>
+    }
+  }
+}
+
+function sortAgyWindows(windows: PlanWindow[]): PlanWindow[] {
+  const groups = [...new Set(windows.map((w) => w.label ?? ''))]
+  const rank = (w: PlanWindow): number => groups.indexOf(w.label ?? '') * 2 + (w.name === 'five_hour' ? 0 : 1)
+  return windows.sort((a, b) => rank(a) - rank(b))
+}
+
+function parseAgyUsageText(stdout: string): PlanWindow[] {
   const windows = stdout.split('\n').flatMap((line) => {
     const [group, limit, pct, resets] = line.split('\t').map((s) => s.trim())
     const left = Number.parseFloat(pct ?? '')
@@ -473,9 +496,36 @@ export function parseAgyUsage(stdout: string): PlanWindow[] {
     const name: PlanWindowName = /five hour/i.test(limit) ? 'five_hour' : 'week'
     return [{ name, usedPct: Math.round(100 - left), resetsAt, label: group.replace(/ models$/i, '') }]
   })
-  const groups = [...new Set(windows.map((w) => w.label ?? ''))]
-  const rank = (w: PlanWindow): number => groups.indexOf(w.label ?? '') * 2 + (w.name === 'five_hour' ? 0 : 1)
-  return windows.sort((a, b) => rank(a) - rank(b))
+  return sortAgyWindows(windows)
+}
+
+export function parseAgyUsage(stdout: string): PlanWindow[] {
+  const trimmed = stdout.trim()
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as AgyUsageJson
+      const groups = parsed.command?.data?.groups
+      if (Array.isArray(groups)) {
+        const windows = groups.flatMap((g) => {
+          const groupName = typeof g.name === 'string' ? g.name.replace(/ models$/i, '') : ''
+          if (!groupName || !Array.isArray(g.buckets)) return []
+          return g.buckets.flatMap((b) => {
+            const left = typeof b.remaining_fraction === 'number' ? b.remaining_fraction : Number.NaN
+            const resetsAt = typeof b.reset_time === 'string' ? Date.parse(b.reset_time) : Number.NaN
+            if (Number.isNaN(left) || Number.isNaN(resetsAt)) return []
+            const isFiveHour = b.window === '5h' || (typeof b.name === 'string' && /five hour/i.test(b.name))
+            const name: PlanWindowName = isFiveHour ? 'five_hour' : 'week'
+            return [{ name, usedPct: Math.round((1 - left) * 100), resetsAt, label: groupName }]
+          })
+        })
+        if (windows.length > 0) return sortAgyWindows(windows)
+      }
+      if (typeof parsed.response === 'string') return parseAgyUsageText(parsed.response)
+    } catch {
+      return parseAgyUsageText(stdout)
+    }
+  }
+  return parseAgyUsageText(stdout)
 }
 
 const AGY_ACCOUNTS_DIR = join(PATHS.ROOT, 'antigravity-accounts')
@@ -515,13 +565,15 @@ function agyHomes(): Array<{ id: string; home: string }> {
 }
 
 async function readAgyAccount(bin: string, id: string, home: string): Promise<AntigravityPlan> {
-  const [usage, credits] = await Promise.all([runAgy(bin, home, ['-p', '/usage']), runAgy(bin, home, ['-p', '/credits'])])
+  const [usageJson, credits] = await Promise.all([runAgy(bin, home, ['usage', '--json']), runAgy(bin, home, ['-p', '/credits'])])
+  let windows = parseAgyUsage(usageJson)
+  if (windows.length === 0) windows = parseAgyUsage(await runAgy(bin, home, ['-p', '/usage']))
   const left = /^Remaining credits\t(\d+)/m.exec(credits)?.[1]
   return {
     id,
     main: id === AGY_DEFAULT_ID,
     email: googleEmail(home),
-    windows: parseAgyUsage(usage),
+    windows,
     credits: left === undefined ? null : Number(left),
     upgradeUrl: /^Upgrade\t(https:\/\/\S+)/m.exec(credits)?.[1] ?? ''
   }

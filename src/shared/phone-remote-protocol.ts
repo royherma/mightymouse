@@ -19,7 +19,9 @@ import type {
   AgentTranscriptTurn,
   CheckpointResult,
   TurnUndoState,
-  RepoPull
+  RepoPull,
+  ChangeScope,
+  ChangeSet
 } from './types'
 import type { ProjectIdea } from './project-ideas'
 import type {
@@ -437,7 +439,9 @@ export type PhoneRemoteMessage =
   | { type: 'stopRun'; runId: string }
   | { type: 'chatListSessions'; offset?: number }
   | { type: 'chatGetSession'; id: string }
-  | { type: 'chatSend'; sessionId?: string; text: string; projectId?: string }
+  | { type: 'chatSend'; sessionId?: string; text: string; projectId?: string; attachLabel?: string }
+  /** One box: ask the Mac whether this text is a question (chat) or work (agent). Answered by `sendRouteResult` with the same id. */
+  | { type: 'sendRoute'; id: string; text: string; projectId?: string }
   | { type: 'sessionMark'; session: AgentRelaySessionInfo; change: SessionMark }
   | { type: 'sessionArchiveImport'; entries: unknown }
   | { type: 'chatStop'; sessionId: string }
@@ -491,6 +495,7 @@ export type PhoneRemoteMessage =
    *  a pid off the wire would let a phone name any process on the Mac. */
   | { type: 'relaySessionWrap'; label: string }
   | { type: 'relaySessionGit'; label: string; op: SessionGitOp }
+  | { type: 'relaySessionChanges'; label: string; scope?: ChangeScope }
   /** Undo the files back to before the message at `at`, or put them back if it is already undone. */
   | { type: 'relaySessionUndo'; label: string; at: number }
   /** Project by id, never a folder: the Mac maps it to a path. `attachLabel` claims a photo sent with that `replyToLabel`. */
@@ -795,6 +800,7 @@ export type PhoneRemoteEvent =
   | { type: 'dictationHistory'; entries: DictationEntry[]; offset: number; hasMore: boolean }
   | { type: 'referralCode'; code?: string; link?: string; referredCount?: number; error?: string }
   | { type: 'inviteResult'; ok?: boolean; error?: string }
+  | { type: 'sendRouteResult'; id: string; route: 'chat' | 'agent' }
   | {
       type: 'chatSessions'
       sessions: {
@@ -912,6 +918,7 @@ export type PhoneRemoteEvent =
       removed: number
       error?: string
     }
+  | { type: 'relaySessionChangesState'; label: string; scope: ChangeScope; changes: ChangeSet | null }
   /** Answers `relaySessionWrap`, and only for the ask -- the close behind it
    *  takes up to a minute, and the row disappearing is what confirms that. */
   | { type: 'relaySessionWrapped'; label: string; ok: boolean; reason?: string }

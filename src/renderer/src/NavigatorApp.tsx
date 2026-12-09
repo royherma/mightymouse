@@ -1,25 +1,34 @@
 import { JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowLeft,
   BarChart3,
   Bot,
   Bug,
   Camera,
+  Check,
   Clock,
   Code,
+  Columns2,
+  Columns3,
   Command,
-  Folder,
   CreditCard,
+  Filter,
+  Folder,
+  GanttChart,
   GraduationCap,
   Images,
   Keyboard,
   Layers,
+  LayoutGrid,
   Lightbulb,
+  ListFilter,
   MessageSquare,
   MessageSquarePlus,
   Mic,
   OctagonX,
   Pencil,
   Plug,
+  Rows3,
   Search,
   Settings,
   Smartphone,
@@ -37,11 +46,13 @@ import { isPlaceholderName, sessionRef, sessionRow } from '../../shared/relay-st
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
 import { hasRealExchange, type AgentRelaySessionInfo, type MightyProject } from '../../shared/types'
 import {
+  CONTEXT_ID_SEP,
   SCREEN_TARGETS,
   matchesTarget,
   shortcutTargets,
   type NavigatorCategory,
   type NavigatorContentHit,
+  type NavigatorContextEntry,
   type NavigatorSearchRef,
   type NavigatorTarget
 } from '../../shared/navigator-targets'
@@ -50,26 +61,35 @@ import { SnippetLine } from './mighty/MightySessionNavigation'
 import { fuzzyMatch, type Snippet } from '../../shared/fuzzy'
 
 const ICONS: Record<string, typeof Command> = {
+  ArrowLeft,
   BarChart3,
   Bot,
   Bug,
   Camera,
+  Check,
   Clock,
   Code,
+  Columns2,
+  Columns3,
   Command,
   CreditCard,
+  Filter,
   Folder,
+  GanttChart,
   GraduationCap,
   Images,
   Keyboard,
   Layers,
+  LayoutGrid,
   Lightbulb,
+  ListFilter,
   MessageSquare,
   MessageSquarePlus,
   Mic,
   OctagonX,
   Pencil,
   Plug,
+  Rows3,
   Search,
   Settings,
   Smartphone,
@@ -80,6 +100,7 @@ const ICONS: Record<string, typeof Command> = {
 }
 
 const GROUP_LABEL: Record<NavigatorCategory, string> = {
+  context: 'On this screen',
   shortcut: 'Do something',
   screen: 'Open a screen',
   project: 'Projects',
@@ -118,6 +139,7 @@ export default function NavigatorApp(): JSX.Element {
   const queryRef = useRef('')
   const [rawPos, setPos] = useState<{ col: 0 | 1; i: number; auto?: boolean }>({ col: 0, i: 0, auto: true })
   const [chats, setChats] = useState<NavigatorTarget[]>([])
+  const [contextEntries, setContextEntries] = useState<NavigatorContextEntry[]>([])
   const [projectList, setProjectList] = useState<MightyProject[]>([])
   const [agentSessions, setAgentSessions] = useState<AgentRelaySessionInfo[]>([])
   const [firstAsks, setFirstAsks] = useState<Map<string, string>>(new Map())
@@ -156,6 +178,19 @@ export default function NavigatorApp(): JSX.Element {
       .listProjects()
       .then((list) => {
         if (alive) setProjectList(list)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [opens])
+
+  useEffect(() => {
+    let alive = true
+    void window.api.navigator
+      .getContext()
+      .then((entries) => {
+        if (alive) setContextEntries(entries)
       })
       .catch(() => {})
     return () => {
@@ -272,16 +307,32 @@ export default function NavigatorApp(): JSX.Element {
   }, [query, searchRefs])
   const searching = query.trim() !== '' && hits.query !== query.trim()
 
+  const contextTargets = useMemo<NavigatorTarget[]>(
+    () =>
+      contextEntries.map((e) => ({
+        id: `context:${e.sourceId}${CONTEXT_ID_SEP}${e.id}`,
+        category: 'context' as const,
+        label: e.label,
+        detail: e.detail,
+        icon: e.icon,
+        keywords: e.keywords,
+        active: e.active,
+        searchOnly: e.searchOnly
+      })),
+    [contextEntries]
+  )
+
   const actions = useMemo(
     () =>
       [
+        ...contextTargets.filter((t) => query.trim() !== '' || !t.searchOnly),
         ...shortcutTargets(),
         ...SCREEN_TARGETS.filter((t) => isAdmin || !t.adminOnly).map((t) =>
           mode === 'code' && t.id === NEW_CHAT_ID ? NEW_CODE_SESSION : t
         ),
         ...projects
       ].filter((t) => matchesTarget(t, query)),
-    [projects, isAdmin, mode, query]
+    [contextTargets, projects, isAdmin, mode, query]
   )
   const recent = useMemo(() => {
     const shownSessions = query.trim() ? sessions : sessions.slice(0, IDLE_SESSIONS)
@@ -311,7 +362,11 @@ export default function NavigatorApp(): JSX.Element {
 
   const q = query.trim().toLowerCase()
   // Typing is a search for an existing conversation; only a named action or screen outranks it.
-  const actionHit = lists[0].some((t) => t.category !== 'project' && t.label.toLowerCase().startsWith(q))
+  const actionHit = lists[0].some(
+    (t) =>
+      t.category === 'context' ||
+      (t.category !== 'project' && t.label.toLowerCase().startsWith(q))
+  )
   const wantCol: 0 | 1 = rawPos.auto ? (q && !actionHit && lists[1].length > 0 ? 1 : 0) : rawPos.col
   const col = lists[wantCol].length > 0 ? wantCol : wantCol === 0 ? 1 : 0
   const active = Math.min(col === wantCol ? rawPos.i : 0, Math.max(lists[col].length - 1, 0))
@@ -423,6 +478,7 @@ export default function NavigatorApp(): JSX.Element {
                     t.detail && <span className="block text-[11px] text-muted truncate">{t.detail}</span>
                   )}
                 </span>
+                {t.active && <span className="text-[11px] text-muted shrink-0">Current</span>}
                 {t.keys && <Kbd glyphs={t.keys} />}
                 {c === 1 && i < QUICK_PICKS && <Kbd glyphs={['Cmd', String(i + 1)]} />}
               </Button>

@@ -1,4 +1,5 @@
 import type { MouseEvent } from 'react'
+import { CONFIG } from '../../../shared/config'
 import { isOriginResolvable } from '../../../shared/relay-status'
 import type { AgentRelaySessionInfo, NativeMenuItem } from '../../../shared/types'
 
@@ -29,7 +30,10 @@ export type ProjectMenuContext = {
   toggleCollapsed: () => void
   openAll: () => void
   startAgent?: () => void
+  newChat?: () => void
   edit?: () => void
+  showSubprojectIcons?: boolean
+  toggleSubprojectIcons?: () => void
 }
 
 const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.tmuxPane || s.label)
@@ -60,9 +64,15 @@ export const SESSION_MENU: MenuEntry<SessionMenuContext>[] = [
 
 export const PROJECT_MENU: MenuEntry<ProjectMenuContext>[] = [
   { label: 'Start a new agent here', when: (c) => Boolean(c.cwd && c.startAgent), run: (c) => c.startAgent?.() },
+  { label: CONFIG.UI_LABELS.ONE_APP_NEW_CHAT_HERE, when: (c) => Boolean(c.newChat), run: (c) => c.newChat?.() },
   { label: 'All agents', run: (c) => c.openAll() },
   { label: (c) => (c.collapsed ? 'Expand' : 'Collapse'), run: (c) => c.toggleCollapsed() },
   { label: 'Edit project', when: (c) => Boolean(c.edit), run: (c) => c.edit?.() },
+  {
+    label: (c) => (c.showSubprojectIcons ? 'Hide sub-project icons' : 'Show sub-project icons'),
+    when: (c) => Boolean(c.cwd && c.toggleSubprojectIcons),
+    run: (c) => c.toggleSubprojectIcons?.()
+  },
   SEPARATOR,
   ...folderEntries<ProjectMenuContext>()
 ]

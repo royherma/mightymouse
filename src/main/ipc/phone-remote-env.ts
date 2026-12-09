@@ -7,7 +7,7 @@ import { app } from 'electron'
 import { spawn } from 'child_process'
 import { CONFIG } from '../../shared/config'
 import { shell } from '../platform'
-import { IS_DEV } from '../../shared/env'
+import { IS_DEV, devLog } from '../../shared/env'
 import { isRealAdmin } from '../auth'
 import { readEnvOverride, writeEnvOverride } from '../env-override'
 import { sendToPhone } from '../phone-remote/server'
@@ -51,7 +51,7 @@ export async function applyEnvSwitch(value: 'staging' | 'prod'): Promise<void> {
   // Tell the phone before we die, so it shows "restarting" and not the generic
   // disconnect banner. The socket goes down with the process moments later.
   sendToPhone({ type: 'envSwitching', to: value })
-  console.log(`[phone-remote] env → ${value} (pid ${process.pid}); persisted, relaunching.`)
+  devLog.log(`[phone-remote] env → ${value} (pid ${process.pid}); persisted, relaunching.`)
   // One tick so the frame actually reaches the phone before the process exits.
   setTimeout(() => {
     relaunchForEnvSwitch()
@@ -79,7 +79,7 @@ function relaunchForEnvSwitch(): void {
       stdio: 'ignore',
       env: childEnv
     })
-    console.log(`[phone-remote] respawn shell pid ${child.pid}; waiting on pid ${process.pid}.`)
+    devLog.log(`[phone-remote] respawn shell pid ${child.pid}; waiting on pid ${process.pid}.`)
     child.on('error', (err) => console.error('[phone-remote] could not respawn `npm run dev` — run `make restart`:', err))
     child.unref()
   } catch (err) {

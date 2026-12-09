@@ -681,7 +681,7 @@ export type PaneKey = { text: string } | { key: string } | { paste: string } | {
 
 const PANE_KEY_NAMES = new Set([
   'Enter', 'BSpace', 'DC', 'Tab', 'BTab', 'Escape', 'Up', 'Down', 'Left', 'Right',
-  'Home', 'End', 'PPage', 'NPage', 'M-Enter', 'Space'
+  'Home', 'End', 'PPage', 'NPage', 'M-Enter', 'M-b', 'M-f', 'M-d', 'M-BSpace', 'Space'
 ])
 const CTRL_KEY = /^C-[a-z]$/
 

@@ -1,11 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BarChart3, Clock, Coins, Cpu, EyeOff, Folder, FolderGit2, Hash, Hourglass, ListChecks, ListTree, MapPin, MessageSquare, Send, SquareTerminal, Timer } from 'lucide-react'
-import { Fact, FilesSection, FolderActions, RailSection } from '../components/agent-context-rail'
-import { ProofSection, proofMoments } from '../components/proof-timeline'
+import { Fact, FilesSection, FolderActions } from '../components/agent-context-rail'
+import { RailSection } from '../components/rail-section'
+import { ProofSection } from '../components/proof-timeline'
+import { proofMoments } from '../components/proof-moments'
 import { findPaths, isFilePath, isMediaPath } from '../components/local-path'
-import { CHAT_SHOW_STEPS_KEY, useSharedFlag } from '../components/ViewModeMenu'
+import { useSharedFlag } from '../components/ViewModeMenu'
 import { Switch } from '../components/Switch'
 import { Button } from '../components/Button'
+import { useInterval } from '../hooks/useInterval'
 import { useIsAdmin } from '../hooks/useIsAdmin'
 import '../components/AgentScreen.css'
 import { ProviderIcon, type ProviderIconId } from '../components/ProviderIcon'
@@ -13,28 +16,9 @@ import { exactUptime, shortWhen, startedAt } from '../components/session-facts'
 import { planName, runLabel } from '../../../shared/model-label'
 import type { AgentTranscriptTurn, MightyProject, MightySession, MightyTurn } from '../../../shared/types'
 import { formatDuration } from './mighty-shared'
-
-const SHOW_TIMING_EVENT = 'mm.showTiming'
-
-export function useChatShowSteps(): [boolean, (next: boolean) => void] {
-  return useSharedFlag(CHAT_SHOW_STEPS_KEY, true)
-}
-
-// Mirrors PREFS showTiming; the rail and every open pane share one value without a reload.
-export function useShowTiming(): [boolean, (next: boolean) => void] {
-  const [on, setOn] = useState(false)
-  useEffect(() => {
-    const sync = (): void => void window.api.settingsGetPrefs().then((p) => setOn(p.showTiming))
-    sync()
-    window.addEventListener(SHOW_TIMING_EVENT, sync)
-    return () => window.removeEventListener(SHOW_TIMING_EVENT, sync)
-  }, [])
-  const set = (next: boolean): void => {
-    setOn(next)
-    void window.api.settingsSetShowTiming(next).then(() => window.dispatchEvent(new Event(SHOW_TIMING_EVENT)))
-  }
-  return [on, set]
-}
+import { useChatShowSteps, useShowTiming } from './chat-view-flags'
+import { chatHandoff, useOneApp } from './one-app'
+import { CONFIG } from '../../../shared/config'
 
 function usageTotals(turns: MightyTurn[]): { tokens: number; planUsd: number; plans: Set<string>; chargedUsd: number } | null {
   let tokens = 0
@@ -152,6 +136,49 @@ function ChatTerminal(props: { sessionId: string; running: boolean; turnKey: str
   )
 }
 
+const SETTLE_TRIES = 12
+const SETTLE_MS = 250
+
+async function settledTurns(id: string): Promise<MightyTurn[] | undefined> {
+  let chat = await window.api.mighty.getSession(id)
+  if (chat?.runId) await window.api.mighty.stopRun(chat.runId)
+  for (let i = 0; chat?.runId && i < SETTLE_TRIES; i++) {
+    await new Promise((r) => setTimeout(r, SETTLE_MS))
+    chat = await window.api.mighty.getSession(id)
+  }
+  return chat?.turns
+}
+
+export function ChatKind(props: { turns: MightyTurn[]; session?: MightySession }): React.JSX.Element | null {
+  const one = useOneApp()
+  const [switching, setSwitching] = useState(false)
+  if (!one) return null
+  const { turns, session } = props
+  const toAgent = async (): Promise<void> => {
+    setSwitching(true)
+    const said = session && (await settledTurns(session.id))
+    setSwitching(false)
+    one.askAgent({ projectId: session?.projectId, ...chatHandoff(said ?? turns) })
+  }
+  return (
+    <div className="agent-rail chat-details mt-3">
+      <div className="agent-rail-activity">
+        <Fact label={CONFIG.UI_LABELS.ONE_APP_TYPE} icon={MessageSquare} value={CONFIG.UI_LABELS.ONE_APP_CHAT} />
+      </div>
+      <Button
+        variant="bare"
+        className="session-detail-action w-full"
+        title={CONFIG.UI_LABELS.ONE_APP_TO_AGENT_HINT}
+        disabled={switching}
+        onClick={() => void toAgent()}
+      >
+        <SquareTerminal size={13} />
+        {CONFIG.UI_LABELS.ONE_APP_TO_AGENT}
+      </Button>
+    </div>
+  )
+}
+
 export function ChatDetails(props: {
   name: string
   turns: MightyTurn[]
@@ -164,7 +191,8 @@ export function ChatDetails(props: {
   const [showSteps, setShowSteps] = useChatShowSteps()
   const [showTiming, setShowTiming] = useShowTiming()
   const isAdmin = useIsAdmin()
-  const now = Date.now()
+  const [now, setNow] = useState(() => Date.now())
+  useInterval(() => setNow(Date.now()), 30_000)
 
   const replied = [...turns].reverse().find((t) => t.a.trim() !== '')
   const lastSent = turns.at(-1)

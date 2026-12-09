@@ -422,6 +422,32 @@
   height: 50vh;
   min-height: 240px;
 }
+.agent-rail-chat-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.agent-rail-chat-hide {
+  position: absolute;
+  top: var(--space-xxs);
+  left: var(--space-xxs);
+  z-index: 2;
+  display: inline-flex;
+  padding: var(--space-xxs);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--surface3);
+  opacity: 0;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+.agent-rail-chat-wrap:hover .agent-rail-chat-hide,
+.agent-rail-chat-hide:focus-visible {
+  opacity: 1;
+}
+.agent-rail-chat-hide:hover {
+  color: var(--on-surface);
+}
 .agent-rail-chat .session-detail-suggest {
   flex-wrap: wrap;
   justify-content: flex-end;

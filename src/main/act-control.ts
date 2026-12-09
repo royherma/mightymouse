@@ -120,7 +120,9 @@ export function startActControlServer(): void {
       // duplicated across prompt/shim/main.
       try {
         writeFileSync(actControlPointerPath(), sockPath, 'utf-8')
-      } catch {}
+      } catch (err) {
+        devLog.warn('act-control failed to write pointer', err)
+      }
       devLog.log('act-control listening at', sockPath)
     })
   } catch (err) {

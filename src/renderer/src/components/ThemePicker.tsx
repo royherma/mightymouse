@@ -20,6 +20,7 @@ import {
 import './ThemePicker.css'
 
 const CLOSE_DELAY_MS = 220
+const OPEN_DELAY_MS = 1000
 const MENU_WIDTH = 404
 
 type Kind = 'app' | 'terminal' | 'look'
@@ -120,6 +121,7 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const closeTimer = useRef<number | undefined>(undefined)
+  const openTimer = useRef<number | undefined>(undefined)
   const menuWidth = Math.max(MENU_WIDTH, COLUMNS[kind].length * 186)
 
   const open = (): void => {
@@ -130,7 +132,13 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
     const below = window.innerHeight - r.bottom > r.top
     setPos(below ? { left, top: r.bottom + 6 } : { left, bottom: window.innerHeight - r.top + 6 })
   }
+  const openSoon = (): void => {
+    window.clearTimeout(openTimer.current)
+    if (pos) return open()
+    openTimer.current = window.setTimeout(open, OPEN_DELAY_MS)
+  }
   const closeSoon = (): void => {
+    window.clearTimeout(openTimer.current)
     window.clearTimeout(closeTimer.current)
     closeTimer.current = window.setTimeout(() => {
       revertPreviews(kind)
@@ -138,7 +146,13 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
     }, CLOSE_DELAY_MS)
   }
 
-  useEffect(() => () => window.clearTimeout(closeTimer.current), [])
+  useEffect(
+    () => () => {
+      window.clearTimeout(closeTimer.current)
+      window.clearTimeout(openTimer.current)
+    },
+    []
+  )
 
   return (
     <>
@@ -146,9 +160,13 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
         ref={triggerRef}
         variant="bare"
         className={`theme-picker-trigger ${className ?? ''}`}
-        onMouseEnter={open}
+        onMouseEnter={openSoon}
         onMouseLeave={closeSoon}
-        onClick={() => (pos ? setPos(null) : open())}
+        onClick={() => {
+          window.clearTimeout(openTimer.current)
+          if (pos) setPos(null)
+          else open()
+        }}
         title={TITLES[kind]}
         aria-label={TITLES[kind]}
         aria-expanded={pos !== null}

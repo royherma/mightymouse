@@ -24,7 +24,7 @@ import { Button } from './Button'
  */
 
 const CERT_NOTE =
-  "Safari may warn the connection isn't private. That's expected, because your Mac signs " +
+  "Safari may warn the connection isn't private. That's expected, because your computer signs " +
   'its own certificate. Tap Show Details → visit this website to continue; this is what lets ' +
   'voice commands use the microphone.'
 

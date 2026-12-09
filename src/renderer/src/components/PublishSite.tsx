@@ -100,7 +100,7 @@ export function PublishSite({
         message: SITE_BUILD_PROMPT
       })
       .then((result) => setBuild(result.ok ? { pane: result.pane } : { error: result.reason }))
-      .catch(() => setBuild({ error: 'Something went wrong on this Mac.' }))
+      .catch(() => setBuild({ error: 'Something went wrong on this computer.' }))
   }
 
   const { site, error, planRequired, pageFolder } = state

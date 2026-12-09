@@ -323,6 +323,17 @@ export async function livesInApp(origin: AgentOrigin | undefined): Promise<boole
 
 const GROWN_OPT = '@mm-grown'
 
+const TERMINAL_FALLBACK_BUNDLES = new Set([
+  'com.cmuxterm.app',
+  'com.mitchellh.ghostty',
+  'com.apple.Terminal',
+  'com.googlecode.iterm2',
+  'net.kovidgoyal.kitty',
+  'dev.warp.Warp-Stable',
+  'org.alacritty',
+  'com.github.wez.wezterm'
+])
+
 type Grown = {
   socket: string[]
   win: string
@@ -331,14 +342,77 @@ type Grown = {
   h: number
   panes: Map<string, { w: number; h: number }>
   wants: Map<string, { cols: number; rows: number }>
+  hostBundles: Set<string>
   now: { w: number; h: number }
+  suspended: boolean
 }
 const grown = new Map<string, Grown>()
+const winLocks = new Map<string, Promise<unknown>>()
+
+/** Serialize all tmux window mutations for the same window so concurrent tiles
+ *  cannot race on initial layout capture, overwrite each other's wants, or
+ *  interleave grow and shrinkBack calls. */
+function withWindowLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = winLocks.get(key) ?? Promise.resolve()
+  const next = prev.then(fn, fn)
+  winLocks.set(key, next)
+  void next.finally(() => {
+    if (winLocks.get(key) === next) winLocks.delete(key)
+  })
+  return next
+}
+
+function matchesHostBundle(g: Grown, bundleId: string): boolean {
+  if (!bundleId) return false
+  if (g.hostBundles.size > 0) return g.hostBundles.has(bundleId)
+  return TERMINAL_FALLBACK_BUNDLES.has(bundleId)
+}
+
+async function captureWindowSnapshot(
+  tmux: string,
+  socket: string[],
+  win: string
+): Promise<{ layout: string; w: number; h: number; panes: Map<string, { w: number; h: number }> } | null> {
+  const [layout, w, h] = (
+    (await capture(tmux, [...socket, 'display', '-p', '-t', win, '#{window_layout}\t#{window_width}\t#{window_height}'])) ?? ''
+  )
+    .trim()
+    .split('\t')
+  const list = (await capture(tmux, [...socket, 'list-panes', '-t', win, '-F', '#{pane_id} #{pane_width} #{pane_height}'])) ?? ''
+  if (!layout || !Number(w) || !Number(h)) return null
+  const panes = new Map(
+    list
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => l.split(' '))
+      .map(([id, pw, ph]) => [id, { w: Number(pw) || 1, h: Number(ph) || 1 }] as const)
+  )
+  return { layout, w: Number(w), h: Number(h), panes }
+}
+
+async function applyGrownSize(tmux: string, g: Grown): Promise<void> {
+  let width = g.w
+  let height = g.h
+  for (const [id, want] of g.wants) {
+    const start = g.panes.get(id)
+    if (!start) continue
+    width = Math.max(width, Math.ceil((want.cols * g.w) / start.w))
+    height = Math.max(height, Math.ceil((want.rows * g.h) / start.h))
+  }
+  width = Math.min(MAX_FIT_WINDOW_COLS, width)
+  height = Math.min(MAX_FIT_WINDOW_ROWS, height)
+  if (Math.abs(width - g.now.w) > 2 || Math.abs(height - g.now.h) > 2) {
+    g.now = { w: width, h: height }
+    await run(tmux, [...g.socket, 'resize-window', '-t', g.win, '-x', String(width), '-y', String(height)])
+  }
+}
 
 export async function growUserWindow(
   origin: AgentOrigin | undefined,
   cols: number,
-  rows: number
+  rows: number,
+  frontmostBundleId?: string
 ): Promise<boolean> {
   const tmux = tmuxPath()
   const pane = origin?.tmuxPane
@@ -352,41 +426,39 @@ export async function growUserWindow(
     .split(' ')
   if (!win || zoomed === '1') return false
   const key = `${origin.tmuxSocket ?? ''}|${win}`
-  let g = grown.get(key)
-  if (!g) {
-    const [layout, w, h] = (
-      (await capture(tmux, [...socket, 'display', '-p', '-t', win, '#{window_layout}\t#{window_width}\t#{window_height}'])) ?? ''
-    )
-      .trim()
-      .split('\t')
-    const list = (await capture(tmux, [...socket, 'list-panes', '-t', win, '-F', '#{pane_id} #{pane_width} #{pane_height}'])) ?? ''
-    if (!layout || !Number(w) || !Number(h)) return false
-    const panes = new Map(
-      list
-        .trim()
-        .split('\n')
-        .map((l) => l.split(' '))
-        .map(([id, pw, ph]) => [id, { w: Number(pw) || 1, h: Number(ph) || 1 }] as const)
-    )
-    g = { socket, win, layout, w: Number(w), h: Number(h), panes, wants: new Map(), now: { w: Number(w), h: Number(h) } }
-    grown.set(key, g)
-    await run(tmux, [...socket, 'set-option', '-w', '-t', win, GROWN_OPT, layout])
-  }
-  g.wants.set(pane, { cols, rows })
-  let width = g.w
-  let height = g.h
-  for (const [id, want] of g.wants) {
-    const start = g.panes.get(id)
-    if (!start) continue
-    width = Math.max(width, Math.ceil((want.cols * g.w) / start.w))
-    height = Math.max(height, Math.ceil((want.rows * g.h) / start.h))
-  }
-  width = Math.min(MAX_FIT_WINDOW_COLS, width)
-  height = Math.min(MAX_FIT_WINDOW_ROWS, height)
-  if (Math.abs(width - g.now.w) > 2 || Math.abs(height - g.now.h) > 2) {
-    g.now = { w: width, h: height }
-    await run(tmux, [...socket, 'resize-window', '-t', win, '-x', String(width), '-y', String(height)])
-  }
+  await withWindowLock(key, async () => {
+    let g = grown.get(key)
+    const hostBundle = origin.cmuxBundleId || origin.hostBundleId
+    if (!g) {
+      const snap = await captureWindowSnapshot(tmux, socket, win)
+      if (!snap) return
+      const hostBundles = new Set<string>(hostBundle ? [hostBundle] : [])
+      g = {
+        socket,
+        win,
+        layout: snap.layout,
+        w: snap.w,
+        h: snap.h,
+        panes: snap.panes,
+        wants: new Map(),
+        hostBundles,
+        now: { w: snap.w, h: snap.h },
+        suspended: false
+      }
+      grown.set(key, g)
+      if (frontmostBundleId && matchesHostBundle(g, frontmostBundleId)) {
+        g.suspended = true
+        g.wants.set(pane, { cols, rows })
+        return
+      }
+      await run(tmux, [...socket, 'set-option', '-w', '-t', win, GROWN_OPT, snap.layout])
+    } else if (hostBundle) {
+      g.hostBundles.add(hostBundle)
+    }
+    g.wants.set(pane, { cols, rows })
+    if (g.suspended || (frontmostBundleId && matchesHostBundle(g, frontmostBundleId))) return
+    await applyGrownSize(tmux, g)
+  })
   // Never "fitted": tiles sharing a tmux column cannot all be exact, and a fitted reply makes the view re-ask.
   return false
 }
@@ -398,17 +470,77 @@ async function shrinkBack(tmux: string, socket: string[], win: string, layout: s
   return run(tmux, [...socket, 'select-layout', '-t', win, layout])
 }
 
+export async function suspendWindowsForHostApp(bundleId: string): Promise<void> {
+  const tmux = tmuxPath()
+  if (!tmux || !bundleId) return
+  const entries = [...grown.entries()].filter(([, g]) => !g.suspended && matchesHostBundle(g, bundleId))
+  await Promise.all(
+    entries.map(([key, g]) =>
+      withWindowLock(key, async () => {
+        if (grown.get(key) !== g || g.suspended) return
+        g.suspended = true
+        g.now = { w: g.w, h: g.h }
+        await shrinkBack(tmux, g.socket, g.win, g.layout)
+      })
+    )
+  )
+}
+
+export async function resumeSuspendedWindows(): Promise<void> {
+  const tmux = tmuxPath()
+  if (!tmux) return
+  const entries = [...grown.entries()].filter(([, g]) => g.suspended && g.wants.size > 0)
+  await Promise.all(
+    entries.map(([key, g]) =>
+      withWindowLock(key, async () => {
+        if (grown.get(key) !== g || !g.suspended || g.wants.size === 0) return
+        const zoomed = (await capture(tmux, [...g.socket, 'display', '-p', '-t', g.win, '#{window_zoomed_flag}']))?.trim()
+        if (zoomed === '1') return
+        const snap = await captureWindowSnapshot(tmux, g.socket, g.win)
+        if (!snap) return
+        g.layout = snap.layout
+        g.w = snap.w
+        g.h = snap.h
+        g.panes = snap.panes
+        g.now = { w: snap.w, h: snap.h }
+        g.suspended = false
+        await run(tmux, [...g.socket, 'set-option', '-w', '-t', g.win, GROWN_OPT, snap.layout])
+        await applyGrownSize(tmux, g)
+      })
+    )
+  )
+}
+
 export async function restoreUserWindow(origin: AgentOrigin | undefined): Promise<boolean> {
   const tmux = tmuxPath()
   const pane = origin?.tmuxPane
   if (!pane || !tmux) return false
-  for (const [key, g] of grown) {
-    if (!g.wants.delete(pane)) continue
+  const hit = [...grown.entries()].find(([, g]) => g.wants.has(pane))
+  if (!hit) return false
+  const [key, g] = hit
+  return withWindowLock(key, async () => {
+    if (grown.get(key) !== g || !g.wants.delete(pane)) return false
     if (g.wants.size > 0) return true
     grown.delete(key)
+    if (g.suspended) return true
     return shrinkBack(tmux, g.socket, g.win, g.layout)
-  }
-  return false
+  })
+}
+
+export async function restoreAllUserWindows(): Promise<void> {
+  const tmux = tmuxPath()
+  if (!tmux) return
+  const entries = [...grown.entries()]
+  await Promise.all(
+    entries.map(([key, g]) =>
+      withWindowLock(key, async () => {
+        if (grown.get(key) !== g) return
+        grown.delete(key)
+        if (g.suspended) return
+        await shrinkBack(tmux, g.socket, g.win, g.layout)
+      })
+    )
+  )
 }
 
 export async function restoreStrayWindows(socket: string[] = []): Promise<void> {
@@ -469,6 +601,23 @@ function tiledGrid(count: number): { across: number; down: number } {
  *  so a caller can log/report without re-deriving the fallback logic. */
 export async function resolveOrigin(origin: AgentOrigin | undefined): Promise<OriginResolution> {
   if (!origin) return 'none'
+  if (origin.tmuxPane) {
+    const hostBundle = origin.cmuxBundleId || origin.hostBundleId
+    if (hostBundle) await suspendWindowsForHostApp(hostBundle)
+    else {
+      const tmux = tmuxPath()
+      const hit = tmux ? [...grown.entries()].find(([, g]) => !g.suspended && g.wants.has(origin.tmuxPane!)) : undefined
+      if (hit && tmux) {
+        const [key, g] = hit
+        await withWindowLock(key, async () => {
+          if (grown.get(key) !== g || g.suspended) return
+          g.suspended = true
+          g.now = { w: g.w, h: g.h }
+          await shrinkBack(tmux, g.socket, g.win, g.layout)
+        })
+      }
+    }
+  }
 
   if (origin.cmuxWorkspaceId && origin.tmuxPane) {
     if (await tryCmux(origin)) {

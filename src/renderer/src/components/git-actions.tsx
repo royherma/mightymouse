@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, FileDiff, GitCommitHorizontal, GitMerge, GitPullRequest, Upload } from 'lucide-react'
+import { AlertCircle, Check, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Upload } from 'lucide-react'
 import type { ChangeScope, ChangeSet, RepoGitState, RepoPull } from '../../../shared/types'
 import { ChangedFiles } from '../../../shared/ui/ChangedFiles'
 import { Button } from './Button'
@@ -29,13 +29,15 @@ type Run =
   | { kind: 'opened'; pull: RepoPull }
   | { kind: 'merging'; pull: RepoPull }
   | { kind: 'merged'; pull: RepoPull }
+  | { kind: 'forking' }
+  | { kind: 'forked' }
   | { kind: 'failed'; text: string }
 
 function plural(n: number): string {
   return `${n} commit${n === 1 ? '' : 's'}`
 }
 
-export function GitActions(props: { sessionRef: string; canAsk: boolean }): React.JSX.Element | null {
+export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?: () => Promise<string | null> }): React.JSX.Element | null {
   const { sessionRef } = props
   const [state, setState] = useState<RepoGitState | null>(null)
   const [run, setRun] = useState<Run>({ kind: 'idle' })
@@ -75,7 +77,7 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean }): Reac
     return () => clearInterval(id)
   }, [refreshPull])
 
-  const settled = run.kind === 'committed' || run.kind === 'pushed' || run.kind === 'opened' || run.kind === 'merged'
+  const settled = run.kind === 'committed' || run.kind === 'pushed' || run.kind === 'opened' || run.kind === 'merged' || run.kind === 'forked'
   useEffect(() => {
     if (!settled) return
     const id = setTimeout(() => setRun({ kind: 'idle' }), DONE_SHOWN_MS)
@@ -130,8 +132,25 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean }): Reac
     else await loadChanges(scope)
   }
 
+  const commentLine = async (message: string): Promise<boolean> => {
+    const sent = await window.api.agentRelaySessionReply(sessionRef, message).catch(() => ({ ok: false as const }))
+    return sent.ok
+  }
+
+  const forkCopy = async (): Promise<void> => {
+    if (!props.onFork) return
+    setRun({ kind: 'forking' })
+    const err = await props.onFork().catch((e: unknown) => String(e))
+    setRun(err ? { kind: 'failed', text: err } : { kind: 'forked' })
+  }
+
   const busy =
-    run.kind === 'asking' || run.kind === 'committing' || run.kind === 'pushing' || run.kind === 'opening' || run.kind === 'merging'
+    run.kind === 'asking' ||
+    run.kind === 'committing' ||
+    run.kind === 'pushing' ||
+    run.kind === 'opening' ||
+    run.kind === 'merging' ||
+    run.kind === 'forking'
   const openPullRequest = pull?.state === 'open' ? pull : null
   const nothingToCommit = state.dirty === 0
   const nothingToPush = state.ahead === 0
@@ -150,7 +169,7 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean }): Reac
         data-tone="commit"
         onClick={() => void commit()}
         disabled={busy || !props.canAsk || nothingToCommit}
-        title="Asks the agent to save the files it changed as a commit on this Mac. Nothing is uploaded."
+        title="Asks the agent to save the files it changed as a commit on this computer. Nothing is uploaded."
       >
         <GitCommitHorizontal size={12} strokeWidth={2.5} />
         Commit
@@ -181,6 +200,19 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean }): Reac
         Changes
         <span className="git-action-caption">See every line it changed</span>
       </Button>
+      {props.onFork && (
+        <Button
+          variant="bare"
+          className="session-detail-action git-action"
+          data-tone="fork"
+          onClick={() => void forkCopy()}
+          disabled={busy}
+        >
+          <GitBranch size={12} />
+          Fork copy
+          <span className="git-action-caption">Try another direction on a new branch</span>
+        </Button>
+      )}
       {state.remoteHost === 'GitHub' &&
         (openPullRequest ? (
           <Button
@@ -264,7 +296,13 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean }): Reac
           ) : (
             <>
               <span className="text-xs text-muted">Compared with {changes.base}</span>
-              <ChangedFiles files={changes.files} patch={changes.patch} truncated={changes.truncated} empty="No changes" />
+              <ChangedFiles
+                files={changes.files}
+                patch={changes.patch}
+                truncated={changes.truncated}
+                empty="No changes"
+                onCommentLine={props.canAsk ? commentLine : undefined}
+              />
             </>
           )}
         </div>
@@ -331,7 +369,7 @@ function runLine(run: Run): [string | null, React.JSX.Element | null] {
     case 'committing':
       return ['Agent is committing. Waiting for the new commit…', working]
     case 'committed':
-      return [`Saved on this Mac: ${run.subject}`, done]
+      return [`Saved on this computer: ${run.subject}`, done]
     case 'pushing':
       return [`Uploading ${plural(run.count)} to ${run.target}…`, working]
     case 'pushed':
@@ -344,6 +382,10 @@ function runLine(run: Run): [string | null, React.JSX.Element | null] {
       return [`Merging #${run.pull.number} into ${run.pull.base}…`, working]
     case 'merged':
       return [`Merged #${run.pull.number} into ${run.pull.base}`, done]
+    case 'forking':
+      return ['Starting a forked copy on a new branch…', working]
+    case 'forked':
+      return ['Started a forked copy on its own branch', done]
     case 'failed':
       return [run.text, <AlertCircle key="a" size={12} />]
     case 'idle':

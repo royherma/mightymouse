@@ -10,7 +10,7 @@ import type { SessionEntry } from '../../../shared/relay-sessions'
 import { mightyProjectForCwd } from '../../../shared/relay-sessions'
 import { writeCodeDrag } from '../../../shared/canvas'
 import type { SessionActivity } from '../../../shared/relay-cards'
-import type { AgentRelaySessionInfo, MightyProject } from '../../../shared/types'
+import type { AgentRelaySessionInfo, AgentTranscriptTurn, MightyProject, SubprojectInfo } from '../../../shared/types'
 import { relayProgressBand } from '../../../shared/relay-progress'
 import {
   MAC_METER_CLASSES,
@@ -21,10 +21,13 @@ import {
 } from '../../../shared/progress-ring'
 import './AgentProjects.css'
 import { HoverScroll } from './hover-scroll'
+import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectAvatar'
+import { Tooltip, useTooltip } from './Tooltip'
 import { PROJECT_MENU, SESSION_MENU, showMenu } from './sidebar-menus'
 import { FoldChevron } from '../mighty/MightySidebar'
 import { useFolded } from '../hooks/useFolded'
 import { ConductorImport } from './ConductorImport'
+import { ARCHIVED_CHATS, LOOSE_CHATS, PINNED_CHATS, useOneApp } from '../mighty/one-app'
 import { AgentImportNotice } from '../mighty/ImportProjectsModal'
 
 const CAP = 5
@@ -72,6 +75,8 @@ export type AgentGroup = {
   icon?: string
   imagePath?: string
   repoFolder?: string
+  pinned?: boolean
+  showSubprojectIcons?: boolean
   entries: SessionEntry[]
   /** How many of this project's agents want something from you — the header
    *  badge, and what keeps a project visible under the alerts-only filter. */
@@ -153,18 +158,21 @@ export function groupByProject(
   sessions: AgentRelaySessionInfo[],
   projects: MightyProject[],
   activityFor: (session: AgentRelaySessionInfo) => SessionActivity,
-  now: number
+  now: number,
+  withChats = false
 ): AgentGroup[] {
   const open = projects.filter((p) => !p.archived)
   const groups = new Map<string, AgentGroup>()
   for (const p of open) {
-    if (p.repoFolder === undefined) continue
+    if (p.repoFolder === undefined && !withChats) continue
     groups.set(p.id, {
       id: p.id,
       name: p.name,
       icon: p.icon,
       imagePath: p.imagePath,
       repoFolder: p.repoFolder,
+      pinned: p.pinned,
+      showSubprojectIcons: p.showSubprojectIcons,
       entries: [],
       alerts: 0
     })
@@ -182,6 +190,7 @@ export function groupByProject(
         icon: project?.icon,
         imagePath: project?.imagePath,
         repoFolder: project?.repoFolder,
+        showSubprojectIcons: project?.showSubprojectIcons,
         entries: [entry],
         alerts: 0
       })
@@ -193,7 +202,11 @@ export function groupByProject(
     entries: sortEntries(g.entries, 'recent'),
     alerts: g.entries.filter(sessionHasAlert).length
   }))
-  return views.sort((a, b) => Number(a.id === UNASSIGNED) - Number(b.id === UNASSIGNED))
+  return views.sort(
+    (a, b) =>
+      Number(a.id === UNASSIGNED) - Number(b.id === UNASSIGNED) ||
+      (withChats ? Number(b.pinned === true) - Number(a.pinned === true) : 0)
+  )
 }
 
 export function AgentProjectList({
@@ -204,6 +217,7 @@ export function AgentProjectList({
   isOnScreen,
   onPick,
   onEditProject,
+  onToggleSubprojectIcons,
   onOpenTable,
   onPrepareNewAgent,
   archived,
@@ -214,6 +228,7 @@ export function AgentProjectList({
   onPin,
   onNewProject,
   onMoveProject,
+  onPinProject,
   searchRequest = 0,
   onConductorStarted,
   heading = CONFIG.UI_LABELS.CODE_AGENTS_SIDEBAR_TITLE
@@ -229,6 +244,7 @@ export function AgentProjectList({
   onPin?: (session: AgentRelaySessionInfo) => void
   onNewProject?: () => void
   onMoveProject?: (dragged: string, target: string, after: boolean) => void
+  onPinProject?: (projectId: string, pinned: boolean) => void
   searchRequest?: number
   selectedKey: string
   showSelected?: boolean
@@ -237,6 +253,7 @@ export function AgentProjectList({
   onPick: (session: AgentRelaySessionInfo) => void
   /** Absent for the sessions with no project of their own to open. */
   onEditProject?: (projectId: string) => void
+  onToggleSubprojectIcons?: (projectId: string) => void
   onOpenTable: (projectId: string) => void
   onPrepareNewAgent?: (group: AgentGroup) => void
 }): JSX.Element {
@@ -259,6 +276,13 @@ export function AgentProjectList({
   }
   const [showQuiet, setShowQuiet] = useState(false)
   const [query, setQuery] = useState('')
+  const one = useOneApp()
+  const setChatView = one?.setView
+  useEffect(() => setChatView?.({ query: query.trim(), archived: archived === true }), [setChatView, query, archived])
+  useEffect(() => () => setChatView?.({ query: '', archived: false }), [setChatView])
+  const chatCounts = one && !only ? one.counts : undefined
+  const chatsIn = (id: string): number => chatCounts?.[id] ?? 0
+  const searchLabel = one ? CONFIG.UI_LABELS.ONE_APP_SEARCH : CONFIG.UI_LABELS.CODE_AGENTS_SEARCH
   const [endedOpen, setEndedOpen] = useState<Record<string, boolean>>({})
   const folding = !archived && !query.trim()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -309,9 +333,9 @@ export function AgentProjectList({
       pinnedEntries: kept.flatMap((g) => g.entries.filter(pinnedHere)),
       shownGroups: kept
         .map((g) => ({ ...g, entries: g.entries.filter((e) => !pinnedHere(e)) }))
-        .filter((g) => g.entries.length > 0 || (!filtering && g.id !== UNASSIGNED))
+        .filter((g) => g.entries.length > 0 || (chatCounts?.[g.id] ?? 0) > 0 || (!filtering && g.id !== UNASSIGNED))
     }
-  }, [groups, only, onlyAlerts, onlyRunning, openedWhileFiltering, keyFor, showQuiet, query, archived, pinnedHere])
+  }, [groups, only, onlyAlerts, onlyRunning, openedWhileFiltering, keyFor, showQuiet, query, archived, pinnedHere, chatCounts])
 
   const liveKeys = new Set(groups.flatMap((g) => g.entries.filter((e) => e.row.health !== 'ended').map((e) => keyFor(e.session))))
   const isSelected = (entry: SessionEntry): boolean =>
@@ -336,15 +360,15 @@ export function AgentProjectList({
     const shown = showAll ? live : live.slice(0, CAP)
     return { shut, showAll, live, ended, endedShown, shown }
   }
-  const hotkeyOrder = sectionShut
-    ? []
-    : [
-        ...pinnedEntries,
-        ...shownGroups.flatMap((g) => {
+  const hotkeyOrder = [
+    ...pinnedEntries,
+    ...(sectionShut
+      ? []
+      : shownGroups.flatMap((g) => {
           const v = groupView(g)
           return v.shut ? [] : [...v.shown, ...(v.endedShown ? v.ended : [])]
-        })
-      ].slice(0, HOTKEY_DIGITS.length)
+        }))
+  ].slice(0, HOTKEY_DIGITS.length)
   const hotkeyOrderRef = useRef(hotkeyOrder)
   useEffect(() => {
     hotkeyOrderRef.current = hotkeyOrder
@@ -372,6 +396,7 @@ export function AgentProjectList({
 
   const renderEntry = (entry: SessionEntry): JSX.Element => {
     const session = entry.session
+    const iconsFrom = groups.find((g) => g.showSubprojectIcons && g.entries.includes(entry))
     const key = keyFor(session)
     const row = entry.row
     const name = row.name ?? row.tldr ?? row.agent ?? row.repo ?? ''
@@ -413,7 +438,8 @@ export function AgentProjectList({
         title={responding ? 'Responding…' : undefined}
         onClick={() => onPick(session)}
       >
-        {pinnedHere(entry) && (
+        {iconsFrom && <RowSubproject projectId={iconsFrom.id} session={session} />}
+        {(pinnedHere(entry) || one) && (
           <span className="agent-projects-row-icon" aria-hidden>
             <Terminal size={14} />
           </span>
@@ -469,6 +495,16 @@ export function AgentProjectList({
 
   return (
     <div className="agent-projects-list flex min-h-0 flex-1 flex-col" role="tree">
+      {(pinnedEntries.length > 0 || chatsIn(PINNED_CHATS) > 0) && (
+        <div className="agent-projects-group shrink-0 max-h-[40%] overflow-y-auto">
+          <div className="flex items-center gap-1.5 px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
+            <Pin size={11} />
+            Pinned
+          </div>
+          {pinnedEntries.map(renderEntry)}
+          {one && !only && <div ref={one.slotRef(PINNED_CHATS)} className="-mx-2" />}
+        </div>
+      )}
       <div className="group/head flex shrink-0 items-center px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
         {archived ? (
           <span>Archived sessions</span>
@@ -506,7 +542,7 @@ export function AgentProjectList({
             }}
             className={`agent-projects-tool grid place-items-center rounded-md p-1 ${searchOpen ? 'text-on-surface' : ''}`}
             data-on={searchOpen ? '' : undefined}
-            title={CONFIG.UI_LABELS.CODE_AGENTS_SEARCH}
+            title={searchLabel}
           >
             <Search size={13} />
           </Button>
@@ -530,14 +566,14 @@ export function AgentProjectList({
           >
             <CircleDot size={13} />
           </Button>
-          {onToggleArchived && (archived || (archivedCount ?? 0) > 0) && (
+          {onToggleArchived && (archived || (archivedCount ?? 0) + (one?.counts[ARCHIVED_CHATS] ?? 0) > 0) && (
             <Button
               variant="bare"
               className="agent-projects-tool grid place-items-center rounded-md p-1"
               data-on={archived ? '' : undefined}
               aria-pressed={archived}
               onClick={onToggleArchived}
-              title={archived ? 'Back to sessions' : `Archived (${archivedCount ?? 0})`}
+              title={archived ? 'Back to sessions' : `Archived (${(archivedCount ?? 0) + (one?.counts[ARCHIVED_CHATS] ?? 0)})`}
             >
               <Archive size={13} />
             </Button>
@@ -563,8 +599,8 @@ export function AgentProjectList({
               ref={searchRef}
               type="search"
               value={query}
-              placeholder={CONFIG.UI_LABELS.CODE_AGENTS_SEARCH_PLACEHOLDER}
-              aria-label={CONFIG.UI_LABELS.CODE_AGENTS_SEARCH}
+              placeholder={one ? `${searchLabel}…` : CONFIG.UI_LABELS.CODE_AGENTS_SEARCH_PLACEHOLDER}
+              aria-label={searchLabel}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
@@ -577,20 +613,12 @@ export function AgentProjectList({
           </div>
         </div>
       )}
-      <div className={`flex-1 min-h-0 overflow-y-auto ${sectionShut ? 'hidden' : ''}`}>
-        {emptyBody && shownGroups.length === 0 && pinnedEntries.length === 0 && (
+      <div className={`flex-1 min-h-0 overflow-y-auto ${sectionShut && !one ? 'hidden' : ''}`}>
+        {!sectionShut && emptyBody && shownGroups.length === 0 && pinnedEntries.length === 0 && chatsIn(LOOSE_CHATS) + chatsIn(PINNED_CHATS) === 0 && (
           <div className="px-3 text-sm text-muted text-center py-8">{emptyBody}</div>
         )}
-      {pinnedEntries.length > 0 && (
-        <div className="agent-projects-group mb-1">
-          <div className="flex items-center gap-1.5 px-2.5 pb-[5px] pt-3 text-[11.5px] font-semibold text-muted">
-            <Pin size={11} />
-            Pinned
-          </div>
-          {pinnedEntries.map(renderEntry)}
-        </div>
-      )}
-      {shownGroups.map((group) => {
+      {one && !only && <div ref={one.slotRef(LOOSE_CHATS)} className="-ml-3 -mr-2.5" />}
+      {!sectionShut && shownGroups.map((group) => {
         const { shut, showAll, live, ended, endedShown, shown } = groupView(group)
         const full = groups.find((g) => g.id === group.id) ?? group
         const cwd = groupCwd(full)
@@ -612,13 +640,19 @@ export function AgentProjectList({
                   toggleCollapsed: () => fold(group.id, !shut),
                   openAll: () => onOpenTable(group.id),
                   startAgent: onPrepareNewAgent && (() => onPrepareNewAgent(full)),
-                  edit: onEditProject && group.id !== UNASSIGNED ? () => onEditProject(group.id) : undefined
+                  newChat: one ? () => one.askChat({ projectId: group.id === UNASSIGNED ? undefined : group.id }) : undefined,
+                  edit: onEditProject && group.id !== UNASSIGNED ? () => onEditProject(group.id) : undefined,
+                  showSubprojectIcons: group.showSubprojectIcons === true,
+                  toggleSubprojectIcons:
+                    onToggleSubprojectIcons && group.id !== UNASSIGNED
+                      ? () => onToggleSubprojectIcons(group.id)
+                      : undefined
                 })
               }
             >
               <ProjectGroupHeader
                 name={group.name}
-                count={live.length}
+                count={live.length + chatsIn(group.id)}
                 collapsed={shut}
                 alertCount={group.alerts}
                 icon={group.id === UNASSIGNED ? 'folder' : group.icon}
@@ -652,6 +686,28 @@ export function AgentProjectList({
                     <Plus size={13} />
                   </Button>
                 )}
+                {!cwd && one && (
+                  <Button
+                    variant="bare"
+                    className="agent-projects-action"
+                    aria-label={`${CONFIG.UI_LABELS.SIDEBAR_NEW_CHAT}: ${group.name}`}
+                    title={CONFIG.UI_LABELS.ONE_APP_NEW_CHAT_HERE}
+                    onClick={() => one.askChat({ projectId: group.id })}
+                  >
+                    <Plus size={13} />
+                  </Button>
+                )}
+                {one && onPinProject && group.id !== UNASSIGNED && (
+                  <Button
+                    variant="bare"
+                    className="agent-projects-action"
+                    aria-label={`${group.pinned ? 'Unpin' : 'Pin'} ${group.name}`}
+                    title={group.pinned ? 'Unpin' : 'Pin to top'}
+                    onClick={() => onPinProject(group.id, !group.pinned)}
+                  >
+                    {group.pinned ? <PinOff size={12} /> : <Pin size={12} />}
+                  </Button>
+                )}
                 {onEditProject && group.id !== UNASSIGNED && (
                   <Button
                     variant="bare"
@@ -668,6 +724,7 @@ export function AgentProjectList({
             {!shut && (
               <>
                 {shown.map(renderEntry)}
+                {one && !only && group.id !== UNASSIGNED && <div ref={one.slotRef(group.id)} className="-mx-2" />}
                 {((live.length === 0 && cwd && onPrepareNewAgent) || live.length > CAP || ended.length > 0) && (
                   <div className="agent-projects-foot">
                     {live.length === 0 && cwd && onPrepareNewAgent && (
@@ -709,7 +766,7 @@ export function AgentProjectList({
           </div>
         )
       })}
-      {quiet > 0 && !query.trim() && !only && (
+      {!sectionShut && quiet > 0 && !query.trim() && !only && (
         <Button
           variant="bare"
           className="agent-projects-quiet"
@@ -724,5 +781,52 @@ export function AgentProjectList({
       {onConductorStarted && !archived && <ConductorImport onStarted={onConductorStarted} />}
       {!archived && <AgentImportNotice />}
     </div>
+  )
+}
+
+const ROW_TURNS_TTL_MS = 5 * 60_000
+const rowTurns = new Map<string, { at: number; turns: Promise<AgentTranscriptTurn[]> }>()
+
+function turnsFor(ref: string): Promise<AgentTranscriptTurn[]> {
+  const hit = rowTurns.get(ref)
+  if (hit && Date.now() - hit.at < ROW_TURNS_TTL_MS) return hit.turns
+  const turns = window.api.agentRelaySessionTranscript(ref).catch(() => [] as AgentTranscriptTurn[])
+  rowTurns.set(ref, { at: Date.now(), turns })
+  return turns
+}
+
+function RowSubproject({ projectId, session }: { projectId: string; session: AgentRelaySessionInfo }): JSX.Element | null {
+  const subprojects = useSubprojects(projectId, true)
+  const quick = useMemo(() => matchSubproject(subprojects, session, []), [subprojects, session])
+  const ref = session.sessionId ?? (session.origin?.tmuxPane || session.label)
+  const [fromTurns, setFromTurns] = useState<SubprojectInfo | null>(null)
+  useEffect(() => {
+    if (quick || subprojects.length === 0 || !ref) return
+    let live = true
+    void turnsFor(ref).then((turns) => {
+      if (live) setFromTurns(matchSubproject(subprojects, session, turns))
+    })
+    return () => {
+      live = false
+    }
+  }, [quick, subprojects, session, ref])
+  const match = quick ?? fromTurns
+  const { tip, hoverProps } = useTooltip()
+  if (!match) return null
+  return (
+    <span className="agent-projects-row-sub" {...hoverProps(<SubprojectTip subproject={match} />)}>
+      <SubprojectAvatar subproject={match} size={16} title="" />
+      <Tooltip tip={tip} />
+    </span>
+  )
+}
+
+function SubprojectTip({ subproject }: { subproject: SubprojectInfo }): JSX.Element {
+  const parts = subproject.folder.split('/').filter(Boolean)
+  return (
+    <span className="flex flex-col">
+      <span className="font-semibold">{subproject.name}</span>
+      <span className="text-muted">Sub-project in {parts.slice(-2, -1)[0] ?? 'this project'}</span>
+    </span>
   )
 }

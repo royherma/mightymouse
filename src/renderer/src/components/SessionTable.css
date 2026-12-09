@@ -54,44 +54,162 @@
   color: var(--muted);
 }
 
-.code-session-head .code-session-search {
-  height: 30px;
-  padding: 0 10px;
-  border-color: transparent;
-  border-radius: 8px;
-  background: var(--surface2);
+.code-panel[data-variant='tab'] .code-scroll:has(.sessions-table-pane) {
+  padding: 0;
+  gap: 0;
+  align-items: stretch;
+  overflow: hidden;
 }
 
-.code-session-head .code-session-search-input {
-  font-size: 13px;
+.code-panel[data-variant='tab'] .code-session-head[data-density='list'] {
+  max-width: none;
+  margin: 0;
+  padding: var(--space2) var(--space4) var(--space2);
+  background: var(--surface-solid);
+  border-bottom: 1px solid var(--surface3);
+  flex-shrink: 0;
 }
 
-.code-session-tools {
-  gap: 10px;
-  margin-top: 12px;
+.code-session-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space2);
 }
 
-.code-session-tools .code-session-select {
-  order: 1;
-  font-size: 12.5px;
-}
-
-.code-session-tools .code-session-select select {
-  font-size: 12.5px;
-}
-
-.code-session-tools .code-session-select:nth-of-type(3) {
+.code-session-head .session-priority-unassigned {
   order: 2;
+  margin: 0;
+  font-size: var(--font-xs);
+}
+
+.sessions-bar-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space2);
+  width: 100%;
+}
+
+.sessions-bar-top-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space2);
   margin-left: auto;
 }
 
+.code-session-head .code-session-search {
+  flex: 0 1 264px;
+  width: 264px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--surface3);
+  border-radius: var(--radius-sm);
+  background: var(--surface1);
+}
+
+.code-session-head .code-session-search-input {
+  font-size: var(--font-xs);
+}
+
+.code-session-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space2);
+  width: 100%;
+  margin-top: 0;
+}
+
+.sessions-tools-left,
+.sessions-tools-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space2);
+}
+
+.sessions-cols-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.code-session-tools .code-session-select {
+  font-size: var(--font-micro);
+}
+
+.code-session-tools .code-session-select select {
+  font-size: var(--font-micro);
+}
+
 .code-session-tools .code-session-density {
-  order: 3;
   margin-left: 0;
 }
 
 .code-session-tools .code-session-density-btn {
-  font-size: 12.5px;
+  font-size: var(--font-micro);
+}
+
+.sessions-table-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sessions-table-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space2);
+  min-width: 0;
+}
+
+.sessions-table-title-line .agent-project-name {
+  min-width: 0;
+}
+
+.sessions-table-clip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.sessions-table-ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-project-col-pulse {
+  width: 140px;
+}
+
+.sessions-table-col-act {
+  width: 40px;
+}
+
+.agent-project-table td.sessions-table-act-cell {
+  padding: var(--space1) var(--space2);
+  text-align: right;
+}
+
+.sessions-table-archive {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.sessions-table-row:hover .sessions-table-archive,
+.sessions-table-row:focus-within .sessions-table-archive {
+  opacity: 1;
+}
+
+.sessions-table-row[data-ended] .agent-project-name {
+  color: var(--text-muted-medium);
 }
 
 .code-session-card[data-density='list'] {
@@ -146,6 +264,12 @@
   overflow: hidden;
   font-size: 13px;
   color: var(--text-muted-dark);
+}
+
+.code-session-card[data-density='list'] .code-session-repo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .code-session-card[data-density='list'] .code-session-meta {
@@ -205,8 +329,12 @@
   text-overflow: ellipsis;
 }
 
-.code-session-card[data-density='list'] .code-session-time {
+.code-session-card[data-density='list'] .code-session-load {
   grid-column: 6;
+}
+
+.code-session-card[data-density='list'] .code-session-time {
+  grid-column: 7;
   text-align: right;
   font-size: 12.5px;
   color: var(--muted);
@@ -238,7 +366,8 @@
 }
 
 .code-panel[data-variant='tab'] .code-session-head[data-density='panes'],
-.code-panel[data-variant='tab'] .code-session-tools[data-density='panes'] {
+.code-panel[data-variant='tab'] .code-session-tools[data-density='panes'],
+.code-panel[data-variant='tab'] .code-session-tools[data-density='list'] {
   max-width: none;
 }
 

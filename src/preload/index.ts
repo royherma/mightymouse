@@ -768,6 +768,10 @@ const api = {
       ipcRenderer.invoke(CHANNELS.mightyClearProjectImage, projectId),
     discoverProjectImages: (): Promise<number> =>
       ipcRenderer.invoke(CHANNELS.mightyDiscoverProjectImages),
+    listSubprojects: (
+      projectId: string
+    ): Promise<import('../shared/types').SubprojectInfo[]> =>
+      ipcRenderer.invoke(CHANNELS.mightyListSubprojects, projectId),
     setSessionBackend: (
       sessionId: string,
       backend: import('../shared/types').BackendId
@@ -841,6 +845,8 @@ const api = {
       ipcRenderer.invoke(CHANNELS.mightySetSidebarShown, on),
     setLastMode: (mode: 'all' | 'chat' | 'code'): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.mightySetLastMode, mode),
+    sendRoute: (message: string, inProject: boolean): Promise<'chat' | 'agent'> =>
+      ipcRenderer.invoke(CHANNELS.mightySendRoute, message, inProject),
     setLastCodeSession: (ref: string): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.mightySetLastCodeSession, ref),
     getContextRailShown: (): Promise<boolean> =>
@@ -921,10 +927,29 @@ const api = {
     close: () => ipcRenderer.invoke(CHANNELS.navigatorClose),
     open: () => ipcRenderer.invoke(CHANNELS.navigatorOpen),
     search: (query: string, refs: import('../shared/navigator-targets').NavigatorSearchRef[]) =>
-      ipcRenderer.invoke(CHANNELS.navigatorSearch, query, refs)
+      ipcRenderer.invoke(CHANNELS.navigatorSearch, query, refs),
+    setContext: (
+      sourceId: string,
+      actions: import('../shared/navigator-targets').NavigatorContextAction[]
+    ) => {
+      ipcRenderer.send(CHANNELS.navigatorSetContext, sourceId, actions)
+    },
+    getContext: () => ipcRenderer.invoke(CHANNELS.navigatorGetContext),
+    onRunContext: (
+      callback: (payload: import('../shared/navigator-targets').NavigatorRunContextPayload) => void
+    ): (() => void) => {
+      const handler = (
+        _: unknown,
+        payload: import('../shared/navigator-targets').NavigatorRunContextPayload
+      ): void => callback(payload)
+      ipcRenderer.on(CHANNELS.navigatorRunContext, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.navigatorRunContext, handler)
+    }
   },
-  analyticsRequest: (range: string) => ipcRenderer.invoke(CHANNELS.analyticsRequest, range),
-  analyticsInsight: (range: string) => ipcRenderer.invoke(CHANNELS.analyticsInsight, range),
+  analyticsRequest: (query: string | import('../shared/types').AnalyticsQuery) =>
+    ipcRenderer.invoke(CHANNELS.analyticsRequest, query),
+  analyticsInsight: (query: string | import('../shared/types').AnalyticsQuery) =>
+    ipcRenderer.invoke(CHANNELS.analyticsInsight, query),
   analyticsInitialRange: () => ipcRenderer.invoke(CHANNELS.analyticsInitialRange),
   openPath: (dir: string) => ipcRenderer.invoke(CHANNELS.openPath, dir),
   openMedia: (file: string) => ipcRenderer.invoke(CHANNELS.openMedia, file),
@@ -1318,6 +1343,7 @@ const api = {
     think?: boolean
     effort?: ReasoningEffort
     plan?: boolean
+    ownCopy?: boolean
   }) => ipcRenderer.invoke(CHANNELS.codeStartAgent, input),
   codeRouteTask: (task: string, sessions: { ref: string; title: string; recap?: string }[]) =>
     ipcRenderer.invoke(CHANNELS.codeRouteTask, task, sessions),

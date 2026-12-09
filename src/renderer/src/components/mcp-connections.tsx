@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { ChevronRight, LogIn, Pencil, Plug, Plus, RotateCw, Trash2, ExternalLink } from 'lucide-react'
 import type { McpConnection, McpHealthRow, McpScope, McpStatus } from '../../../shared/types'
 import { CONFIG } from '../../../shared/config'
-import { RailSection } from './agent-context-rail'
+import { RailSection } from './rail-section'
 import { Button } from './Button'
 import { ConfirmDialog } from './ConfirmDialog'
-import { getFavicon } from './AppIcon'
+import { useFavicon } from '../hooks/useFavicon'
 import { McpConnectionSheet, MCP_WHERE } from './McpConnectionSheet'
-import { appLook, ToolIcon } from './tools-used'
+import { appLook } from './app-look'
+import { ToolIcon } from './tools-used'
 import './tools-used.css'
 import './mcp-connections.css'
 
@@ -115,18 +116,7 @@ const appName = (id: string): string => id.split(/[-_\s]+/).map((w) => w.charAt(
 
 function SummaryFace(props: { name: string }): React.JSX.Element {
   const site = appLook(props.name).site
-  const [src, setSrc] = useState<string | null>(null)
-  useEffect(() => {
-    setSrc(null)
-    if (!site) return
-    let live = true
-    void getFavicon(site).then((path) => {
-      if (live && path) setSrc(window.api.mediaUrl(path))
-    })
-    return () => {
-      live = false
-    }
-  }, [site])
+  const src = useFavicon(site)
   return <span>{src ? <img src={src} alt="" /> : appName(props.name).charAt(0)}</span>
 }
 
@@ -178,8 +168,10 @@ export function McpConnectionsSection(props: { cwd: string; open: boolean; onTog
 export function McpConnectionsList(props: { cwd: string; onCount?: (n: number) => void }): React.JSX.Element {
   const { cwd, onCount } = props
   const [conns, setConns] = useState<McpConnection[]>([])
-  const [health, setHealth] = useState<McpHealthRow[] | undefined>()
-  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState<Record<string, { rows?: McpHealthRow[] }>>({})
+  const [refreshing, setRefreshing] = useState(false)
+  const health = checked[cwd]?.rows
+  const checking = refreshing || !(cwd in checked)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [removing, setRemoving] = useState<McpConnection | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -189,25 +181,29 @@ export function McpConnectionsList(props: { cwd: string; onCount?: (n: number) =
     (fresh: boolean) => {
       let live = true
       void window.api.mcp.list(cwd).then((c) => live && setConns(c))
-      setChecking(true)
       void window.api.mcp
         .health(cwd, fresh)
-        .then((h) => live && setHealth(h))
-        .finally(() => live && setChecking(false))
+        .then((rows) => live && setChecked((prev) => ({ ...prev, [cwd]: { rows } })))
+        .finally(() => {
+          if (!live) return
+          setRefreshing(false)
+          setChecked((prev) => (cwd in prev ? prev : { ...prev, [cwd]: {} }))
+        })
       return () => {
         live = false
       }
     },
     [cwd]
   )
-  useEffect(() => {
-    setHealth(undefined)
-    return load(false)
-  }, [load])
+  useEffect(() => load(false), [load])
+  const refresh = (): void => {
+    setRefreshing(true)
+    load(true)
+  }
 
   const after = (result: { ok: true } | { ok: false; error: string }, okText?: string): void => {
     setNote(result.ok ? (okText ? { text: okText } : null) : { text: result.error, error: true })
-    load(true)
+    refresh()
   }
 
   const rows = merge(conns, health)
@@ -248,7 +244,7 @@ export function McpConnectionsList(props: { cwd: string; onCount?: (n: number) =
           <Plus size={12} />
           {L.MCP_ADD}
         </Button>
-        <Button variant="icon" className="mcp-recheck" onClick={() => load(true)} disabled={checking} title={L.MCP_RECHECK} aria-label={L.MCP_RECHECK}>
+        <Button variant="icon" className="mcp-recheck" onClick={() => refresh()} disabled={checking} title={L.MCP_RECHECK} aria-label={L.MCP_RECHECK}>
           <RotateCw size={12} className={checking ? 'mcp-spin' : undefined} />
         </Button>
       </div>

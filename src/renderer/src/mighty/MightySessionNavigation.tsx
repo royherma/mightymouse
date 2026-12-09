@@ -2,6 +2,7 @@ import { JSX, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 're
 import { createPortal } from 'react-dom'
 import { Plus, Trash2, Check, MoreHorizontal, Pin, PinOff, Archive, ArchiveRestore, Loader2, Sparkles } from 'lucide-react'
 import { Button } from '../components/Button'
+import { Switch } from '../components/Switch'
 import { Row, Stack } from '../components/Layout'
 import { Modal } from '../components/Modal'
 import { SuggestInput } from '../components/SuggestInput'
@@ -60,7 +61,8 @@ export function SessionRow({
   onNewProject,
   leading,
   shortcut,
-  nested = false
+  nested = false,
+  slim = false
 }: {
   s: MightySession
   openState: ChatOpenState
@@ -80,6 +82,7 @@ export function SessionRow({
   leading?: ReactNode
   shortcut?: number
   nested?: boolean
+  slim?: boolean
 }): JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
@@ -117,7 +120,7 @@ export function SessionRow({
 
   return (
     <div
-      className={`group relative flex items-center gap-1 mx-2 py-1.5 pr-2.5 rounded-md cursor-pointer ${nested ? 'pl-[49px]' : 'pl-2.5'} ${rowTone}`}
+      className={`group relative flex items-center gap-1 mx-2 pr-2.5 rounded-md cursor-pointer ${slim && !snippet ? 'h-[27px]' : 'py-1.5'} ${!nested ? (slim ? 'pl-[13px]' : 'pl-2.5') : slim ? 'pl-[32px]' : 'pl-[49px]'} ${rowTone}`}
       onClick={onOpen}
       draggable
       onDragStart={(e) => {
@@ -125,14 +128,14 @@ export function SessionRow({
         e.dataTransfer.effectAllowed = 'copy'
       }}
     >
-      {!nested && (
-        <span className="mr-1.5 grid w-4 shrink-0 place-items-center text-muted" aria-hidden>
+      {(!nested || slim) && (
+        <span className={`${slim ? 'mr-1' : 'mr-1.5'} grid w-4 shrink-0 place-items-center text-muted`} aria-hidden>
           {leading}
         </span>
       )}
       <div className="flex-1 min-w-0">
         <div
-          className={`text-sm truncate text-on-surface ${
+          className={`truncate ${slim ? 'text-[13px]' : 'text-sm'} ${slim && openState === 'closed' ? 'text-[var(--text-muted-dark)]' : 'text-on-surface'} ${
             openState === 'focused' ? 'font-medium' : 'font-normal'
           }`}
         >
@@ -145,7 +148,7 @@ export function SessionRow({
         )}
       </div>
       <span className={`shrink-0 h-6 items-center text-xs text-muted tabular-nums ${moveMenuOpen ? 'hidden' : 'inline-flex group-hover:hidden'}`}>
-        {s.runId ? <Loader2 size={13} className="animate-spin" /> : timeAgo(s.updated)}
+        {s.runId ? <Loader2 size={13} className="animate-spin" /> : slim ? null : timeAgo(s.updated)}
       </span>
       {shortcut !== undefined && (
         <span className="shrink-0 text-[11px] text-muted tabular-nums">⌘{shortcut}</span>
@@ -262,6 +265,7 @@ export function ProjectSettingsModal({
   const [pictureBusy, setPictureBusy] = useState(false)
   const [defaultBackend, setDefaultBackend] = useState<BackendId | ''>(project.defaultBackend ?? '')
   const [defaultModel, setDefaultModel] = useState(project.defaultModel ?? '')
+  const [showSubprojectIcons, setShowSubprojectIcons] = useState(project.showSubprojectIcons === true)
   const modelCatalog = useModelCatalog()
   const [systemPrompt, setSystemPrompt] = useState(project.systemPrompt ?? '')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -333,6 +337,7 @@ export function ProjectSettingsModal({
       defaultBackend: defaultBackend === '' ? undefined : defaultBackend,
       defaultModel:
         defaultBackend === 'mightymouse' && defaultModel !== '' ? defaultModel : undefined,
+      showSubprojectIcons: showSubprojectIcons || undefined,
       systemPrompt: systemPrompt.trim() !== '' ? systemPrompt : project.systemPrompt === undefined ? undefined : ''
     })
   }
@@ -482,6 +487,22 @@ export function ProjectSettingsModal({
               </select>
             </label>
           )}
+
+          {project.repoFolder && (
+            <Row className="justify-between gap-3 rounded-lg border border-surface3 bg-surface2 px-3 py-2.5">
+              <Stack gap={1} className="min-w-0">
+                <span className="text-sm font-medium text-on-surface">Sub-project icons on panes</span>
+                <span className="text-xs text-muted">
+                  Show subfolder icons on pane headers for multi-project folders
+                </span>
+              </Stack>
+              <Switch
+                on={showSubprojectIcons}
+                onChange={setShowSubprojectIcons}
+                label="Sub-project icons on panes"
+              />
+            </Row>
+          )}
         </Stack>
 
         <Stack gap={4}>
@@ -533,7 +554,6 @@ export function ProjectSettingsModal({
                     {fill === 'done' ? BRIEF_WORDS.filled : BRIEF_FILL_FAIL[fill]}
                   </span>
                 )}{' '}
-                Reports compares your numbers to projects like this one.
                 Your goal and services are under Setup - Infrastructure.
               </span>
               {briefFailed && <span className="text-xs text-red">{BRIEF_WORDS.failed}</span>}

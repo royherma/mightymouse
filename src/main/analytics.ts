@@ -15,31 +15,13 @@ import {
 } from '../shared/bug-report';
 import { createDedupeTracker } from '../shared/analytics-dedupe';
 
-// In dev, analytics is OFF by default so test runs never pollute the prod
-// `events` table. Opt in to real inserts when verifying the pipeline end-to-end:
-//   ANALYTICS_DEV=1 npm run dev
+// Opt in to real dev inserts via ANALYTICS_DEV=1 npm run dev.
 const ANALYTICS_ENABLED = !IS_DEV || process.env.ANALYTICS_DEV === '1';
-
-/**
- * Analytics → Supabase public.events.
- *
- * Design:
- * - Anonymous-first: every event carries a stable anon_id (PREFS) even before
- *   sign-in. user_id is attached once the user signs in.
- * - session_id is minted per app launch (in-memory) for session grouping.
- * - track() is fire-and-forget: a dropped network call NEVER blocks the UI or
- *   throws. Failed inserts go to a small in-memory buffer and are retried on the
- *   next successful-ish opportunity (next track call), capped so it can't grow.
- */
 
 const SESSION_ID = randomUUID();
 const MAX_BUFFER = 50;
-// Background retry-flush cadence. track() still flushes immediately; this loop
-// only retries rows a failed insert re-buffered, so they don't wait for the next
-// track() call (which may never come before the app quits).
 const FLUSH_INTERVAL_MS = 15_000;
 
-/** Stable id for this app launch — attached to every event, error, and bug report. */
 export function getAnalyticsSessionId(): string {
   return SESSION_ID;
 }
@@ -66,30 +48,15 @@ interface ErrorRow extends RowBase {
   props: Record<string, unknown>;
 }
 
-// Two independent buffers so a crash storm never starves product events, and so
-// each flushes to its own table. Same retry semantics for both.
 let eventBuffer: EventRow[] = [];
 let errorBuffer: ErrorRow[] = [];
 let currentUserId: string | null = null;
 
-/**
- * Recent-activity ring buffer — the trail attached to a user-filed bug report.
- *
- * Separate from the send buffers above on purpose: those DRAIN on every
- * successful flush, so by the time a user opens the bug form they're usually
- * empty. This one only ever evicts by age/size, so "what was I doing just
- * before it broke" survives.
- *
- * METADATA ONLY (see src/shared/bug-report.ts): an event name, a mode, an error
- * kind — never the instruction, selection, result, or a file path. track()'s
- * props are deliberately NOT copied in here; only the name is.
- */
+// Metadata-only ring buffer attached to user-filed bug reports (never prompt text or paths).
 const ACTIVITY_RING_MAX = 50;
 let activityRing: BugReportActivityEntry[] = [];
 
 function pushActivity(kind: BugReportActivityKind, label: string, meta?: BugReportActivityEntry['meta']): void {
-  // Incognito means zero cloud transmission, and a bug report is transmission.
-  // Dropping at the push (not the read) means the trail never exists at all.
   if (PREFS.getIncognito()) return;
   activityRing.push({ ts: new Date().toISOString(), kind, label, meta });
   if (activityRing.length > ACTIVITY_RING_MAX) {

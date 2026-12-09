@@ -10,6 +10,7 @@ import type { UseConnectionResult } from './use-connection'
 interface UseChatArgs {
   bus: SocketBus
   send: UseConnectionResult['send']
+  sendBinary: UseConnectionResult['sendBinary']
   showToast: (
     text: string,
     historyId?: string | null,
@@ -40,6 +41,7 @@ interface UseChatArgs {
 export function useChat({
   bus,
   send,
+  sendBinary,
   showToast,
   setStatus,
   settleClip,
@@ -63,7 +65,7 @@ export function useChat({
   const [chatThread, setChatThread] = useState<OpenChatThread | null>(null)
   const [chatBusy, setChatBusy] = useState(false)
   const chatBusyRef = useRef(false)
-  const steerRef = useRef<{ text: string; projectId?: string } | null>(null)
+  const steerRef = useRef<{ text: string; projectId?: string; file?: File | null } | null>(null)
   const phoneRunRef = useRef(false)
   const nativeChatHandlerRef = useRef<((text: string) => void) | null>(null)
   const nativeOpenChatRef = useRef<(() => void) | null>(null)
@@ -232,34 +234,47 @@ export function useChat({
   }, [])
 
   const onChatSend = useCallback(
-    (text: string, projectId?: string) => {
+    (text: string, projectId?: string, file?: File | null) => {
       const liveSessionId = chatSessionIdRef.current
       if (chatBusyRef.current && liveSessionId !== undefined) {
         if (!send({ type: 'chatStop', sessionId: liveSessionId })) {
           showToast("Not sent - your Mac isn't connected", null, false, true)
           return false
         }
-        steerRef.current = { text, projectId }
+        steerRef.current = { text, projectId, file }
         return true
       }
-      if (!send({ type: 'chatSend', sessionId: chatSessionIdRef.current, text, projectId })) {
+      if (file) {
+        const attachLabel = `chat:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+        void file.arrayBuffer().then((buf) => {
+          const ok =
+            send({ type: 'imageMeta', mime: file.type, byteLength: buf.byteLength, name: file.name, replyToLabel: attachLabel }) &&
+            sendBinary(buf) &&
+            send({ type: 'chatSend', sessionId: liveSessionId, text, projectId, attachLabel })
+          if (!ok) {
+            setChatBusy(false)
+            showToast('The photo did not send. Try again.', null, false, true)
+          }
+        })
+      } else if (!send({ type: 'chatSend', sessionId: liveSessionId, text, projectId })) {
         showToast("Not sent - your Mac isn't connected", null, false, true)
         return false
       }
       phoneRunRef.current = true
       const ts = new Date().toISOString()
+      const display = text || 'Photo'
       setChatThread((prev) =>
         prev === null
           ? {
               id: '',
-              title: text,
-              turns: [{ fromPhone: true, q: text, a: '', ts, ok: true }],
+              title: display,
+              turns: [{ fromPhone: true, q: display, a: '', ts, ok: true }],
               truncated: false,
               running: true
             }
           : {
               ...prev,
-              turns: [...prev.turns, { fromPhone: true, q: text, a: '', ts, ok: true }],
+              turns: [...prev.turns, { fromPhone: true, q: display, a: '', ts, ok: true }],
               running: true
             }
       )
@@ -268,7 +283,7 @@ export function useChat({
       setChatStreamed('')
       return true
     },
-    [send, showToast]
+    [send, sendBinary, showToast]
   )
   nativeChatHandlerRef.current = onChatSend
 
@@ -276,7 +291,7 @@ export function useChat({
     const steer = steerRef.current
     if (chatBusy || !steer) return
     steerRef.current = null
-    onChatSend(steer.text, steer.projectId)
+    onChatSend(steer.text, steer.projectId, steer.file)
   }, [chatBusy, onChatSend])
 
   const onStopChat = useCallback(() => {

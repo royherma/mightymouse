@@ -4,6 +4,8 @@ import { hostDeviceFrom, type HostDevice } from '@shared/phone-remote-keys'
 import { KEYBOARD_LAYOUT_ID } from './keyboard-layouts'
 import MacLookView, { macLookLabel, type MacLookMic } from './MacLookView'
 import './theme.css'
+import './theme-relay.css'
+import './theme-deck.css'
 import './ai/ai.css'
 
 const MACS: { model: string; machineName: string }[] = [

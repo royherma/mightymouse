@@ -998,7 +998,7 @@ export function ReportsPanel({
         }))
       )
       .catch(() =>
-        setAgents((cur) => ({ ...cur, [key]: { error: 'Something went wrong on this Mac.' } }))
+        setAgents((cur) => ({ ...cur, [key]: { error: 'Something went wrong on this computer.' } }))
       )
   }
 

@@ -31,7 +31,7 @@ const VIEW_MODES: ReadonlyArray<SegmentItem<PaneViewMode>> = [
   { id: 'single', label: 'Focus' }
 ]
 
-type OpenTarget = { sessionId: string } | { agentLabel: string }
+type OpenTarget = { sessionId: string } | { agentLabel: string } | { projectId: string | undefined }
 
 export type GridRequest = { nonce: number } & ({ kind: 'agent'; label: string } | { kind: 'six'; cwd: string; count?: number })
 
@@ -157,36 +157,42 @@ export function useWorkspaceActions({
   )
 
   const openPlanned = useCallback(
-    (target: OpenTarget) => {
+    (target: OpenTarget): string | null => {
       const tabs = tabsRef.current
+      const fresh = 'projectId' in target
       const agent = 'agentLabel' in target ? target.agentLabel : null
       const sessionId = 'sessionId' in target ? target.sessionId : null
       const bind = (p: ChatPaneRef): ChatPaneRef =>
-        agent !== null ? { ...switchBinding(p, null), agentLabel: agent } : switchBinding(p, sessionId)
+        agent !== null ? { ...switchBinding(p, null), agentLabel: agent } : switchBinding(p, sessionId, fresh ? target.projectId : undefined)
       const plan = planOpenGlobal(
         tabs,
         activeTabId,
         activePaneByTab,
-        (p) => (agent !== null ? p.agentLabel === agent : p.sessionId === sessionId),
+        (p) => !fresh && (agent !== null ? p.agentLabel === agent : p.sessionId === sessionId),
         MAX_PANES_PER_TAB
       )
       const planTabId = plan.kind === 'none' || plan.kind === 'add-tab' ? null : plan.tabId
       paneLifecycleLog.open(agent ?? sessionId ?? '', plan, tabs.find((t) => t.id === planTabId)?.viewMode ?? 'grid')
-      if (plan.kind === 'none') return
+      if (plan.kind === 'none') return null
       if (planTabId && planTabId !== activeTabId) setActiveTabId(planTabId)
-      if (plan.kind === 'focus') return revealPane(plan.tabId, plan.paneId)
+      if (plan.kind === 'focus') {
+        revealPane(plan.tabId, plan.paneId)
+        return plan.paneId
+      }
       if (plan.kind === 'add-pane') {
         const pane = bind({ id: crypto.randomUUID(), sessionId: null })
         setTabs((prev) => prev.map((t) => (t.id === plan.tabId ? { ...t, panes: [...t.panes, pane] } : t)))
-        return revealPane(plan.tabId, pane.id)
+        revealPane(plan.tabId, pane.id)
+        return pane.id
       }
       if (plan.kind === 'add-tab') {
-        const fresh = makeTab()
-        const tab = { ...fresh, panes: [bind(fresh.panes[0])] }
+        const made = makeTab()
+        const tab = { ...made, panes: [bind(made.panes[0])] }
         setTabs((prev) => [...prev, tab])
         setActiveTabId(tab.id)
         setActivePaneByTab((p) => ({ ...p, [tab.id]: tab.panes[0].id }))
-        return scrollPaneIntoView(tab.panes[0].id)
+        scrollPaneIntoView(tab.panes[0].id)
+        return tab.panes[0].id
       }
       setTabs((prev) =>
         prev.map((t) =>
@@ -194,12 +200,15 @@ export function useWorkspaceActions({
         )
       )
       revealPane(plan.tabId, plan.paneId)
+      return plan.paneId
     },
     [tabsRef, activeTabId, activePaneByTab, makeTab, setTabs, setActiveTabId, setActivePaneByTab, revealPane]
   )
 
   const openSessionPlanned = useCallback((sessionId: string) => openPlanned({ sessionId }), [openPlanned])
   const openAgentPlanned = useCallback((agentLabel: string) => openPlanned({ agentLabel }), [openPlanned])
+
+  const openFreshPlanned = useCallback((projectId?: string) => openPlanned({ projectId }), [openPlanned])
 
   const openSix = useCallback(
     (agentCwd?: string, count = MAX_PANES_PER_TAB) => {
@@ -241,6 +250,7 @@ export function useWorkspaceActions({
     setTabLayout,
     openSessionPlanned,
     openAgentPlanned,
+    openFreshPlanned,
     openSix,
     setPaneAgent
   }

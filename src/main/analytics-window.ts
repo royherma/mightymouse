@@ -18,15 +18,15 @@ export function showAnalyticsWindow(): void {
   }
 
   analyticsWindow = new BrowserWindow({
-    width: 640,
-    height: 820,
+    width: 720,
+    height: 840,
     minWidth: 580,
     title: `${CONFIG.APP_NAME} Analytics`,
     frame: true,
     ...chrome.windowOptions('inset'),
     resizable: true,
     minimizable: true,
-    maximizable: false,
+    maximizable: true,
     show: false,
     backgroundColor: CONFIG.THEME_TOKENS.windowBg,
     webPreferences: {

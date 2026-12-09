@@ -14,6 +14,7 @@
  * adapters use `buildCommand` + the spawn path in runner.ts. HTTP adapters implement
  * `runHttp` instead. The runner branches ONCE on this field — never on adapter id.
  */
+import { execFileSync } from 'node:child_process'
 import { CONFIG } from '../../shared/config'
 import type { AppMode, MediaAttachment, RunEvent } from '../../shared/types'
 import { RUN_EVENT } from '../../shared/types'
@@ -496,7 +497,7 @@ const claude: BackendAdapter = {
   authArgs: ['auth', 'status'],
   logoutArgs: ['auth', 'logout'],
 
-  parseAuth(out, _ok) {
+  parseAuth(out) {
     const jsonMatch = out.match(/\{[\s\S]*\}/)
     if (jsonMatch) {
       try {
@@ -537,6 +538,22 @@ const claude: BackendAdapter = {
   install: { npm: '@anthropic-ai/claude-code' }
 }
 
+const CODEX_TRUST_FLAG = '--trust'
+const codexTrustSupport = new Map<string, boolean>()
+
+function codexSupportsTrust(bin: string): boolean {
+  const cached = codexTrustSupport.get(bin)
+  if (cached !== undefined) return cached
+  let supported = false
+  try {
+    supported = execFileSync(bin, ['exec', '--help'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'pipe'] }).includes(CODEX_TRUST_FLAG)
+  } catch {
+    supported = false
+  }
+  codexTrustSupport.set(bin, supported)
+  return supported
+}
+
 const codex: BackendAdapter = {
   id: 'codex',
   label: CONFIG.BACKEND_META.codex.label,
@@ -570,7 +587,8 @@ const codex: BackendAdapter = {
     const promptArg = fileInline
       ? `${shellFileText(promptFile)}${shellQuote(fileInline)}`
       : shellFileText(promptFile)
-    return `${shellQuote(bin)} exec --dangerously-bypass-approvals-and-sandbox${modelFlag}${effortFlag}${imageFlags} --json -C ${shellQuote(workDir ?? runDir)} ${promptArg}`
+    const trustFlag = codexSupportsTrust(bin) ? ` ${CODEX_TRUST_FLAG}` : ''
+    return `${shellQuote(bin)} exec --dangerously-bypass-approvals-and-sandbox${trustFlag}${modelFlag}${effortFlag}${imageFlags} --json -C ${shellQuote(workDir ?? runDir)} ${promptArg}`
   },
 
   parseOutput(stdout) {
@@ -1125,8 +1143,7 @@ const mightymouse: BackendAdapter = {
 
     if (!resp.ok) {
       clearKillTimer()
-      let errText = ''
-      try { errText = await resp.text() } catch {}
+      const errText = await resp.text().catch(() => '')
       onDone(null, resp.status, '', errText, duration(), '', '')
       return
     }
@@ -1185,7 +1202,9 @@ const mightymouse: BackendAdapter = {
             result = e.result
             if (typeof e.model === 'string' && e.model !== '') onModelResolved?.(e.model)
           }
-        } catch {}
+        } catch {
+          void 0
+        }
       }
     } catch (err) {
       clearKillTimer()
@@ -1374,8 +1393,7 @@ const local: BackendAdapter = {
 
     if (!resp.ok || !resp.body) {
       clearKillTimer()
-      let errText = ''
-      try { errText = await resp.text() } catch {}
+      const errText = await resp.text().catch(() => '')
       onDone(null, -1, '', errText || 'Ollama request failed', duration(), '', '')
       return
     }
@@ -1539,8 +1557,7 @@ const mlx: BackendAdapter = {
 
     if (!resp.ok || !resp.body) {
       clearKillTimer()
-      let errText = ''
-      try { errText = await resp.text() } catch {}
+      const errText = await resp.text().catch(() => '')
       onDone(null, -1, '', errText || 'Rapid-MLX request failed', duration(), '', '')
       return
     }

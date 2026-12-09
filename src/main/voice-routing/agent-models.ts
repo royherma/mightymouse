@@ -214,9 +214,7 @@ const cursorModels = cursorList.get
 
 const AGY_LIST_TIMEOUT_MS = 20000
 
-const agyList = expiringList<{ model: string; label: string }>(() => {
-  const bin = resolveBinary('agy')
-  if (!bin) return Promise.resolve([])
+function readAgyModels(bin: string): Promise<Array<{ model: string; label: string }>> {
   return new Promise((resolve) => {
     execFile(bin, ['models'], { timeout: AGY_LIST_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       resolve(
@@ -229,6 +227,21 @@ const agyList = expiringList<{ model: string; label: string }>(() => {
       )
     })
   })
+}
+
+let agyLastCount = 0
+
+const agyList = expiringList<{ model: string; label: string }>(async () => {
+  const bin = resolveBinary('agy')
+  if (!bin) return []
+  let models = await readAgyModels(bin)
+  // Google's fetchAvailableModels sometimes drops whole families (Gemini 4 Neon/Carbon) for one call.
+  if (models.length < agyLastCount) {
+    const again = await readAgyModels(bin)
+    if (again.length > models.length) models = again
+  }
+  if (models.length > 0) agyLastCount = models.length
+  return models
 })
 
 export function clearAntigravityModelCache(): void {

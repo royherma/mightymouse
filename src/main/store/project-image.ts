@@ -1,6 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
 import { homedir } from 'os'
 import { extname, join } from 'path'
+import type { SubprojectInfo } from '../../shared/types'
 import { PATHS } from './paths'
 
 const ALLOWED = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.svg'])
@@ -44,6 +45,7 @@ const WALK_PRIORITY = [
   'icon-192.png',
   'favicon-48.png',
   'apple-touch-icon.png',
+  'app-icon.png',
   'icon-512.png',
   'icon.png',
   'favicon.png',
@@ -186,4 +188,45 @@ export function copyProjectImage(projectId: string, sourcePath: string): string 
   const dest = join(PATHS.MIGHTY_PROJECT_IMAGES, `${projectId}${ext}`)
   copyFileSync(sourcePath, dest)
   return dest
+}
+
+const SUBPROJECT_CACHE_MS = 60_000
+const subprojectCache = new Map<string, { at: number; items: SubprojectInfo[] }>()
+
+function cachedProjectImage(cacheId: string): string | undefined {
+  if (!existsSync(PATHS.MIGHTY_PROJECT_IMAGES)) return undefined
+  const prefix = `${cacheId}.`
+  for (const name of readdirSync(PATHS.MIGHTY_PROJECT_IMAGES)) {
+    if (name.startsWith(prefix)) return join(PATHS.MIGHTY_PROJECT_IMAGES, name)
+  }
+  return undefined
+}
+
+export function discoverSubprojects(projectId: string, repoFolder: string): SubprojectInfo[] {
+  if (!existsSync(repoFolder)) return []
+  const key = `${projectId}:${repoFolder}`
+  const hit = subprojectCache.get(key)
+  if (hit && Date.now() - hit.at < SUBPROJECT_CACHE_MS) return hit.items
+  let entries
+  try {
+    entries = readdirSync(repoFolder, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const items: SubprojectInfo[] = []
+  for (const ent of entries) {
+    if (!ent.isDirectory()) continue
+    if (ent.name.startsWith('.') || WALK_SKIP.has(ent.name)) continue
+    const folder = join(repoFolder, ent.name)
+    const slug = projectSlug(ent.name) || ent.name.toLowerCase().replace(/[^a-z0-9_-]/g, '')
+    const cacheId = `sub-${projectId}-${slug}`
+    let imagePath = cachedProjectImage(cacheId)
+    if (!imagePath) {
+      const found = discoverProjectImage(folder, ent.name)
+      if (found) imagePath = copyProjectImage(cacheId, found) ?? undefined
+    }
+    items.push({ name: ent.name, folder, imagePath })
+  }
+  subprojectCache.set(key, { at: Date.now(), items })
+  return items
 }

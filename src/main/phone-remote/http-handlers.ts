@@ -286,17 +286,20 @@ function injectLayoutPrefs(html: string): string {
   } catch (err) {
     devLog.error('Phone Remote installed-skin inline failed:', err)
   }
+  const oneAppFlag = IS_DEV && existsSync(join(process.cwd(), '.scratch-local', 'one-app-phone'))
+    ? ';window.__MM_ONE_APP_PHONE_DEFAULT__=1'
+    : ''
   const skinsJson = JSON.stringify(installedSkinIds).replace(/</g, '\\u003c')
   if (!prefs) {
     return html.replace(
       '<head>',
-      `<head><script>window.__MM_INSTALLED_SKINS__=${skinsJson}</script>`
+      `<head><script>window.__MM_INSTALLED_SKINS__=${skinsJson}${oneAppFlag}</script>`
     )
   }
   const json = JSON.stringify(withWornSkinLabel(prefs)).replace(/</g, '\\u003c')
   return html.replace(
     '<head>',
-    `<head><script>window.__MM_LAYOUT_PREFS__=${json};window.__MM_INSTALLED_SKINS__=${skinsJson}</script>`
+    `<head><script>window.__MM_LAYOUT_PREFS__=${json};window.__MM_INSTALLED_SKINS__=${skinsJson}${oneAppFlag}</script>`
   )
 }
 

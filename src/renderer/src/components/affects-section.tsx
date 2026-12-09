@@ -22,7 +22,7 @@ import {
   type AffectedSurface,
   type SessionAffects
 } from '../../../shared/surfaces'
-import { RailSection } from './agent-context-rail'
+import { RailSection } from './rail-section'
 import { shortWhen } from './session-facts'
 import './affects-section.css'
 

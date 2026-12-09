@@ -43,6 +43,8 @@ import { IslandVariantOverlay, ISLAND_VARIANTS } from './deck-island-variants.lo
 import type { IslandVariant } from './deck-island-variants.local'
 import type { DeckScenario } from './deck-fixtures.local'
 import './theme.css'
+import './theme-relay.css'
+import './theme-deck.css'
 import './skins/proII.css'
 import '../../../renderer/src/index.css'
 import './deck-harness.local.css'

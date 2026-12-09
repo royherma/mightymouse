@@ -1,4 +1,5 @@
 import { CONFIG } from './config'
+import { fuzzyMatch, MATCH_SCORE } from './fuzzy'
 import type {
   AgentOrigin,
   AgentRelaySessionInfo,
@@ -570,15 +571,25 @@ export function sessionHaystack(session: AgentRelaySessionInfo, row: SessionRow)
     .toLowerCase()
 }
 
-/**
- * AND across whitespace-separated terms, substring each. "dev 735" finds
- * `mm-dev-735` and "showandtell dev" narrows to a checkout — which is how
- * someone types when they are cutting seventeen cards down to one, and it costs
- * nothing over the single-term case.
- */
+const SEPARATOR_RE = /[-_/.:]+/g
+
+export function sessionMatchScore(haystack: string, query: string): number {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return MATCH_SCORE.fuzzyWord
+  const split = haystack.replace(SEPARATOR_RE, ' ')
+  let total = 0
+  for (const term of terms) {
+    const raw = fuzzyMatch(haystack, term).score
+    const byWord = split === haystack ? raw : fuzzyMatch(split, term).score
+    const best = Math.max(raw, byWord)
+    if (best === MATCH_SCORE.none) return MATCH_SCORE.none
+    total += best
+  }
+  return total
+}
+
 export function matchesSession(haystack: string, query: string): boolean {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
-  return terms.every((t) => haystack.includes(t))
+  return sessionMatchScore(haystack, query) > MATCH_SCORE.none
 }
 
 /** Hook `from` is `ShowAndTell · name`. The session label is `ShowAndTell - name`.

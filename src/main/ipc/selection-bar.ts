@@ -1,3 +1,4 @@
+import { devLog } from '../../shared/env'
 import { ipcMain } from 'electron'
 import { CHANNELS } from '../../shared/ipc'
 import { SELECTION_ACTIONS, newActionKey } from '../store/selection-actions'
@@ -150,7 +151,7 @@ async function runInline(instruction: string, selection: string): Promise<void> 
   recordRun(instruction, selection, result, fast, ms, !!ctx)
   // History is the only other record of a run and it's encrypted at rest, so a
   // failure here was invisible in the logs — the toast was the whole story.
-  console.log(
+  devLog.log(
     `[selection-bar] run ${result.ok ? 'ok' : `FAILED reason=${result.reason} msg=${result.message}`}` +
       ` engine=${fast ? 'fast' : PREFS.getBackend()} ${ms}ms chars=${selection.length}`
   )
@@ -210,7 +211,7 @@ export function registerSelectionBarHandlers(): void {
     }
     // Falling through to the panel is silent otherwise, which reads in the log
     // exactly like the run never fired.
-    console.log(
+    devLog.log(
       `[selection-bar] -> panel (no inline run): instruction=${!!instruction} selection=${selection.length}`
     )
 

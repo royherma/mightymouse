@@ -221,6 +221,8 @@ export function Conversation(props: {
   sendError?: string
   emptyText?: string
   loading?: boolean
+  banner?: React.ReactNode
+  actionBar?: React.ReactNode
 }): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const threadRef = useRef<HTMLDivElement | null>(null)
@@ -343,6 +345,7 @@ export function Conversation(props: {
       </div>
       <div className="aiScroll" ref={scrollRef} onScroll={onScroll} onTouchStart={userTookOver} onWheel={userTookOver}>
         <div className="aiThread" ref={threadRef}>
+          {props.banner}
           {lastRecap && lastRecap.kind === 'agent' && (
             <div className="aiRecap">
               <small>Recap</small>
@@ -429,6 +432,7 @@ export function Conversation(props: {
           </Button>
         </div>
       )}
+      {props.actionBar}
       {props.suggestions && props.suggestions.length > 0 && props.canReply !== false && !props.busy && (
         <SuggestionStrip suggestions={props.suggestions} onPick={(text) => setFill({ text, n: Date.now() })} />
       )}

@@ -19,39 +19,14 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import type { AgentToolUse } from '../../../shared/types'
-import { CONFIG } from '../../../shared/config'
-import { RailSection } from './agent-context-rail'
+import { RailSection } from './rail-section'
 import { Button } from './Button'
 import { SegmentedControl } from './SegmentedControl'
-import { getFavicon } from './AppIcon'
+import { useFavicon } from '../hooks/useFavicon'
+import { appLook } from './app-look'
 import { shortWhen } from './session-facts'
 import './tools-used.css'
 
-const APP_SITES: ReadonlyArray<[RegExp, string, string?]> = [
-  [/gmail/i, 'Gmail', 'mail.google.com'],
-  [/calendar/i, 'Google Calendar', 'calendar.google.com'],
-  [/drive/i, 'Google Drive', 'drive.google.com'],
-  [/^gsc$|search.?console/i, 'Search Console', 'search.google.com'],
-  [/gcloud/i, 'Google Cloud', 'cloud.google.com'],
-  [/sentry/i, 'Sentry', 'sentry.io'],
-  [/supabase/i, 'Supabase', 'supabase.com'],
-  [/stripe/i, 'Stripe', 'stripe.com'],
-  [/mercury/i, 'Mercury', 'mercury.com'],
-  [/meta.?ads|facebook/i, 'Meta Ads', 'facebook.com'],
-  [/cloudflare/i, 'Cloudflare', 'cloudflare.com'],
-  [/amplitude/i, 'Amplitude', 'amplitude.com'],
-  [/zoho/i, 'Zoho Mail', 'zoho.com'],
-  [/postsyncer/i, 'PostSyncer', 'postsyncer.com'],
-  [/xcode/i, 'Xcode', 'developer.apple.com'],
-  [/github/i, 'GitHub', 'github.com'],
-  [/slack/i, 'Slack', 'slack.com'],
-  [/linear/i, 'Linear', 'linear.app'],
-  [/notion/i, 'Notion', 'notion.so'],
-  [/figma/i, 'Figma', 'figma.com'],
-  [/claude.?docs/i, 'Claude Docs', 'claude.ai'],
-  [/mightymouse/i, CONFIG.PRODUCT_NAME, CONFIG.WEB_URL],
-  [/^cua/i, 'Computer use']
-]
 const BUILTINS: Record<string, [string, LucideIcon]> = {
   Bash: ['Runs commands', SquareTerminal],
   exec: ['Runs commands', SquareTerminal],
@@ -76,10 +51,6 @@ const LIVE_MS = 90_000
 const BUMP_MS = 900
 type Order = 'recent' | 'most'
 
-function siteUrl(site: string | undefined): string | undefined {
-  return site && (site.startsWith('http') ? site : `https://${site}`)
-}
-
 function look(use: AgentToolUse): { label: string; what: string; icon: LucideIcon; site?: string } {
   if (use.kind === 'skill') return { label: use.name, what: 'Skill', icon: Sparkles }
   if (use.kind === 'helper') return { label: use.name, what: 'Helper agent', icon: Bot }
@@ -92,26 +63,8 @@ function look(use: AgentToolUse): { label: string; what: string; icon: LucideIco
   return { ...appLook(use.name), what, icon: Plug }
 }
 
-export function appLook(name: string): { label: string; site?: string } {
-  const hit = APP_SITES.find(([re]) => re.test(name))
-  if (hit) return { label: hit[1], site: siteUrl(hit[2]) }
-  const words = name.replace(/^(claude_ai_|claude\.ai |plugin_)/, '').replace(/[_-]+/g, ' ').trim()
-  return { label: words.charAt(0).toUpperCase() + words.slice(1) }
-}
-
 export function ToolIcon(props: { site?: string; icon: LucideIcon; kind: AgentToolUse['kind'] }): React.JSX.Element {
-  const [src, setSrc] = useState<string | null>(null)
-  useEffect(() => {
-    setSrc(null)
-    if (!props.site) return
-    let live = true
-    void getFavicon(props.site).then((path) => {
-      if (live && path) setSrc(window.api.mediaUrl(path))
-    })
-    return () => {
-      live = false
-    }
-  }, [props.site])
+  const src = useFavicon(props.site)
   const Icon = props.icon
   return (
     <span className="tools-used-icon" data-kind={props.kind}>

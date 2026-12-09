@@ -628,6 +628,66 @@ export function setAgentSessionBusy(
   return matched
 }
 
+export interface SessionActivityPatch {
+  busySince?: number
+  lastActivityAt?: number
+  lastTurnEndedAt?: number
+  compactingSince?: number
+}
+
+export function syncAgentSessionActivity(
+  target: { sessionId?: string; pid?: number },
+  patch: SessionActivityPatch
+): boolean {
+  const id = target.sessionId?.trim()
+  const full = id ? resolveSessionId(id) : undefined
+  const pid = target.pid
+  if (!full && pid === undefined) return false
+
+  let changed = false
+  let turnStarted = false
+  let turnEnded = false
+  if (full) {
+    const prevCompact = compacting.get(full)
+    if (patch.compactingSince !== undefined) {
+      if (prevCompact !== patch.compactingSince) {
+        compacting.set(full, patch.compactingSince)
+        changed = true
+      }
+    } else if (prevCompact !== undefined) {
+      compacting.delete(full)
+      changed = true
+    }
+  }
+
+  for (const [key, session] of sessions) {
+    const hit = full ? session.sessionId === full : session.facts?.pid === pid
+    if (!hit) continue
+    if (patch.busySince !== undefined) {
+      const busySince = session.busySince ?? patch.busySince
+      const lastActivityAt = patch.lastActivityAt ?? patch.busySince
+      if (session.busySince === undefined) turnStarted = true
+      if (session.busySince !== busySince || session.lastActivityAt !== lastActivityAt) {
+        sessions.set(key, { ...session, busySince, lastActivityAt })
+        changed = true
+      }
+    } else {
+      const wasBusy = session.busySince !== undefined
+      const lastTurnEndedAt =
+        patch.lastTurnEndedAt ?? (wasBusy ? (session.lastActivityAt ?? Date.now()) : session.lastTurnEndedAt)
+      if (wasBusy || session.lastActivityAt !== undefined || session.lastTurnEndedAt !== lastTurnEndedAt) {
+        sessions.set(key, { ...session, busySince: undefined, lastActivityAt: undefined, lastTurnEndedAt })
+        changed = true
+        if (wasBusy) turnEnded = true
+      }
+    }
+  }
+  if (changed) onSessionsChanged?.()
+  if (turnStarted && full) onSessionTurnStarted?.(full)
+  if (turnEnded && full) for (const fn of turnEndedListeners) fn(full)
+  return changed
+}
+
 const compacting = new Map<string, number>()
 
 export function sessionCompactingSince(sessionId: string | undefined): number | undefined {

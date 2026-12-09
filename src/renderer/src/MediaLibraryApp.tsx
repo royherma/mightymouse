@@ -1317,7 +1317,7 @@ export function MediaLibraryBody({
               <Lock size={11} className="opacity-70" />
               <span>
                 {filtered.length === items.length
-                  ? `${items.length.toLocaleString()} ${items.length === 1 ? 'capture' : 'captures'}, all kept on this Mac`
+                  ? `${items.length.toLocaleString()} ${items.length === 1 ? 'capture' : 'captures'}, all kept on this computer`
                   : `${filtered.length.toLocaleString()} of ${items.length.toLocaleString()} captures`}
               </span>
               {chat && <span className="ml-auto">Showing all captures · clear to exit chat</span>}

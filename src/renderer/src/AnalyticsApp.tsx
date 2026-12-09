@@ -1,13 +1,10 @@
 import { JSX, useEffect, useState, useCallback, MouseEvent } from 'react'
 import {
   Play,
-  Check,
   Gauge,
   Sparkles,
   Clock,
-  Type as TypeIcon,
   Mic,
-  Camera,
   Activity,
   Lightbulb,
   Check as CheckIcon,
@@ -26,9 +23,21 @@ import { AppIcon } from './components/AppIcon'
 import { ProgressBar } from './components/ProgressBar'
 import { SegmentedControl } from './components/SegmentedControl'
 import { CONFIG } from '../../shared/config'
-import type { AnalyticsData, AnalyticsRange, SpeechData, SuggestionsData, SuggestionDecisionId, AppMode, FeedbackData, FeedbackSeriesBucket } from '../../shared/types'
+import type {
+  AnalyticsData,
+  AnalyticsQuery,
+  AnalyticsRange,
+  SeriesGranularity,
+  SuggestionsData,
+  SuggestionDecisionId,
+  AppMode,
+  FeedbackData,
+  FeedbackSeriesBucket
+} from '../../shared/types'
 import { Tooltip, type TipState } from './components/Tooltip'
-import { KpiChip, AgentSessionsCard, AgentSpendCard } from './components/analytics-cards'
+import { KpiChip, HeroKpiGrid, AgentSessionsCard, AgentSpendCard, SpeechCard } from './components/analytics-cards'
+import { AnalyticsToolbar, ChartAxis } from './components/analytics-controls'
+import { GRANULARITY_NOUN, shiftDateInput, todayInputValue } from './components/analytics-helpers'
 import {
   MODE_COLORS,
   MODE_LABELS,
@@ -56,25 +65,11 @@ function fmtPct(rate: number): string {
   return `${Math.round(rate * 100)}%`
 }
 
-function fmtDur(s: number): string {
-  if (s < 60) return `${s.toFixed(1)}s`
-  return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`
-}
-
 function fmtHour(h: number): string {
   if (h === 0) return '12a'
   if (h < 12) return `${h}a`
   if (h === 12) return '12p'
   return `${h - 12}p`
-}
-
-// "5 rewrite · 4 ask · 4 act" for the Runs KPI sub-line, so the run count isn't a
-// bare number — the user sees the run-mode split at a glance. Empty → ''.
-function fmtRunModeSplit(byMode: AnalyticsData['byMode']): string {
-  return byMode
-    .filter(m => m.count > 0)
-    .map(m => `${m.count} ${m.mode}`)
-    .join(' · ')
 }
 
 // ── Shared classes (mirrors SettingsApp) ──────────────────────────────────────
@@ -121,9 +116,7 @@ function ActivityGrid({
     return parts.length ? parts.join(', ') : 'No activity'
   }
 
-  // Calendar layout (all-time): GitHub-style 7×52 grid of daily cells. Cells carry
-  // their own server-built date label, so the tooltip can never show a wrong date.
-  if (granularity === 'week') {
+  if (granularity === 'week' && heatmap.length > 0) {
     const maxCount = Math.max(...heatmap.map(c => c.count + c.listens), 1)
     const cellSize = 10
     const gap = 2
@@ -138,10 +131,7 @@ function ActivityGrid({
               onMouseMove={e => setTip({ x: e.clientX, y: e.clientY, text: `${cell.label} · ${activityStr(cell.count, cell.listens, cell.captures)}` })} />
           ))}
         </svg>
-        <div className="flex justify-between mt-1.5">
-          <span className="text-xlg text-muted">52 weeks ago</span>
-          <span className="text-xlg text-muted">Today</span>
-        </div>
+        <ChartAxis start={heatmap[0]?.label} end={heatmap[heatmap.length - 1]?.label} />
       </div>
     )
   }
@@ -149,24 +139,20 @@ function ActivityGrid({
   const maxCount = Math.max(...series.map(b => b.count + b.listens), 1)
   const tip = (b: AnalyticsData['series'][0]): string => `${b.label} · ${activityStr(b.count, b.listens, b.captures)}`
 
-  // Strip layout (today/week/month): one row of evenly-sized cells.
-  const n = series.length
+  const n = Math.max(series.length, 1)
   const cellH = 22
-  const gapPx = 3
+  const gapPx = n > 60 ? 1 : 3
   const w = 320
-  const cellW = (w - gapPx * (n - 1)) / n
+  const cellW = Math.max((w - gapPx * (n - 1)) / n, 1)
   return (
     <div className="pb-0.5">
       <svg viewBox={`0 0 ${w} ${cellH}`} width="100%" height={cellH} preserveAspectRatio="none" style={{ display: 'block' }} onMouseLeave={() => setTip(null)}>
         {series.map((b, i) => (
-          <rect key={b.key} x={i * (cellW + gapPx)} y={0} width={cellW} height={cellH} rx={2} fill={colorFor(b.count + b.listens, maxCount)} style={{ cursor: 'pointer' }}
+          <rect key={b.key} x={i * (cellW + gapPx)} y={0} width={cellW} height={cellH} rx={n > 60 ? 0.5 : 2} fill={colorFor(b.count + b.listens, maxCount)} style={{ cursor: 'pointer' }}
             onMouseMove={e => setTip({ x: e.clientX, y: e.clientY, text: tip(b) })} />
         ))}
       </svg>
-      <div className="flex justify-between mt-1.5">
-        <span className="text-xlg text-muted">{series[0]?.label}</span>
-        <span className="text-xlg text-muted">{series[n - 1]?.label}</span>
-      </div>
+      <ChartAxis start={series[0]?.label} end={series[series.length - 1]?.label} />
     </div>
   )
 }
@@ -187,10 +173,11 @@ function ActivityBars({
   setTip: (t: TipState) => void
 }): JSX.Element {
   const maxTotal = Math.max(...days.map(d => d.count + d.listens), 1)
-  const gap = 3
-  const chartH = 64
+  const n = Math.max(days.length, 1)
+  const gap = n > 60 ? 1 : 3
+  const chartH = 72
   const w = 320
-  const barW = (w - gap * (days.length - 1)) / days.length
+  const barW = Math.max((w - gap * (n - 1)) / n, 1)
 
   function tipText(d: AnalyticsData['series'][0]): string {
     const parts: string[] = []
@@ -210,6 +197,7 @@ function ActivityBars({
         style={{ display: 'block' }}
         onMouseLeave={() => setTip(null)}
       >
+        <line x1={0} y1={chartH / 2} x2={w} y2={chartH / 2} stroke="var(--surface3)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
         {days.map((d, i) => {
           const x = i * (barW + gap)
           const total = d.count + d.listens
@@ -218,13 +206,12 @@ function ActivityBars({
           const onMove = (e: MouseEvent): void => setTip({ x: e.clientX, y: e.clientY, text: tipText(d) })
           return (
             <g key={i} style={{ cursor: 'pointer' }} onMouseMove={onMove}>
-              {/* Invisible full-height hit area so thin/empty bars are still hoverable */}
               <rect x={x} y={0} width={barW} height={chartH} fill="transparent" />
               {d.count > 0 && (
-                <rect x={x} y={chartH - runH} width={barW} height={Math.max(runH, 3)} rx={2} fill={RUN_COLOR} opacity={0.85} />
+                <rect x={x} y={chartH - runH} width={barW} height={Math.max(runH, 3)} rx={n > 60 ? 0.5 : 2} fill={RUN_COLOR} opacity={0.85} />
               )}
               {d.listens > 0 && (
-                <rect x={x} y={chartH - runH - listenH} width={barW} height={Math.max(listenH, 3)} rx={2} fill={LISTEN_COLOR} opacity={0.85} />
+                <rect x={x} y={chartH - runH - listenH} width={barW} height={Math.max(listenH, 3)} rx={n > 60 ? 0.5 : 2} fill={LISTEN_COLOR} opacity={0.85} />
               )}
               {total === 0 && (
                 <rect x={x} y={chartH - 2} width={barW} height={2} rx={1} fill="var(--surface3)" />
@@ -233,6 +220,7 @@ function ActivityBars({
           )
         })}
       </svg>
+      <ChartAxis start={days[0]?.label} mid={`peak ${maxTotal}`} end={days[days.length - 1]?.label} />
     </div>
   )
 }
@@ -257,16 +245,14 @@ function ModeStackChart({
   days: AnalyticsData['series']
   setTip: (t: TipState) => void
 }): JSX.Element {
-  // Per-bucket count for a kind: run modes read from `modes`, listen from `listens`.
-  // `m` is an analytics kind (the 4 LLM modes + listen), so the non-listen branch
-  // is always a real AppMode key of `modes`.
   const countOf = (d: AnalyticsData['series'][0], m: AnalyticsKind): number =>
     m === 'listen' ? d.listens : d.modes[m]
   const maxTotal = Math.max(...days.map(d => d.count + d.listens), 1)
-  const gap = 3
+  const n = Math.max(days.length, 1)
+  const gap = n > 60 ? 1 : 3
   const chartH = 64
   const w = 320
-  const barW = (w - gap * (days.length - 1)) / days.length
+  const barW = Math.max((w - gap * (n - 1)) / n, 1)
 
   return (
     <div>
@@ -290,6 +276,7 @@ function ModeStackChart({
           )
         })}
       </svg>
+      <ChartAxis start={days[0]?.label} end={days[days.length - 1]?.label} />
       <div className="flex gap-3 mt-2">
         {ANALYTICS_KINDS.map(m => (
           <span key={m} className="flex items-center gap-1 text-xlg text-muted">
@@ -628,26 +615,25 @@ function LineChart({
   })
 
   const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
-  const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${h - padBottom} L ${pts[0].x.toFixed(1)} ${h - padBottom} Z`
+  const areaPath = pts.length > 0
+    ? `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${h - padBottom} L ${pts[0].x.toFixed(1)} ${h - padBottom} Z`
+    : ''
   const color = `var(--${cfg.color})`
   const fillColor = `var(--${cfg.color}-bg-subtle)`
+  const showDots = n <= 45
 
   function tipText(p: { v: number; i: number }): string {
     return `${days[p.i].label} · ${cfg.fmt(p.v)}`
   }
 
-  // The SVG stretches to card width with preserveAspectRatio="none", so its x
-  // scale ≠ y scale. SVG <circle> elements get squished into ovals by that. We
-  // draw the line/area in the (distorted-but-fine) SVG, but render the DOTS as
-  // absolutely-positioned HTML divs (positioned by %) so they stay perfectly
-  // round at any width. Same trick keeps the hover hit-areas clean.
   return (
     <div className="relative" style={{ height: h }} onMouseLeave={() => setTip(null)}>
       <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} preserveAspectRatio="none" style={{ display: 'block' }}>
-        <path d={areaPath} fill={fillColor} opacity={0.6} />
-        <path d={linePath} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        <line x1={0} y1={padTop + usableH / 2} x2={w} y2={padTop + usableH / 2} stroke="var(--surface3)" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+        {areaPath && <path d={areaPath} fill={fillColor} opacity={0.6} />}
+        {linePath && <path d={linePath} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />}
       </svg>
-      {pts.map(p => (
+      {showDots && pts.map(p => (
         <div
           key={p.i}
           className="absolute rounded-full"
@@ -661,7 +647,6 @@ function LineChart({
           }}
         />
       ))}
-      {/* hover hit columns — transparent, full-height */}
       {pts.map(p => (
         <div
           key={`hit-${p.i}`}
@@ -670,79 +655,6 @@ function LineChart({
           onMouseMove={e => setTip({ x: e.clientX, y: e.clientY, text: tipText(p) })}
         />
       ))}
-    </div>
-  )
-}
-
-// ── Speech Card ───────────────────────────────────────────────────────────────
-
-// Compact so it fits a KPI card: 45s → "45s", 13m3s → "13m", 90m → "1.5h".
-function fmtListenTime(totalSeconds: number): string {
-  if (totalSeconds < 60) return `${Math.round(totalSeconds)}s`
-  const mins = totalSeconds / 60
-  if (mins < 60) return `${Math.round(mins)}m`
-  const hrs = mins / 60
-  return `${hrs.toFixed(1).replace(/\.0$/, '')}h`
-}
-
-function SpeechSparkline({ wordsByDay }: { wordsByDay: SpeechData['wordsByDay'] }): JSX.Element {
-  const values = wordsByDay.map(d => d.words)
-  const maxVal = Math.max(...values, 1)
-  const w = 320
-  const h = 80
-  const padTop = 8
-  const padBottom = 4
-  const usableH = h - padTop - padBottom
-  const n = values.length
-
-  const pts = values.map((v, i) => ({
-    x: n > 1 ? (i / (n - 1)) * w : w / 2,
-    y: padTop + (1 - v / maxVal) * usableH,
-    v,
-    i
-  }))
-
-  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
-  const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${h - padBottom} L ${pts[0].x.toFixed(1)} ${h - padBottom} Z`
-
-  return (
-    <div>
-      {/* Dots as HTML divs (not SVG circles) so they stay round under the
-          non-uniform x-stretch — same reason as LineChart. */}
-      <div className="relative" style={{ height: h }}>
-        <svg viewBox={`0 0 ${w} ${h}`} width="100%" height={h} preserveAspectRatio="none" style={{ display: 'block' }}>
-          <path d={areaPath} fill="var(--cyan-bg-subtle)" opacity={0.6} />
-          <path d={linePath} fill="none" stroke="var(--cyan)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-        </svg>
-        {pts.map(p => (
-          <div
-            key={p.i}
-            className="absolute rounded-full"
-            style={{ left: `${(p.x / w) * 100}%`, top: `${(p.y / h) * 100}%`, width: 5, height: 5, background: 'var(--cyan)', transform: 'translate(-50%, -50%)' }}
-          />
-        ))}
-      </div>
-      <div className="flex justify-between mt-1.5">
-        <span className="text-xlg text-muted truncate">{wordsByDay[0]?.date}</span>
-        <span className="text-xlg text-muted shrink-0 px-2">words spoken</span>
-        <span className="text-xlg text-muted truncate text-right">{wordsByDay[wordsByDay.length - 1]?.date}</span>
-      </div>
-    </div>
-  )
-}
-
-function SpeechCard({ speech }: { speech: SpeechData }): JSX.Element {
-  return (
-    <div className={cardCls}>
-      <div className="grid grid-cols-4 gap-2.5 mb-4">
-        <KpiChip label="Words" value={fmtCount(speech.totalWords)} color="cyan" icon={TypeIcon} />
-        <KpiChip label="WPM" value={String(Math.round(speech.avgWpm))} sub="avg" color="violet" icon={Gauge} />
-        <KpiChip label="Listened" value={fmtListenTime(speech.totalSeconds)} color="amber" icon={Mic} />
-        <KpiChip label="Listens" value={fmtCount(speech.sessions)} color="green" icon={Activity} />
-      </div>
-      {speech.wordsByDay.length > 1 && (
-        <SpeechSparkline wordsByDay={speech.wordsByDay} />
-      )}
     </div>
   )
 }
@@ -1188,33 +1100,26 @@ function Sk({ w, h = 12, className = '' }: { w?: string; h?: number; className?:
   return <div className={`skeleton ${className}`} style={{ width: w ?? '100%', height: h }} />
 }
 
-// Mirrors the real layout's structure (KPI grid → heatmap → daily → breakdown)
-// so the window paints a full, recognizable frame instantly instead of a spinner.
 function AnalyticsSkeleton(): JSX.Element {
   return (
-    <div className="pt-3" aria-busy="true">
-      {/* KPI chips */}
-      <div className="grid grid-cols-3 gap-2.5 mb-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-lg px-3 py-3 bg-surface1 border border-surface3">
+    <div className="pt-2" aria-busy="true">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} className="flex flex-col gap-2 rounded-lg px-3 py-2.5 bg-surface1 border border-surface3">
             <Sk w="55%" h={10} />
             <Sk w="50%" h={22} className="mt-1" />
             <Sk w="40%" h={7} />
           </div>
         ))}
       </div>
-      {/* badges */}
       <div className="flex gap-2 mb-4">
         <Sk w="92px" h={22} className="rounded-full" />
         <Sk w="104px" h={22} className="rounded-full" />
       </div>
-      {/* heatmap card */}
       <Sk w="40%" h={10} className="mt-4 mb-2" />
       <div className={cardCls}><Sk h={84} /></div>
-      {/* daily card */}
       <Sk w="48%" h={10} className="mt-4 mb-2" />
       <div className={cardCls}><Sk h={64} /></div>
-      {/* breakdown */}
       <Sk w="30%" h={10} className="mt-4 mb-2" />
       <div className="grid grid-cols-2 gap-3">
         <div className={cardCls.replace(' mb-3', '')}><Sk h={150} /></div>
@@ -1224,42 +1129,34 @@ function AnalyticsSkeleton(): JSX.Element {
   )
 }
 
-// ── Empty State ───────────────────────────────────────────────────────────────
-
-function EmptyState(): JSX.Element {
+function EmptyState({
+  range,
+  rangeLabel,
+  onShowAll
+}: {
+  range: AnalyticsRange
+  rangeLabel: string
+  onShowAll: () => void
+}): JSX.Element {
+  const isBounded = range !== 'alltime'
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted">
       <span style={{ fontSize: 40 }}>📊</span>
-      <span className="text-lg font-semibold text-on-surface">No activity yet</span>
-      <span className="text-sm text-center max-w-xs leading-relaxed">
-        Use {CONFIG.PRODUCT_NAME} to rewrite text, ask questions, run actions, or dictate by voice. Your stats will appear here.
+      <span className="text-lg font-semibold text-on-surface">
+        {isBounded ? `No activity in ${rangeLabel}` : 'No activity yet'}
       </span>
+      <span className="text-sm text-center max-w-xs leading-relaxed">
+        {isBounded
+          ? 'Try stepping to an earlier period, picking a wider date range, or viewing all time.'
+          : `Use ${CONFIG.PRODUCT_NAME} to rewrite text, ask questions, run actions, or dictate by voice. Your stats will appear here.`}
+      </span>
+      {isBounded && (
+        <Button variant="secondary" onClick={onShowAll} className="mt-1">
+          View All Time
+        </Button>
+      )}
     </div>
   )
-}
-
-// ── Range Tab Strip ───────────────────────────────────────────────────────────
-
-const RANGES: { id: AnalyticsRange; label: string }[] = [
-  { id: 'daily', label: 'Today' },
-  { id: 'weekly', label: 'Week' },
-  { id: 'monthly', label: 'Month' },
-  { id: 'alltime', label: 'All Time' }
-]
-
-// Range-aware section headers so the charts read correctly per granularity
-// (the old "Daily runs, last 1 days" / hardcoded "52 weeks" were misleading).
-const ACTIVITY_LABEL: Record<AnalyticsRange, string> = {
-  daily: 'Activity, today hourly',
-  weekly: 'Activity, last 7 days',
-  monthly: 'Activity, last 30 days',
-  alltime: 'Activity, 52 weeks'
-}
-const RUNS_LABEL: Record<AnalyticsRange, string> = {
-  daily: 'Runs & listens by hour',
-  weekly: 'Runs & listens by day, last 7 days',
-  monthly: 'Runs & listens by day, last 30 days',
-  alltime: 'Runs & listens by week, 52 weeks'
 }
 
 // ── Section SSOT + sticky jump-nav ────────────────────────────────────────────
@@ -1344,6 +1241,10 @@ function SectionNav({ data }: { data: AnalyticsData }): JSX.Element {
 export default function AnalyticsApp(): JSX.Element {
   const [data, setData] = useState<AnalyticsData | null>(null)
   const [range, setRange] = useState<AnalyticsRange>('alltime')
+  const [granularity, setGranularity] = useState<SeriesGranularity | undefined>(undefined)
+  const [offset, setOffset] = useState(0)
+  const [customFrom, setCustomFrom] = useState(() => shiftDateInput(-13))
+  const [customTo, setCustomTo] = useState(() => todayInputValue())
   const [loading, setLoading] = useState(true)
   const [insight, setInsight] = useState<string>('')
   const [insightLoading, setInsightLoading] = useState(false)
@@ -1351,74 +1252,135 @@ export default function AnalyticsApp(): JSX.Element {
   const [tip, setTip] = useState<TipState>(null)
   const [metric, setMetric] = useState<MetricId>('runs')
 
-  // Stats only — fast, no LLM. The AI insight is manual now (user clicks
-  // "Generate"); it doesn't auto-fire on load/range-change. Switching range or
-  // refreshing clears any prior insight so it can't go stale against new stats.
-  const fetchData = useCallback((r: AnalyticsRange) => {
+  const buildQuery = useCallback(
+    (
+      r: AnalyticsRange,
+      g: SeriesGranularity | undefined,
+      off: number,
+      from: string,
+      to: string
+    ): AnalyticsQuery => ({
+      range: r,
+      granularity: g,
+      offset: off,
+      from: r === 'custom' ? from : undefined,
+      to: r === 'custom' ? to : undefined
+    }),
+    []
+  )
+
+  const fetchData = useCallback((q: AnalyticsQuery) => {
     setLoading(true)
     setInsight('')
     setInsightLoading(false)
-    window.api.analyticsRequest(r).then(d => {
+    window.api.analyticsRequest(q).then(d => {
       setData(d)
       setLastUpdated(new Date())
       setLoading(false)
     })
   }, [])
 
-  // Manual AI-insight trigger. Routes through the selected backend in main.
   const generateInsight = useCallback(() => {
     setInsight('')
     setInsightLoading(true)
-    window.api.analyticsInsight(range)
+    window.api.analyticsInsight(buildQuery(range, granularity, offset, customFrom, customTo))
       .then(text => setInsight(text))
       .catch(() => setInsight(''))
       .finally(() => setInsightLoading(false))
-  }, [range])
+  }, [range, granularity, offset, customFrom, customTo, buildQuery])
 
-  // Restore the last-picked range on open (persisted in PREFS), so the user
-  // doesn't have to re-toggle to Week/Month every time they reopen the window.
   useEffect(() => {
     document.title = `${CONFIG.BRAND_NAME} Analytics`
     window.api.analyticsInitialRange().then(r => {
       setRange(r)
-      fetchData(r)
+      fetchData({ range: r })
     })
   }, [fetchData])
 
   function handleRangeChange(r: AnalyticsRange): void {
     setRange(r)
-    fetchData(r)
+    setGranularity(undefined)
+    setOffset(0)
+    fetchData(buildQuery(r, undefined, 0, customFrom, customTo))
   }
 
-  const successColor =
-    !data ? 'green'
-    : data.successRate >= 0.9 ? 'green'
-    : data.successRate >= 0.7 ? 'amber'
-    : 'red'
+  function handleGranularityChange(g: SeriesGranularity): void {
+    setGranularity(g)
+    fetchData(buildQuery(range, g, offset, customFrom, customTo))
+  }
+
+  function handleStep(delta: number): void {
+    const next = Math.min(0, offset + delta)
+    if (next === offset) return
+    setOffset(next)
+    fetchData(buildQuery(range, granularity, next, customFrom, customTo))
+  }
+
+  function handleResetOffset(): void {
+    setOffset(0)
+    fetchData(buildQuery(range, granularity, 0, customFrom, customTo))
+  }
+
+  function handleCustomChange(from: string, to: string): void {
+    setCustomFrom(from)
+    setCustomTo(to)
+    setOffset(0)
+    fetchData(buildQuery('custom', granularity, 0, from, to))
+  }
+
+  function handleRefresh(): void {
+    fetchData(buildQuery(range, granularity, offset, customFrom, customTo))
+  }
+
+  const hasActivity = Boolean(
+    data &&
+    (data.totalRuns > 0 ||
+      data.totalListens > 0 ||
+      data.totalCaptures > 0 ||
+      data.agentSessions ||
+      data.agentSpend ||
+      data.suggestions ||
+      data.feedback)
+  )
+
+  const activeGranularity = data?.granularity ?? granularity ?? 'day'
+  const activeLabel = data?.rangeLabel ?? (range === 'alltime' ? 'All time' : '')
+  const activeRangeDays = data?.rangeDays ?? 0
 
   return (
     <WindowFrame title={`${CONFIG.APP_NAME} Analytics`}>
-      <div className="px-5 pb-8 pt-4">
-        {/* Range tabs */}
-        <SegmentedControl items={RANGES} active={range} onChange={handleRangeChange} />
+      <div className="px-5 pb-8 pt-4 max-w-4xl mx-auto">
+        <AnalyticsToolbar
+          range={range}
+          granularity={activeGranularity}
+          offset={offset}
+          customFrom={customFrom}
+          customTo={customTo}
+          rangeLabel={activeLabel}
+          rangeDays={activeRangeDays}
+          loading={loading}
+          data={data}
+          onRangeChange={handleRangeChange}
+          onGranularityChange={handleGranularityChange}
+          onStep={handleStep}
+          onResetOffset={handleResetOffset}
+          onCustomChange={handleCustomChange}
+          onRefresh={handleRefresh}
+        />
 
         {loading && <AnalyticsSkeleton />}
 
-        {!loading && data && data.totalRuns === 0 && data.totalListens === 0 && data.totalCaptures === 0 && !data.suggestions && !data.feedback && <EmptyState />}
+        {!loading && data && !hasActivity && (
+          <EmptyState
+            range={range}
+            rangeLabel={activeLabel}
+            onShowAll={() => handleRangeChange('alltime')}
+          />
+        )}
 
-        {!loading && data && (data.totalRuns > 0 || data.totalListens > 0 || data.totalCaptures > 0 || data.suggestions || data.feedback) && (
+        {!loading && data && hasActivity && (
           <>
-            {/* ── Hero KPIs ─────────────────────────────────────────────── */}
-            {/* Runs + Listens lead — our two main interactions. */}
-            <div className="grid grid-cols-3 gap-2.5 mb-3">
-              <KpiChip label="Runs" value={String(data.totalRuns)} sub={fmtRunModeSplit(data.byMode)} color="cyan" icon={Play} />
-              <KpiChip label="Listens" value={String(data.totalListens)} color="green" icon={Mic} />
-              <KpiChip label="Captured" value={String(data.totalCaptures)} sub="shots + recordings" color="violet" icon={Camera} />
-              <KpiChip label="Saved" value={`~${data.estimatedMinsSaved}m`} sub="estimated" color="amber" icon={Clock} />
-              <KpiChip label="Success" value={fmtPct(data.successRate)} color={successColor} icon={Check} />
-              <KpiChip label="Avg Speed" value={fmtDur(data.avgDurationS)} color="violet" icon={Gauge} />
-              <KpiChip label="Generated" value={fmtCount(data.totalCharsGenerated)} sub="chars" color="accent" icon={Sparkles} />
-            </div>
+            <HeroKpiGrid data={data} />
 
             {/* Stat chips — each reads "Label: value" so the number isn't ambiguous.
                 The label is muted; the value carries the chip's tint. Streak shows
@@ -1463,13 +1425,18 @@ export default function AnalyticsApp(): JSX.Element {
             {/* Sticky jump-nav — chips for every visible section (SSOT). */}
             <SectionNav data={data} />
 
-            {/* ── Activity ──────────────────────────────────────────────── */}
-            <SectionHeader id="activity" title={ACTIVITY_LABEL[range]} />
+            <SectionHeader
+              id="activity"
+              title={`Activity · ${data.heatmap.length > 0 && data.granularity === 'week' ? '52 weeks' : GRANULARITY_NOUN[data.granularity]}`}
+            />
             <div className={cardCls}>
               <ActivityGrid series={data.series} granularity={data.granularity} heatmap={data.heatmap} setTip={setTip} />
             </div>
 
-            <SectionHeader id="runs" title={RUNS_LABEL[range]} />
+            <SectionHeader
+              id="runs"
+              title={`Runs & listens · ${GRANULARITY_NOUN[data.granularity]}`}
+            />
             <div className={cardCls}>
               <ActivityBars days={data.series} setTip={setTip} />
               <div className="flex gap-3 mt-2">
@@ -1520,11 +1487,10 @@ export default function AnalyticsApp(): JSX.Element {
               </>
             )}
 
-            {/* ── Speech ────────────────────────────────────────────────── */}
             {data.speech && (
               <>
                 <SectionHeader id="speech" title="Speech" />
-                <SpeechCard speech={data.speech} />
+                <SpeechCard speech={data.speech} className={cardCls} setTip={setTip} />
               </>
             )}
 
@@ -1571,7 +1537,7 @@ export default function AnalyticsApp(): JSX.Element {
             {/* Mode mix over time — rewrite / ask / act / listen per bucket */}
             <div className={cardCls}>
               <div className={cardTitleCls}>
-                Mode mix {data.granularity === 'hour' ? 'by hour' : data.granularity === 'week' ? 'by week' : 'by day'}
+                Mode mix · {GRANULARITY_NOUN[data.granularity]}
               </div>
               <ModeStackChart days={data.series} setTip={setTip} />
             </div>
@@ -1655,7 +1621,7 @@ export default function AnalyticsApp(): JSX.Element {
               </span>
               <Button
                 variant="ghost"
-                onClick={() => fetchData(range)}
+                onClick={handleRefresh}
               >
                 Refresh
               </Button>

@@ -76,78 +76,47 @@ function placeDefault(w: number): { x: number; y: number } {
   }
 }
 
+function readStorage(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Private-mode storage failure: in-memory value still applies this session.
+  }
+}
+
 function readBoolPref(key: string, fallback: boolean): boolean {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw === null ? fallback : raw === '1'
-  } catch {
-    return fallback
-  }
+  const raw = readStorage(key)
+  return raw === null ? fallback : raw === '1'
 }
 
-function writeBoolPref(key: string, value: boolean): void {
-  try {
-    localStorage.setItem(key, value ? '1' : '0')
-  } catch {
-    // Private-mode storage failure -- in-memory value still applies this session.
-  }
-}
-
-function readFacingPref(): FacingMode {
-  try {
-    return localStorage.getItem(FACING_PREF_KEY) === 'environment' ? 'environment' : 'user'
-  } catch {
-    return 'user'
-  }
-}
-
-function writeFacingPref(value: FacingMode): void {
-  try {
-    localStorage.setItem(FACING_PREF_KEY, value)
-  } catch {
-    // Best-effort.
-  }
-}
-
-function readSourcePref(): GlassesSource {
-  try {
-    return localStorage.getItem(SOURCE_PREF_KEY) === 'glasses' ? 'glasses' : 'phone'
-  } catch {
-    return 'phone'
-  }
-}
-
-function writeSourcePref(value: GlassesSource): void {
-  try {
-    localStorage.setItem(SOURCE_PREF_KEY, value)
-  } catch {
-    // Best-effort.
-  }
-}
+const writeBoolPref = (key: string, value: boolean): void => writeStorage(key, value ? '1' : '0')
+const readFacingPref = (): FacingMode =>
+  readStorage(FACING_PREF_KEY) === 'environment' ? 'environment' : 'user'
+const writeFacingPref = (value: FacingMode): void => writeStorage(FACING_PREF_KEY, value)
+const readSourcePref = (): GlassesSource =>
+  readStorage(SOURCE_PREF_KEY) === 'glasses' ? 'glasses' : 'phone'
+const writeSourcePref = (value: GlassesSource): void => writeStorage(SOURCE_PREF_KEY, value)
 
 function isCameraShape(value: unknown): value is CameraShape {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(SHAPE_ASPECT, value)
 }
 
 function readShapePref(): CameraShape {
-  try {
-    const raw = localStorage.getItem(SHAPE_PREF_KEY)
-    return isCameraShape(raw) ? raw : CAMERA_SHAPE.landscape
-  } catch {
-    return CAMERA_SHAPE.landscape
-  }
+  const raw = readStorage(SHAPE_PREF_KEY)
+  return isCameraShape(raw) ? raw : CAMERA_SHAPE.landscape
 }
 
-function writeShapePref(value: CameraShape): void {
-  try {
-    localStorage.setItem(SHAPE_PREF_KEY, value)
-  } catch {
-    // Best-effort.
-  }
-}
+const writeShapePref = (value: CameraShape): void => writeStorage(SHAPE_PREF_KEY, value)
 
-/** Flip takes a DOUBLE tap: a single tap on a draggable overlay is too easy to
- *  fire by accident, and flipping re-opens the camera (a visible stall). */
+// 300ms double-tap guard so a single tap on the draggable overlay never stalls the camera.
 const DOUBLE_TAP_MAX_GAP_MS = 300
 
 export default function CameraPip(props: {
@@ -253,7 +222,8 @@ export default function CameraPip(props: {
         streamRef.current = s
         setStream(s)
       })
-      .catch(() => {
+      .catch((err) => {
+        console.warn('[CameraPip] getUserMedia failed:', err)
         setError('Camera access needed')
       })
   }, [])
@@ -332,7 +302,7 @@ export default function CameraPip(props: {
     const v = videoRef.current
     if (!v) return
     v.srcObject = stream
-    if (stream) v.play().catch(() => {})
+    if (stream) v.play().catch((err) => console.warn('[CameraPip] video.play failed:', err))
   }, [stream])
 
   const flip = useCallback(() => {

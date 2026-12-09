@@ -7,7 +7,7 @@ import type {
   BackendId
 } from '../../shared/types'
 import { CONFIG } from '../../shared/config'
-import { IS_DEV } from '../../shared/env'
+import { IS_DEV, devLog } from '../../shared/env'
 import { WindowFrame, LoadingBody } from './WindowFrame'
 import { Button } from './components/Button'
 import { ProviderIcon } from './components/ProviderIcon'
@@ -179,7 +179,7 @@ export default function OnboardingOneScreen(): JSX.Element {
       .join(' ')
     if (line !== lastChecksLogRef.current) {
       lastChecksLogRef.current = line
-      console.log('[onboarding1:checks]', line)
+      devLog.log('[onboarding1:checks]', line)
     }
     setChecks(next)
     return next
@@ -282,14 +282,14 @@ export default function OnboardingOneScreen(): JSX.Element {
             void window.api.dragCoach.show(key)
           }
         }
-        console.log(`[onboarding1:grant] ${key} pressed Allow`)
+        devLog.log(`[onboarding1:grant] ${key} pressed Allow`)
         await window.api.settingsRequestPermission(key)
         let granted = false
         let lastDetail = 'never_passed'
         for (let i = 0; i < GRANT_POLL_TRIES && run === grantRunRef.current; i++) {
           await new Promise((r) => setTimeout(r, GRANT_POLL_MS))
           const test = await window.api.onboarding.runSelfTest(key)
-          console.log(
+          devLog.log(
             `[onboarding1:grant] ${key} retry ${i + 1}/${GRANT_POLL_TRIES} ` +
               (test.ok
                 ? 'ok'

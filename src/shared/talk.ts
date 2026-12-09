@@ -200,6 +200,44 @@ function readChoice(raw: unknown): { probabilities: Record<string, number>; conf
   return { probabilities, confidence }
 }
 
+export type SendRoute = 'chat' | 'agent'
+
+export const SEND_ROUTE_QUESTIONS = {
+  send_route: {
+    type: 'choice',
+    instructions:
+      'The user typed this message with a code project selected. Decide what they want back. ' +
+      'Pick "agent" only when they want files in the project changed, built, run, tested or shipped now. ' +
+      'Asking about, planning or discussing a change is "chat".',
+    criteria: {
+      chat: 'An answer in words: a question, an explanation, advice, an opinion, brainstorming, or writing that is not a project file.',
+      agent: 'Work done in the project: fix a bug, add or change something, run or test it, commit or deploy it, including a bug report that implies fix it.'
+    }
+  }
+} as const
+
+export const PROJECT_SEND_ROUTE_QUESTIONS = {
+  send_route: {
+    type: 'choice',
+    instructions:
+      'The user typed this with one of their own projects selected. It may be dictated or full of typos. ' +
+      'Decide who should take it. An agent can open the project, its files, data, accounts and tools. ' +
+      'Chat only answers from general knowledge. Pick "chat" only when the message could be answered well ' +
+      "by someone who has never seen the user's project, screen or past work.",
+    criteria: {
+      chat: 'Self-contained: a greeting, general knowledge, a definition, a translation, a joke, or writing and brainstorming that needs nothing from the project.',
+      agent:
+        "Anything about the user's own work: fix, build, change, check, look into, continue or plan it; ask its status, numbers or why something happened; complain about it; or refer to something on their screen (\"this\", \"here\", \"it\")."
+    }
+  }
+} as const
+
+export function sendRouteOf(answers: Record<string, unknown>, floor: number): SendRoute | null {
+  const { probabilities, confidence } = readChoice(answers['send_route'])
+  if (probabilities.agent === undefined && probabilities.chat === undefined) return null
+  return (probabilities.agent ?? 0) > (probabilities.chat ?? 0) && confidence >= floor ? 'agent' : 'chat'
+}
+
 export interface RankedAnswers {
   answers: Record<string, unknown>
   helperProbabilities: Record<string, number>

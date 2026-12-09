@@ -24,7 +24,7 @@ const CHAT_NAV: Tab[] = ['library']
 const CODE_MORE: Tab[] = ['jobs', 'library']
 const MORE_NAV: Tab[] = ['jobs']
 const CODE_MAIN: CodeTab[] = ['needs', 'sessions', 'built']
-const CODE_SETUP: CodeTab[] = ['infra', 'keys', 'reports', 'factory']
+const CODE_SETUP: CodeTab[] = ['infra', 'keys']
 const L = CONFIG.UI_LABELS
 const CODE_VIEWS: Array<{
   id: CodeTab
@@ -171,7 +171,8 @@ export function MightySidebar({
   onActionsSlot,
   onListSlot,
   onAll,
-  onAgentsSlot
+  onAgentsSlot,
+  oneApp = false
 }: {
   tab: Tab
   mode: SidebarMode
@@ -185,6 +186,7 @@ export function MightySidebar({
   onListSlot: (el: HTMLDivElement | null) => void
   onAll: () => void
   onAgentsSlot: (el: HTMLDivElement | null) => void
+  oneApp?: boolean
 }): JSX.Element {
   usePostUpdateNotice()
   const [width, setWidth] = useState<number>(CONFIG.MIGHTY.SIDEBAR.DEFAULT_WIDTH)
@@ -360,7 +362,7 @@ export function MightySidebar({
           <Button
             variant="bare"
             onClick={() => actionsRef.current?.querySelector('button')?.click()}
-            title={mode === 'code' ? L.CODE_SIDEBAR_NEW_SESSION : L.SIDEBAR_NEW_CHAT}
+            title={oneApp ? L.ONE_APP_NEW : mode === 'code' ? L.CODE_SIDEBAR_NEW_SESSION : L.SIDEBAR_NEW_CHAT}
             className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-0.5 pl-1 pr-1.5 transition-colors hover:bg-[rgba(var(--shadow-rgb),0.05)] active:bg-[rgba(var(--shadow-rgb),0.08)]"
           >
             <span className="relative shrink-0" title={BUILD_BADGE ? CONFIG.BRAND_NAME : undefined}>
@@ -384,7 +386,7 @@ export function MightySidebar({
               {CONFIG.PRODUCT_NAME}
             </span>
           </Button>
-          {modes.length > 1 && (
+          {!oneApp && modes.length > 1 && (
             <div ref={modeRef} className="relative shrink-0">
               <Button
                 variant="bare"

@@ -251,7 +251,7 @@ export function CodePath({
           </span>
           <span className="fr-title">
             {checking
-              ? 'Checking your Mac…'
+              ? 'Checking your computer…'
               : claudeFound || codexFound
                 ? 'Who should do the coding?'
                 : `No coding app found. ${CONFIG.BRAND_NAME} can do it.`}

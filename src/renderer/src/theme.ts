@@ -51,7 +51,7 @@ export function setAppTheme(id: AppThemeId): void {
 
 export const TERMINAL_THEMES = {
   dark: { label: 'Dark', swatch: ['rgb(11,11,13)', 'rgb(222,222,226)', 'rgb(13,188,121)'] },
-  midnight: { label: 'Midnight', swatch: ['rgb(0,0,0)', 'rgb(235,235,235)', 'rgb(240,118,48)'] },
+  midnight: { label: 'Midnight', swatch: ['rgb(0,0,0)', 'rgb(235,235,235)', 'rgb(242,140,63)'] },
   ocean: { label: 'Ocean', swatch: ['rgb(8,22,36)', 'rgb(200,220,240)', 'rgb(78,160,255)'] },
   espresso: { label: 'Espresso', swatch: ['rgb(30,24,20)', 'rgb(236,224,206)', 'rgb(230,170,90)'] },
   light: { label: 'Light', swatch: ['rgb(244,244,242)', 'rgb(33,33,30)', 'rgb(194,80,26)'] },
@@ -88,7 +88,7 @@ export const PANE_FOCUS_MODES = {
   'dual-comet': { label: 'Dual Comet', swatch: ['rgb(20,20,22)', 'rgb(255,224,184)', 'rgb(242,140,63)'] },
   caution: { label: 'Caution Tape', swatch: ['rgb(24,24,27)', 'rgb(250,204,21)', 'rgb(250,204,21)'] },
   'mario-star': { label: 'Star Power', swatch: ['rgb(24,24,27)', 'rgb(255,204,0)', 'rgb(175,82,222)'] },
-  fire: { label: 'Fire Rim', swatch: ['rgb(32,12,10)', 'rgb(253,224,71)', 'rgb(234,88,12)'] },
+  fire: { label: 'Fire Rim', swatch: ['rgb(32,12,10)', 'rgb(253,224,71)', 'rgb(194,80,26)'] },
   matrix: { label: 'Matrix CRT', swatch: ['rgb(4,16,8)', 'rgb(0,255,102)', 'rgb(0,255,102)'] }
 }
 

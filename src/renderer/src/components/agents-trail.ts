@@ -46,3 +46,29 @@ export function claimStepKey(e: KeyLike, t: AgentsTrail, enabled: boolean): Step
   if (key === 'forward') return t.ahead.length > 0 ? 'forward' : null
   return null
 }
+
+const isSpot = (v: unknown): v is AgentsSpot => {
+  const s = v as AgentsSpot | null
+  return (
+    typeof s === 'object' &&
+    s !== null &&
+    (s.label === null || typeof s.label === 'string') &&
+    (s.tableId === null || typeof s.tableId === 'string') &&
+    typeof s.fromTable === 'boolean'
+  )
+}
+
+export function parseTrail(raw: string | null): AgentsTrail | null {
+  if (!raw) return null
+  try {
+    const t = JSON.parse(raw) as Partial<AgentsTrail>
+    if (!isSpot(t.at) || !Array.isArray(t.back) || !Array.isArray(t.ahead)) return null
+    return {
+      back: t.back.filter(isSpot).slice(-AGENTS_TRAIL_MAX),
+      ahead: t.ahead.filter(isSpot).slice(-AGENTS_TRAIL_MAX),
+      at: t.at
+    }
+  } catch {
+    return null
+  }
+}

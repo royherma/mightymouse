@@ -109,7 +109,7 @@ function SentPanel({
           <MonitorSmartphone size={11} strokeWidth={2.5} />
           <span className="vroute-sent-val">
             {sent.appName}
-            {sent.title !== '' && <span className="vroute-sent-dim"> — {sent.title}</span>}
+            {sent.title !== '' && <span className="vroute-sent-dim"> - {sent.title}</span>}
           </span>
         </div>
       )}

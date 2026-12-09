@@ -283,7 +283,7 @@ export function InfraPanel({ onOpenAgent }: { onOpenAgent?: (pane: string) => vo
         })
         setSheet(null)
       })
-      .catch(() => failed('Something went wrong on this Mac.'))
+      .catch(() => failed('Something went wrong on this computer.'))
   }
 
   const startFix = (kind: InfraKind, entry: InfraEntry, problem: string): void => {
@@ -311,7 +311,7 @@ export function InfraPanel({ onOpenAgent }: { onOpenAgent?: (pane: string) => vo
         done()
         if (result.pane) setRunning((cur) => ({ ...cur, [id]: result.pane as string }))
       })
-      .catch(() => done('Something went wrong on this Mac.'))
+      .catch(() => done('Something went wrong on this computer.'))
   }
 
   const fixButton = (
@@ -518,7 +518,7 @@ export function InfraPanel({ onOpenAgent }: { onOpenAgent?: (pane: string) => vo
           <div className="keys-no-folder">Add a project to see what it&apos;s connected to.</div>
         ) : !project.repoFolder || current?.error ? (
           <div className="keys-no-folder">
-            {current?.error ?? 'This project has no folder on this Mac.'}
+            {current?.error ?? 'This project has no folder on this computer.'}
           </div>
         ) : !record ? (
           <div className="keys-no-folder">Looking through the code…</div>
@@ -1233,7 +1233,7 @@ function SearchHitRow({
           </Button>
           <CopyButton
             label="Copy key"
-            failedLabel="Not saved on this Mac"
+            failedLabel="Not saved on this computer"
             copy={() => window.api.keys.copy(keyId)}
           />
         </>
