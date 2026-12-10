@@ -133,6 +133,7 @@ import {
   startAnalyticsFlushLoop,
   flushAnalyticsNow
 } from './analytics'
+import { disposeThumbWindow } from './built/thumbs'
 import { ANALYTICS_EVENT } from '../shared/analytics-events'
 import { PREFS } from './store/prefs'
 import { SETTINGS } from './store/settings'
@@ -1542,8 +1543,17 @@ if (!gotTheLock) {
     devLog.log('[quit] before-quit')
     e.preventDefault()
     analyticsFlushed = true
+    disposeThumbWindow()
     // Cap the wait so a hung network call can't block quit forever.
-    const done = (): void => app.quit()
+    const done = (): void => {
+      app.quit()
+      // a window that never answers close cancels app.quit silently and the process lives on hidden
+      setTimeout(() => {
+        devLog.log('[quit] stalled, destroying leftover windows')
+        for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy()
+        app.quit()
+      }, 3000).unref()
+    }
     // Clamshell revert (layer 1) rides the SAME deferral: releasing the
     // machine-wide sleep flag is async (it may need an admin prompt), and
     // will-quit is synchronous, so this is the only hook that can actually await

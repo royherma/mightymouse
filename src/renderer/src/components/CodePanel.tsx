@@ -574,6 +574,7 @@ export function CodePanel(props: {
     variant === 'tab' ? (new URLSearchParams(window.location.search).get('codeSession') ?? savedTrail?.at.label ?? null) : null
   )
   const [detailLabel, setDetailLabel] = useState<string | null>(reopenLabel)
+  useEffect(() => console.log('[code-nav] panel mounted'), [])
   const [reopening, setReopening] = useState(reopenLabel !== null)
   const [agentsProjectFocus, setAgentsProjectFocus] = useState<string | undefined>(undefined)
   const [agentDraft, setAgentDraft] = useState<AgentDraft | null>(null)
@@ -1322,7 +1323,7 @@ export function CodePanel(props: {
       archivedCount={archive.count}
       onToggleArchived={() => { archive.setShowArchived(!archive.showArchived); setDetailLabel(null) }}
       onArchive={(session) => {
-        if (archive.setArchived(session, !archive.showArchived)) setDetailLabel(null)
+        if (archive.setArchived(session, !archive.showArchived) && isDetail(session)) setDetailLabel(null)
       }}
       isPinned={archive.isPinned}
       onPin={(session) => archive.setPinned(session, !archive.isPinned(session))}

@@ -182,6 +182,7 @@ export const buildUiLabels = (appName: string) => ({
   CODE_DRAFT_PLAN_FIRST: 'Plan first, change nothing until you say go',
   MODEL_PICK_CLI_DEFAULT: 'Your CLI setting',
   MODEL_PICK_NO_THINKING: '{name} has no thinking setting.',
+  MODEL_INFO_ACCOUNT: 'Account',
   MODEL_INFO_MAKER: 'Made by',
   MODEL_INFO_RELEASED: 'Released',
   MODEL_INFO_CONTEXT: 'Context',

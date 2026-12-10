@@ -4,6 +4,14 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.5',
+    date: '2026-12-10',
+    changes: [
+      { icon: '🤖', title: 'Comment on any line an agent changed.', detail: 'Click a line in its changes, on your computer or your phone, and the agent gets your note. Fork copy starts a second try on its OWN branch.' },
+      { icon: '📂', title: 'Tell your sub-projects apart at a glance.', detail: "Each session shows its sub-project's own icon on panes and sidebar rows. Pinned gets its OWN section that stays put when Projects is folded." }
+    ]
+  },
+  {
     version: '0.60.4',
     date: '2026-12-08',
     changes: [

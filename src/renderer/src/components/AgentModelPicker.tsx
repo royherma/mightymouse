@@ -10,6 +10,7 @@ import {
   PLAN_BACKENDS,
   isPlanLoginOpen,
   planTierLabel,
+  type AntigravityPlan,
   type PlanBackend,
   type PlanLogin,
   type PlanLoginPicks
@@ -259,6 +260,7 @@ export function setupRowFor(
 type PlanAccounts = {
   logins: PlanLogin[]
   picks: PlanLoginPicks | null
+  agy: AntigravityPlan[]
   adding: PlanBackend | null
   error: string
   choose: (backend: PlanBackend, id: string) => void
@@ -268,14 +270,16 @@ type PlanAccounts = {
 function usePlanAccounts(): PlanAccounts {
   const [logins, setLogins] = useState<PlanLogin[]>([])
   const [picks, setPicks] = useState<PlanLoginPicks | null>(null)
+  const [agy, setAgy] = useState<AntigravityPlan[]>([])
   const [adding, setAdding] = useState<PlanBackend | null>(null)
   const [error, setError] = useState('')
   useEffect(() => {
     let live = true
-    void Promise.all([window.api.planLoginsList(), window.api.planLoginPicks()]).then(([l, p]) => {
+    void Promise.all([window.api.planLoginsList(), window.api.planLoginPicks(), window.api.planAntigravity()]).then(([l, p, a]) => {
       if (!live) return
       setLogins(l)
       setPicks(p)
+      setAgy(a)
     })
     return () => { live = false }
   }, [])
@@ -295,17 +299,34 @@ function usePlanAccounts(): PlanAccounts {
       if (added) choose(backend, added.id)
     })
   }
-  return { logins, picks, adding, error, choose, add }
+  return { logins, picks, agy, adding, error, choose, add }
 }
 
 const isPlanHarness = (h: Harness): h is PlanBackend => (PLAN_BACKENDS as readonly string[]).includes(h)
+
+const pickedLogin = (backend: PlanBackend, accounts: PlanAccounts): PlanLogin | undefined => {
+  const mine = accounts.logins.filter((l) => l.backend === backend && l.email !== '' && !l.paused)
+  return mine.find((l) => l.id === accounts.picks?.[backend]) ?? mine[0]
+}
+
+function accountLabel(harness: Harness, accounts?: PlanAccounts): string | undefined {
+  if (!accounts) return undefined
+  if (isPlanHarness(harness)) {
+    const l = pickedLogin(harness, accounts)
+    if (!l) return undefined
+    const tier = planTierLabel(l.plan)
+    return tier ? `${l.email} (${tier})` : l.email
+  }
+  if (harness === 'antigravity') return accounts.agy.find((p) => p.main && p.email !== '')?.email
+  return undefined
+}
 
 function AccountSwitch({ backend, accounts }: { backend: PlanBackend; accounts: PlanAccounts }): JSX.Element | null {
   const [open, setOpen] = useState(false)
   const [now] = useState(() => Date.now())
   const L = CONFIG.UI_LABELS
   const mine = accounts.logins.filter((l) => l.backend === backend && l.email !== '' && !l.paused)
-  const current = mine.find((l) => l.id === accounts.picks?.[backend]) ?? mine[0]
+  const current = pickedLogin(backend, accounts)
   if (!current) return null
   return (
     <>
@@ -495,7 +516,7 @@ function InfoCard({ icon, title, sub, note, rows }: {
   )
 }
 
-export function ModelInfoCard({ icon, label, sub, info }: { icon: ProviderIconId; label: string; sub: string; info?: ModelInfo }): JSX.Element {
+export function ModelInfoCard({ icon, label, sub, info, account }: { icon: ProviderIconId; label: string; sub: string; info?: ModelInfo; account?: string }): JSX.Element {
   const L = CONFIG.UI_LABELS
   const reads = info?.reads?.map((r) => (r === 'image' ? 'images' : r === 'pdf' ? 'PDFs' : r)).join(', ')
   return (
@@ -505,6 +526,7 @@ export function ModelInfoCard({ icon, label, sub, info }: { icon: ProviderIconId
       sub={sub}
       note={info ? info.description : L.MODEL_INFO_EMPTY}
       rows={[
+        [L.MODEL_INFO_ACCOUNT, account],
         [L.MODEL_INFO_MAKER, info?.maker],
         [L.MODEL_INFO_RELEASED, info?.released && released(info.released)],
         [L.MODEL_INFO_CONTEXT, info?.context ? L.MODEL_INFO_CONTEXT_VALUE.replace('{n}', tokens(info.context)) : undefined],
@@ -517,7 +539,7 @@ export function ModelInfoCard({ icon, label, sub, info }: { icon: ProviderIconId
   )
 }
 
-export function ProviderInfoCard({ icon, title, sub, infos }: { icon: ProviderIconId; title: string; sub: string; infos: Array<ModelInfo | undefined> }): JSX.Element {
+export function ProviderInfoCard({ icon, title, sub, infos, account }: { icon: ProviderIconId; title: string; sub: string; infos: Array<ModelInfo | undefined>; account?: string }): JSX.Element {
   const L = CONFIG.UI_LABELS
   const known = infos.filter((i): i is ModelInfo => !!i)
   const newest = known.filter((i) => i.released).sort((a, b) => (b.released ?? '').localeCompare(a.released ?? ''))[0]
@@ -527,6 +549,7 @@ export function ProviderInfoCard({ icon, title, sub, infos }: { icon: ProviderIc
       title={title}
       sub={sub}
       rows={[
+        [L.MODEL_INFO_ACCOUNT, account],
         [L.MODEL_INFO_MODELS, String(infos.length)],
         [L.MODEL_INFO_NEWEST, newest?.released && `${newest.name}, ${released(newest.released)}`],
         [L.MODEL_INFO_MAKER, [...new Set(known.flatMap((i) => (i.maker ? [i.maker] : [])))].slice(0, 4).join(', ') || undefined]
@@ -535,16 +558,16 @@ export function ProviderInfoCard({ icon, title, sub, infos }: { icon: ProviderIc
   )
 }
 
-function ModelDetails({ option }: { option: AgentModelOption }): JSX.Element {
+function ModelDetails({ option, accounts }: { option: AgentModelOption; accounts: PlanAccounts }): JSX.Element {
   const L = CONFIG.UI_LABELS
   const account = option.harness === 'opencode' ? opencodeAccountName(option.model) : undefined
   const sub = isPlanHarness(option.harness)
     ? L.MODEL_INFO_PLAN.replace('{name}', HARNESS_NAME[option.harness])
     : account ? `${HARNESS_NAME[option.harness]} · ${account}` : HARNESS_NAME[option.harness]
-  return <ModelInfoCard icon={harnessIcon(option.harness)} label={option.label} sub={sub} info={option.info} />
+  return <ModelInfoCard icon={harnessIcon(option.harness)} label={option.label} sub={sub} info={option.info} account={accountLabel(option.harness, accounts)} />
 }
 
-function ProviderDetails({ options, group, section }: { options: AgentModelOption[]; group: Harness; section?: string }): JSX.Element {
+function ProviderDetails({ options, group, section, accounts }: { options: AgentModelOption[]; group: Harness; section?: string; accounts: PlanAccounts }): JSX.Element {
   const L = CONFIG.UI_LABELS
   const models = options.filter((o) => o.harness === group && o.model !== '' && (!section || opencodeAccountName(o.model) === section))
   return (
@@ -553,6 +576,7 @@ function ProviderDetails({ options, group, section }: { options: AgentModelOptio
       title={section ?? HARNESS_NAME[group]}
       sub={section ? HARNESS_NAME[group] : isPlanHarness(group) ? L.MODEL_INFO_PLAN.replace('{name}', HARNESS_NAME[group]) : ''}
       infos={models.map((o) => o.info)}
+      account={accountLabel(group, accounts)}
     />
   )
 }
@@ -599,9 +623,9 @@ export function AgentSettingsChip({
     </ThinkingDial>
   )
   const side = !hasSide ? undefined
-    : hoverGroup && isModelHarness(hoverGroup.group) ? <ProviderDetails options={options} group={hoverGroup.group} section={hoverGroup.section} />
-    : hoverOption ? <ModelDetails option={hoverOption} />
-    : dial || (selectedOption && <ModelDetails option={selectedOption} />)
+    : hoverGroup && isModelHarness(hoverGroup.group) ? <ProviderDetails options={options} group={hoverGroup.group} section={hoverGroup.section} accounts={accounts} />
+    : hoverOption ? <ModelDetails option={hoverOption} accounts={accounts} />
+    : dial || (selectedOption && <ModelDetails option={selectedOption} accounts={accounts} />)
 
   return (
     <PickerIcon.Provider value={ProviderIcon}>

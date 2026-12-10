@@ -66,6 +66,12 @@ async function capture(url: string, out: string): Promise<boolean> {
   return true
 }
 
+// destroy(), not close(): a page stuck loading never answers close, and that cancels app.quit
+export function disposeThumbWindow(): void {
+  if (win && !win.isDestroyed()) win.destroy()
+  win = null
+}
+
 const done = new Map<string, string>()
 let queue: Promise<void> = Promise.resolve()
 
@@ -86,5 +92,5 @@ export function queueThumbs(items: BuiltItem[], onChange: () => void): void {
         onChange()
       }
     }
-  }).catch(() => undefined)
+  }).catch(() => undefined).finally(disposeThumbWindow)
 }
