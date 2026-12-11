@@ -4,6 +4,15 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.6',
+    date: '2026-12-11',
+    changes: [
+      { icon: '🤖', title: 'Know which account pays before you start.', detail: "Open a model's details in the picker to see the email and plan the agent will use, for Claude, Codex and Antigravity." },
+      { icon: '🪟', title: 'Archive without losing your place.', detail: 'Archiving a different session from the sidebar now leaves the one you are reading open, right where you were.' },
+      { icon: '🔌', title: 'Quit closes MightyMouse all the way.', detail: 'Sometimes every window closed but the app kept running in the background. Now Quit finishes EVERY time.' }
+    ]
+  },
+  {
     version: '0.60.5',
     date: '2026-12-10',
     changes: [

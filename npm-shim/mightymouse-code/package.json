@@ -4,7 +4,8 @@
   "description": "Give your coding agents a channel to your phone -- notify, ask, approve, show, all through the MightyMouse Mac app.",
   "type": "module",
   "bin": {
-    "mightymouse-code": "./bin/mightymouse-code.js"
+    "mightymouse-code": "./bin/mightymouse-code.js",
+    "mm-browser": "./bin/cli.js"
   },
   "files": [
     "bin"

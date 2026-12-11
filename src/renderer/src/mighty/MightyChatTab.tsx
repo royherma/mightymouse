@@ -48,7 +48,7 @@ import { AllProjectsModal } from './AllProjectsModal'
 import { SidebarRow, SidebarSection } from './MightySidebar'
 import { useFolded } from '../hooks/useFolded'
 import { ContextRail } from './MightyConversationView'
-import { ChatDetails, ChatKind } from './chat-details'
+import { ChatDetails } from './chat-details'
 import { RailModeSwitch, SideBrowser } from '../components/side-browser'
 import { ConversationMediaProvider } from '../components/media-viewer'
 import { mediaIn } from '../components/local-path'
@@ -1391,12 +1391,7 @@ export function ChatTab({
             </ConversationMediaProvider>
           ) : (
             <ContextRail
-              head={
-                <>
-                  <RailModeSwitch mode={railMode} onMode={setRailMode} />
-                  <ChatKind turns={focusedPaneTurns} session={railSession} />
-                </>
-              }
+              head={<RailModeSwitch mode={railMode} onMode={setRailMode} />}
               name={name}
               turns={focusedPaneTurns}
               pendingSources={focusedPendingSources}

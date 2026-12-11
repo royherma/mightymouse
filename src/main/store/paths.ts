@@ -194,6 +194,8 @@ export const PATHS = {
   // Agent relay MCP server toggle. Absent/0 = off (default, opt-in) -- same
   // shape as PHONE_REMOTE_PREF, so no MCP port ever listens until asked.
   AGENT_RELAY_PREF: join(ROOT_DIR, 'agent-relay-enabled.txt'),
+  CLOUD_MCP_PREF: join(ROOT_DIR, 'cloud-mcp-enabled.txt'),
+  CLOUD_MCP_AGENTS_PREF: join(ROOT_DIR, 'cloud-mcp-agents-enabled.txt'),
   AGENT_RELAY_PHOTOS_PREF: join(ROOT_DIR, 'agent-relay-photos-enabled.txt'),
   DECISION_CARDS_PREF: join(ROOT_DIR, 'decision-cards-enabled.txt'),
   PULSE_PREF: join(ROOT_DIR, 'pulse-enabled.txt'),

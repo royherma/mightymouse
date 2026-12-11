@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
-import { Check, Mic, MousePointer2, QrCode } from 'lucide-react'
+import { Check, Mic, MousePointer2, QrCode, Smartphone } from 'lucide-react'
 import { Button } from '../components/Button'
 import { Kbd } from '../components/Kbd'
 import { PairQr, PAIR_QR_SIZE } from '../components/PairQr'
@@ -7,7 +7,7 @@ import { CONFIG } from '../../../shared/config'
 import { comboGlyphs, getShortcut } from '../../../shared/shortcuts'
 import { usePhonePairConfirm } from '../tour/usePhonePairConfirm'
 
-type PhoneState = 'scan' | 'move' | 'talk' | 'done'
+type PhoneState = 'scan' | 'move' | 'ready' | 'talk' | 'done'
 
 const LISTEN = getShortcut('listen')
 const FN_GLYPH = LISTEN.solo?.glyph ?? LISTEN.glyph
@@ -51,7 +51,7 @@ export function PhonePath({
   const [needsRestart, setNeedsRestart] = useState(false)
   useEffect(() => {
     if (state !== 'move' || !allowed) return
-    return window.api.firstRun.onPhoneMoved(() => setState('talk'))
+    return window.api.firstRun.onPhoneMoved(() => setState('ready'))
   }, [state, allowed])
 
   const grantStartedRef = useRef(false)
@@ -127,6 +127,11 @@ export function PhonePath({
     }
   }, [state])
 
+  const keepReady = (): void => {
+    void window.api.settingsSetOpenAtLogin(true)
+    setState('talk')
+  }
+
   return (
     <div className="fr">
       {state === 'scan' && (
@@ -173,17 +178,35 @@ export function PhonePath({
               variant="bare"
               className="fr-link"
               onClick={() =>
-                allowed ? setState('talk') : void window.api.settingsOpenPane('accessibility')
+                allowed ? setState('ready') : void window.api.settingsOpenPane('accessibility')
               }
             >
               {allowed ? CONFIG.FIRST_RUN.move.skip : CONFIG.FIRST_RUN.move.openSetting}
             </Button>
           )}
           {!allowed && (
-            <Button variant="bare" className="fr-link" onClick={() => setState('talk')}>
+            <Button variant="bare" className="fr-link" onClick={() => setState('ready')}>
               {CONFIG.FIRST_RUN.move.skip}
             </Button>
           )}
+        </>
+      )}
+
+      {state === 'ready' && (
+        <>
+          <span className="fr-badge">
+            <Smartphone size={22} />
+          </span>
+          <span className="fr-title">{CONFIG.UI_LABELS.KEEP_READY_TITLE}</span>
+          <span className="fr-sub">{CONFIG.UI_LABELS.KEEP_READY_SUB}</span>
+          <div className="fr-actions">
+            <Button variant="primary" className="fr-primary" onClick={keepReady}>
+              {CONFIG.UI_LABELS.KEEP_READY_BUTTON}
+            </Button>
+            <Button variant="bare" className="fr-link" onClick={() => setState('talk')}>
+              {CONFIG.UI_LABELS.KEEP_READY_SKIP}
+            </Button>
+          </div>
         </>
       )}
 

@@ -89,6 +89,28 @@ function liveAgentsFor(agentProjectId: string): number {
   }
 }
 
+function healProjectFolders(): void {
+  let snapshot
+  try {
+    snapshot = getCoordinationService().snapshot()
+  } catch {
+    return
+  }
+  for (const project of MIGHTY.listProjects()) {
+    if (project.repoFolder && existsSync(project.repoFolder)) continue
+    const name = project.name.trim().toLowerCase()
+    const agentId = project.agentProjectId ?? snapshot.projects.find((p) => p.name.trim().toLowerCase() === name)?.id
+    if (!agentId) continue
+    const uses = new Map<string, number>()
+    for (const s of snapshot.sessions) {
+      if (s.project === agentId && existsSync(s.cwd)) uses.set(s.cwd, (uses.get(s.cwd) ?? 0) + 1)
+    }
+    const cwd = [...uses].sort((a, b) => b[1] - a[1])[0]?.[0]
+    if (!cwd) continue
+    MIGHTY.upsertProject({ ...project, repoFolder: repoLinkFor(cwd).repoFolder, updated: new Date().toISOString() })
+  }
+}
+
 function scanFolder(folder: string): ProjectFolderScan {
   const link = repoLinkFor(folder)
   const claude = join(link.repoFolder, '.claude')
@@ -192,6 +214,7 @@ export function registerMightyHandlers(): void {
   // Once, at startup: a project made before icons existed gets a guessed one, so
   // the sidebar reads as icons on first launch instead of after twelve manual picks.
   MIGHTY.backfillProjectIcons()
+  healProjectFolders()
   MIGHTY.backfillProjectImages()
 
   ipcMain.handle(CHANNELS.mightyListProjects, () => MIGHTY.listProjects())
@@ -333,7 +356,10 @@ export function registerMightyHandlers(): void {
     if (saved) syncAgentProject(saved)
     return saved
   })
-  ipcMain.handle(CHANNELS.mightyDiscoverProjectImages, () => MIGHTY.backfillProjectImages())
+  ipcMain.handle(CHANNELS.mightyDiscoverProjectImages, () => {
+    healProjectFolders()
+    return MIGHTY.backfillProjectImages()
+  })
   ipcMain.handle(CHANNELS.mightyListSubprojects, (_, projectId: string) => {
     const project = MIGHTY.getProject(projectId)
     if (!project) return []

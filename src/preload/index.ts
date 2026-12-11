@@ -998,6 +998,8 @@ const api = {
   settingsSetSelectionBarFast: (on: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetSelectionBarFast, on),
   settingsSetDockIcon: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetDockIcon, on),
+  settingsGetOpenAtLogin: () => ipcRenderer.invoke(CHANNELS.settingsGetOpenAtLogin),
+  settingsSetOpenAtLogin: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetOpenAtLogin, on),
   settingsSetCompanion: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetCompanion, on),
   settingsSetCompanionRenderer: (renderer: string) =>
     ipcRenderer.invoke(CHANNELS.settingsSetCompanionRenderer, renderer),
@@ -1163,6 +1165,8 @@ const api = {
   phoneRemoteGetQr: () => ipcRenderer.invoke(CHANNELS.phoneRemoteGetQr),
   agentRelaySetEnabled: (on: boolean) => ipcRenderer.invoke(CHANNELS.agentRelaySetEnabled, on),
   agentRelayGetStatus: () => ipcRenderer.invoke(CHANNELS.agentRelayGetStatus),
+  agentRelaySetCloudMcp: (on: boolean) => ipcRenderer.invoke(CHANNELS.agentRelaySetCloudMcp, on),
+  agentRelaySetCloudMcpAgents: (on: boolean) => ipcRenderer.invoke(CHANNELS.agentRelaySetCloudMcpAgents, on),
   coordinationGet: () => ipcRenderer.invoke(CHANNELS.coordinationGet),
   coordinationAttention: (
     relaySessions: AgentRelaySessionInfo[] | { requestId: string; skip?: string[] }

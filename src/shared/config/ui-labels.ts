@@ -72,7 +72,7 @@ export const buildUiLabels = (appName: string) => ({
   ONE_APP_NEW_CHAT_HERE: 'New chat here',
   ONE_APP_TYPE: 'Type',
   ONE_APP_CHAT: 'Chat',
-  ONE_APP_AGENT: 'Agent',
+  ONE_APP_AGENT: 'Code',
   ONE_APP_TO_AGENT: 'Switch to an agent',
   ONE_APP_TO_AGENT_HINT: 'Starts an agent with everything said here. This chat stays in your list.',
   ONE_APP_HANDOFF: 'Take over from this chat and carry on with what I asked for:',
@@ -241,6 +241,13 @@ export const buildUiLabels = (appName: string) => ({
   CODE_EMPTY_SAMPLE_NOTE: 'Example of what shows up',
   CODE_PREVIOUS_EMPTY_HEADLINE: 'Nothing answered yet.',
   CODE_PREVIOUS_EMPTY_BODY: 'Questions you answer here or on your phone stay listed for a while.',
+  KEEP_READY_TITLE: 'Keep your phone ready for tomorrow',
+  KEEP_READY_SUB:
+    'MightyMouse opens by itself when your computer starts, so your phone works the moment you pick it up.',
+  KEEP_READY_BUTTON: 'Keep it ready',
+  KEEP_READY_SKIP: 'Not now',
+  OPEN_AT_LOGIN: 'Open when your computer starts',
+  OPEN_AT_LOGIN_HINT: 'Your phone works again right after a restart, with nothing to open first.',
   // A blank Previous tab with the link down is not an empty history -- it is
   // an unreadable one, and saying "nothing answered yet" there would be a lie.
   CODE_PREVIOUS_OFFLINE_HEADLINE: 'Cannot reach your Mac.',

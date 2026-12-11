@@ -43,6 +43,7 @@ import {
   handleRelayAvatar,
   handleSessionWrap
 } from './relay-http'
+import { CLOUD_MCP_PATH, handleCloudMcp } from './cloud-mcp'
 
 const PUBLIC_DIR_NAME = 'phone-remote-public'
 
@@ -781,6 +782,10 @@ export function serveStatic(req: IncomingMessage, res: ServerResponse): void {
   }
   if (reqPath === CONFIG.PHONE_REMOTE.INTENT_PATH) {
     handleIntent(req, res)
+    return
+  }
+  if (reqPath === CLOUD_MCP_PATH) {
+    void handleCloudMcp(req, res)
     return
   }
   if (reqPath === CONFIG.PHONE_REMOTE.SESSION_WRAP_PATH) {

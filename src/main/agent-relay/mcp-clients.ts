@@ -48,15 +48,16 @@ function jsonClient(
       if (root[key]?.[SERVER_KEY]?.command === COMMAND) return true
       const projects = root.projects
       if (!projects || typeof projects !== 'object') return false
-      return Object.values(projects).some(
-        (p: any) => p?.[key]?.[SERVER_KEY]?.command === COMMAND
-      )
+      return Object.values(projects).some((p) => {
+        const entry = (p as Record<string, Record<string, { command?: unknown }>> | null)?.[key]?.[SERVER_KEY]
+        return entry?.command === COMMAND
+      })
     },
     merge: (raw) => {
       // Unparseable ⇒ refuse. Starting from {} would write a valid file that
       // silently drops every OTHER server the user had configured.
       const root = safeParseJson(raw)
-      if (!root) throw new Error(`${label} config isn't valid JSON — fix it and try again.`)
+      if (!root) throw new Error(`${label} config isn't valid JSON - fix it and try again.`)
       const bucket = (root[key] ??= {})
       bucket[SERVER_KEY] = { command: COMMAND, args: ARGS }
       // 2-space + trailing newline matches what these clients write themselves,
@@ -66,10 +67,18 @@ function jsonClient(
   }
 }
 
-function safeParseJson(raw: string): Record<string, any> | null {
+type McpEntry = { command?: unknown; args?: unknown }
+type McpBucket = Record<string, McpEntry>
+type McpConfigJson = {
+  mcpServers?: McpBucket
+  servers?: McpBucket
+  projects?: Record<string, { mcpServers?: McpBucket; servers?: McpBucket }>
+}
+
+function safeParseJson(raw: string): McpConfigJson | null {
   try {
     const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
+    return parsed && typeof parsed === 'object' ? (parsed as McpConfigJson) : null
   } catch {
     return null
   }
@@ -95,6 +104,7 @@ export function codexRelayArgs(): string[] {
 const CLIENTS: Client[] = [
   jsonClient('claude-code', 'Claude Code', () => join(homedir(), '.claude.json'), 'mcpServers'),
   jsonClient('cursor', 'Cursor', () => join(homedir(), '.cursor', 'mcp.json'), 'mcpServers'),
+  jsonClient('grok-build', 'Grok Build', () => join(homedir(), '.grok', 'mcp.json'), 'mcpServers'),
   jsonClient(
     'vscode',
     'VS Code',

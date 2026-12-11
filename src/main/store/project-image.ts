@@ -1,58 +1,10 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
 import { homedir } from 'os'
-import { extname, join } from 'path'
+import { basename, extname, join } from 'path'
 import type { SubprojectInfo } from '../../shared/types'
 import { PATHS } from './paths'
 
 const ALLOWED = new Set(['.png', '.jpg', '.jpeg', '.webp', '.ico', '.svg'])
-
-const DISCOVER_REL = [
-  'web/remote/icon-512.png',
-  'web/remote/apple-touch-icon.png',
-  'web/remote/icon-192.png',
-  'web/favicon.png',
-  'web/favicon.ico',
-  'web/icon.png',
-  'web/apple-touch-icon.png',
-  'public/icon-512.png',
-  'public/apple-touch-icon.png',
-  'public/favicon.ico',
-  'public/favicon.png',
-  'public/favicon.svg',
-  'portal/public/favicon.ico',
-  'portal/favicon.ico',
-  'apps/web/public/favicon.svg',
-  'apps/web/public/favicon.png',
-  'apps/web/dist/favicon-48.png',
-  'apps/web/dist/icon-192.png',
-  'apps/web/dist/apple-touch-icon.png',
-  'apps/mobile/assets/icon.png',
-  'design/brand-pack/assets/favicon-192.png',
-  'design/brand-pack/assets/icon.png',
-  'design/brand-pack/assets/favicon-48.png',
-  'design/brand-pack/assets/favicon.ico',
-  'assets/icon.png',
-  'logo.png',
-  'icon.png',
-  'app-icon.png',
-  'favicon.png',
-  'favicon.ico',
-  'src/renderer/src/assets/app-icon.png'
-] as const
-
-const WALK_PRIORITY = [
-  'favicon-192.png',
-  'icon-192.png',
-  'favicon-48.png',
-  'apple-touch-icon.png',
-  'app-icon.png',
-  'icon-512.png',
-  'icon.png',
-  'favicon.png',
-  'logo.png',
-  'favicon.svg',
-  'icon.svg'
-] as const
 
 const WALK_SKIP = new Set([
   'node_modules',
@@ -63,33 +15,79 @@ const WALK_SKIP = new Set([
   'coverage',
   '.next',
   'DerivedData',
+  'Pods',
+  'vendor',
+  'venv',
+  '__pycache__',
+  'runs',
   'chrome-real.local',
   'chrome-profile.local'
 ])
+
+const MAX_DEPTH = 5
+const MAX_DIRS = 1500
+const ICON_WORD = /(^|[^a-z])(favicon|apple-touch-icon|app-?icon|icon|logo)([^a-z]|$)/
+const VARIANT_WORD = /(white|black|dark|light|mono|outline|wordmark|text|banner|og|social|on-|background)/
+const NOISE_DIR =
+  /(^|\/)(docs?|diagrams?|screenshots?|thumbs?|stories|references|marketing|tweets?[^/]*|ideation|concepts?|examples?|tests?|fixtures?|registry|ai-report|work|refs?|shots|sets)(\/|$)/
 
 function isImageFile(abs: string): boolean {
   return ALLOWED.has(extname(abs).toLowerCase())
 }
 
-function walkForImage(dir: string, depth: number): string | null {
-  if (depth > 6) return null
-  let entries
-  try {
-    entries = readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return null
+function scoreImage(rel: string, slug: string): number {
+  const file = basename(rel).toLowerCase()
+  const stem = file.slice(0, file.length - extname(file).length)
+  const iconWord = ICON_WORD.exec(stem)?.[2]
+  const compact = stem.replace(/[^a-z0-9]/g, '')
+  const named = slug.length >= 3 && compact.includes(slug)
+  const bareName = named && compact.length <= slug.length + 6
+  if (!iconWord && !bareName) return -Infinity
+  let score = named ? 20 : 0
+  if (iconWord === 'apple-touch-icon' || iconWord === 'app-icon' || iconWord === 'appicon') score += 30
+  else if (iconWord === 'icon') score += 28
+  else if (iconWord === 'favicon') score += 25
+  else if (iconWord === 'logo') score += 20
+  const rest = stem.replace(slug, '').replace(iconWord ?? '', '').replace(/[^a-z]/g, '')
+  if (!named && rest.length > 3) return -Infinity
+  if (rest === '') score += 10
+  const size = Number(/(\d{2,4})/.exec(stem)?.[1] ?? 0)
+  if (size >= 256 && size <= 512) score += 10
+  else if (size >= 128 && size < 256) score += 7
+  else if (size > 0 && size < 48) score -= 10
+  if (VARIANT_WORD.test(rest)) score -= 15
+  if (NOISE_DIR.test(rel.slice(0, -file.length))) return -Infinity
+  if (extname(file) !== '.ico') score += 5
+  return score - 8 * rel.split('/').length
+}
+
+function bestImage(root: string, slug: string): string | null {
+  let best: { abs: string; score: number } | null = null
+  let dirs = 0
+  const queue: Array<{ dir: string; rel: string; depth: number }> = [{ dir: root, rel: '', depth: 0 }]
+  while (queue.length > 0 && dirs < MAX_DIRS) {
+    const { dir, rel, depth } = queue.shift()!
+    dirs += 1
+    let entries
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const ent of entries) {
+      const childRel = rel ? `${rel}/${ent.name}` : ent.name
+      if (ent.isDirectory()) {
+        if (depth < MAX_DEPTH && !ent.name.startsWith('.') && !WALK_SKIP.has(ent.name)) {
+          queue.push({ dir: join(dir, ent.name), rel: childRel, depth: depth + 1 })
+        }
+        continue
+      }
+      if (!ent.isFile() || !isImageFile(ent.name)) continue
+      const score = scoreImage(childRel, slug)
+      if (score > (best?.score ?? -Infinity)) best = { abs: join(dir, ent.name), score }
+    }
   }
-  for (const name of WALK_PRIORITY) {
-    const abs = join(dir, name)
-    if (existsSync(abs) && statSync(abs).isFile() && isImageFile(abs)) return abs
-  }
-  for (const ent of entries) {
-    if (!ent.isDirectory()) continue
-    if (ent.name.startsWith('.') || WALK_SKIP.has(ent.name)) continue
-    const hit = walkForImage(join(dir, ent.name), depth + 1)
-    if (hit) return hit
-  }
-  return null
+  return best?.abs ?? null
 }
 
 function slugVariants(name: string): string[] {
@@ -136,35 +134,13 @@ export function resolveProjectRepoFolder(project: {
   return guessRepoFolder(project.name)
 }
 
-/** Repo-relative picks for known monorepos (checked before generic discovery). */
-const CURATED_REL: Record<string, string> = {
-  showandtell: 'web/remote/icon-512.png',
-  acme: 'design/brand-pack/assets/favicon-192.png',
-  labelco: 'apps/web/public/favicon.svg',
-  jobboard: 'public/favicon.svg',
-  creatorhub: 'apps/web/dist/icon-192.png',
-  stringlab: 'apps/mobile/assets/icon.png'
-}
-
 function projectSlug(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
 export function discoverProjectImage(repoFolder: string, projectName?: string): string | null {
   if (!existsSync(repoFolder)) return null
-  if (projectName) {
-    const rel = CURATED_REL[projectSlug(projectName)]
-    if (rel) {
-      const abs = join(repoFolder, rel)
-      if (existsSync(abs) && statSync(abs).isFile() && isImageFile(abs)) return abs
-    }
-  }
-  for (const rel of DISCOVER_REL) {
-    const abs = join(repoFolder, rel)
-    if (!existsSync(abs) || !statSync(abs).isFile()) continue
-    if (isImageFile(abs)) return abs
-  }
-  return walkForImage(repoFolder, 0)
+  return bestImage(repoFolder, projectSlug(projectName ?? basename(repoFolder)))
 }
 
 export function removeProjectImageFiles(projectId: string): void {

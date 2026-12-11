@@ -557,6 +557,11 @@ function agentCwd() {
   }
 }
 
+function isAgyPrintRun() {
+  const args = ancestors().find((a) => !LAUNCHER.test(a.line))?.line ?? ''
+  return /^\s*\d+\s+(\S*\/)?agy(?=\s)(?!.*\s(-i|--prompt-interactive)[\s=])(.*\s)(-p|--print|--prompt)([\s=]|$)/.test(args)
+}
+
 /**
  * A `claude -p` the tooling spawned for itself -- session naming, recaps -- not
  * a pane a human is sitting at. These live 8-10s and used to claim a real row
@@ -569,6 +574,7 @@ function isUtilitySession(cwd) {
   if (process.env.MM_INTERNAL_RUN) return true
   // A script's `claude -p` inherits its caller's TMUX_PANE; registering it put a second row on that pane.
   if (process.env.TMUX_PANE && /^sdk-/.test(process.env.CLAUDE_CODE_ENTRYPOINT || '')) return true
+  if (isAgyPrintRun()) return true
   const home = process.env.HOME || homedir()
   if (cwd === home + '/.claude/.namer-scratch' || cwd === home + '/.claude') return true
   return /\/T\/tmp\./.test(cwd)

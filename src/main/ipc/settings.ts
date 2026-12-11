@@ -51,6 +51,7 @@ import { route } from '../routing'
 import { lowerOnboardingWindowForGrant } from '../onboarding-window'
 import { replayFirstRun } from '../ftue-replay'
 import { applyDockIcon } from '../dock'
+import { getOpenAtLogin, setOpenAtLogin } from '../login-item'
 import {
   getBinaryStatuses,
   downloadWhisperModel,
@@ -784,6 +785,14 @@ export function registerSettingsHandlers(): void {
     // and the user would see nothing happen.
     if (next) route('panel', { panelSource: 'dock' })
     track(ANALYTICS_EVENT.setting_toggled, { key: 'dock_icon', value: String(next) })
+    return next
+  })
+
+  ipcMain.handle(CHANNELS.settingsGetOpenAtLogin, () => getOpenAtLogin())
+
+  ipcMain.handle(CHANNELS.settingsSetOpenAtLogin, (_, on: boolean) => {
+    const next = setOpenAtLogin(on === true)
+    track(ANALYTICS_EVENT.setting_saved, { key: next ? 'open_at_login_on' : 'open_at_login_off' })
     return next
   })
 

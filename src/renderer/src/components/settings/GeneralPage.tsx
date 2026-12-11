@@ -1,4 +1,4 @@
-import { JSX } from 'react'
+import { JSX, useEffect, useState } from 'react'
 import { CONFIG } from '../../../../shared/config'
 import { Switch } from '../Switch'
 import { SegmentedControl } from '../SegmentedControl'
@@ -11,6 +11,26 @@ import { TRANSCRIPT_FORMATS } from '../../../../shared/transcript-format'
 import { cardCls, bucketCls, inputCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
 import { useOneAppSwitch } from '../../mighty/one-app'
+
+function OpenAtLoginRow(): JSX.Element {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    void window.api.settingsGetOpenAtLogin().then(setOn)
+  }, [])
+  const toggle = async (next: boolean): Promise<void> => {
+    setOn(next)
+    setOn(await window.api.settingsSetOpenAtLogin(next))
+  }
+  return (
+    <SettingRow
+      className="mt-4 pt-4 border-t border-surface3"
+      title={CONFIG.UI_LABELS.OPEN_AT_LOGIN}
+      control={<Switch on={on} onChange={toggle} />}
+    >
+      <div className="text-muted text-sm">{CONFIG.UI_LABELS.OPEN_AT_LOGIN_HINT}</div>
+    </SettingRow>
+  )
+}
 
 export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
   const [oneApp, setOneApp] = useOneAppSwitch()
@@ -244,6 +264,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
               switcher. The menu bar icon stays either way.
             </div>
           </SettingRow>
+          <OpenAtLoginRow />
         </div>
       </Section>
 

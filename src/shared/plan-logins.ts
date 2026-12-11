@@ -47,7 +47,7 @@ export const PLAN_LOGINS = {
   WARN_PCT: 80
 } as const
 
-const PLAN_TIER_LABEL: Record<string, string> = { prolite: 'Pro Lite' }
+const PLAN_TIER_LABEL: Record<string, string> = { prolite: 'Pro Lite', max: 'Ultra' }
 
 export const planTierLabel = (plan: string): string =>
   plan === '' ? '' : PLAN_TIER_LABEL[plan] ?? plan[0].toUpperCase() + plan.slice(1)

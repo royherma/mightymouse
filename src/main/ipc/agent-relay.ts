@@ -40,6 +40,12 @@ import {
   type RelayPushSettings
 } from '../../shared/relay-push-filter'
 import { PREFS } from '../store/prefs'
+import {
+  getCloudMcpEnabled,
+  setCloudMcpEnabled,
+  getCloudMcpAgentsEnabled,
+  setCloudMcpAgentsEnabled
+} from '../phone-remote/cloud-mcp'
 import { track } from '../analytics'
 import { AGENT_SESSIONS } from '../store/agent-sessions'
 import { startHandoffDelivery } from '../agent-relay/coordination/delivery'
@@ -119,7 +125,7 @@ import { NO_AFFECTS, sessionAffects, type SessionAffects } from '../../shared/su
 import { codexThreadFor, watchCodexThreads, withCodexThreads } from '../agent-relay/codex-threads'
 import { CONFIG } from '../../shared/config'
 import { hasOpenRouterKey } from '../backend/openrouter'
-import { isReasoningEffort } from '../../shared/model-sources'
+import { isFullAccessProvider, isReasoningEffort } from '../../shared/model-sources'
 import { devLog } from '../../shared/env'
 import { relayRequestStore, onRelayStoreChanged, onRelayStalled, handoffResolver, type RelayResponse, type RelayResolvedVia } from '../agent-relay/store'
 import { relaySnapshot } from '../agent-relay/wire'
@@ -175,7 +181,9 @@ function isDirectory(cwd: string): boolean {
 export function currentStatus(): AgentRelayStatus {
   const enabled = PREFS.getAgentRelayEnabled()
   const running = isAgentRelayMcpRunning()
-  if (!enabled || !running) return { enabled, running }
+  const cloudMcpEnabled = getCloudMcpEnabled()
+  const cloudMcpAgentsEnabled = getCloudMcpAgentsEnabled()
+  if (!enabled || !running) return { enabled, running, cloudMcpEnabled, cloudMcpAgentsEnabled }
 
   const seen = lastAgentContact()
   const live = withCodexThreads(liveAgentSessions())
@@ -276,9 +284,9 @@ export function currentStatus(): AgentRelayStatus {
       device.reason === 'no-device'
         ? 'No phone paired yet. Pair one above to get pushes.'
         : 'Your paired phone has not registered for pushes yet. Open MightyMouse on it once.'
-    return { enabled, running, reason, ...agent }
+    return { enabled, running, reason, cloudMcpEnabled, cloudMcpAgentsEnabled, ...agent }
   }
-  return { enabled, running, deviceLabel: device.label, ...agent }
+  return { enabled, running, deviceLabel: device.label, cloudMcpEnabled, cloudMcpAgentsEnabled, ...agent }
 }
 
 /** All three Code surfaces (panel + Mighty tab + the phone's sheet) read one
@@ -550,6 +558,7 @@ export async function startCodeSession(
     think: local || typeof row?.think !== 'boolean' ? undefined : row.think,
     effort: isReasoningEffort(row?.effort) ? row.effort : undefined,
     plan: row?.plan === true,
+    fullAccess: isFullAccessProvider(harness) && SETTINGS.get().codeFullAccess?.[harness] === true,
     readDirs
   })
   if (!started.ok) return { ok: false as const, reason: reasonText(started, harness) }
@@ -677,6 +686,16 @@ export function registerAgentRelayHandlers(): void {
   })
 
   ipcMain.handle(CHANNELS.agentRelayGetStatus, () => currentStatus())
+
+  ipcMain.handle(CHANNELS.agentRelaySetCloudMcp, (_e, on: boolean) => {
+    setCloudMcpEnabled(on === true)
+    return currentStatus()
+  })
+
+  ipcMain.handle(CHANNELS.agentRelaySetCloudMcpAgents, (_e, on: boolean) => {
+    setCloudMcpAgentsEnabled(on === true)
+    return currentStatus()
+  })
 
   ipcMain.handle(CHANNELS.agentRelayGetPushFilter, () => currentPushSettings())
 

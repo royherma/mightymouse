@@ -23,6 +23,7 @@ import { MIGHTY } from './store/mighty'
 import { registerIpcHandlers, buildPanelInitData, runStartupBackendProbe } from './ipc'
 import type { BackendId } from './backend/adapters'
 import { applyDockIcon, applyDevDockIcon, devTrayIcon } from './dock'
+import { consumeLoginLaunch } from './login-item'
 import { triggerRewritePanel, prepareContextTrigger } from './hotkeys'
 import {
   closePanelWindow,
@@ -431,7 +432,7 @@ function startAppTail(welcome?: WelcomeVariant): void {
   // Exactly ONE thing takes the screen after the tail goes live. Which one is
   // routing's call (TourSeen decides); the delay is this path's, so the window
   // doesn't race the tail's own startup work.
-  setTimeout(() => route('postOnboarding', { welcome }), CONFIG.POST_ONBOARDING_MS)
+  if (!consumeLoginLaunch()) setTimeout(() => route('postOnboarding', { welcome }), CONFIG.POST_ONBOARDING_MS)
 }
 
 function stopAppTail(): void {
@@ -1231,7 +1232,7 @@ if (!gotTheLock) {
         const { data } = await getSupabase().auth.getSession()
         const token = data.session?.access_token ?? ''
         if (token) process.stdout.write(token)
-        else process.stderr.write('print-jwt: no active session — sign into the app first\n')
+        else process.stderr.write('print-jwt: no active session - sign into the app first\n')
         app.exit(token ? 0 : 1)
       } catch (err) {
         process.stderr.write(`print-jwt: ${err instanceof Error ? err.message : String(err)}\n`)

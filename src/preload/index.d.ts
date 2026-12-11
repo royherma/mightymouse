@@ -667,6 +667,8 @@ interface CustomAPI {
   settingsSetSelectionBar: (on: boolean) => Promise<boolean>
   settingsSetSelectionBarFast: (on: boolean) => Promise<boolean>
   settingsSetDockIcon: (on: boolean) => Promise<boolean>
+  settingsGetOpenAtLogin: () => Promise<boolean>
+  settingsSetOpenAtLogin: (on: boolean) => Promise<boolean>
   settingsSetCompanion: (on: boolean) => Promise<boolean>
   settingsSetCompanionRenderer: (renderer: string) => Promise<CompanionRendererId>
   settingsSetCompanionSize: (size: string) => Promise<CompanionSize>
@@ -858,6 +860,8 @@ interface CustomAPI {
   }) => Promise<import('../shared/factory').FactorySnapshot>
   factoryCodeSize: (projectId: string) => Promise<import('../shared/factory').CodeSize>
   agentRelayGetPushFilter: () => Promise<RelayPushSettings>
+  agentRelaySetCloudMcp: (on: boolean) => Promise<AgentRelayStatus>
+  agentRelaySetCloudMcpAgents: (on: boolean) => Promise<AgentRelayStatus>
   /** Returns the settings AFTER the write, so the caller never has to guess what
    *  they now are -- two switches flipped fast both settle on the truth. */
   agentRelaySetPushFilter: (verb: RelayVerbWire, on: boolean) => Promise<RelayPushSettings>

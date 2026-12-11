@@ -96,7 +96,7 @@ export const SECTIONS = {
   },
   dockIcon: {
     title: 'Show in Dock',
-    keywords: 'dock icon taskbar launcher tray menu bar app switcher hide'
+    keywords: 'dock icon taskbar launcher tray menu bar app switcher hide start startup login open restart boot'
   },
   fnListen: {
     title: CONFIG.UI_LABELS.FN_LISTEN,

@@ -1,4 +1,5 @@
 import type { AppThemeId } from './config/theme-tokens'
+import type { FullAccessProvider } from './model-sources'
 // rewrite = transform selected text · ask = answer a question · act = run an
 // agentic action · write = generate fresh text into an empty cursor (nothing
 // selected). `write` is set explicitly (by a write-kind suggestion, or a future
@@ -569,6 +570,7 @@ export interface SettingsState {
   advancedMode: boolean
   webAccess: boolean
   codeOwnCopy: boolean
+  codeFullAccess: Record<FullAccessProvider, boolean>
   transcriptFormats: Record<string, boolean>
   sendPhrases: string
 }
@@ -576,7 +578,10 @@ export interface SettingsState {
 /** What the Settings window may send to `settingsSave`. Was `Record<string, string>`
  *  until a boolean setting existed; the index signature stays so the text fields keep
  *  passing through unchanged, and each non-string key is declared beside it. */
-export type SettingsPatch = Record<string, string | boolean | number | undefined> & {
+export type SettingsPatch = Record<
+  string,
+  string | boolean | number | Partial<Record<FullAccessProvider, boolean>> | undefined
+> & {
   siriScreenAnswer?: boolean
   smallPanel?: boolean
   appTheme?: string
@@ -585,6 +590,7 @@ export type SettingsPatch = Record<string, string | boolean | number | undefined
   advancedMode?: boolean
   webAccess?: boolean
   codeOwnCopy?: boolean
+  codeFullAccess?: Partial<Record<FullAccessProvider, boolean>>
 }
 
 // ── Capture session ─────────────────────────────────────────────────────────
@@ -1121,6 +1127,7 @@ export interface StoredSettings {
   advancedMode?: boolean
   webAccess?: boolean
   codeOwnCopy?: boolean
+  codeFullAccess?: Partial<Record<FullAccessProvider, boolean>>
   transcriptFormats?: Record<string, boolean>
   sendPhrases?: string
   replyWindowShowOver?: string[]
@@ -2655,12 +2662,39 @@ export interface DripStepStats {
 }
 
 /** All-time, per email slug (outreach templates folded into `outreach`). */
+export interface DripDayPoint {
+  day: string
+  sent: number
+  opened: number
+  clicked: number
+}
+
+export interface DripEmailPreview {
+  subject: string
+  html: string
+  alt?: { label: string; subject: string; html: string }
+}
+
+export interface DripStepLift {
+  dictated: number
+  away: number
+  builders: number
+  any: number
+}
+
 export interface AdminDripMap {
   steps: Record<string, DripStepStats>
   waitlist: number
   autosend: boolean
   holdHours: number
-  thresholdHours: Record<'waitlist_no_download' | 'stalled' | 'gone_quiet' | 'win_back', number>
+  thresholdHours: Record<
+    'waitlist_no_download' | 'never_opened' | 'stalled' | 'superpowers_day1' | 'superpowers_followup' | 'gone_quiet' | 'win_back',
+    number
+  >
+  previews?: Record<string, DripEmailPreview>
+  daily?: Record<string, DripDayPoint[]>
+  answers?: Array<{ answer: string; track: string | null; count: number }>
+  lift?: Record<string, DripStepLift>
 }
 
 export interface AdminEmailOverview {
@@ -3490,6 +3524,8 @@ export interface AgentRelayStatus {
   agentSessions?: AgentRelaySessionInfo[]
   /** Archived/pinned flags by `sessionArchiveKey`, kept on the Mac so every surface agrees. */
   sessionMarks?: SessionMarks
+  cloudMcpEnabled?: boolean
+  cloudMcpAgentsEnabled?: boolean
 }
 
 export type SessionMark = { archived?: boolean; pinned?: boolean }
@@ -3767,7 +3803,7 @@ export interface AgentRelaySessionInfo {
 }
 
 /** MCP clients we can configure for the user. */
-export type McpClientId = 'claude-code' | 'codex' | 'cursor' | 'vscode'
+export type McpClientId = 'claude-code' | 'codex' | 'cursor' | 'vscode' | 'grok-build'
 
 /** One detected client. Absent from the list entirely = not installed on this Mac. */
 export interface McpClientState {

@@ -27,6 +27,7 @@ import { getMlxModelCapabilities } from './mlx-models'
 import { opencodeErrorEvent, opencodeProblem } from './opencode-errors'
 import { runOllamaToolLoop, hasConfiguredMcpServers } from './ollama-tools'
 import { openrouter } from './openrouter'
+import { planTierLabel } from '../../shared/plan-logins'
 
 const CLI_ENV = {
   BASE_URL: 'ANTHROPIC_BASE_URL',
@@ -512,7 +513,7 @@ const claude: BackendAdapter = {
         return {
           loggedIn,
           detail: loggedIn
-            ? `${j.email || 'logged in'} (${j.subscriptionType || j.authMethod || 'ok'})`
+            ? `${j.email || 'logged in'} (${(j.subscriptionType && planTierLabel(j.subscriptionType)) || j.authMethod || 'ok'})`
             : 'Not logged in'
         }
       } catch {

@@ -33,6 +33,11 @@ const RELAY_PROMPTS: ReadonlyArray<{ name: string; title: string; description: s
   }
 ]
 
+export interface BuildMcpOptions {
+  cloudMode?: boolean
+  allowDelegate?: boolean
+}
+
 /** `derivedFrom` (repo/branch, from the npx shim) is a per-REQUEST fact, never a
  *  module global -- two agents calling at once must not see each other's label. */
 export function buildAgentRelayMcpServer(
@@ -40,20 +45,28 @@ export function buildAgentRelayMcpServer(
   onStatedFrom?: (stated: string) => void,
   cwd?: string,
   origin?: AgentOrigin,
-  sessionId?: string
+  sessionId?: string,
+  options?: BuildMcpOptions
 ): McpServer {
   const server = new McpServer({ name: 'mightymouse-code', version: CONFIG.APP_VERSION })
   const plainAsk = PREFS.getDecisionCardsEnabled() ? null : askWithoutDecisions()
+  const toolGroups = options?.cloudMode
+    ? {
+        ...VERB_HANDLERS,
+        ...BROWSER_HANDLERS,
+        ...(options.allowDelegate ? DELEGATE_HANDLERS : {})
+      }
+    : {
+        ...VERB_HANDLERS,
+        ...SESSION_HANDLERS,
+        ...TOOLING_HANDLERS,
+        ...BROWSER_HANDLERS,
+        ...DELEGATE_HANDLERS,
+        ...PROJECT_ICON_HANDLERS,
+        ...PUBLISH_HANDLERS
+      }
 
-  for (const [verb, handler] of Object.entries({
-    ...VERB_HANDLERS,
-    ...SESSION_HANDLERS,
-    ...TOOLING_HANDLERS,
-    ...BROWSER_HANDLERS,
-    ...DELEGATE_HANDLERS,
-    ...PROJECT_ICON_HANDLERS,
-    ...PUBLISH_HANDLERS
-  })) {
+  for (const [verb, handler] of Object.entries(toolGroups)) {
     if (!handler) continue
     // Read per BUILD, not once per process: a server is built per connection,
     // so flipping the toggle reaches the next agent without a restart. Absent

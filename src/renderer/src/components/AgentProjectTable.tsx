@@ -256,6 +256,33 @@ function compareEntries(
   }
 }
 
+function sortRows(rows: Row[], sortKey: SortKey, descending: boolean, panes: boolean, loads: Loads): Row[] {
+  const dir = descending ? -1 : 1
+  const tiebreak = (x: Row, y: Row): number =>
+    panes
+      ? compareEntries(y.entry, x.entry, 'started') || agentName(x.entry).localeCompare(agentName(y.entry))
+      : activeAt(y.entry) - activeAt(x.entry)
+  return [...rows].sort((a, b) => dir * compare(a, b, sortKey, loads) || tiebreak(a, b))
+}
+
+function buildSections(rows: Row[], groupBy: GroupBy, byProject: boolean, groups: AgentGroup[], now: number): Section[] {
+  if (groupBy === 'none') return [{ id: 'all', label: '', group: null, rows }]
+  if (byProject)
+    return groups
+      .map((group) => ({ id: `project:${group.id}`, label: group.name, group, rows: rows.filter((r) => r.group.id === group.id) }))
+      .filter((section) => section.rows.length > 0)
+  const found = new Map<string, { rank: number; rows: Row[] }>()
+  for (const row of rows) {
+    const { label, rank } = bucket(row, groupBy, now)
+    const into = found.get(label) ?? { rank, rows: [] }
+    into.rows.push(row)
+    found.set(label, into)
+  }
+  return [...found]
+    .sort(([a, x], [b, y]) => x.rank - y.rank || a.localeCompare(b))
+    .map(([label, { rows: bucketRows }]) => ({ id: `${groupBy}:${label}`, label, group: null, rows: bucketRows }))
+}
+
 type ProjectHome = {
   name: string
   onOpen: (ref: string) => void
@@ -325,6 +352,10 @@ function ProjectHomeAsk({ home, entries }: { home: ProjectHome; entries: Session
       </Button>
     </div>
   )
+}
+
+function ChatsSlot({ mount, className }: { mount: (el: HTMLElement | null) => void; className?: string }): JSX.Element {
+  return <div className={className} ref={mount} />
 }
 
 export function AgentProjectTable({
@@ -529,31 +560,13 @@ export function AgentProjectTable({
         (status === 'all' ? statusOf(entry) !== 'finished' : statusOf(entry) === status) &&
         (!query.trim() || matchesSession(sessionHaystack(entry.session, entry.row), query))
     )
-    const dir = descending ? -1 : 1
-    const tiebreak = (x: Row, y: Row): number =>
-      panes
-        ? compareEntries(y.entry, x.entry, 'started') || agentName(x.entry).localeCompare(agentName(y.entry))
-        : activeAt(y.entry) - activeAt(x.entry)
-    return filtered.sort((a, b) => dir * compare(a, b, sortKey, liveLoads) || tiebreak(a, b))
+    return sortRows(filtered, sortKey, descending, panes, liveLoads)
   }, [all, status, query, sortKey, descending, panes, liveLoads])
 
-  const sections = useMemo((): Section[] => {
-    if (groupBy === 'none') return [{ id: 'all', label: '', group: null, rows }]
-    if (byProject)
-      return groups
-        .map((group) => ({ id: `project:${group.id}`, label: group.name, group, rows: rows.filter((r) => r.group.id === group.id) }))
-        .filter((section) => section.rows.length > 0)
-    const found = new Map<string, { rank: number; rows: Row[] }>()
-    for (const row of rows) {
-      const { label, rank } = bucket(row, groupBy, now)
-      const into = found.get(label) ?? { rank, rows: [] }
-      into.rows.push(row)
-      found.set(label, into)
-    }
-    return [...found]
-      .sort(([a, x], [b, y]) => x.rank - y.rank || y.rows.length - x.rows.length || a.localeCompare(b))
-      .map(([label, { rows: bucketRows }]) => ({ id: `${groupBy}:${label}`, label, group: null, rows: bucketRows }))
-  }, [groupBy, byProject, groups, rows, now])
+  const sections = useMemo(
+    () => buildSections(rows, groupBy, byProject, groups, now),
+    [groupBy, byProject, groups, rows, now]
+  )
 
   const sectionMark = (section: Section): ReactNode => {
     const first = section.rows[0]
@@ -801,9 +814,10 @@ export function AgentProjectTable({
               className="agent-project-table-chip"
               onClick={onNewWindow}
               title="Open this project in a second window - drag it to your other monitor, both stay live"
+              aria-label="New window"
             >
               <AppWindow size={12} />
-              New window
+              {!panes && 'New window'}
             </Button>
           )}
           {!panes && !timeline && (
@@ -838,7 +852,7 @@ export function AgentProjectTable({
         </div>
       </div>
       {all.length === 0 && chats && chats.count > 0 ? (
-        <div className="agent-project-table-scroll" ref={chats.slot} />
+        <ChatsSlot className="agent-project-table-scroll" mount={chats.slot} />
       ) : all.length === 0 ? (
         <div className="agent-project-table-empty">No agents in this project.</div>
       ) : (
@@ -962,7 +976,7 @@ export function AgentProjectTable({
             )}
           </table>
           )}
-          {chats && <div ref={chats.slot} />}
+          {chats && <ChatsSlot mount={chats.slot} />}
         </div>
       )}
     </div>

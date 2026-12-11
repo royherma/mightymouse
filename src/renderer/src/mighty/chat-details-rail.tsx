@@ -161,7 +161,7 @@ export function ChatKind(props: { turns: MightyTurn[]; session?: MightySession }
     one.askAgent({ projectId: session?.projectId, ...chatHandoff(said ?? turns) })
   }
   return (
-    <div className="agent-rail chat-details mt-3">
+    <>
       <div className="agent-rail-activity">
         <Fact label={CONFIG.UI_LABELS.ONE_APP_TYPE} icon={MessageSquare} value={CONFIG.UI_LABELS.ONE_APP_CHAT} />
       </div>
@@ -175,7 +175,7 @@ export function ChatKind(props: { turns: MightyTurn[]; session?: MightySession }
         <SquareTerminal size={13} />
         {CONFIG.UI_LABELS.ONE_APP_TO_AGENT}
       </Button>
-    </div>
+    </>
   )
 }
 
@@ -251,6 +251,8 @@ export function ChatDetails(props: {
           <Switch on={showTiming} onChange={setShowTiming} />
         </label>
       </RailSection>
+
+      <ChatKind turns={turns} session={session} />
 
       {(totals || work.steps > 0 || work.ms > 0) && (
         <RailSection title="Usage" icon={Coins} open={open.usage} onToggle={() => toggle('usage')}>

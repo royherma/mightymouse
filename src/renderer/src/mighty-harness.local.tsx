@@ -94,6 +94,8 @@ const homeLog = <T,>(kind: string, value: T): T => {
 }
 const baseTitles = state === 'home' ? ['Phone chat edge cases', 'Landing page lock protection', 'Projects icons addition'] : ['Fix login bug', 'Add dark mode', 'Write release notes']
 const trailTitles = new URLSearchParams(location.search).has('many') ? [...baseTitles, 'Pricing page copy', 'Fix flaky upload test', 'Onboarding email', 'Speed up search', 'Dark mode icons', 'Refund flow'] : baseTitles
+const termDemo = new URLSearchParams(location.search).has('term')
+const termText = ['$ npm test', '', ' PASS  src/login.test.ts (12 tests)', ' FAIL  src/cart.test.ts', '   expected 3 items, got 2', '', 'Tests: 1 failed, 12 passed, 13 total', '', '> Fixing the cart count in src/cart.ts', '  - const count = items.length - 1', '  + const count = items.length', '', '$ git diff --stat', ' src/cart.ts | 2 +-', ''].join('\n')
 const trailSessions = trailTitles.map((label, i) => ({
   label: i < 3 ? label : 'shop',
   stated: i < 3 ? label : undefined,
@@ -104,6 +106,7 @@ const trailSessions = trailTitles.map((label, i) => ({
   lastActivityAt: Date.now() - i * 60_000,
   agent: 'claude',
   model: 'Opus 5',
+  ...(termDemo ? { origin: { tmuxPane: `%${i + 1}` } } : {}),
   ...(i === 0 && new URLSearchParams(location.search).has('busy') ? { busySince: Date.now() - 30_000, pid: 4242 } : {})
 }))
 
@@ -268,7 +271,7 @@ const explicit: Record<string, unknown> = {
   agentRelaySessionKeys: async () => true,
   agentRelaySessionHelpers: async (ref: string) => (delegating && ref === 'trail-1' ? delegateHelpers : []),
   agentRelaySessionSent: async () => [],
-  agentRelaySessionScreen: async (ref: string) => ({ text: delegating ? delegateScreens[ref] ?? '' : '', cols: 96, rows: 40, history: 0, alt: false, streamed: true }),
+  agentRelaySessionScreen: async (ref: string) => ({ text: delegating ? delegateScreens[ref] ?? '' : termDemo ? termText : '', cols: 96, rows: 40, history: 0, alt: false, streamed: true }),
   agentRelaySessionWatch: async () => true,
   agentRelaySessionFit: async () => true,
   agentRelaySessionReturn: async () => false,
@@ -350,7 +353,7 @@ const explicit: Record<string, unknown> = {
 }
 
 const layer = (base: unknown, over: unknown): unknown =>
-  new Proxy(function () {}, {
+  new Proxy(function () { return undefined }, {
     get: (_t, k) => {
       if (typeof k === 'symbol') return undefined
       if (k === 'then') return undefined
@@ -364,6 +367,6 @@ const layer = (base: unknown, over: unknown): unknown =>
   })
 
 Object.assign(window, { api: layer(undefined, explicit) })
-history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || state === 'pasted' || state === 'table' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}${new URLSearchParams(location.search).has('appearance') ? `&appearance=${new URLSearchParams(location.search).get('appearance')}` : ''}`)
+history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || state === 'pasted' || state === 'table' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}${termDemo ? '&term' : ''}${new URLSearchParams(location.search).has('appearance') ? `&appearance=${new URLSearchParams(location.search).get('appearance')}` : ''}`)
 if (modelPreview) await import('./project-scope-harness.local')
 else await import('./main')

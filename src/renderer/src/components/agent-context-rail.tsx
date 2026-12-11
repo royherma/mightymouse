@@ -368,7 +368,6 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
   return (
     <aside className="agent-rail" data-closes={RAIL_PANEL}>
       {props.head}
-      <AgentKind />
       <RailScreen sessionRef={sessionRef} chat={props.screen} />
 
       {session.progress !== undefined && relayProgressBand(session.progress) && (
@@ -435,6 +434,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
 
       {actions}
 
+      <AgentKind />
       <RailIslands>
         <UsageSection
           sessionRef={sessionRef}
@@ -598,7 +598,6 @@ export function DraftRail(props: {
   return (
     <aside className="agent-rail" data-closes={RAIL_PANEL}>
       {props.head}
-      <AgentKind />
       <div className="agent-rail-activity">
         <Fact label="Agent replied" icon={Clock} value="Not started" />
         <Fact label="You sent" icon={Send} value="Not yet" />
@@ -615,6 +614,7 @@ export function DraftRail(props: {
         <p className="agent-rail-goal-empty-text">Its goal and steps show up here once it starts.</p>
       </RailSection>
 
+      <AgentKind />
       <RailIslands>
         <RailSection title="Location" icon={MapPin} open pinned onToggle={() => {}}>
           <Fact label="Project" value={props.projectName} icon={FolderGit2} />

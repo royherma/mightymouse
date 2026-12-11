@@ -120,7 +120,9 @@ export function mergeSessionArchive(
   live: AgentRelaySessionInfo[],
   entries: ArchiveEntries
 ): AgentRelaySessionInfo[] {
-  const known = new Map(live.map((session) => [sessionArchiveKey(session), session]))
+  const isCopy = (s: AgentRelaySessionInfo): boolean =>
+    !!s.sessionId && live.some((o) => o.sessionId === s.sessionId && !o.stale && (o.since ?? 0) < (s.since ?? 0))
+  const known = new Map(live.filter((s) => !isCopy(s)).map((session) => [sessionArchiveKey(session), session]))
   const ids = new Set(live.flatMap((session) => (session.sessionId ? [session.sessionId] : [])))
   const newestFirst = Object.entries(entries).sort(([, a], [, b]) => (b.session.since ?? 0) - (a.session.since ?? 0))
   for (const [key, entry] of newestFirst) {

@@ -237,6 +237,8 @@ export const CHANNELS = Object.freeze({
   selectionBarKeepRecent: 'selection-bar-keep-recent',
   // Dock icon visibility. Applies live (no restart) — see applyDockIcon in main.
   settingsSetDockIcon: 'settings-set-dock-icon',
+  settingsGetOpenAtLogin: 'settings-get-open-at-login',
+  settingsSetOpenAtLogin: 'settings-set-open-at-login',
   // Live Voice Companion overlay ("Live mode"). Mirrors settingsSetDynamicIsland.
   settingsSetCompanion: 'settings-set-companion',
   // Hands-free dictation capability (talk, pause, it lands). Surface-neutral on
@@ -261,6 +263,8 @@ export const CHANNELS = Object.freeze({
   // sendTest fires a real `notify` push so setup ends in a felt buzz.
   agentRelaySetEnabled: 'agent-relay-set-enabled',
   agentRelayGetStatus: 'agent-relay-get-status',
+  agentRelaySetCloudMcp: 'agent-relay-set-cloud-mcp',
+  agentRelaySetCloudMcpAgents: 'agent-relay-set-cloud-mcp-agents',
   coordinationGet: 'coordination-get',
   coordinationSetEnabled: 'coordination-set-enabled',
   coordinationSetup: 'coordination-setup',
