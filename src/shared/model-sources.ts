@@ -38,6 +38,20 @@ export const PLAN_ARGS: Partial<Record<ModelSourceId, string[]>> = {
   antigravity: ['--mode', 'plan']
 }
 
+export const FULL_ACCESS_PROVIDERS = ['claude', 'codex', 'antigravity', 'cursor'] as const
+export type FullAccessProvider = (typeof FULL_ACCESS_PROVIDERS)[number]
+
+export function isFullAccessProvider(value: string): value is FullAccessProvider {
+  return (FULL_ACCESS_PROVIDERS as readonly string[]).includes(value)
+}
+
+export const FULL_ACCESS_ARGS: Record<FullAccessProvider, string[]> = {
+  claude: ['--dangerously-skip-permissions'],
+  codex: ['--dangerously-bypass-approvals-and-sandbox'],
+  antigravity: ['--dangerously-skip-permissions'],
+  cursor: ['--force']
+}
+
 export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number]
 

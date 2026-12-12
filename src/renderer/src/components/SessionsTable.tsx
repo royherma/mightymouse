@@ -12,6 +12,7 @@ import { PulseCell } from './session-pulse'
 import { shortWhen, startedAt } from './session-facts'
 import { Tooltip, useTooltip } from './Tooltip'
 import { CONFIG } from '../../../shared/config'
+import { readSessionSort } from '../../../shared/relay-view-prefs'
 import { lastEventAt, mightyProjectForCwd, type SessionEntry, type SessionGroup, type SessionGroupView } from '../../../shared/relay-sessions'
 import { recapLine, type SessionRow } from '../../../shared/relay-status'
 import { PRIORITY_COPY, priorityKey, priorityWeight, type SessionPriorityRow } from '../../../shared/session-priority'
@@ -169,6 +170,12 @@ export function SessionsTable({
   onArchive: (session: AgentRelaySessionInfo) => void
 }): JSX.Element {
   const [sort, setSort] = useState<{ key: ColKey; desc: boolean } | null>(null)
+  const order = readSessionSort()
+  const [sortFor, setSortFor] = useState(order)
+  if (sortFor !== order) {
+    setSortFor(order)
+    setSort(null)
+  }
   const [widths, setWidths] = useState<ColumnWidths>(readWidths)
   const [resizing, setResizing] = useState<ColKey | null>(null)
   const [hidden, setHidden] = useState<Set<ColKey>>(readHidden)

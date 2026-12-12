@@ -122,7 +122,7 @@ import { askSideQuestion } from '../agent-relay/side-question'
 import { pickedLoginEnv, planAccountFor, syncAllClaudeLogins, syncClaudeLogin } from '../backend/plan-logins'
 import { planTierLabel } from '../../shared/plan-logins'
 import { NO_AFFECTS, sessionAffects, type SessionAffects } from '../../shared/surfaces'
-import { codexThreadFor, watchCodexThreads, withCodexThreads } from '../agent-relay/codex-threads'
+import { codexThreadFor, codexThreadLivesInApp, watchCodexThreads, withCodexThreads } from '../agent-relay/codex-threads'
 import { CONFIG } from '../../shared/config'
 import { hasOpenRouterKey } from '../backend/openrouter'
 import { isFullAccessProvider, isReasoningEffort } from '../../shared/model-sources'
@@ -135,7 +135,7 @@ import { detectMcpClients, configureMcpClient, opencodeRelayEnv } from '../agent
 import { pushableDevice, sendToPhone } from '../phone-remote/server'
 import { sendToPanelRenderer } from '../panel-window'
 import { sendToSettingsRenderer } from '../settings-window'
-import { sendToMightyWindows } from '../mighty/mighty-window'
+import { sendToMightyWindows, showAgentInCodeTab } from '../mighty/mighty-window'
 import { sendToCompanion } from '../companion-window'
 import { startRelayHud, dismissRelayHud } from '../hud-window'
 import type { RelayResponseWire } from '../../shared/phone-remote-protocol'
@@ -565,8 +565,10 @@ export async function startCodeSession(
   codeSessionHarness.set(started.pane, harness)
   if (inApp && started.pane !== '') watchStartup({ pane: started.pane, from: project, cwd, readDirs })
   track(ANALYTICS_EVENT.code_session_started, { harness })
-  if (resume !== '') return { ok: true as const, pane: started.pane }
+  const forked = resume !== '' && harness === 'codex' && codexThreadLivesInApp(resume)
+  if (resume !== '' && !forked) return { ok: true as const, pane: started.pane }
   recordOpeningTurn({ pane: started.pane, cwd }, said, files)
+  if (forked) showAgentInCodeTab({ cwd, project, pane: started.pane, message: said, files, since: Date.now() })
   return { ok: true as const, pane: started.pane }
 }
 

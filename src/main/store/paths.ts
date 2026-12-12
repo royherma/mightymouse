@@ -331,6 +331,7 @@ export const PATHS = {
   SOUND_PREF: join(ROOT_DIR, 'sound-enabled.txt'),
   CAPTURE_HUD_PREF: join(ROOT_DIR, 'capture-hud-enabled.txt'),
   LISTEN_AUTOPASTE_PREF: join(ROOT_DIR, 'listen-autopaste-enabled.txt'),
+  LISTEN_SCREENSHOT_PREF: join(ROOT_DIR, 'listen-screenshot-enabled.txt'),
   // Voice routing (experimental): rank open apps after a recording and offer the
   // best destination. Absent = off, so the normal auto-paste path is untouched.
   VOICE_ROUTING_PREF: join(ROOT_DIR, 'voice-routing-enabled.txt'),
@@ -382,6 +383,8 @@ export const PATHS = {
   MIGHTY_WORKSPACES_PREF: join(ROOT_DIR, 'mighty-workspaces.json'),
   EVENTS: join(ROOT_DIR, 'rewrite-events.yaml'),
   SPEECH: join(ROOT_DIR, 'speech.jsonl'),
+  SEE_SAY_ACTION_LOG: join(ROOT_DIR, 'see-say-action.jsonl'),
+  CLONE_FEEDBACK_LOG: join(ROOT_DIR, 'clone-feedback.jsonl'),
   AGENT_SESSIONS: join(ROOT_DIR, 'agent-sessions.jsonl'),
   AGENT_SPEND_CACHE: join(ROOT_DIR, 'agent-spend-cache.json'),
   ACTIONS: join(ROOT_DIR, 'rewrite-actions.json'),

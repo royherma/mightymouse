@@ -106,4 +106,10 @@ describe('POST /relay-respond', () => {
     expect(res.status).toBe(413)
     expect(h.resolve).not.toHaveBeenCalled()
   })
+
+  it('cuts a phone reply to the 4,000-char phone cap', async () => {
+    const res = await post({ credential: 'good', requestId: 'req-1', reply: 'y'.repeat(4001) })
+    expect(res.status).toBe(200)
+    expect(h.sendPaneText).toHaveBeenCalledWith(STORED_ORIGIN, 'y'.repeat(4000))
+  })
 })

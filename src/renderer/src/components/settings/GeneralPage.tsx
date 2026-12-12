@@ -46,6 +46,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     dockIcon,
     fnListenEnabled,
     listenAutoPaste,
+    listenScreenshot,
     transcriptFormats,
     advancedMenu,
     collapse,
@@ -61,6 +62,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     toggleFnListen,
     toggleTranscriptFormat,
     toggleListenAutoPaste,
+    toggleListenScreenshot,
     sendPhrases,
     setSendPhrases,
     saveSendPhrases
@@ -298,6 +300,12 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={listenAutoPaste} onChange={toggleListenAutoPaste} />}
           >
             <div className="text-muted text-sm">{CONFIG.UI_LABELS.AUTO_PASTE_HINT}</div>
+          </SettingRow>
+          <SettingRow
+            title={CONFIG.UI_LABELS.LISTEN_SCREENSHOT}
+            control={<Switch on={listenScreenshot} onChange={toggleListenScreenshot} />}
+          >
+            <div className="text-muted text-sm">{CONFIG.UI_LABELS.LISTEN_SCREENSHOT_HINT}</div>
           </SettingRow>
           {TRANSCRIPT_FORMATS.map((f) => (
             <SettingRow

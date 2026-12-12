@@ -413,20 +413,24 @@
 .mm-pick-headrow {
   position: relative;
 }
+.mm-info-acct {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .mm-pick-acct {
-  position: absolute;
-  top: 5px;
-  right: 28px;
-  display: inline-flex;
-  max-width: 190px;
+  display: flex;
+  justify-content: space-between;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
+  padding: 5px 9px;
   border: 1px solid var(--surface3);
-  border-radius: 99px;
+  border-radius: 8px;
   background: var(--surface2);
   color: var(--on-surface);
-  font-size: var(--font-micro);
+  font-size: var(--font-xs);
   font-weight: 560;
   cursor: pointer;
   transition: background 120ms ease, border-color 120ms ease;
@@ -445,11 +449,17 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 2px 6px 6px;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
   padding: 4px;
   border: 1px solid var(--surface3);
   border-radius: 10px;
-  background: var(--surface2);
+  font-weight: 400;
+  background: var(--surface1);
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.14);
 }
 .mm-pick-accts .mm-pick-row small.is-out {
   color: var(--red-light);

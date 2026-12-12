@@ -80,3 +80,19 @@ export async function isPrivateContext(ctx: ContextData): Promise<boolean> {
   if (titleLooksPrivate(ctx.windowTitle)) return true
   return chromiumIncognito(app)
 }
+
+const SENSITIVE_APP_MARKERS = [
+  '1password',
+  'bitwarden',
+  'keychain access',
+  'passwords',
+  'keepassxc',
+  'dashlane',
+  'lastpass'
+]
+
+export async function isSensitiveCaptureContext(ctx: ContextData): Promise<boolean> {
+  const app = (ctx.frontApp || '').toLowerCase()
+  if (app && SENSITIVE_APP_MARKERS.some((m) => app.includes(m))) return true
+  return isPrivateContext(ctx)
+}

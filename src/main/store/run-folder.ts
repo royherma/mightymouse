@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, existsSync, readdirSync, renameSync } from 'fs'
 import { join } from 'path'
 import { PATHS } from './paths'
-import { RunKind, RunContext } from '../../shared/types'
+import { RunKind, RunContext, RunOutcome } from '../../shared/types'
 
 // One folder per ACTION — LLM run (ask/rewrite/act/write) OR capture (listen/
 // recording/screenshot). Every action type funnels through here so they all share
@@ -51,6 +51,7 @@ export interface RunFolderMeta {
    * just captures. Omitted (no block) when there's nothing to record.
    */
   context?: RunContext
+  outcome?: RunOutcome
   /**
    * The input the LLM run acted on (the highlighted text for rewrite/ask). Written
    * to input.txt INSIDE the folder so the run is self-contained — the live copy in
@@ -112,13 +113,21 @@ export function createRunFolder(meta: RunFolderMeta): string | null {
     // A capture hands us a working dir already full of files — move it into place
     // rather than make an empty one. mkdirSync(RUNS) first so the rename target's
     // parent exists; renameSync is atomic on the same filesystem (~/MightyMouse/*).
+    let effectiveMeta = meta
     if (meta.adoptFrom && existsSync(meta.adoptFrom) && meta.adoptFrom !== dir) {
       mkdirSync(PATHS.RUNS, { recursive: true })
       renameSync(meta.adoptFrom, dir)
+      const shot = meta.context?.screenshot_path
+      if (shot && shot.startsWith(meta.adoptFrom + '/')) {
+        effectiveMeta = {
+          ...meta,
+          context: { ...meta.context, screenshot_path: join(dir, shot.slice(meta.adoptFrom.length + 1)) }
+        }
+      }
     } else {
       mkdirSync(dir, { recursive: true })
     }
-    seedFolder(dir, meta)
+    seedFolder(dir, effectiveMeta)
     return dir
   } catch {
     return null
@@ -144,6 +153,9 @@ function writeRunJson(dir: string, meta: RunFolderMeta): void {
   const context = meta.context
     ? Object.fromEntries(Object.entries(meta.context).filter(([, v]) => v !== undefined && v !== ''))
     : undefined
+  const outcome = meta.outcome
+    ? Object.fromEntries(Object.entries(meta.outcome).filter(([, v]) => v !== undefined))
+    : undefined
   writeFileSync(
     join(dir, 'run.json'),
     JSON.stringify(
@@ -153,7 +165,8 @@ function writeRunJson(dir: string, meta: RunFolderMeta): void {
         kind: meta.kind,
         instruction: meta.instruction,
         backend: meta.backend,
-        ...(context && Object.keys(context).length > 0 ? { context } : {})
+        ...(context && Object.keys(context).length > 0 ? { context } : {}),
+        ...(outcome && Object.keys(outcome).length > 0 ? { outcome } : {})
       },
       null,
       2

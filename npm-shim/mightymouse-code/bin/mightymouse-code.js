@@ -18,6 +18,7 @@ import {
   syncRenameFromTranscript,
   tailFile
 } from './session-name.js'
+import { runCli } from './cli.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
@@ -969,56 +970,63 @@ async function main() {
    *  resource whose loss ends the process. */
   let upstream = null
   let upstreamSessionId = ''
+  let connecting = null
 
-  const connectUpstream = async () => {
-    // Derived per connection, not once at startup: a naming hook can publish the
-    // session's name AFTER the shim booted (it needs the first prompt), and this
-    // process outlives app restarts. Deriving once pinned every long-running
-    // session to the raw id it had at launch. Cost is one small file read.
-    const identity = deriveIdentity()
-    const id = sessionId()
-    const client = new Client({ name: 'mightymouse-code-shim', version: '0.2.0' }, { capabilities: {} })
-    const transport = new StreamableHTTPClientTransport(new URL(MAC_MCP_URL), {
-      // A header, not a tool arg: the arg belongs to the agent, and overwriting a
-      // stated `from` with a derived one would lose the better value. The Mac
-      // uses this only when the agent named nothing.
-      requestInit: {
-        headers: {
-          ...(identity ? { [IDENTITY_HEADER]: identity } : {}),
-          ...(cwd ? { [CWD_HEADER]: cwd } : {}),
-          // recap/busy address a session row and refuse without this; presence
-          // sending it is not enough -- verbs read the POST's own headers.
-          ...(id ? { [SESSION_HEADER]: id } : {}),
-          // Rides every verb call, not just presence: origin.mint() runs off this
-          // request's headers (see http-listener.ts), so a notify/ask/approve/show
-          // that never opened a presence socket still gets its "go to" address.
-          ...(deriveOrigin() ? { [ORIGIN_HEADER]: JSON.stringify(deriveOrigin()) } : {})
+  const connectUpstream = () => {
+    if (connecting) return connecting
+    connecting = (async () => {
+      // Derived per connection, not once at startup: a naming hook can publish the
+      // session's name AFTER the shim booted (it needs the first prompt), and this
+      // process outlives app restarts. Deriving once pinned every long-running
+      // session to the raw id it had at launch. Cost is one small file read.
+      const identity = deriveIdentity()
+      const id = sessionId()
+      const origin = deriveOrigin()
+      const client = new Client({ name: 'mightymouse-code-shim', version: '0.2.0' }, { capabilities: {} })
+      const transport = new StreamableHTTPClientTransport(new URL(MAC_MCP_URL), {
+        // A header, not a tool arg: the arg belongs to the agent, and overwriting a
+        // stated `from` with a derived one would lose the better value. The Mac
+        // uses this only when the agent named nothing.
+        requestInit: {
+          headers: {
+            ...(identity ? { [IDENTITY_HEADER]: identity } : {}),
+            ...(cwd ? { [CWD_HEADER]: cwd } : {}),
+            // recap/busy address a session row and refuse without this; presence
+            // sending it is not enough -- verbs read the POST's own headers.
+            ...(id ? { [SESSION_HEADER]: id } : {}),
+            // Rides every verb call, not just presence: origin.mint() runs off this
+            // request's headers (see http-listener.ts), so a notify/ask/approve/show
+            // that never opened a presence socket still gets its "go to" address.
+            ...(origin ? { [ORIGIN_HEADER]: JSON.stringify(origin) } : {})
+          }
         }
+      })
+      // Dropping the slot rather than exiting is the whole point: the next call
+      // reconnects, so quitting the app is a pause, never the end of the session.
+      client.onclose = () => {
+        if (upstream === client) upstream = null
       }
+      await client.connect(transport)
+      upstream = client
+      upstreamSessionId = id
+      return client
+    })().finally(() => {
+      connecting = null
     })
-    // Dropping the slot rather than exiting is the whole point: the next call
-    // reconnects, so quitting the app is a pause, never the end of the session.
-    client.onclose = () => {
-      if (upstream === client) upstream = null
-    }
-    await client.connect(transport)
-    upstream = client
-    upstreamSessionId = id
-    return client
+    return connecting
   }
 
   // A relay that is off/starting at BOOT used to exit(1) here, which is
   // terminal: MCP servers only spawn at session start, so every agent alive at
-  // that moment stayed off the roster until the user restarted it. The relay
-  // being down is a pause, exactly as it is mid-session -- `relay` below already
-  // reconnects on the next call, and holdPresence retries on its own timer.
-  try {
-    await connectUpstream()
-  } catch {
+  // that moment stayed off the roster until the user restarted it. Kick off
+  // the upstream connect without blocking StdioServerTransport so the client's
+  // `initialize` handshake completes immediately; `relay` awaits the same
+  // in-flight `connecting` promise on the first tool list/call.
+  void connectUpstream().catch(() => {
     // Not fail(): stderr here would surface a scary boot error for a condition
     // that heals itself the moment the app comes up.
     presenceLog('upstream-unavailable-at-boot', {})
-  }
+  })
 
   // Runs even when the connect above failed, so the session claims its row as
   // soon as the app returns rather than staying invisible for its whole life.
@@ -1104,6 +1112,10 @@ async function main() {
   await proxy.connect(new StdioServerTransport())
 }
 
-main().catch((err) => {
-  fail(MESSAGES.unreachable(err instanceof Error ? err.message : String(err)))
-})
+if (process.argv.length > 2) {
+  runCli(process.argv.slice(2), MAC_MCP_URL).then((code) => process.exit(code))
+} else {
+  main().catch((err) => {
+    fail(MESSAGES.unreachable(err instanceof Error ? err.message : String(err)))
+  })
+}

@@ -39,6 +39,7 @@ import {
   LocalSetupState
 } from '../../shared/types'
 import { SEND_PHRASES_DEFAULT, TRANSCRIPT_FORMATS, TRANSCRIPT_FORMAT_KEY, isFormatOn } from '../../shared/transcript-format'
+import { FULL_ACCESS_PROVIDERS, type FullAccessProvider } from '../../shared/model-sources'
 import { CONFIG } from '../../shared/config'
 import { parakeetCanTranscribe } from '../../shared/whisper-languages'
 import { spendableCents } from '../../shared/billing-math'
@@ -171,6 +172,9 @@ async function buildSettingsState(): Promise<SettingsState> {
     advancedMode: SETTINGS.advancedMode(),
     webAccess: s.webAccess !== false,
     codeOwnCopy: s.codeOwnCopy === true,
+    codeFullAccess: Object.fromEntries(
+      FULL_ACCESS_PROVIDERS.map((p) => [p, s.codeFullAccess?.[p] === true])
+    ) as Record<FullAccessProvider, boolean>,
     transcriptFormats: Object.fromEntries(
       TRANSCRIPT_FORMATS.map((f) => [f.id, isFormatOn(f, s.transcriptFormats)])
     ),
@@ -560,6 +564,13 @@ export function registerSettingsHandlers(): void {
     if (typeof patch.advancedMode === 'boolean') next.advancedMode = patch.advancedMode
     if (typeof patch.webAccess === 'boolean') next.webAccess = patch.webAccess
     if (typeof patch.codeOwnCopy === 'boolean') next.codeOwnCopy = patch.codeOwnCopy
+    if (patch.codeFullAccess && typeof patch.codeFullAccess === 'object') {
+      const merged: Partial<Record<FullAccessProvider, boolean>> = { ...SETTINGS.get().codeFullAccess }
+      for (const p of FULL_ACCESS_PROVIDERS) {
+        if (typeof patch.codeFullAccess[p] === 'boolean') merged[p] = patch.codeFullAccess[p]
+      }
+      next.codeFullAccess = merged
+    }
     for (const f of TRANSCRIPT_FORMATS) {
       const on = patch[`${TRANSCRIPT_FORMAT_KEY}${f.id}`]
       if (typeof on === 'boolean') {
@@ -628,6 +639,7 @@ export function registerSettingsHandlers(): void {
     soundEnabled: PREFS.getSoundEnabled(),
     captureHud: PREFS.getCaptureHud(),
     listenAutoPaste: PREFS.getListenAutoPaste(),
+    listenScreenshot: PREFS.getListenScreenshot(),
     contextLog: PREFS.getContextLog(),
     agentPhotos: PREFS.getAgentRelayPhotosEnabled(),
     decisionCards: PREFS.getDecisionCardsEnabled(),
@@ -692,6 +704,13 @@ export function registerSettingsHandlers(): void {
     const next = on === true
     PREFS.setListenAutoPaste(next)
     track(ANALYTICS_EVENT.setting_toggled, { key: 'listen_auto_paste', value: String(next) })
+    return next
+  })
+
+  ipcMain.handle(CHANNELS.settingsSetListenScreenshot, async (_, on: boolean) => {
+    const next = on === true
+    PREFS.setListenScreenshot(next)
+    track(ANALYTICS_EVENT.setting_toggled, { key: 'listen_screenshot', value: String(next) })
     return next
   })
 

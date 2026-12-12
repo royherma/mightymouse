@@ -4,6 +4,7 @@ import type { MightyProject, MightySession, MightySettings } from '../../shared/
 const state = new URLSearchParams(location.search).get('state') ?? 'default'
 const openId = new URLSearchParams(location.search).get('open') ?? 's1'
 const modelPreview = new URLSearchParams(location.search).has('models')
+const mixModels = new URLSearchParams(location.search).has('mix')
 const updateReady = new URLSearchParams(location.search).get('update') === 'ready'
 const ago = (min: number): string => new Date(Date.now() - min * 60_000).toISOString()
 
@@ -11,7 +12,7 @@ const projects: MightyProject[] =
   state === 'empty'
     ? []
     : [
-        { id: 'pr1', name: 'Online shop', created: ago(9000), updated: ago(30), pinned: true, repoFolder: state === 'one' || state === 'oneoff' ? '/Users/me/shop' : undefined },
+        { id: 'pr1', name: 'Online shop', created: ago(9000), updated: ago(30), pinned: true, repoFolder: state === 'one' || state === 'oneoff' || mixModels ? '/Users/me/shop' : undefined },
         { id: 'pr2', name: 'Taxes 2025', created: ago(8000), updated: ago(600) },
         { id: 'pr3', name: 'Marketing site', created: ago(7000), updated: ago(2000) }
       ]
@@ -95,7 +96,19 @@ const homeLog = <T,>(kind: string, value: T): T => {
 const baseTitles = state === 'home' ? ['Phone chat edge cases', 'Landing page lock protection', 'Projects icons addition'] : ['Fix login bug', 'Add dark mode', 'Write release notes']
 const trailTitles = new URLSearchParams(location.search).has('many') ? [...baseTitles, 'Pricing page copy', 'Fix flaky upload test', 'Onboarding email', 'Speed up search', 'Dark mode icons', 'Refund flow'] : baseTitles
 const termDemo = new URLSearchParams(location.search).has('term')
+const suggestDemo = new URLSearchParams(location.search).has('suggest')
 const termText = ['$ npm test', '', ' PASS  src/login.test.ts (12 tests)', ' FAIL  src/cart.test.ts', '   expected 3 items, got 2', '', 'Tests: 1 failed, 12 passed, 13 total', '', '> Fixing the cart count in src/cart.ts', '  - const count = items.length - 1', '  + const count = items.length', '', '$ git diff --stat', ' src/cart.ts | 2 +-', ''].join('\n')
+const MIX = [
+  { model: 'Opus 5', sub: 'storefront' },
+  { model: 'Gemini 4 Neon', sub: 'checkout' },
+  { model: 'Opus 5', sub: 'storefront' },
+  { model: 'Mystery-7', sub: 'emails' },
+  { model: 'Gemini 4 Neon', sub: 'checkout' },
+  { model: 'Opus 5', sub: 'emails' },
+  { model: 'Mystery-7', sub: 'storefront' },
+  { model: 'Opus 5', sub: 'checkout' },
+  { model: 'Gemini 4 Neon', sub: 'emails' }
+]
 const trailSessions = trailTitles.map((label, i) => ({
   label: i < 3 ? label : 'shop',
   stated: i < 3 ? label : undefined,
@@ -106,6 +119,7 @@ const trailSessions = trailTitles.map((label, i) => ({
   lastActivityAt: Date.now() - i * 60_000,
   agent: 'claude',
   model: 'Opus 5',
+  ...(mixModels ? { model: MIX[i % MIX.length].model, cwd: `/Users/me/shop/${MIX[i % MIX.length].sub}`, ...(i % 3 === 1 ? { busySince: Date.now() - 20_000, pid: 5000 + i } : {}) } : {}),
   ...(termDemo ? { origin: { tmuxPane: `%${i + 1}` } } : {}),
   ...(i === 0 && new URLSearchParams(location.search).has('busy') ? { busySince: Date.now() - 30_000, pid: 4242 } : {})
 }))
@@ -120,12 +134,12 @@ const tableSessions = [
   { agent: 'antigravity', ago: 28 },
   { agent: 'codex', stated: 'Instagram duplicate user spacing', model: 'GPT-6.1', ago: 24 }
 ].map((row, i) => ({
-  label: `shop - ${(0x3f2a91bc + i).toString(16)}`,
+  label: `${['shop', 'api', 'blog', 'admin'][i % 4]} - ${(0x3f2a91bc + i).toString(16)}`,
   stated: row.stated,
   tldr: row.tldr,
   aiTitle: row.aiTitle,
   sessionId: `table-${i + 1}`,
-  cwd: '/Users/me/shop',
+  cwd: `/Users/me/${['shop', 'api', 'blog', 'admin'][i % 4]}`,
   since: Date.now() - (row.ago + 30) * 60_000,
   lastActivityAt: Date.now() - row.ago * 60_000,
   agent: row.agent ?? 'claude-code',
@@ -216,7 +230,16 @@ const delegateHelpers = delegateDone ? [] : [{ task: 'Codex', doing: 'Review the
 
 const pasted = state === 'pasted'
 const SHOT = '/Users/harness/.cache/clipaste/shot-sha256-3903e43f.png'
+const proofTurns = new URLSearchParams(location.search).has('proof')
+  ? Array.from({ length: 10 }, (_, i) => {
+      const at = Date.now() - (i + 2) * 3_600_000
+      if (i % 3 === 2) return { role: 'agent', at, text: `Preview: http://yapcut-preview.localhost:4901/?v=take-${i} and http://hook-lab.localhost:4979/sheet?v=${i}` }
+      const shot = `/Users/harness/.cache/clipaste/${i === 1 || i === 4 ? 'gone' : 'shot'}-${i}.png`
+      return { role: 'you', at, text: `${shot}\nlook at this`, files: [shot] }
+    })
+  : []
 const pastedTurns = [
+  ...proofTurns.reverse(),
   { role: 'you', at: Date.now() - 60_000, text: `${SHOT}\nalso for this now`, files: [SHOT] },
   { role: 'agent', at: Date.now() - 30_000, text: 'On it.' }
 ]
@@ -263,12 +286,14 @@ const explicit: Record<string, unknown> = {
   skillsList: async () => [],
   agentRelaySessionTranscript: async (ref: string) => (pasted && ref === 'trail-1' ? pastedTurns : delegating && ref === 'trail-1' ? delegateTurns : delegating && ref === 'trail-2' ? helperTurns : []),
   agentRelaySessionChecklist: async () => null,
-  agentRelaySessionLoads: async () => ({
+  agentRelaySessionLoads: async () => (window as { __mmRealLoads?: Record<string, unknown> }).__mmRealLoads ?? ({
     'trail-1': { cpuPct: 31.4, memMb: 1840, agentCpuPct: 2.1, started: 4, top: [{ name: 'esbuild', count: 3, cpuPct: 27.9, memMb: 610 }, { name: 'node', count: 1, cpuPct: 1.4, memMb: 220 }] },
     'trail-2': { cpuPct: 3.2, memMb: 512, agentCpuPct: 3.2, started: 1, top: [{ name: 'node', count: 1, cpuPct: 0, memMb: 52 }] },
-    'trail-3': { cpuPct: 0.4, memMb: 430, agentCpuPct: 0.4, started: 1, top: [] }
+    'trail-3': { cpuPct: 0.4, memMb: 430, agentCpuPct: 0.4, started: 1, top: [] },
+    ...Object.fromEntries([12.5, 3.1, 48.2, 0.2, 7.7, 22.4, 1.1, 0.6].map((cpuPct, i) => [`table-${i + 1}`, { cpuPct, memMb: 300 + i * 90, agentCpuPct: cpuPct, started: 1, top: [] }]))
   }),
   agentRelaySessionKeys: async () => true,
+  pulseFresh: async () => ({}),
   agentRelaySessionHelpers: async (ref: string) => (delegating && ref === 'trail-1' ? delegateHelpers : []),
   agentRelaySessionSent: async () => [],
   agentRelaySessionScreen: async (ref: string) => ({ text: delegating ? delegateScreens[ref] ?? '' : termDemo ? termText : '', cols: 96, rows: 40, history: 0, alt: false, streamed: true }),
@@ -276,7 +301,14 @@ const explicit: Record<string, unknown> = {
   agentRelaySessionFit: async () => true,
   agentRelaySessionReturn: async () => false,
   agentRelaySessionUsage: async () => ({ output: 0, context: 0, contextWindow: 200_000 }),
-  agentRelaySuggest: async () => [],
+  agentRelaySuggest: async () =>
+    suggestDemo
+      ? [
+          { text: 'Yes, show me PR #3798', emoji: '👀' },
+          { text: 'Check the 4 queued fixes before 10 PM', emoji: '🔍' },
+          { text: "Summarize tonight's reports for me", emoji: '📝' }
+        ]
+      : [],
   agentRelaySessionTools: async () => [],
   agentRelaySessionAffects: async () => ({ surfaces: [], envs: [] }),
   repoGitState: async () => ({ branch: 'main', ahead: 0, dirty: 0, pending: [] }),
@@ -290,7 +322,7 @@ const explicit: Record<string, unknown> = {
   infra: { list: async () => [] },
   sideBrowser: { recent: async () => [], topSites: async () => [] },
   attachmentThumb: async () => swatch(),
-  mediaUrl: () => swatch(),
+  mediaUrl: (path: string) => (path.includes('/gone-') ? 'data:image/png;base64,broken' : swatch()),
   mcp: { list: async () => [], health: async () => [] },
   agentRelayGetRequests: async () => ({ pending: [], resolved: [], dismissed: [] }),
   mighty: {
@@ -367,6 +399,6 @@ const layer = (base: unknown, over: unknown): unknown =>
   })
 
 Object.assign(window, { api: layer(undefined, explicit) })
-history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || state === 'pasted' || state === 'table' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}${termDemo ? '&term' : ''}${new URLSearchParams(location.search).has('appearance') ? `&appearance=${new URLSearchParams(location.search).get('appearance')}` : ''}`)
+history.replaceState(null, '', `?window=mighty&state=${state}${modelPreview ? `&models${['copy', 'open'].filter((k) => new URLSearchParams(location.search).has(k)).map((k) => `&${k}`).join('')}` : ''}${updateReady ? '&update=ready' : ''}${state === 'trail' || state === 'home' || state === 'pasted' || state === 'table' || delegating ? '&tab=code' : ''}${delegateDone ? '&done' : ''}${termDemo ? '&term' : ''}${suggestDemo ? '&suggest' : ''}${new URLSearchParams(location.search).has('appearance') ? `&appearance=${new URLSearchParams(location.search).get('appearance')}` : ''}`)
 if (modelPreview) await import('./project-scope-harness.local')
 else await import('./main')

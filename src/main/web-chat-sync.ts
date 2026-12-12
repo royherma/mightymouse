@@ -16,6 +16,8 @@ const REQUEST_TIMEOUT_MS = 8_000
 const RETRY_DELAY_MS = 15_000
 const MAX_PUSHED_SESSIONS = 200
 const REMOTE_PAGE = 1000
+const ID_LOOKUP_CHUNK = 100
+const CONVERSATION_COLUMNS = 'id,title,project_id,created_at,updated_at,source'
 const MAX_PROMPT_CHARS = 20_000
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -56,7 +58,7 @@ function readSyncedFile(path: string): Record<string, string[]> {
     const raw = JSON.parse(readFileSync(path, 'utf-8')) as unknown
     if (Array.isArray(raw)) return { [LEGACY_OWNER]: strings(raw) }
     if (raw && typeof raw === 'object') return Object.fromEntries(Object.entries(raw).map(([owner, ids]) => [owner, strings(ids)]))
-  } catch {}
+  } catch { void 0 }
   return {}
 }
 
@@ -135,6 +137,22 @@ async function fetchRuns(conversationId: string): Promise<RunRow[] | null> {
     return null
   }
   return data as RunRow[]
+}
+
+async function fetchRowsById(ids: string[]): Promise<ConversationRow[] | null> {
+  const rows: ConversationRow[] = []
+  for (let i = 0; i < ids.length; i += ID_LOOKUP_CHUNK) {
+    const { data, error } = await getSupabase().from('web_chat_conversations')
+      .select(CONVERSATION_COLUMNS)
+      .in('id', ids.slice(i, i + ID_LOOKUP_CHUNK))
+      .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS))
+    if (error) {
+      console.warn('[web-chat-sync] lookup failed:', error.message)
+      return null
+    }
+    rows.push(...(data as ConversationRow[]))
+  }
+  return rows
 }
 
 async function push(session: MightySession, row: ConversationRow | undefined, userId: string, projectIds: Set<string>): Promise<boolean> {
@@ -257,7 +275,7 @@ async function reconcile(gen: number): Promise<boolean> {
   const supabase = getSupabase()
   const [conversations, projects] = await Promise.all([
     supabase.from('web_chat_conversations')
-      .select('id,title,project_id,created_at,updated_at,source')
+      .select(CONVERSATION_COLUMNS)
       .order('updated_at', { ascending: false })
       .limit(REMOTE_PAGE)
       .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS)),
@@ -275,6 +293,11 @@ async function reconcile(gen: number): Promise<boolean> {
   const all = MIGHTY.listSessions().filter((s) => UUID.test(s.id) && !others.has(s.id))
   const localById = new Map(all.map((s) => [s.id, s]))
   const recent = all.filter((s) => pushableTurns(s).length > 0).slice(0, MAX_PUSHED_SESSIONS)
+  if (!remoteComplete) {
+    const older = await fetchRowsById(recent.filter((s) => !remote.has(s.id)).map((s) => s.id))
+    if (!older) return false
+    for (const row of older) remote.set(row.id, row)
+  }
   const inserted = new Set<string>()
   let ok = true
 

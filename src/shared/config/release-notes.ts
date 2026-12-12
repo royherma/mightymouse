@@ -4,6 +4,15 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.7',
+    date: '2026-12-12',
+    changes: [
+      { icon: '🔌', title: 'Your phone is ready after a restart.', detail: 'MightyMouse can now open by itself when your computer starts, so your phone works with nothing to open first. Turn it ON in Settings, under General.' },
+      { icon: '🪟', title: 'Your panes stay where you left them.', detail: 'Starting a new agent no longer shuffles your pane groups. Each session also keeps to ONE row in the sidebar, and a new sort order takes over the moment you pick it.' },
+      { icon: '📂', title: 'Projects find their own logo.', detail: 'A project with no icon now gets the best logo in its folder. If that folder moved, the project points back to where your agents last worked.' }
+    ]
+  },
+  {
     version: '0.60.6',
     date: '2026-12-11',
     changes: [
@@ -1098,7 +1107,7 @@ export const RELEASE_NOTES = [
         icon: '📱',
         title: 'Your Mac stays unlocked while your phone drives it.',
         detail:
-          'When the Mac was busy, a keypress your phone sent could arrive late enough that the Mac mistook it for someone walking up, and locked itself — leaving you with a phone that could no longer do anything. It now recognises its own input even when it arrives late, so you keep control. Someone actually sitting down at your Mac still locks it, exactly as before.'
+          'When the Mac was busy, a keypress your phone sent could arrive late enough that the Mac mistook it for someone walking up, and locked itself, leaving you with a phone that could no longer do anything. It now recognises its own input even when it arrives late, so you keep control. Someone actually sitting down at your Mac still locks it, exactly as before.'
       }
     ]
   },
@@ -1402,7 +1411,7 @@ export const RELEASE_NOTES = [
         icon: '📱',
         title: 'Your Mac keeps playing when you switch apps.',
         detail:
-          'Answer a text, check a map, and a little window keeps your Mac live in the corner — with sound.'
+          'Answer a text, check a map, and a little window keeps your Mac live in the corner, with sound.'
       },
       {
         icon: '🎙',

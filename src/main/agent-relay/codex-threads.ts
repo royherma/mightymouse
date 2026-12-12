@@ -22,6 +22,7 @@ const files = new Map<string, ChatFile>()
 let names = new Map<string, string>()
 let namesMtime = -1
 let rows: AgentSession[] = []
+const appThreads = new Set<string>()
 let watchers: FSWatcher[] = []
 
 function codexHome(home = homedir()): string {
@@ -110,6 +111,7 @@ function parseChat(path: string, size: number, mtimeMs: number): AgentSession | 
   const meta = head.find((r) => r.type === 'session_meta')?.payload
   if (!meta || typeof meta.id !== 'string') return null
   if (meta.thread_source !== 'user' || meta.source === 'exec') return null
+  if (meta.source === 'vscode') appThreads.add(meta.id)
 
   const tail = size > HEAD_BYTES ? records(readRange(path, size - TAIL_BYTES, TAIL_BYTES)) : head
   let openTurnAt: number | undefined
@@ -207,6 +209,11 @@ export function rescanCodexThreads(home = homedir()): AgentSession[] {
 export function codexThreadRows(): AgentSession[] {
   const now = Date.now()
   return rows.filter((r) => now - (r.lastActivityAt ?? r.lastTurnEndedAt ?? r.since) < ACTIVE_MS)
+}
+
+// The ChatGPT app locks its open threads, so a terminal can only fork them.
+export function codexThreadLivesInApp(id: string): boolean {
+  return appThreads.has(id)
 }
 
 export function codexThreadFor(ref: string): AgentSession | undefined {

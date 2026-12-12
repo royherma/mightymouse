@@ -24,7 +24,7 @@ export function sectionMatches(query: string, title: string, keywords: string): 
 export const SECTIONS = {
   account: { title: 'Account', keywords: 'sign in out email login session sync' },
   chat: { title: 'Chat', keywords: 'name agent mighty default format html dashboard tab names workspace folder' },
-  projects: { title: 'Projects', keywords: 'projects folders repos workspace add remove copy worktree branch' },
+  projects: { title: 'Projects', keywords: 'projects folders repos workspace add remove copy worktree branch permissions full access yolo skip prompts ask first' },
   alerts: { title: 'Alerts', keywords: 'alerts notifications notify mac pop up question approval focus pulse score reply' },
   instructions: {
     title: CONFIG.UI_LABELS.CUSTOM_INSTRUCTIONS,

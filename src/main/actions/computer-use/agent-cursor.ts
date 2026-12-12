@@ -14,6 +14,8 @@ import type { AgentCursorAction, AgentCursorTarget } from '../../../shared/types
 // blocks clicks. Same buildWindow/multi-display pattern as highlight-window.ts.
 
 let agentCursorWindow: BrowserWindow | null = null
+let windowLoaded = false
+let pendingShow: (() => void) | null = null
 let currentDisplayId: number | null = null
 let idleHide: NodeJS.Timeout | null = null
 let lastPoint: { x: number; y: number } | null = null
@@ -84,6 +86,8 @@ function buildWindow(): BrowserWindow {
 
   win.on('closed', () => {
     agentCursorWindow = null
+    windowLoaded = false
+    pendingShow = null
   })
 
   return win
@@ -91,15 +95,27 @@ function buildWindow(): BrowserWindow {
 
 function ensureWindow(onReady: () => void): void {
   if (agentCursorWindow && !agentCursorWindow.isDestroyed()) {
-    onReady()
+    if (windowLoaded) {
+      if (!agentCursorWindow.isVisible()) agentCursorWindow.showInactive()
+      onReady()
+    } else {
+      pendingShow = onReady
+    }
     return
   }
+  windowLoaded = false
+  pendingShow = onReady
   agentCursorWindow = buildWindow()
-  agentCursorWindow.once('ready-to-show', () => {
-    if (agentCursorWindow && !agentCursorWindow.isDestroyed()) {
+  // Wait for did-finish-load + React effect mount; ready-to-show fires before onAgentCursorShow subscribes.
+  agentCursorWindow.webContents.once('did-finish-load', () => {
+    setTimeout(() => {
+      if (!agentCursorWindow || agentCursorWindow.isDestroyed()) return
+      windowLoaded = true
       agentCursorWindow.showInactive()
-      onReady()
-    }
+      const flush = pendingShow
+      pendingShow = null
+      flush?.()
+    }, 150)
   })
 }
 
@@ -135,9 +151,9 @@ export function showAgentCursor(target: AgentCursorTarget): number {
   return ms
 }
 
-export function flashAgentCursor(target: AgentCursorTarget): number {
+export function flashAgentCursor(target: AgentCursorTarget, hideAfterMs = CONFIG.AGENT_CURSOR.IDLE_HIDE_MS): number {
   const ms = showAgentCursor(target)
-  idleHide = setTimeout(hideAgentCursor, CONFIG.AGENT_CURSOR.IDLE_HIDE_MS)
+  idleHide = setTimeout(hideAgentCursor, hideAfterMs)
   return ms
 }
 

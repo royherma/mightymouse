@@ -12,6 +12,7 @@ export type { HostKeyboardLayoutType } from './contract'
 // Pure validation logic, not an OS-specific capability (no windows impl needed) —
 // same category as window-layout-geometry.ts's computeLayout (contract.ts §2.1).
 export { clampVolume } from './macos/system-volume'
+export { isAgentMarkerEnv } from './macos/shell'
 
 import { macos } from './macos'
 import { windows } from './windows'

@@ -17,15 +17,15 @@ import { execFile } from 'child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
-import { resolveBinary } from '../platform'
-import { isAgentMarkerEnv } from '../platform/macos/shell'
+import { isAgentMarkerEnv, resolveBinary } from '../platform'
 import { cmuxPath } from '../agent-relay/origin-resolver'
 import { devLog } from '../../shared/env'
 import { projectIdentityPhrase, type AgentSink } from './agent-sinks'
 import type { JevSink } from './jev-client'
 import type { AgentHarness, MightyProject } from '../../shared/types'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
-import { PLAN_ARGS, reasoningArgs, type ReasoningEffort } from '../../shared/model-sources'
+import { FULL_ACCESS_ARGS, PLAN_ARGS, isFullAccessProvider, reasoningArgs, type ReasoningEffort } from '../../shared/model-sources'
+import { codexThreadLivesInApp } from '../agent-relay/codex-threads'
 import { SERVER_KEY, addCursorRelay, antigravityHasRelay, codexRelayArgs, relayCommand } from '../agent-relay/mcp-clients'
 
 /** Same bound, and for the same reason, as the origin resolver's: a wedged
@@ -273,6 +273,17 @@ function fitTmuxCommand(command: string[], lastIsPrompt: boolean): string[] {
   return ['/bin/sh', '-c', 'p=$(cat "$1"); rm -f "$1"; shift; exec "$@" "$p"', 'sh', file, ...command.slice(0, -1)]
 }
 
+const HOLD_ON_EARLY_EXIT = [
+  's=$(date +%s); "$@"; c=$?; e=$(( $(date +%s) - s ))',
+  'if [ "$c" -ne 0 ] || [ "$e" -lt "${MM_EARLY_EXIT_SECS:-5}" ]; then',
+  'printf \'\\n%s stopped (exit code %s). Its last output is above.\\n\' "$0" "$c"',
+  'exec "${SHELL:-/bin/zsh}" -l; fi; exit "$c"'
+].join('\n')
+
+function holdOnEarlyExit(command: string[], name: string): string[] {
+  return command.length === 0 ? command : ['/bin/sh', '-c', HOLD_ON_EARLY_EXIT, name, ...command]
+}
+
 async function typeIntoPane(tmux: string, pane: string, text: string, cwd: string): Promise<void> {
   if (!tooLongForTmux(text)) {
     await run(tmux, ['send-keys', '-t', pane, '-l', text], cwd)
@@ -288,7 +299,7 @@ export async function startNewAgent(
   sink: NewAgentSink,
   text: string,
   harness: AgentHarness,
-  opts?: { reveal?: boolean; model?: string; resume?: string; env?: Record<string, string>; think?: boolean; effort?: ReasoningEffort; readDirs?: string[]; plan?: boolean }
+  opts?: { reveal?: boolean; model?: string; resume?: string; env?: Record<string, string>; think?: boolean; effort?: ReasoningEffort; readDirs?: string[]; plan?: boolean; fullAccess?: boolean }
 ): Promise<NewAgentResult> {
   // '' is the plain-shell harness, which needs no cli of its own. Checked
   // before the host: a missing CLI is the same answer whichever window we
@@ -323,10 +334,11 @@ export async function startNewAgent(
   const effort = harness === 'tmux' ? [] : reasoningArgs(harness, opts?.effort, opts?.think)
   const relay = harness === 'codex' ? codexRelayArgs() : harness === 'cursor' ? ['--approve-mcps'] : []
   const plan = opts?.plan === true && harness !== 'tmux' ? PLAN_ARGS[harness] ?? [] : []
+  const fullAccess = opts?.fullAccess === true && opts?.plan !== true && isFullAccessProvider(harness) ? FULL_ACCESS_ARGS[harness] : []
   // Settings, not --add-dir: --add-dir stops the agent on a "trust this folder?" screen before it starts.
   const readDirs = harness === 'claude' ? (opts?.readDirs ?? []) : []
   const readable = readDirs.length > 0 ? ['--settings', JSON.stringify({ permissions: { additionalDirectories: readDirs } })] : []
-  const command = binary === '' ? [] : [...launcher, binary, ...relay, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
+  const command = binary === '' ? [] : [...launcher, binary, ...relay, ...fullAccess, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
 
   if (!tmux) return startInTerminal(sink, command, opts)
 
@@ -337,7 +349,7 @@ export async function startNewAgent(
   const spawnArgs = ['new-session', '-d', '-s', session, '-c', sink.cwd, '-P', '-F', '#{pane_id}']
   let fitted: string[]
   try {
-    fitted = fitTmuxCommand(command, prompt.length > 0)
+    fitted = fitTmuxCommand(holdOnEarlyExit(command, harness[0].toUpperCase() + harness.slice(1)), prompt.length > 0)
   } catch (err) {
     return { ok: false, reason: 'spawn-failed', detail: `couldn't save the message to hand over (${(err as Error).message})` }
   }
@@ -455,7 +467,7 @@ async function inheritedAgentVars(tmux: string, cwd: string): Promise<string[]> 
 function resumeArgs(harness: AgentHarness, sessionId: string): string[] {
   if (sessionId === '') return []
   if (harness === 'claude') return ['--resume', sessionId]
-  if (harness === 'codex') return ['resume', sessionId]
+  if (harness === 'codex') return [codexThreadLivesInApp(sessionId) ? 'fork' : 'resume', sessionId]
   if (harness === 'cursor') return ['--resume', sessionId]
   if (harness === 'antigravity') return sessionId.startsWith('agy-') ? [] : ['--conversation', sessionId]
   return []

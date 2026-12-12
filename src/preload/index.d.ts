@@ -613,6 +613,7 @@ interface CustomAPI {
     soundEnabled: boolean
     captureHud: boolean
     listenAutoPaste: boolean
+    listenScreenshot: boolean
     contextLog: boolean
     agentPhotos: boolean
     decisionCards: boolean
@@ -656,6 +657,7 @@ interface CustomAPI {
   settingsSetSound: (on: boolean) => Promise<boolean>
   settingsSetCaptureHud: (on: boolean) => Promise<boolean>
   settingsSetListenAutoPaste: (on: boolean) => Promise<boolean>
+  settingsSetListenScreenshot: (on: boolean) => Promise<boolean>
   settingsSetContextLog: (on: boolean) => Promise<boolean>
   settingsSetAgentPhotos: (on: boolean) => Promise<boolean>
   settingsSetDecisionCards: (on: boolean) => Promise<boolean>

@@ -187,6 +187,7 @@ export const CHANNELS = Object.freeze({
   settingsSetSound: 'settings-set-sound',
   settingsSetCaptureHud: 'settings-set-capture-hud',
   settingsSetListenAutoPaste: 'settings-set-listen-autopaste',
+  settingsSetListenScreenshot: 'settings-set-listen-screenshot',
   settingsSetContextLog: 'settings-set-context-log',
   settingsSetAgentPhotos: 'settings-set-agent-photos',
   settingsSetDecisionCards: 'settings-set-decision-cards',

@@ -5,6 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { CONFIG } from '../../../shared/config'
 import { VERB_HANDLERS, SESSION_HANDLERS, TOOLING_HANDLERS, PHOTO_VERBS, askWithoutDecisions, askArgsWithoutDecisions } from './verbs'
 import { BROWSER_HANDLERS } from './browser-tools'
+import { SCREEN_HANDLERS } from './screen-tools'
 import { DELEGATE_HANDLERS } from './delegate-tools'
 import { PROJECT_ICON_HANDLERS } from './project-icon'
 import { PUBLISH_HANDLERS } from '../../publish'
@@ -54,6 +55,7 @@ export function buildAgentRelayMcpServer(
     ? {
         ...VERB_HANDLERS,
         ...BROWSER_HANDLERS,
+        ...SCREEN_HANDLERS,
         ...(options.allowDelegate ? DELEGATE_HANDLERS : {})
       }
     : {
@@ -61,6 +63,7 @@ export function buildAgentRelayMcpServer(
         ...SESSION_HANDLERS,
         ...TOOLING_HANDLERS,
         ...BROWSER_HANDLERS,
+        ...SCREEN_HANDLERS,
         ...DELEGATE_HANDLERS,
         ...PROJECT_ICON_HANDLERS,
         ...PUBLISH_HANDLERS
@@ -109,7 +112,7 @@ export function buildAgentRelayMcpServer(
         return handler.run({
           ...args,
           ...(carriesSessionId ? { sessionId } : {}),
-          ...(carriesFrom ? { from: args.from ?? derivedFrom, cwd, origin } : {}),
+          ...(carriesFrom || verb in SCREEN_HANDLERS ? { from: args.from ?? derivedFrom, cwd, origin } : {}),
           ...(verb in DELEGATE_HANDLERS ? { cwd, origin } : {}),
           ...(verb in PROJECT_ICON_HANDLERS ? { cwd } : {})
         })

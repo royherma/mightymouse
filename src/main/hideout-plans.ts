@@ -15,14 +15,18 @@ import {
 
 const POLL_MS = 5 * 60_000
 const CLAUDE_STALE_MS = 10 * 60_000
+const SOFT_STALE_MS = 60_000
 
 type Listener = (plans: HideoutPlanUsage[], refreshing: boolean) => void
 
 let timer: ReturnType<typeof setInterval> | null = null
-let active = false
+let hideoutListener: Listener | null = null
+const listeners = new Set<Listener>()
+let polling = false
 let inFlight = false
 let lastAgy: AntigravityPlan[] = []
 let lastAgyAt = 0
+let lastRefreshAt = 0
 
 function mapLogin(l: PlanLogin): HideoutPlanUsage {
   return {
@@ -84,10 +88,28 @@ function needsClaudeProbe(logins: PlanLogin[], now: number): boolean {
   )
 }
 
-async function runRefresh(onUpdate: Listener, forceProbe: boolean): Promise<void> {
+function emit(plans: HideoutPlanUsage[], refreshing: boolean): void {
+  hideoutListener?.(plans, refreshing)
+  for (const l of listeners) l(plans, refreshing)
+}
+
+function ensureTimer(): void {
+  if (timer) return
+  timer = setInterval(() => {
+    if (polling || hideoutListener) void runRefresh(false)
+  }, POLL_MS)
+}
+
+function maybeStopTimer(): void {
+  if (polling || hideoutListener || !timer) return
+  clearInterval(timer)
+  timer = null
+}
+
+async function runRefresh(forceProbe: boolean): Promise<void> {
   if (inFlight) return
   inFlight = true
-  onUpdate(combine(cachedPlanLogins(), lastAgy), true)
+  emit(combine(cachedPlanLogins(), lastAgy), true)
   try {
     const [listed, agy] = await Promise.all([
       forceProbe ? checkPlanUsage() : listPlanLogins(),
@@ -95,40 +117,66 @@ async function runRefresh(onUpdate: Listener, forceProbe: boolean): Promise<void
     ])
     lastAgy = agy
     lastAgyAt = Date.now()
-    if (!active) return
+    lastRefreshAt = lastAgyAt
     const snapshot = combine(listed, agy)
     const shouldProbe = !forceProbe && needsClaudeProbe(listed, lastAgyAt)
-    onUpdate(snapshot, shouldProbe)
+    emit(snapshot, shouldProbe)
     if (shouldProbe) {
       const probed = await checkPlanUsage()
-      if (!active) return
-      onUpdate(combine(probed, lastAgy), false)
+      lastRefreshAt = Date.now()
+      emit(combine(probed, lastAgy), false)
     }
   } catch (err) {
     devLog.log('[hideout] plan refresh failed', err)
-    if (active) onUpdate(combine(cachedPlanLogins(), lastAgy), false)
+    emit(combine(cachedPlanLogins(), lastAgy), false)
   } finally {
     inFlight = false
   }
 }
 
+export function currentPlanUsage(): HideoutPlanUsage[] {
+  return combine(cachedPlanLogins(), lastAgy)
+}
+
+export function isPlanUsageRefreshing(): boolean {
+  return inFlight
+}
+
+export function onPlanUsageChange(listener: Listener): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+export function startPlanUsagePolling(): void {
+  polling = true
+  ensureTimer()
+  void runRefresh(false)
+}
+
+export function refreshPlanUsage(forceProbe = true): void {
+  void runRefresh(forceProbe)
+}
+
+export function refreshPlanUsageIfStale(): void {
+  if (Date.now() - lastRefreshAt < SOFT_STALE_MS) return
+  void runRefresh(false)
+}
+
 export function startHideoutPlans(onUpdate: Listener): void {
-  active = true
-  onUpdate(combine(cachedPlanLogins(), lastAgy), false)
-  void runRefresh(onUpdate, false)
-  if (timer) clearInterval(timer)
-  timer = setInterval(() => {
-    if (active) void runRefresh(onUpdate, false)
-  }, POLL_MS)
+  hideoutListener = onUpdate
+  onUpdate(combine(cachedPlanLogins(), lastAgy), inFlight)
+  void runRefresh(false)
+  ensureTimer()
 }
 
 export function refreshHideoutPlans(onUpdate: Listener): void {
-  if (!active) return
-  void runRefresh(onUpdate, true)
+  hideoutListener = onUpdate
+  void runRefresh(true)
 }
 
 export function stopHideoutPlans(): void {
-  active = false
-  if (timer) clearInterval(timer)
-  timer = null
+  hideoutListener = null
+  maybeStopTimer()
 }

@@ -4,11 +4,13 @@
 // the raw transcript to the clipboard. Runs independently of the screen
 // recorder (separate `active` flag) so the two can't clobber each other.
 import { ChildProcess, spawn } from 'child_process'
-import { existsSync, mkdirSync, renameSync, rmSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'fs'
 import { join } from 'path'
 import { PATHS } from '../store/paths'
 import { SETTINGS } from '../store/settings'
 import { PREFS } from '../store/prefs'
+import { captureContext, captureScreenshot } from '../platform'
+import { isSensitiveCaptureContext } from './private-window'
 import { waitForExit, writeContextFile } from './capture-utils'
 import { transcribe } from './whisper'
 import { listAvDevices, resolveDeviceIndex } from './devices'
@@ -24,11 +26,38 @@ import {
   isNativeListening
 } from './native-mic'
 
+const LISTEN_SCREENSHOT_FILE = 'screenshot.jpg'
+
 interface ActiveListen {
   folder: string
   audioProc: ChildProcess | null
   audioTmp: string
   startedAt: number
+  screenshotPromise?: Promise<string | null>
+}
+
+async function captureListenScreenshot(folder: string): Promise<string | null> {
+  if (PREFS.getIncognito() || !PREFS.getListenScreenshot()) return null
+  try {
+    const ctx = await captureContext()
+    if (await isSensitiveCaptureContext(ctx)) return null
+    const shotPath = await captureScreenshot()
+    if (!shotPath) return null
+    if (!existsSync(folder)) {
+      rmSync(shotPath, { force: true })
+      return null
+    }
+    const dest = join(folder, LISTEN_SCREENSHOT_FILE)
+    try {
+      renameSync(shotPath, dest)
+    } catch {
+      copyFileSync(shotPath, dest)
+      rmSync(shotPath, { force: true })
+    }
+    return dest
+  } catch {
+    return null
+  }
 }
 
 let active: ActiveListen | null = null
@@ -53,15 +82,18 @@ export async function startListen(): Promise<void> {
 
   const audioTmp = join(PATHS.TMP, `listen-audio-${stamp}.wav`)
 
+  let screenshotPromise: Promise<string | null> | undefined
+
   // EXPERIMENTAL: native CoreAudio path — far faster cold-open than ffmpeg.
   // Enabled by writing '1' to ~/MightyMouse/use-native-mic.txt.
   if (PREFS.getUseNativeMic()) {
     writeContextFile(folder, 'listen-start').catch(() => {})
+    screenshotPromise = captureListenScreenshot(folder)
     try {
       await startNativeListen(audioTmp, s.audioDevice)
       // Reuse `active` to carry folder/audioTmp/startedAt; audioProc is null
       // because native-mic.ts manages the process internally.
-      active = { folder, audioProc: null, audioTmp, startedAt: Date.now() }
+      active = { folder, audioProc: null, audioTmp, startedAt: Date.now(), screenshotPromise }
       markRecording(folder, { kind: 'listen', audioTmp, startedAt: active.startedAt })
     } catch (err) {
       console.error('[listen-recorder] native-mic start failed, falling back to ffmpeg:', err)
@@ -79,7 +111,9 @@ export async function startListen(): Promise<void> {
     // HUD already says "Listening".
     try {
       rmSync(folder, { recursive: true, force: true })
-    } catch {}
+    } catch (err) {
+      console.error('listen folder cleanup failed:', err)
+    }
     throw new Error(CONFIG.CAPTURE_ERROR.ffmpegMissing)
   }
 
@@ -106,8 +140,9 @@ export async function startListen(): Promise<void> {
 
   // Fire-and-forget so the mic opens immediately, not gated on osascript.
   writeContextFile(folder, 'listen-start').catch(() => {})
+  screenshotPromise ??= captureListenScreenshot(folder)
 
-  active = { folder, audioProc, audioTmp, startedAt: Date.now() }
+  active = { folder, audioProc, audioTmp, startedAt: Date.now(), screenshotPromise }
   markRecording(folder, { kind: 'listen', audioTmp, startedAt: active.startedAt })
 }
 
@@ -126,7 +161,9 @@ export function cancelListen(): void {
   for (const p of [s.audioTmp, s.folder]) {
     try {
       if (existsSync(p)) rmSync(p, { recursive: true, force: true })
-    } catch {}
+    } catch (err) {
+      console.error('listen cancel cleanup failed:', err)
+    }
   }
 }
 
@@ -193,6 +230,9 @@ export function stopListen(onPhase?: (detail: string) => void): Promise<CaptureR
           result.transcriptPreview = `transcription skipped: ${tr.error}`
         }
       }
+
+      const shotPath = s.screenshotPromise ? await s.screenshotPromise.catch(() => null) : null
+      if (shotPath && existsSync(shotPath)) result.screenshotPath = shotPath
 
       result.processingMs = Date.now() - processingStart
       clearRecordingMark(s.folder)

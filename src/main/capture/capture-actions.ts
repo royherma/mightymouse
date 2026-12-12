@@ -9,7 +9,8 @@
 // The actual prompts -> backend -> History -> HUD pipeline lives in the shared
 // hud-run service; this module only stashes the capture context and hands off.
 import { join } from 'path'
-import { writeFileSync } from 'fs'
+import { appendFileSync, existsSync, writeFileSync } from 'fs'
+import { PATHS } from '../store/paths'
 import { PREFS } from '../store/prefs'
 import { EVENTS } from '../store/events'
 import { runningHud, failHud } from '../hud-window'
@@ -21,7 +22,13 @@ import { readCaptureContext } from './capture-utils'
 import { HISTORY, historyTimestamp } from '../store/history'
 import { MIGHTY } from '../store/mighty'
 import { CONFIG } from '../../shared/config'
-import type { HudActionKind, CaptureKind, HistoryEntry, MightyRunSource } from '../../shared/types'
+import type {
+  HudActionKind,
+  CaptureKind,
+  HistoryEntry,
+  MightyRunSource,
+  RunOutcome
+} from '../../shared/types'
 
 /** What a capture HUD card can act on. The folder is always present (every
  *  capture writes one); transcript/screenshotPath are set per capture kind. */
@@ -63,6 +70,7 @@ export interface CaptureLogInput {
   videoPath?: string
   durationS?: number
   source?: MightyRunSource
+  outcome?: RunOutcome
 }
 
 /** What logCapture returns: the capture's new folder, plus the primary media
@@ -121,7 +129,8 @@ export function logCapture(input: CaptureLogInput): CaptureLogResult {
       window_title: capCtx.windowTitle || undefined,
       browser_url: capCtx.browserURL || undefined,
       screenshot_path: input.screenshotPath || undefined
-    }
+    },
+    outcome: input.outcome
   })
   const folder = runDir ?? input.folder
   if (input.source === 'note') writeFileSync(join(folder, VOICE_NOTE_MARKER), '')
@@ -131,6 +140,31 @@ export function logCapture(input: CaptureLogInput): CaptureLogResult {
     p ? (runDir ? join(folder, p.slice(input.folder.length + 1)) : p) : null
   const screenshotPath = rehome(input.screenshotPath)
   const videoPath = rehome(input.videoPath)
+
+  if (input.kind === 'listen' && transcript !== '') {
+    try {
+      const audioPath = join(folder, 'audio.wav')
+      const row = {
+        ts,
+        run_id: input.runId,
+        see: {
+          ...(screenshotPath ? { image: screenshotPath } : {}),
+          ...(capCtx.frontApp ? { app: capCtx.frontApp } : {}),
+          ...(capCtx.windowTitle ? { title: capCtx.windowTitle } : {}),
+          ...(capCtx.browserURL ? { url: capCtx.browserURL } : {})
+        },
+        say: {
+          text: transcript,
+          ...(existsSync(audioPath) ? { audio: audioPath } : {}),
+          ...(typeof input.durationS === 'number' ? { duration_s: input.durationS } : {})
+        },
+        ...(input.outcome ? { action: input.outcome } : {})
+      }
+      appendFileSync(PATHS.SEE_SAY_ACTION_LOG, JSON.stringify(row) + '\n', 'utf-8')
+    } catch (err) {
+      console.error('see-say-action append failed:', err)
+    }
+  }
 
   // Open the CONVERSATION for this capture, with the capture itself as turn one.
   // Without this a voice note only ever existed as a history row, so a later Ask/Act

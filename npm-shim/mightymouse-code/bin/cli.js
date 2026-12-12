@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 
@@ -13,6 +15,10 @@ Usage:
   mightymouse-code browser type <ref> <text>
   mightymouse-code browser fill <instruction> [--file <path> ...]
   mightymouse-code browser attach <path...> [--ref <ref>]
+  mightymouse-code desktop tabs [--browser chrome|safari|arc|brave|edge|firefox]
+  mightymouse-code desktop focus <url-or-title> [--browser ...]
+  mightymouse-code screen read [--app "Google Chrome"]
+  mightymouse-code screen <goal> [--app "Google Chrome"]
   mightymouse-code ask <question> [--options a,b,c] [--capture]
   mightymouse-code approve <action> [--risk low|medium|high] [--capture]
   mightymouse-code notify <message> [--capture]
@@ -78,7 +84,38 @@ function buildToolCall(argv) {
     return { error: `Unknown or incomplete browser command: ${sub ?? '(none)'}` }
   }
 
+  if (cmd === 'desktop' || cmd === 'chrome') {
+    const [sub, ...subRest] = rest
+    const { positional, flags } = parseFlags(subRest)
+    const browser = typeof flags.browser === 'string' ? flags.browser : cmd === 'chrome' ? 'chrome' : undefined
+    if (sub === 'tabs') {
+      return { name: 'desktop_browser_tabs', arguments: { ...(browser ? { browser } : {}) } }
+    }
+    if (sub === 'focus' && positional.length >= 1) {
+      return {
+        name: 'desktop_browser_focus',
+        arguments: { target: positional.join(' '), ...(browser ? { browser } : {}) }
+      }
+    }
+    return { error: `Unknown or incomplete desktop browser command: ${sub ?? '(none)'}` }
+  }
+
   const { positional, flags } = parseFlags(rest)
+  if (cmd === 'screen' && positional[0] === 'read') {
+    return {
+      name: 'screen_read',
+      arguments: { ...(typeof flags.app === 'string' ? { app: flags.app } : {}) }
+    }
+  }
+  if (cmd === 'screen' && positional.length >= 1) {
+    return {
+      name: 'screen_do',
+      arguments: {
+        goal: positional.join(' '),
+        ...(typeof flags.app === 'string' ? { app: flags.app } : {})
+      }
+    }
+  }
   if (cmd === 'ask' && positional.length >= 1) {
     const options = typeof flags.options === 'string' ? flags.options.split(',').map((s) => s.trim()).filter(Boolean) : undefined
     return {
@@ -165,6 +202,7 @@ export async function runCli(argv, mcpUrl = DEFAULT_MCP_URL) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// npm starts this through a symlink, so compare real paths.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   runCli(process.argv.slice(2)).then((code) => process.exit(code))
 }

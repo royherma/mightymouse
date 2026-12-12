@@ -98,6 +98,7 @@ export type ShortcutId =
   | 'voice'
   | 'reply'
   | 'canvas'
+  | 'clone'
 
 export interface Shortcut {
   id: ShortcutId
@@ -270,6 +271,16 @@ export const SHORTCUTS: Shortcut[] = [
     title: 'Open Canvas',
     desc: 'Say or type anything. It files itself under the right project and shows you what it did.',
     tips: 'Press again or Esc to put it away. Everything you added is still there next time.'
+  },
+  {
+    id: 'clone',
+    mods: BASE_MODS,
+    key: VC.D,
+    glyph: 'D',
+    mnemonic: 'Do',
+    title: 'What would I do?',
+    desc: 'Reads your screen and predicts what you would say or do next from your past moments.',
+    tips: 'Copies the prediction to your clipboard and lets you Ask or Act on it in one tap.'
   }
 ]
 

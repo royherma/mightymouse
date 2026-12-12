@@ -259,7 +259,7 @@ export const PREFS = {
       try {
         const id = readFileSync(PATHS.ANON_ID, 'utf-8').trim()
         if (id !== '') return id
-      } catch {}
+      } catch { void 0 }
     }
     const id = randomUUID()
     try {
@@ -293,7 +293,7 @@ export const PREFS = {
     try {
       const mode = readFileSync(PATHS.LAST_MODE, 'utf-8').trim().toLowerCase()
       if (isAppMode(mode)) return mode
-    } catch {}
+    } catch { void 0 }
     return null
   },
 
@@ -1916,6 +1916,23 @@ export const PREFS = {
       writeFileSync(PATHS.LISTEN_AUTOPASTE_PREF, on ? '1' : '0', 'utf-8')
     } catch (err) {
       console.error('Failed to write listen auto-paste toggle:', err)
+    }
+  },
+
+  getListenScreenshot(): boolean {
+    if (!existsSync(PATHS.LISTEN_SCREENSHOT_PREF)) return false
+    try {
+      return readFileSync(PATHS.LISTEN_SCREENSHOT_PREF, 'utf-8').trim() === '1'
+    } catch {
+      return false
+    }
+  },
+
+  setListenScreenshot(on: boolean): void {
+    try {
+      writeFileSync(PATHS.LISTEN_SCREENSHOT_PREF, on ? '1' : '0', 'utf-8')
+    } catch (err) {
+      console.error('Failed to write listen screenshot toggle:', err)
     }
   },
 

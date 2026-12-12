@@ -25,7 +25,10 @@ vi.mock('child_process', async (orig) => ({
     cb(null, args[0] === 'new-session' ? '%42\n' : '', '')
   }
 }))
-vi.mock('../../platform', () => ({ resolveBinary: (name: string) => `/bin/${name}` }))
+vi.mock('../../platform', async () => ({
+  resolveBinary: (name: string) => `/bin/${name}`,
+  isAgentMarkerEnv: (await import('../../platform/macos/shell')).isAgentMarkerEnv
+}))
 vi.mock('../../agent-relay/origin-resolver', () => ({ cmuxPath: () => null }))
 vi.mock('../agent-sinks', () => ({ projectIdentityPhrase: () => '' }))
 
@@ -36,6 +39,7 @@ const sink = { kind: 'new-agent', id: 'new-agent:x', label: 'x', project: 'My Ap
 const LONG = `fix "this" and \`that\` $(echo pwned) it's ok\nline two ${'x'.repeat(20_000)}`
 const spawned = (): string[] => h.calls.find((a) => a[0] === 'new-session') ?? []
 const afterFormat = (args: string[]): string[] => args.slice(args.indexOf('#{pane_id}') + 1)
+const agentArgv = (args: string[]): string[] => afterFormat(args).slice(4)
 
 beforeEach(() => {
   for (const name of Object.keys(process.env).filter(isAgentMarkerEnv)) vi.stubEnv(name, undefined)
@@ -52,7 +56,7 @@ afterEach(() => {
 describe('starting an agent with a long prompt', () => {
   it('hands a short prompt over as the last argv entry', async () => {
     expect(await startNewAgent(sink, 'fix the build', 'claude', { reveal: false })).toMatchObject({ ok: true, pane: '%42' })
-    expect(afterFormat(spawned())).toEqual(['/bin/claude', 'fix the build'])
+    expect(agentArgv(spawned())).toEqual(['/bin/claude', 'fix the build'])
   })
 
   it('moves a prompt past the tmux limit into a file the shell reads back word for word', async () => {
@@ -64,7 +68,7 @@ describe('starting an agent with a long prompt', () => {
     expect(readFileSync(file, 'utf8')).toBe(LONG)
 
     const runnable = cmd.flatMap((a) => (a === '/bin/claude' ? ['/usr/bin/printf', '%s'] : [a]))
-    const out = execFileSync(runnable[0], runnable.slice(1), { encoding: 'utf8', maxBuffer: 1 << 20 })
+    const out = execFileSync(runnable[0], runnable.slice(1), { encoding: 'utf8', maxBuffer: 1 << 20, env: { ...process.env, MM_EARLY_EXIT_SECS: '0' } })
     expect(out).toBe(LONG)
     expect(existsSync(file)).toBe(false)
   })

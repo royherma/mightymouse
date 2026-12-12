@@ -816,11 +816,12 @@ export function SessionThread(props: {
   }, [turns.length, sessionRef, thinking])
 
   // Not just `ended`: a live session with no addressable pane has nowhere to type.
-  const canReply = (!ended && sessionCanReply(session)) || (ended && onResume !== undefined && !resumed)
+  const viaResume = onResume !== undefined && (ended || !sessionCanReply(session))
+  const canReply = (!ended && sessionCanReply(session)) || (viaResume && !resumed)
 
   const resumeAnswered = resumed !== undefined && turns.some((t) => t.at > resumed.at && t.kind === 'said' && t.role === 'agent')
   useEffect(() => {
-    if (!resumed || !ended || resumeAnswered) return
+    if (!resumed || !viaResume || resumeAnswered) return
     const stalled = setTimeout(() => {
       setResumed(undefined)
       setSent((prev) => prev.filter((t) => t.at !== resumed.at))
@@ -828,7 +829,7 @@ export function SessionThread(props: {
       setResumeFailed(CONFIG.UI_LABELS.CODE_SESSION_RESUME_STALLED)
     }, CONFIG.AGENT_RELAY.RESUME_START_TIMEOUT_MS)
     return () => clearTimeout(stalled)
-  }, [resumed, ended, resumeAnswered, setDraft])
+  }, [resumed, viaResume, resumeAnswered, setDraft])
 
   useLayoutEffect(() => {
     const el = inputRef.current
@@ -888,7 +889,7 @@ export function SessionThread(props: {
     setSendFailed(false)
     setResumeFailed(undefined)
     const sentAt = Date.now()
-    if (ended && onResume) {
+    if (viaResume && onResume) {
       const reason = await onResume(text, paths).finally(() => { sendingRef.current = false })
       if (reason !== null) {
         setResumeFailed(reason)
@@ -896,7 +897,7 @@ export function SessionThread(props: {
       }
       setResumed({ text, at: sentAt })
     }
-    const result = ended ? { ok: true } : await window.api.agentRelaySessionReply(
+    const result = viaResume ? { ok: true } : await window.api.agentRelaySessionReply(
       sessionRef,
       text,
       paths,

@@ -4,7 +4,7 @@
  *
  * Inert under `npm run dev`: every check short-circuits on app.isPackaged.
  */
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, powerMonitor, shell, type ClientRequest } from 'electron'
 import { autoUpdater, type UpdateInfo, type ProgressInfo } from 'electron-updater'
 import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -37,9 +37,15 @@ const PROGRESS_NUDGE_INTERVAL_MS = 1000
 // tick; if it fires, treat the download as failed so the tray clears the row.
 let stallWatchdog: ReturnType<typeof setTimeout> | null = null
 const STALL_TIMEOUT_MS = 5 * 60 * 1000
+const RESUME_RETRY_DELAY_MS = 10_000
 export const UPDATE_STALLED_MESSAGE = 'Update download stalled'
 let activeDownload: { cancel: () => void; settled: Promise<void> } | null = null
 let retriedAfterStall = false
+let cancellingDownload = false
+let latestRequest: ClientRequest | null = null
+let suspendedDownload = false
+let resumeRetryTimer: ReturnType<typeof setTimeout> | null = null
+let lastProgress: { percent: number; transferred: number; total: number } | null = null
 
 function clearStallWatchdog(): void {
   if (stallWatchdog) {
@@ -48,25 +54,54 @@ function clearStallWatchdog(): void {
   }
 }
 
+function trackLatestRequest(): void {
+  const { httpExecutor } = autoUpdater as unknown as {
+    httpExecutor?: { createRequest: (...args: unknown[]) => ClientRequest }
+  }
+  if (!httpExecutor) return
+  const createRequest = httpExecutor.createRequest.bind(httpExecutor)
+  httpExecutor.createRequest = (...args) => (latestRequest = createRequest(...args))
+}
+
+function cancelActiveDownload(): { settled: Promise<void> } | null {
+  const current = activeDownload
+  if (!current) return null
+  activeDownload = null
+  cancellingDownload = true
+  current.cancel()
+  // A delta download only notices cancel() on its next chunk, so a dead socket never settles without this error.
+  latestRequest?.abort()
+  latestRequest?.emit('error', new Error('cancelled'))
+  latestRequest = null
+  void current.settled.then(() => {
+    cancellingDownload = false
+  })
+  return current
+}
+
 function armStallWatchdog(): void {
   clearStallWatchdog()
   stallWatchdog = setTimeout(() => {
     stallWatchdog = null
     // electron-updater reuses an in-flight download, so a hung one blocks every later check until cancelled.
-    const stalled = activeDownload
-    activeDownload = null
-    stalled?.cancel()
+    const stalled = cancelActiveDownload()
     if (stalled && !retriedAfterStall) {
       retriedAfterStall = true
-      devLog.warn('[updater] download stalled — no progress for 5min, retrying')
-      void stalled.settled.then(() => checkForUpdates())
+      devLog.warn('[updater] download stalled - no progress for 5min, retrying')
+      void stalled.settled.then(() => checkForUpdates({ isRetry: true }))
       return
     }
-    devLog.error('[updater] download stalled — no progress for 5min, clearing tray row')
+    devLog.error('[updater] download stalled - no progress for 5min, clearing tray row')
     trackError({
       kind: 'update_stalled',
-      message: `Update download stalled — no progress for ${STALL_TIMEOUT_MS / 60_000}min`,
-      source: 'updater'
+      message: `Update download stalled - no progress for ${STALL_TIMEOUT_MS / 60_000}min`,
+      source: 'updater',
+      props: {
+        percent: lastProgress ? Math.round(lastProgress.percent) : 0,
+        transferred: lastProgress?.transferred ?? 0,
+        total: lastProgress?.total ?? 0,
+        retried: retriedAfterStall
+      }
     })
     broadcastUpdateStatus({ state: 'error', message: UPDATE_STALLED_MESSAGE })
   }, STALL_TIMEOUT_MS)
@@ -128,7 +163,7 @@ async function clearStalePendingCache(): Promise<void> {
  * release feed and silently overwrite itself with the prod build/backend — and
  * off darwin, where no update manifest is published at all.
  */
-export async function checkForUpdates(): Promise<void> {
+export async function checkForUpdates(options?: { isRetry?: boolean }): Promise<void> {
   if (!app.isPackaged) {
     devLog.log('[updater] skipping check (dev / unpackaged)')
     return
@@ -151,6 +186,9 @@ export async function checkForUpdates(): Promise<void> {
     devLog.log('[updater] skipping check (self-built copy, no app-update.yml)')
     return
   }
+  if (activeDownload) return
+  if (!options?.isRetry) retriedAfterStall = false
+  lastProgress = null
   try {
     const result = await autoUpdater.checkForUpdates()
     const download = result?.downloadPromise
@@ -164,6 +202,7 @@ export async function checkForUpdates(): Promise<void> {
         )
       }
       activeDownload = entry
+      armStallWatchdog()
       void entry.settled.then(() => {
         if (activeDownload === entry) activeDownload = null
       })
@@ -232,6 +271,7 @@ export function setupAutoUpdater(): void {
     error: (...a: unknown[]) => devLog.error('[updater]', ...a),
     debug: () => {}
   }
+  trackLatestRequest()
   autoUpdater.autoDownload = true
   autoUpdater.autoInstallOnAppQuit = true
 
@@ -242,17 +282,20 @@ export function setupAutoUpdater(): void {
   })
   autoUpdater.on('update-not-available', () => broadcastUpdateStatus({ state: 'not-available' }))
   autoUpdater.on('download-progress', (p: ProgressInfo) => {
+    lastProgress = { percent: p.percent, transferred: p.transferred, total: p.total }
     armStallWatchdog()
     broadcastUpdateStatus({ state: 'download-progress', percent: p.percent })
   })
   autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
     clearStallWatchdog()
     retriedAfterStall = false
+    lastProgress = null
     track(ANALYTICS_EVENT.update_downloaded, { version: info.version })
     broadcastUpdateStatus({ state: 'downloaded', version: info.version })
   })
   autoUpdater.on('error', (err: Error) => {
     clearStallWatchdog()
+    if (cancellingDownload) return
     devLog.error('[updater] error:', err)
     if (!isOfflineOrServerHiccup(err.message) && !READ_ONLY_VOLUME.test(err.message)) trackError({
       kind: 'update_error',
@@ -261,6 +304,28 @@ export function setupAutoUpdater(): void {
       source: 'updater'
     })
     broadcastUpdateStatus({ state: 'error', message: err.message })
+  })
+
+  powerMonitor?.on?.('suspend', () => {
+    clearStallWatchdog()
+    if (resumeRetryTimer) {
+      clearTimeout(resumeRetryTimer)
+      resumeRetryTimer = null
+    }
+    if (cancelActiveDownload()) {
+      suspendedDownload = true
+      devLog.log('[updater] paused download on system suspend')
+    }
+  })
+
+  powerMonitor?.on?.('resume', () => {
+    if (!suspendedDownload) return
+    suspendedDownload = false
+    if (resumeRetryTimer) clearTimeout(resumeRetryTimer)
+    resumeRetryTimer = setTimeout(() => {
+      resumeRetryTimer = null
+      void checkForUpdates()
+    }, RESUME_RETRY_DELAY_MS)
   })
 
   void clearStalePendingCache()

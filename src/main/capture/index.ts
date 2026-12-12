@@ -590,7 +590,15 @@ async function stopListenAndCopy(): Promise<void> {
   if (wasSmart) {
     // Fire-and-forget: the screen-aware run drives the HUD to completion itself.
     void runSmartDictation(text, runId, res.wordCount ?? 0)
-    logCapture({ runId, kind: 'listen', folder: res.folder, transcript: text, durationS: res.durationS })
+    logCapture({
+      runId,
+      kind: 'listen',
+      folder: res.folder,
+      transcript: text,
+      screenshotPath: res.screenshotPath,
+      durationS: res.durationS,
+      outcome: { action: 'smart' }
+    })
     SPEECH.append({
       ts: new Date().toISOString(),
       run_id: runId,
@@ -624,6 +632,7 @@ async function stopListenAndCopy(): Promise<void> {
   }
 
   let pasted = false
+  let routed = false
   // countWords, not truthiness: silence transcribes to markers like
   // [BLANK_AUDIO], which are non-empty and would paste verbatim.
   if (countWords(text) > 0) {
@@ -638,7 +647,7 @@ async function stopListenAndCopy(): Promise<void> {
     // places. offerVoiceRoute resolves false whenever routing did not take the
     // job (flag off, no key, ranking failed), so the normal paste still runs.
     // A forgotten mic picked up whatever was around: copy it, never type it into the frontmost app.
-    const routed = !capped && (await offerVoiceRoute(runId, text, routeNow, submitNow))
+    routed = !capped && (await offerVoiceRoute(runId, text, routeNow, submitNow))
     if (!routed && !capped && PREFS.getListenAutoPaste()) {
       pasteText(text)
         .then(() => (submitNow ? submitFrontmost() : undefined))
@@ -654,7 +663,12 @@ async function stopListenAndCopy(): Promise<void> {
     kind: 'listen',
     folder: res.folder,
     transcript: text,
-    durationS: res.durationS
+    screenshotPath: res.screenshotPath,
+    durationS: res.durationS,
+    outcome: {
+      action: routed ? 'routed' : pasted ? 'pasted' : copied ? 'copied' : 'empty',
+      ...(submitNow ? { submitted: true } : {})
+    }
   })
   if (copied) {
     // Offer Ask / Act on the transcript right from the HUD (the spoken words
@@ -853,6 +867,7 @@ export function startCapture(handlers: {
   onToggleVoice: () => void
   onReply: () => void
   onCanvas: () => void
+  onClone?: () => void
 }): boolean {
   warmHud()
   return startCaptureHotkey({
@@ -878,6 +893,7 @@ export function startCapture(handlers: {
     onToggleVoice: handlers.onToggleVoice,
     onReply: handlers.onReply,
     onCanvas: handlers.onCanvas,
+    onClone: handlers.onClone,
     onArmCancel: handleArmCancel,
     isCapturing
   })

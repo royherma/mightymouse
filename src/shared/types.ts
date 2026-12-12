@@ -76,6 +76,7 @@ export interface Suggestion {
   // Optional one-line "best next move" advice shown above the action chips. Only
   // the first suggestion's advice is rendered (it's the headline for the bubble).
   advice?: string
+  reason?: string
 }
 
 export type SuggestPhase = 'hidden' | 'loading' | 'ready' | 'empty' | 'error'
@@ -915,6 +916,13 @@ export interface RunContext {
   screenshot_path?: string
   /** Size of the input selection (rewrite/ask). The text itself lands in input.txt. */
   selection_chars?: number
+}
+
+export type ListenOutcomeAction = 'pasted' | 'copied' | 'routed' | 'smart' | 'empty'
+
+export interface RunOutcome {
+  action: ListenOutcomeAction
+  submitted?: boolean
 }
 
 /** One delta-encoded point in a compressed mouse move trail: offset-from-previous-point in ms/px. */

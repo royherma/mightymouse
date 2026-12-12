@@ -20,7 +20,7 @@ vi.mock('../platform', () => ({
 // `frontChatGpt` falls back to `open -b` when activateApp fails, so a test that
 // mocks only the platform boundary shells out for real: ChatGPT LAUNCHES on the
 // machine running the suite, exits 0, and the app-missing case reports success.
-vi.mock('child_process', () => ({ spawnSync }))
+vi.mock('child_process', () => ({ spawnSync, execFile: vi.fn() }))
 
 import {
   startChatGptVoice,

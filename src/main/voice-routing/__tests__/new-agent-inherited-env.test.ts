@@ -15,7 +15,10 @@ vi.mock('child_process', async (orig) => ({
     cb(null, args[0] === 'new-session' ? '%42\n' : '', '')
   }
 }))
-vi.mock('../../platform', () => ({ resolveBinary: (name: string) => `/bin/${name}` }))
+vi.mock('../../platform', async () => ({
+  resolveBinary: (name: string) => `/bin/${name}`,
+  isAgentMarkerEnv: (await import('../../platform/macos/shell')).isAgentMarkerEnv
+}))
 vi.mock('../../agent-relay/origin-resolver', () => ({ cmuxPath: () => null }))
 vi.mock('../agent-sinks', () => ({ projectIdentityPhrase: () => '' }))
 
@@ -25,7 +28,8 @@ const { isAgentMarkerEnv } = await import('../../platform/macos/shell')
 const sink = { kind: 'new-agent', id: 'new-agent:x', label: 'x', project: 'My App', cwd: '/tmp', hostBundleId: '' } as unknown as Parameters<typeof startNewAgent>[0]
 const command = (): string[] => {
   const args = h.calls.find((a) => a[0] === 'new-session') ?? []
-  return args.slice(args.indexOf('#{pane_id}') + 1)
+  const cmd = args.slice(args.indexOf('#{pane_id}') + 1)
+  return cmd[0] === '/bin/sh' && cmd[1] === '-c' ? cmd.slice(4) : cmd
 }
 const unsetNames = (cmd: string[]): string[] => cmd.flatMap((a, i) => (cmd[i - 1] === '-u' ? [a] : []))
 

@@ -13,7 +13,7 @@ vi.mock('../../store/paths', () => ({
     }
   }
 }))
-vi.mock('../../platform', () => ({ clearBinaryCache: () => undefined, resolveBinary: () => '' }))
+vi.mock('../../platform', async () => ({ isAgentMarkerEnv: (await vi.importActual<typeof import('../../platform/macos/shell')>('../../platform/macos/shell')).isAgentMarkerEnv, clearBinaryCache: () => undefined, resolveBinary: () => '' }))
 vi.mock('../new-agent-sink', () => ({ availableHarnesses: () => [], defaultCodeUiHarness: () => 'claude' }))
 vi.mock('../../capture/binaries', () => ({ installCliPackage: async () => undefined }))
 vi.mock('../../backend/local-models', () => ({}))

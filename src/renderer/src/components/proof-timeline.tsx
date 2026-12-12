@@ -24,7 +24,7 @@ function LinkRow(props: { url: string }): React.JSX.Element {
   return (
     <a
       href={props.url}
-      className="local-path local-path-row"
+      className="local-path local-path-row proof-link"
       title={props.url}
       onClick={(e) => {
         e.preventDefault()

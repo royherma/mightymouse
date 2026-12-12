@@ -24,7 +24,7 @@ vi.mock('child_process', async (orig) => ({
   }
 }))
 vi.mock('../../store/paths', () => ({ PATHS: { CODEX_CATALOG_FILE: '/nonexistent/catalog.json' } }))
-vi.mock('../../platform', () => ({ clearBinaryCache: () => undefined, resolveBinary: (name: string) => `/bin/${name}` }))
+vi.mock('../../platform', async () => ({ isAgentMarkerEnv: (await vi.importActual<typeof import('../../platform/macos/shell')>('../../platform/macos/shell')).isAgentMarkerEnv, clearBinaryCache: () => undefined, resolveBinary: (name: string) => `/bin/${name}` }))
 vi.mock('../new-agent-sink', () => ({ availableHarnesses: () => h.harnesses, defaultCodeUiHarness: () => 'claude' }))
 vi.mock('../../capture/binaries', () => ({ installCliPackage: async () => undefined }))
 vi.mock('../../backend/local-models', () => ({

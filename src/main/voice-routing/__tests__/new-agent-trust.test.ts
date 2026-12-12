@@ -13,7 +13,10 @@ vi.mock('child_process', async (orig) => ({
     cb(null, args[0] === 'new-session' ? '%42\n' : '')
   }
 }))
-vi.mock('../../platform', () => ({ resolveBinary: (name: string) => `/bin/${name}` }))
+vi.mock('../../platform', async () => ({
+  resolveBinary: (name: string) => `/bin/${name}`,
+  isAgentMarkerEnv: (await import('../../platform/macos/shell')).isAgentMarkerEnv
+}))
 vi.mock('../../agent-relay/origin-resolver', () => ({ cmuxPath: () => null }))
 vi.mock('../agent-sinks', () => ({ projectIdentityPhrase: () => '' }))
 
@@ -22,7 +25,7 @@ const { startNewAgent } = await import('../new-agent-sink')
 const CWD = '/Users/dev/my_app.v2'
 const sink = { kind: 'new-agent', id: 'new-agent:x', label: 'x', project: 'My App', cwd: CWD, hostBundleId: '' } as unknown as Parameters<typeof startNewAgent>[0]
 const agySettings = (): string => join(h.home, '.gemini', 'antigravity-cli', 'settings.json')
-const start = (harness: 'antigravity' | 'cursor', text = 'fix the build') => startNewAgent(sink, text, harness, { reveal: false, env: { HOME: h.home } })
+const start = (harness: 'antigravity' | 'cursor', text = 'fix the build'): ReturnType<typeof startNewAgent> => startNewAgent(sink, text, harness, { reveal: false, env: { HOME: h.home } })
 const spawned = (): string[] => h.calls.find((c) => c.args[0] === 'new-session')?.args ?? []
 
 beforeEach(() => {

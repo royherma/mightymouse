@@ -25,7 +25,7 @@ import { CONFIG } from '../../../shared/config'
 import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
 import { useRailBrowserShortcut, useRailMode } from '../hooks/useRailMode'
 import { useRailResize } from '../hooks/useRailResize'
-import { sessionRow, isOriginResolvable, sessionIsWorking, agentVendor, nameFromMessage, isPlaceholderName } from '../../../shared/relay-status'
+import { sessionRow, isOriginResolvable, sessionIsWorking, sessionCanReply, agentVendor, nameFromMessage, isPlaceholderName } from '../../../shared/relay-status'
 
 import type {
   AgentChecklist,
@@ -220,7 +220,9 @@ export function SessionDetail(props: {
       : session.agent === 'antigravity' && !session.sessionId?.startsWith('agy-')
         ? 'antigravity'
         : null
-  const canResume = ended && resumeHarness !== null && Boolean(session.sessionId) && Boolean(session.cwd)
+  const outsideTerminal = !ended && !sessionCanReply(session) && !canJump
+  const canResume =
+    (ended || (outsideTerminal && !working)) && resumeHarness !== null && Boolean(session.sessionId) && Boolean(session.cwd)
   const continueSession = async (message: string, paths: string[]): Promise<string | null> => {
     if (!canResume || !resumeHarness || !session.sessionId || !session.cwd) return null
     const result = await window.api.codeStartAgent({
@@ -261,7 +263,9 @@ export function SessionDetail(props: {
           started outside a terminal we can address), and for those a button
           that always dead-ends is worse than no button: it reads as broken
           rather than as absent. */}
-      {canResume ? null : canStepIn || canJump ? (
+      {canResume ? (
+        outsideTerminal && <p className="session-detail-empty">{CONFIG.UI_LABELS.CODE_SESSION_RESUME_HERE}</p>
+      ) : canStepIn || canJump ? (
         <>
           {canStepIn && !terminal && (
             <Button variant="bare" className="session-detail-action" data-primary="" onClick={() => setSteppedIn(true)}>

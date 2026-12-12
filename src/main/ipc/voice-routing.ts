@@ -24,6 +24,8 @@ import {
 import { deliverToSink } from '../voice-routing/deliver'
 import { pasteText, context } from '../platform'
 import { PREFS } from '../store/prefs'
+import { SETTINGS } from '../store/settings'
+import { isFullAccessProvider } from '../../shared/model-sources'
 import { appendRoutingOutcome } from '../voice-routing/routing-log'
 import type { DesktopSink } from '../voice-routing/sinks'
 import { deliverToAgent, goToAgent } from '../voice-routing/deliver-helper'
@@ -173,7 +175,7 @@ function startNewAgentFor(
   if (landed?.runId === route.runId) landed = { ...landed, name }
   const since = Date.now()
   return projectRootFor(sink.cwd).then(async (cwd) => {
-    const result = await startNewAgent({ ...sink, cwd }, text, harness, { reveal: false })
+    const result = await startNewAgent({ ...sink, cwd }, text, harness, { reveal: false, fullAccess: isFullAccessProvider(harness) && SETTINGS.get().codeFullAccess?.[harness] === true })
     if (!result.ok) return { ok: false, submitted: false, reason: reasonText(result, harness) }
     recordOpeningTurn({ pane: result.pane, cwd }, route.transcript, files)
     const started: StartedAgent = { cwd, project: sink.project, pane: result.pane, message: route.transcript, files, since }

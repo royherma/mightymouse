@@ -26,6 +26,7 @@ const h = vi.hoisted(() => {
 vi.mock('electron', () => ({
   app: { isPackaged: true, isInApplicationsFolder: () => true, getPath: () => '/tmp', getName: () => 'MightyMouse' },
   BrowserWindow: { getAllWindows: () => [] },
+  powerMonitor: { on: () => {} },
   shell: {}
 }))
 vi.mock('electron-updater', () => ({ autoUpdater: h.autoUpdater }))

@@ -10,6 +10,7 @@ import {
   Menu,
   Tray,
   nativeImage,
+  nativeTheme,
   BrowserWindow,
   screen,
   session,
@@ -17,6 +18,15 @@ import {
   systemPreferences,
   webContents
 } from 'electron'
+import {
+  currentPlanUsage,
+  isPlanUsageRefreshing,
+  onPlanUsageChange,
+  refreshPlanUsage,
+  refreshPlanUsageIfStale,
+  startPlanUsagePolling
+} from './hideout-plans'
+import { buildTrayUsageItems } from './tray-usage'
 import { initializePaths, cleanupTmp } from './store/paths'
 import { HISTORY, reconcileHistoryEncryption } from './store/history'
 import { MIGHTY } from './store/mighty'
@@ -95,6 +105,7 @@ import {
   isCaptureHotkeyAvailable,
   killOrphanedCaptureChildren
 } from './capture'
+import { runClonePredict } from './capture/clone-predict'
 import { recoverInterruptedRecordings } from './capture/recording-recovery'
 import { ensureScreenPermission, getMirrorSources, SCREEN_ACTION } from './capture/screen-permission'
 import { startContextLogging, stopContextLogging } from './capture/context-logger'
@@ -214,6 +225,7 @@ function trackTrayMenu(menu: Menu): Menu {
     trayMenuShownAt = Date.now()
     devLog.log(`[surface] tray menu-will-show t=${Date.now()}`)
     prewarmDeviceCache().then(refreshTrayMenu)
+    refreshPlanUsageIfStale()
   })
   menu.on('menu-will-close', () => {
     trayMenuOpen = false
@@ -279,6 +291,7 @@ function startAppTail(welcome?: WelcomeVariant): void {
   startWebChatSync()
 
   prewarmDeviceCache()
+  startPlanUsagePolling()
   // Native mic path: start the resident helper now so every press, including
   // the first, is only a ~180 ms HAL start instead of a ~1 s process cold-open.
   if (PREFS.getUseNativeMic()) ensureNativeMicDaemon()
@@ -361,6 +374,12 @@ function startAppTail(welcome?: WelcomeVariant): void {
     onReply: () => void toggleReplyWindow(),
     onCanvas: () => {
       void isCurrentUserAdmin().then((admin) => admin && toggleCanvasWindow())
+    },
+    onClone: () => {
+      playSound('thinking')
+      startCursorCompanion()
+      startInsightsManager()
+      void runClonePredict()
     }
   })
 
@@ -991,6 +1010,10 @@ function buildTrayMenu(): Menu {
     ...activeCopyMenuItems(),
     ...updateItems,
     ...unreadItems,
+    ...buildTrayUsageItems(currentPlanUsage(), isPlanUsageRefreshing(), {
+      onRefresh: () => refreshPlanUsage(true),
+      onManage: () => showSettingsWindow()
+    }),
     ...(advanced
       ? [    {
       label: 'Open Panel',
@@ -1381,6 +1404,8 @@ if (!gotTheLock) {
     createTray()
     // Re-render the tray (icon title badge + menu) whenever the unread count changes.
     UNREAD.onChange(() => refreshTrayMenu())
+    onPlanUsageChange(() => refreshTrayMenu())
+    nativeTheme.on('updated', () => refreshTrayMenu())
     // Redraw the tray when the update state moves (→ downloaded shows the restart
     // row + ↑ indicator), and periodically during download-progress so the % counts up.
     onUpdateStateChange(() => refreshTrayMenu())

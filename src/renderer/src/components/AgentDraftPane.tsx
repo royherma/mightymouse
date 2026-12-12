@@ -4,7 +4,7 @@ import { Button } from './Button'
 import { BranchPicker } from './BranchPicker'
 import { CONFIG } from '../../../shared/config'
 import { ProjectScopePicker } from './ProjectScopePicker'
-import { AgentSettingsChip, HARNESS_NAME, triggerLabel, useAgentModels } from './AgentModelPicker'
+import { AgentPermissionsButton, AgentSettingsChip, HARNESS_NAME, triggerLabel, useAgentModels } from './AgentModelPicker'
 import type { ReasoningEffort } from '../../../shared/model-sources'
 import { DraftRail } from './agent-context-rail'
 import { McpSummaryLine } from './mcp-connections'
@@ -188,6 +188,7 @@ export function AgentDraftPane({
             />
             <div className="agent-draft-row">
               <AttachButton onClick={() => void att.pick()} />
+              {compact && <AgentPermissionsButton models={models} />}
               <ProjectScopePicker
                 projects={projects}
                 valueId={draft.projectId}

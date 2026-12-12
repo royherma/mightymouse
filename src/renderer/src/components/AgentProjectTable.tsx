@@ -1,5 +1,5 @@
 import type { JSX, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AppWindow, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Columns3, GanttChart, Rows3, Search } from 'lucide-react'
 import { MultiSelectDropdown } from './MultiSelectDropdown'
 import { formatCpu, formatMem, tone } from './session-load'
@@ -188,6 +188,17 @@ type ColumnWidths = Partial<Record<SortKey, number>>
 type Loads = Record<string, SessionLoad>
 
 const HIDDEN_KEY = 'mm.agent-project.hidden-cols.v1'
+const SORT_KEY = 'mm.agent-project.sort.v1'
+
+function readSort(): { key: SortKey; desc: boolean } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SORT_KEY) ?? 'null') as { key?: SortKey; desc?: boolean } | null
+    if (saved?.key && COLUMNS.some((c) => c.key === saved.key)) return { key: saved.key, desc: saved.desc !== false }
+  } catch {
+    return { key: 'active', desc: true }
+  }
+  return { key: 'active', desc: true }
+}
 const DESC_FIRST = new Set<SortKey>(['started', 'stopped', 'active', 'priority', 'cpu', 'memory'])
 
 function readHidden(): Set<SortKey> {
@@ -405,8 +416,15 @@ export function AgentProjectTable({
   const panes = view === 'panes' && renderPane !== undefined
   const timeline = view === 'timeline'
   const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
-  const [pickedSort, setSortKey] = useState<SortKey>('active')
-  const [sortDesc, setSortDesc] = useState(true)
+  const [pickedSort, setSortKey] = useState<SortKey>(() => readSort().key)
+  const [sortDesc, setSortDesc] = useState(() => readSort().desc)
+  useEffect(() => {
+    try {
+      localStorage.setItem(SORT_KEY, JSON.stringify({ key: pickedSort, desc: sortDesc }))
+    } catch {
+      return
+    }
+  }, [pickedSort, sortDesc])
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
   const groupScope = groups.length === 1 ? groups[0].id : 'all'

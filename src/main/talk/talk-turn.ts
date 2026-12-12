@@ -15,6 +15,8 @@ import { runMighty } from '../mighty/run-mighty'
 import { broadcastMightyTurnAppended } from '../mighty/broadcast'
 import { MIGHTY } from '../store/mighty'
 import { PREFS } from '../store/prefs'
+import { SETTINGS } from '../store/settings'
+import { isFullAccessProvider } from '../../shared/model-sources'
 import { abortRun } from '../backend/runner'
 import { routeTalk, type TalkRoute, type TalkSink } from './talk-route'
 import { deliverToAgent } from '../voice-routing/deliver-helper'
@@ -222,7 +224,7 @@ async function startFresh(sink: NewAgentSink, turn: PendingTalk, header: string)
     { ...sink, cwd },
     agentMessageBody(paths(turn), header + turn.text),
     harness,
-    { reveal: false }
+    { reveal: false, fullAccess: isFullAccessProvider(harness) && SETTINGS.get().codeFullAccess?.[harness] === true }
   )
   if (!started.ok)
     return { ...base, ok: false, reply: `${TALK_LABELS.cantStart} ${reasonText(started, harness)}.` }

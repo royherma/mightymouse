@@ -47,6 +47,7 @@ const VC_STOP = getShortcut('stop').key
 const VC_VOICE = getShortcut('voice').key
 const VC_REPLY = getShortcut('reply').key
 const VC_CANVAS = getShortcut('canvas').key
+const VC_CLONE = getShortcut('clone').key
 const VC_T = getShortcut('selectionBar').key
 const VC_LISTEN_ALIASES = getShortcut('listen').aliases ?? [] // Space → listen
 // Combo aliases use a DIFFERENT modifier set than BASE_MODS (e.g. Ctrl+Space →
@@ -102,6 +103,7 @@ export interface Handlers {
   onToggleVoice: () => void
   onReply: () => void
   onCanvas: () => void
+  onClone?: () => void
   onArmCancel: () => void
   isCapturing: () => boolean
 }
@@ -637,6 +639,10 @@ export function startCaptureHotkey(h: Handlers): boolean {
       }
       if (e.keycode === VC_CANVAS) {
         h.onCanvas()
+        return
+      }
+      if (e.keycode === VC_CLONE) {
+        h.onClone?.()
         return
       }
       // Selection bar: summon the bar at the cursor (press again to dismiss).

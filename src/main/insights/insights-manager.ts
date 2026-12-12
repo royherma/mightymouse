@@ -212,6 +212,7 @@ interface ActiveBubble {
   // keeps vs dismisses. Audit + quality signal in one.
   backend: string
   model: string
+  onDecision?: (acceptedIndex: number | null, finalText?: string) => void
 }
 
 const HUD_TITLE_MAX = 36
@@ -288,7 +289,10 @@ function recordDismissed(active: ActiveBubble, decision: SuggestionDecision = 'r
 }
 
 function hideBubble(recordDismissal: boolean, decision: SuggestionDecision = 'rejected'): void {
-  if (activeBubble && recordDismissal) recordDismissed(activeBubble, decision)
+  if (activeBubble && recordDismissal) {
+    recordDismissed(activeBubble, decision)
+    activeBubble.onDecision?.(null)
+  }
   activeBubble = null
   broadcast(HIDDEN)
 }
@@ -346,7 +350,7 @@ async function predictForIdle(force = false, source: SuggestSource = 'idle'): Pr
     if (!result.ok) {
       // Internal debug: WHY a manual trigger came back empty (no output / backend
       // threw / timed out) — never shown to the user, just for the dev console.
-      devLog.warn(`[insights] predict failed (${source}): ${result.reason}${result.detail ? ` — ${result.detail}` : ''}`)
+      devLog.warn(`[insights] predict failed (${source}): ${result.reason}${result.detail ? ` - ${result.detail}` : ''}`)
       recordPredictFailure({
         source,
         outcome: result.reason, // 'timeout' | 'error'
@@ -578,6 +582,56 @@ export function triggerSuggestNow(): void {
   void predictForIdle(true, 'manual')
 }
 
+export function showExternalLoading(etaMs?: number): void {
+  if (!running) return
+  if (activeBubble) {
+    recordDismissed(activeBubble, 'superseded')
+    activeBubble.onDecision?.(null)
+    activeBubble = null
+  }
+  broadcast(etaMs ? { phase: 'loading', etaMs } : { phase: 'loading' })
+}
+
+export function hideExternalBubble(phase: 'hidden' | 'empty' | 'error' = 'hidden'): void {
+  if (!running) return
+  if (phase === 'hidden') {
+    hideBubble(false)
+    return
+  }
+  activeBubble = null
+  broadcast({ phase })
+}
+
+export function presentExternalSuggestions(opts: {
+  suggestions: Suggestion[]
+  ctxData: InsightSignals['ctxData']
+  genMs: number
+  backend: string
+  model?: string
+  onDecision?: (acceptedIndex: number | null, finalText?: string) => void
+}): void {
+  if (!running || opts.suggestions.length === 0) return
+  const signals: InsightSignals = {
+    ctxData: opts.ctxData,
+    selection: '',
+    ambientContext: '',
+    recentHistory: [],
+    recallBlob: '',
+    source: 'manual',
+    collectStepMs: { capture: 0, recall: 0 }
+  }
+  activeBubble = {
+    suggestions: opts.suggestions,
+    signals,
+    bucket: bucketFromSignals(signals),
+    genMs: opts.genMs,
+    backend: opts.backend,
+    model: opts.model ?? '',
+    onDecision: opts.onDecision
+  }
+  broadcast({ phase: 'ready', suggestions: opts.suggestions })
+}
+
 /** Show an exact suggestion set now (skips the LLM) — deterministic UI test. */
 export function showSuggestionsForDev(suggestions: Suggestion[]): void {
   if (!running || suggestions.length === 0) return
@@ -779,6 +833,7 @@ export function acceptActiveSuggestion(index: number, finalText?: string): boole
 
   activeBubble = null
   broadcast(HIDDEN)
+  active.onDecision?.(index, finalText)
   // 'write' = already-generated draft → instant paste, no LLM. Everything else
   // re-runs the backend as before. `finalText` (set when the user previewed +
   // edited the draft) only applies to a write — it's the body we paste AND log.

@@ -38,9 +38,12 @@ function errorWhere(e: ErrorEvent): string {
   return `${at} visible=${document.visibilityState}${foreign.length ? ` foreign=${foreign.join(',')}` : ''}`
 }
 
-// Muted with no cross-origin script on the page = a Safari extension's content script, not ours.
+const PROXY_SCRIPT_ORIGINS = new Set(['https://static.cloudflareinsights.com'])
+
+// Muted with no owned cross-origin script on the page = a Safari extension or proxy beacon (Cloudflare Insights), not ours.
 function mutedWithoutForeignScript(e: ErrorEvent): boolean {
-  return !e.filename && !e.lineno && !e.error && foreignScriptOrigins().length === 0
+  if (e.filename || e.lineno || e.error) return false
+  return foreignScriptOrigins().every((origin) => PROXY_SCRIPT_ORIGINS.has(origin))
 }
 
 // Line 1 of the page is the doctype, so an error there is a script the browser injected (Brave iOS wallet).

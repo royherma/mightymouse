@@ -11,7 +11,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mkdirSync, rmSync } from 'fs'
 import { join } from 'path'
-import { tmpdir } from 'os'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { buildAgentRelayMcpServer } from '../build-server'
@@ -20,9 +19,9 @@ import { relayRequestStore } from '../../store'
 // build-server is a real (unmocked) static import that reaches store.ts -> paths.ts
 // during module hoisting, before a plain top-level const would run -- vi.hoisted
 // lifts TEST_ROOT's initialization above vi.mock's own hoist point so it's ready.
-const { TEST_ROOT } = vi.hoisted(() => {
-  const { join } = require('path')
-  const { tmpdir } = require('os')
+const { TEST_ROOT } = await vi.hoisted(async () => {
+  const { join } = await import('path')
+  const { tmpdir } = await import('os')
   return { TEST_ROOT: join(tmpdir(), 'mm-agent-relay-tooling-tools-test') }
 })
 
@@ -76,6 +75,8 @@ describe('agent-relay local tooling tools', () => {
       // Hook-driven, not agent-driven: the mid-turn flag behind "Responding…".
       'busy',
       'delegate',
+      'desktop_browser_focus',
+      'desktop_browser_tabs',
       'notify',
       'publish_site',
       // Neither a request nor local tooling: it writes one line onto the
@@ -85,6 +86,8 @@ describe('agent-relay local tooling tools', () => {
       'relay_dismiss',
       'relay_pending',
       'relay_resolve',
+      'screen_do',
+      'screen_read',
       'set_project_icon',
       'show',
       'task',

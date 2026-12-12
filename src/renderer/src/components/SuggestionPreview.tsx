@@ -34,6 +34,9 @@ const MAX_W = CONFIG.SUGGESTIONS.PREVIEW_MAX_WIDTH
 
 export function SuggestionPreview({
   draft,
+  title,
+  reason,
+  readOnly = false,
   onConfirm,
   onClose,
   onEditingChange,
@@ -41,6 +44,9 @@ export function SuggestionPreview({
   claims = { clickable: claimClickable, focusable: claimFocusable }
 }: {
   draft: string
+  title?: string
+  reason?: string
+  readOnly?: boolean
   /** Fired with the (possibly edited) final text the user confirmed. */
   onConfirm: (finalText: string) => void
   onClose: () => void
@@ -123,14 +129,28 @@ export function SuggestionPreview({
         background: SURFACE,
         border: `1px solid ${BORDER}`,
         borderRadius: 8,
-        padding: 8,
+        padding: 10,
         boxShadow: '0 6px 20px rgba(0,0,0,0.28)',
         display: 'flex',
         flexDirection: 'column',
         gap: 8
       }}
     >
-      {editing ? (
+      {(title || reason) && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+          {title && (
+            <div style={{ color: TEXT, fontSize: 12.5, fontWeight: 700, lineHeight: 1.3 }}>
+              {title}
+            </div>
+          )}
+          {reason && (
+            <div style={{ color: MUTED, fontSize: 11.5, lineHeight: 1.35 }}>
+              {reason}
+            </div>
+          )}
+        </div>
+      )}
+      {editing && !readOnly ? (
         <textarea
           ref={taRef}
           data-no-drag
@@ -158,8 +178,10 @@ export function SuggestionPreview({
       ) : (
         <div
           data-no-drag
-          onClick={() => setEditing(true)}
-          title="Click to edit"
+          onClick={() => {
+            if (!readOnly) setEditing(true)
+          }}
+          title={readOnly ? undefined : 'Click to edit'}
           style={{
             width: '100%',
             maxHeight: 240,
@@ -174,7 +196,7 @@ export function SuggestionPreview({
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
             userSelect: 'none',
-            cursor: 'text'
+            cursor: readOnly ? 'default' : 'text'
           }}
         >
           {text}
@@ -182,8 +204,9 @@ export function SuggestionPreview({
       )}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <span style={{ color: MUTED, fontSize: 10.5, fontWeight: 600 }}>
-          {edited ? 'edited' : 'draft'} · {text.length} chars ·{' '}
-          {editing ? '⌘⏎ to confirm' : 'tap to edit'}
+          {readOnly
+            ? 'prompt · click to run'
+            : `${edited ? 'edited' : 'draft'} · ${text.length} chars · ${editing ? '⌘⏎ to confirm' : 'tap to edit'}`}
         </span>
         <div data-no-drag style={{ display: 'flex', gap: 6 }}>
           <Button

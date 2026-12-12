@@ -980,6 +980,8 @@ const api = {
   settingsSetCaptureHud: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetCaptureHud, on),
   settingsSetListenAutoPaste: (on: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetListenAutoPaste, on),
+  settingsSetListenScreenshot: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetListenScreenshot, on),
   settingsSetContextLog: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetContextLog, on),
   settingsSetAgentPhotos: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetAgentPhotos, on),
   settingsSetDecisionCards: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetDecisionCards, on),

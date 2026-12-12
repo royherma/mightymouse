@@ -8,8 +8,29 @@ import { entryPoint, glideMs, planPath, pointAt, type Point } from '../../shared
 
 // Click-through except the cursor itself, which opens Pause / Stop when the run can be controlled.
 
-const LABEL_MAX = 40
+const LABEL_MAX = 48
 const M = CONFIG.AGENT_CURSOR
+const TYPING_KEYCAPS = ['⌘', 'A', 'B', '↵'] as const
+
+function parseTelemetryLabel(raw?: string): { bot: string; action: string | null } {
+  const clean = raw?.trim()
+  if (!clean) return { bot: 'MightyMouse', action: null }
+  const sep = clean.indexOf(' - ')
+  if (sep > 0) {
+    return {
+      bot: clean.slice(0, sep).trim() || 'MightyMouse',
+      action: clean.slice(sep + 3).trim().slice(0, LABEL_MAX) || null
+    }
+  }
+  return { bot: 'MightyMouse', action: clean.slice(0, LABEL_MAX) }
+}
+
+function kindBadge(kind: AgentCursorTarget['kind'] | undefined, paused: boolean): string {
+  if (paused) return 'PAUSED'
+  if (kind === 'click') return 'CLICK'
+  if (kind === 'type') return 'TYPE'
+  return 'SCAN'
+}
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -98,16 +119,17 @@ export default function AgentCursorApp(): JSX.Element {
   if (!pos) return <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none' }} />
 
   const T = CONFIG.THEME_TOKENS
-  const label = target?.label ? target.label.slice(0, LABEL_MAX) : null
+  const { bot, action } = parseTelemetryLabel(target?.label)
   const controllable = visible && !!target?.controls
   const paused = !!target?.paused
+  const badge = kindBadge(target?.kind, paused)
   const hoverTo = (on: boolean): void => {
     setHover(on)
     window.api.agentCursorHover(on)
   }
-  const act = (action: AgentCursorAction): void => {
-    window.api.agentCursorControl(action)
-    if (action === 'stop') setMenu(false)
+  const act = (actionKind: AgentCursorAction): void => {
+    window.api.agentCursorControl(actionKind)
+    if (actionKind === 'stop') setMenu(false)
   }
 
   return (
@@ -120,6 +142,8 @@ export default function AgentCursorApp(): JSX.Element {
         transition: `opacity ${CONFIG.AGENT_CURSOR.FADE_MS}ms ease-out`
       }}
     >
+      {visible && !paused && target?.kind === 'look' && <div className="agent-cursor-scanline" />}
+
       <div
         onMouseEnter={() => controllable && hoverTo(true)}
         onMouseLeave={() => hover && hoverTo(false)}
@@ -130,11 +154,20 @@ export default function AgentCursorApp(): JSX.Element {
           top: pos.y,
           pointerEvents: controllable ? 'auto' : 'none',
           cursor: controllable ? 'pointer' : undefined,
-          transform: `translate(-4px, -2px) rotate(${tilt}deg) scale(${pressed ? 0.86 : hover ? 1.12 : 1})`,
+          transform: `translate(-4px, -2px) rotate(${tilt}deg) scale(${pressed ? 0.86 : hover ? 1.1 : 1})`,
           transformOrigin: '4px 2px',
           transition: `transform ${M.PRESS_MS}ms ease-out`
         }}
       >
+        {!moving && (
+          <div key={`reticle-${arrived}`} className="agent-cursor-reticle">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+
         {!moving && (
           <div
             className="agent-cursor-pulse"
@@ -180,62 +213,52 @@ export default function AgentCursorApp(): JSX.Element {
         )}
 
         {!moving && target?.kind === 'type' && (
-          <div
-            key={`caret-${arrived}`}
-            className="agent-cursor-caret"
-            style={{
-              position: 'absolute',
-              left: 24,
-              top: 2,
-              width: 2,
-              height: 16,
-              background: T.accent,
-              animationDuration: `${CONFIG.AGENT_CURSOR.CARET_BLINK_MS}ms`
-            }}
-          />
+          <>
+            <div
+              key={`caret-${arrived}`}
+              className="agent-cursor-caret"
+              style={{
+                position: 'absolute',
+                left: 24,
+                top: 2,
+                width: 2,
+                height: 16,
+                background: T.accent,
+                animationDuration: `${CONFIG.AGENT_CURSOR.CARET_BLINK_MS}ms`
+              }}
+            />
+            <div className="agent-cursor-keys" aria-hidden="true">
+              {TYPING_KEYCAPS.map((k) => (
+                <span key={k} className="agent-cursor-keycap" style={{ boxShadow: T.shadowBubble }}>
+                  {k}
+                </span>
+              ))}
+            </div>
+          </>
         )}
 
         <div
           style={{
             position: 'absolute',
-            left: 20,
+            left: 24,
             top: 20,
             whiteSpace: 'nowrap',
             display: 'flex',
             flexDirection: 'column',
-            gap: 2
+            gap: 4
           }}
         >
-          <span
-            style={{
-              padding: '2px 6px',
-              borderRadius: 6,
-              background: T.accent,
-              color: T.onAccent,
-              fontSize: 11,
-              fontWeight: 600,
-              boxShadow: T.shadowBubble
-            }}
-          >
-            MightyMouse
-          </span>
-          {label && (
-            <span
-              style={{
-                padding: '2px 6px',
-                borderRadius: 6,
-                background: T.surfaceSolid,
-                color: T.onSurface,
-                fontSize: 11,
-                boxShadow: T.shadowBubble,
-                maxWidth: 200,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}
-            >
-              {label}
-            </span>
-          )}
+          <div className="agent-cursor-hud" style={{ boxShadow: T.shadowBubble }}>
+            <span className="agent-cursor-dot" data-paused={paused || undefined} />
+            <span className="agent-cursor-bot">{bot}</span>
+            {action && (
+              <>
+                <span className="agent-cursor-sep">/</span>
+                <span className="agent-cursor-action">{action}</span>
+              </>
+            )}
+            <span className="agent-cursor-meta">{badge}</span>
+          </div>
           {hover && !menu && (
             <span className="agent-cursor-hint" style={{ background: T.surfaceSolid, color: T.muted }}>
               Click to pause or stop

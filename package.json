@@ -1,6 +1,6 @@
 {
   "name": "mightymouse",
-  "version": "0.60.6",
+  "version": "0.60.7",
   "description": "MightyMouse floating rewrite and ask AI utility",
   "main": "./out/main/index.js",
   "author": "Techguyver Labs",
@@ -26,7 +26,7 @@
     "gen:ios-theme": "node scripts/gen-ios-theme.mjs",
     "check:ios-theme": "node scripts/gen-ios-theme.mjs --check",
     "prepare": "echo skip",
-    "postinstall": "node scripts/sync-vad-assets.mjs && electron-builder install-app-deps && node scripts/build-passkeys-addon.mjs || true",
+    "postinstall": "node scripts/sync-vad-assets.mjs && node scripts/patch-uiohook.mjs && electron-builder install-app-deps && node scripts/build-passkeys-addon.mjs || true",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
     "build:linux": "npm run build && electron-builder --linux",
