@@ -79,7 +79,7 @@ export function GroupMark({
   status?: 'needs-you' | 'responding' | 'idle' | 'finished'
   size?: number
 }): React.ReactElement | null {
-  if (kind === 'model') return <AgentMark vendor={modelVendor(model) ?? vendor} size={size} />
+  if (kind === 'model') return <AgentMark vendor={model ? modelVendor(model) : vendor} size={size} />
   if (kind === 'agent') return <AgentMark vendor={vendor} size={size} />
   if (kind === 'folder') return <Folder size={size} strokeWidth={2} aria-hidden />
   if (kind === 'branch') return <GitBranch size={size} strokeWidth={2} aria-hidden />

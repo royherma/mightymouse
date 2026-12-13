@@ -4,6 +4,17 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.60.8',
+    date: '2026-12-13',
+    changes: [
+      { icon: '🔒', title: 'Pick how much your agents can do.', detail: 'A new button by the model picker sets each provider to Ask first or Full access. Ask first STOPS before running commands or editing files.' },
+      { icon: '🌐', title: 'Your agents can use your own browser.', detail: 'Ask an agent to open, switch or bring forward a tab in Chrome, Safari, Arc, Brave, Edge or Firefox, the browser you already use.' },
+      { icon: '📊', title: 'See what is left on your AI plans.', detail: 'The menu bar shows how much of each Claude, Codex and Antigravity plan you have used, and when it resets.' },
+      { icon: '⚡', title: 'Starting up and updating just work.', detail: 'MightyMouse no longer opens with no windows when it starts with your computer. A stuck update now retries by itself instead of waiting for a restart.' },
+      { icon: '🪟', title: 'An agent that stops early stays on screen.', detail: 'If an agent quits right after starting, its pane stays open with its last output so you can see why. The project table also keeps your sort after a reload.' }
+    ]
+  },
+  {
     version: '0.60.7',
     date: '2026-12-12',
     changes: [

@@ -25,6 +25,7 @@ import type {
   BackendHealthWarning,
   BackendId,
   CheckoutReturnStatus,
+  SharedLookPayload,
   BillingCheckoutItem,
   SubscriptionStatus,
   LifetimeOffer,
@@ -262,6 +263,11 @@ const api = {
     const handler = (_: unknown, codeTab?: CodeTab): void => callback(codeTab)
     ipcRenderer.on(CHANNELS.mightyFocusCode, handler)
     return () => ipcRenderer.removeListener(CHANNELS.mightyFocusCode, handler)
+  },
+  onApplyLook: (callback: (look: SharedLookPayload) => void) => {
+    const handler = (_: unknown, look: SharedLookPayload): void => callback(look)
+    ipcRenderer.on(CHANNELS.applyLook, handler)
+    return () => ipcRenderer.removeListener(CHANNELS.applyLook, handler)
   },
   codeTakeStartedAgent: (): Promise<CodeTabHandoff | null> =>
     ipcRenderer.invoke(CHANNELS.codeTakeStartedAgent),
@@ -1735,6 +1741,20 @@ const api = {
       ipcRenderer.invoke(CHANNELS.sitePublish, projectId, name),
     unpublishSite: (projectId: string): Promise<import('../shared/infra').SiteState> =>
       ipcRenderer.invoke(CHANNELS.siteUnpublish, projectId),
+    domainsList: (): Promise<import('../shared/infra').DomainsState> =>
+      ipcRenderer.invoke(CHANNELS.domainsList),
+    domainsSearch: (
+      q: string
+    ): Promise<{ domains: import('../shared/infra').DomainSearchItem[]; sandbox: boolean; error?: string }> =>
+      ipcRenderer.invoke(CHANNELS.domainsSearch, q),
+    domainsClaim: (domain: string): Promise<import('../shared/infra').DomainActionResult> =>
+      ipcRenderer.invoke(CHANNELS.domainsClaim, domain),
+    domainsAttach: (domain: string): Promise<import('../shared/infra').DomainActionResult> =>
+      ipcRenderer.invoke(CHANNELS.domainsAttach, domain),
+    domainsMap: (host: string, siteName: string): Promise<import('../shared/infra').DomainActionResult> =>
+      ipcRenderer.invoke(CHANNELS.domainsMap, host, siteName),
+    domainsUnmap: (host: string): Promise<import('../shared/infra').DomainActionResult> =>
+      ipcRenderer.invoke(CHANNELS.domainsUnmap, host),
     onSiteProgress: (callback: (progress: import('../shared/infra').SiteProgress) => void) => {
       const handler = (_: unknown, progress: import('../shared/infra').SiteProgress): void => callback(progress)
       ipcRenderer.on(CHANNELS.siteProgress, handler)

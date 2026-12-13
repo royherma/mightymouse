@@ -111,7 +111,7 @@ export function SessionDetail(props: {
   onZoomTo?: (index: number) => boolean
 }): React.JSX.Element {
   const { session, history, onRespond, onBack, shared, backLabel, withRail, opening, starting } = props
-  const sessionRef = session.sessionId ?? (session.origin?.tmuxPane || session.label)
+  const sessionRef = starting ? `start-${starting.since}` : session.sessionId ?? (session.origin?.tmuxPane || session.label)
   const sheetRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<HTMLDivElement>(null)
   const [railMode, setRailMode] = useRailMode(sessionRef)

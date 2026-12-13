@@ -20,7 +20,7 @@ const SCALE = 2
 const TILE_PT = 16
 const GAP_PT = 6
 const BAR_WIDTH_PT = 52
-const ROW_HEIGHT_PT = 16
+const ROW_HEIGHT_PT = 22
 const SINGLE_HEIGHT_PT = 10
 const SUPERSAMPLE = 4
 
@@ -459,9 +459,69 @@ function drawMeterRow(
   }
 }
 
+function drawGauge(
+  buf: Uint8Array,
+  canvasW: number,
+  cx: number,
+  cy: number,
+  r: number,
+  thick: number,
+  usedPct: number,
+  pacePct: number | null,
+  fill: Rgba,
+  dark: boolean
+): void {
+  const onSurface = tokenColor('onSurface', dark)
+  const track: Rgba = [onSurface[0], onSurface[1], onSurface[2], dark ? 48 : 34]
+  const height = buf.length / (canvasW * 4)
+  const half = thick / 2
+  const t = Math.max(0, Math.min(1, usedPct / 100))
+  const endA = Math.PI * (1 - t)
+  const capDist = (px: number, py: number, a: number): number =>
+    Math.hypot(px - (cx + r * Math.cos(a)), py - (cy - r * Math.sin(a))) - half
+  const minX = Math.max(0, Math.floor(cx - r - half - 1))
+  const maxX = Math.min(canvasW - 1, Math.ceil(cx + r + half + 1))
+  const minY = Math.max(0, Math.floor(cy - r - half - 1))
+  const maxY = Math.min(height - 1, Math.ceil(cy + half + 1))
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const px = x + 0.5
+      const py = y + 0.5
+      const ringD = Math.abs(Math.hypot(px - cx, py - cy) - r) - half
+      const upper = py <= cy
+      const trackD = Math.min(upper ? ringD : Infinity, capDist(px, py, 0), capDist(px, py, Math.PI))
+      const trackCov = Math.max(0, Math.min(1, 0.5 - trackD))
+      if (trackCov > 0) blendPixel(buf, canvasW, x, y, track, trackCov)
+      if (t <= 0) continue
+      const a = Math.atan2(cy - py, px - cx)
+      const inArc = upper && a >= endA - 1e-6
+      const fillD = Math.min(inArc ? ringD : Infinity, capDist(px, py, Math.PI), capDist(px, py, endA))
+      const fillCov = Math.max(0, Math.min(1, 0.5 - fillD))
+      if (fillCov > 0) blendPixel(buf, canvasW, x, y, fill, fillCov)
+    }
+  }
+  if (pacePct === null || pacePct <= 0 || pacePct >= 100) return
+  const pa = Math.PI * (1 - pacePct / 100)
+  const ax = cx + (r - half - 1.5) * Math.cos(pa)
+  const ay = cy - (r - half - 1.5) * Math.sin(pa)
+  const bx = cx + (r + half + 1.5) * Math.cos(pa)
+  const by = cy - (r + half + 1.5) * Math.sin(pa)
+  const halo: Rgba = dark ? [0, 0, 0, 110] : [255, 255, 255, 170]
+  const needle: Rgba = dark ? [255, 255, 255, 240] : [28, 26, 24, 225]
+  for (let y = Math.max(0, Math.floor(Math.min(ay, by) - 3)); y <= Math.min(height - 1, Math.ceil(Math.max(ay, by) + 3)); y++) {
+    for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - 3)); x <= Math.min(canvasW - 1, Math.ceil(Math.max(ax, bx) + 3)); x++) {
+      const d = segDist(x + 0.5, y + 0.5, ax, ay, bx, by)
+      const haloCov = Math.max(0, Math.min(1, 2.6 - d))
+      if (haloCov > 0) blendPixel(buf, canvasW, x, y, halo, haloCov)
+      const cov = Math.max(0, Math.min(1, 1.5 - d))
+      if (cov > 0) blendPixel(buf, canvasW, x, y, needle, cov)
+    }
+  }
+}
+
 function renderRowIcon(
   provider: HideoutPlanProvider,
-  bars: Array<PaceMetrics | null>
+  dials: Array<PaceMetrics | null>
 ): NativeImage {
   const dark = nativeTheme.shouldUseDarkColors
   const tilePx = TILE_PT * SCALE
@@ -470,15 +530,61 @@ function renderRowIcon(
   const width = tilePx + gapPx + barPx
   const height = ROW_HEIGHT_PT * SCALE
   const pixels = new Uint8Array(width * height * 4)
-  drawProviderTile(pixels, width, 0, 0, tilePx, provider, dark)
-  const barX = tilePx + gapPx
-  if (bars.length > 1) {
-    drawMeterRow(pixels, width, barX, 4, barPx, 10, bars[0], dark)
-    drawMeterRow(pixels, width, barX, 18, barPx, 10, bars[1], dark)
-  } else {
-    drawMeterRow(pixels, width, barX, 10, barPx, 12, bars[0] ?? null, dark)
-  }
+  drawProviderTile(pixels, width, 0, (height - tilePx) / 2, tilePx, provider, dark)
+  const slots = Math.max(1, dials.length)
+  const slotW = barPx / slots
+  const thick = slots > 1 ? 5 : 6
+  const r = Math.min(slotW / 2 - thick, height - thick - 4)
+  dials.forEach((m, i) => {
+    const cx = tilePx + gapPx + slotW * i + slotW / 2
+    drawGauge(pixels, width, cx, height - thick / 2 - 3, r, thick, m?.usedPct ?? 0, m?.pacePct ?? null, m ? barFillColor(m, dark) : [0, 0, 0, 0], dark)
+  })
   return nativeImage.createFromBuffer(encodePng(width, height, pixels), { scaleFactor: SCALE })
+}
+
+const OVERALL_W_PT = 76
+const OVERALL_H_PT = 42
+
+function landingColor(landPct: number, dark: boolean): Rgba {
+  if (landPct >= 90) return tokenColor('green', dark)
+  if (landPct >= 70) return tokenColor('amber', dark)
+  return tokenColor('red', dark)
+}
+
+function renderOverallIcon(landPct: number): NativeImage {
+  const dark = nativeTheme.shouldUseDarkColors
+  const width = OVERALL_W_PT * SCALE
+  const height = OVERALL_H_PT * SCALE
+  const pixels = new Uint8Array(width * height * 4)
+  const thick = 12
+  drawGauge(pixels, width, width / 2, height - thick / 2 - 4, width / 2 - thick / 2 - 4, thick, landPct, null, landingColor(landPct, dark), dark)
+  return nativeImage.createFromBuffer(encodePng(width, height, pixels), { scaleFactor: SCALE })
+}
+
+interface OverallPace {
+  usedPct: number
+  pacePct: number
+  landPct: number
+}
+
+function overallPace(plans: HideoutPlanUsage[], now: number): OverallPace | null {
+  const per = plans
+    .filter((p) => !/free/i.test(p.tier))
+    .map((p) => {
+      const timed = p.windows.filter((w) => w.resetsAt > now)
+      const w =
+        timed.filter((x) => x.name === 'week').sort((a, b) => b.usedPct - a.usedPct)[0] ??
+        timed.sort((a, b) => b.usedPct - a.usedPct)[0]
+      if (!w) return null
+      const m = computePace(w, now)
+      const elapsed = m.pacePct / 100
+      const land = m.usedPct >= PLAN_LOGINS.FULL_PCT ? 100 : elapsed > 0 ? Math.min(100, m.usedPct / elapsed) : 0
+      return { used: m.usedPct, pace: m.pacePct, land }
+    })
+    .filter((x): x is { used: number; pace: number; land: number } => Boolean(x))
+  if (per.length < 2) return null
+  const avg = (k: 'used' | 'pace' | 'land'): number => Math.round(per.reduce((s, x) => s + x[k], 0) / per.length)
+  return { usedPct: avg('used'), pacePct: avg('pace'), landPct: avg('land') }
 }
 
 function renderSingleBarIcon(metrics: PaceMetrics | null): NativeImage {
@@ -613,5 +719,18 @@ export function buildTrayUsageItems(
     }
   }
 
-  return [...out, { type: 'separator' }]
+  const overall = overallPace(plans, now)
+  const header: MenuItemConstructorOptions[] = overall
+    ? [
+        {
+          icon: renderOverallIcon(overall.landPct),
+          label: `${overall.landPct}% of your plans get used this week`,
+          sublabel: `${overall.usedPct}% used · should be ${overall.pacePct}% by now`,
+          enabled: true
+        },
+        { type: 'separator' }
+      ]
+    : []
+
+  return [...header, ...out, { type: 'separator' }]
 }

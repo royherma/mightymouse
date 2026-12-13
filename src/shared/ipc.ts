@@ -1004,6 +1004,12 @@ export const CHANNELS = Object.freeze({
   sitePublish: 'site-publish',
   siteUnpublish: 'site-unpublish',
   siteProgress: 'site-progress',
+  domainsList: 'domains-list',
+  domainsSearch: 'domains-search',
+  domainsClaim: 'domains-claim',
+  domainsAttach: 'domains-attach',
+  domainsMap: 'domains-map',
+  domainsUnmap: 'domains-unmap',
 
   reportsGet: 'reports-get',
   reportsRefresh: 'reports-refresh',
@@ -1063,6 +1069,7 @@ export const CHANNELS = Object.freeze({
   sideBrowserForgetTopSite: 'side-browser-forget-top-site',
   sideBrowserAnnotate: 'side-browser-annotate',
   sideBrowserAnnotateEnd: 'side-browser-annotate-end',
+  applyLook: 'apply-look',
   sideBrowserMod: 'side-browser-mod',
   sideBrowserSharedMod: 'side-browser-shared-mod',
   // Origin comes from event.senderFrame in side-browser-passkeys.ts, never the payload.

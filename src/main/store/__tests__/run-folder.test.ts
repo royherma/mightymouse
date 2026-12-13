@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CONFIG } from '../../../shared/config'
@@ -168,5 +168,53 @@ describe('createRunFolder', () => {
       backend: 'claude'
     })
     expect(existsSync(join(dir!, 'input.txt'))).toBe(false)
+  })
+  it('a capture folder moved into runs/ records the screenshot at its new path, not the emptied old one', () => {
+    const capture = join(HOME, 'capture-tmp-1')
+    mkdirSync(capture, { recursive: true })
+    writeFileSync(join(capture, 'screenshot.jpg'), 'jpg')
+    const dir = createRunFolder({
+      runId: 'adopt1',
+      ts: '2026-06-14T11-04-00Z',
+      kind: 'listen',
+      instruction: 'what is on screen',
+      backend: '',
+      adoptFrom: capture,
+      context: { front_app: 'Safari', screenshot_path: join(capture, 'screenshot.jpg') }
+    })
+    const meta = JSON.parse(readFileSync(join(dir!, 'run.json'), 'utf-8'))
+    expect(meta.context.screenshot_path).toBe(join(dir!, 'screenshot.jpg'))
+    expect(existsSync(meta.context.screenshot_path)).toBe(true)
+    expect(existsSync(capture)).toBe(false)
+  })
+
+  it('a screenshot outside the moved folder keeps its path, even when its folder name starts the same', () => {
+    const capture = join(HOME, 'capture-tmp-2')
+    mkdirSync(capture, { recursive: true })
+    const sibling = `${capture}-other/shot.png`
+    const dir = createRunFolder({
+      runId: 'adopt2',
+      ts: '2026-06-14T11-05-00Z',
+      kind: 'listen',
+      instruction: 'sibling shot',
+      backend: '',
+      adoptFrom: capture,
+      context: { screenshot_path: sibling }
+    })
+    const meta = JSON.parse(readFileSync(join(dir!, 'run.json'), 'utf-8'))
+    expect(meta.context.screenshot_path).toBe(sibling)
+  })
+
+  it('writes what happened to a listen into run.json, dropping unset fields', () => {
+    const dir = createRunFolder({
+      runId: 'out1',
+      ts: '2026-06-14T11-06-00Z',
+      kind: 'listen',
+      instruction: 'send it',
+      backend: '',
+      outcome: { action: 'pasted', submitted: undefined }
+    })
+    const meta = JSON.parse(readFileSync(join(dir!, 'run.json'), 'utf-8'))
+    expect(meta.outcome).toEqual({ action: 'pasted' })
   })
 })

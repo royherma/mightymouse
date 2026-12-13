@@ -10,6 +10,7 @@ import {
   type SiteState
 } from '../shared/infra'
 import { getSupabase } from './supabase'
+import { mapDomainHost } from './domains'
 import { MIGHTY } from './store/mighty'
 import type { VerbHandler } from './agent-relay/mcp/verbs'
 
@@ -210,28 +211,47 @@ export async function publishSite(
 ): Promise<SiteState> {
   try {
     const { name, repoFolder } = project(projectId)
-    await putOnline(repoFolder, name, wanted, (sent, total, step) => report({ projectId, step, sent, total }))
+    await putOnline(repoFolder, name, wanted, (sent, total, step) =>
+      report({ projectId, step, sent, total })
+    )
     return state(projectId)
   } catch (err) {
     return state(projectId, err)
   }
 }
 
-const publishSiteHandler: VerbHandler<{ folder: z.ZodString; name: z.ZodOptional<z.ZodString> }> = {
+const publishSiteHandler: VerbHandler<{
+  folder: z.ZodString
+  name: z.ZodOptional<z.ZodString>
+  host: z.ZodOptional<z.ZodString>
+}> = {
   description:
-    'Put a web project online at its own MightyMouse address (https://<name>.mightymouse.app) and get the link back. ' +
-    'Use when the user asks to deploy, publish, host or share a site "on MightyMouse". ' +
+    'Put a web project online at its own MightyMouse address (https://<name>.mightymouse.app) or a custom domain/subdomain you own, and get the link back. ' +
+    'Use when the user asks to deploy, publish, host or share a site "on MightyMouse" or on their own domain. ' +
     `Uploads the first of ${SITES.FOLDERS.filter(Boolean).join('/')} or the folder itself that holds an index.html, so run the build first. ` +
     'Publishing again replaces the files at the same address. Needs the user signed in to MightyMouse on a paid plan.',
   inputSchema: {
-    folder: z.string().describe('Absolute path of the project folder, usually your working directory.'),
+    folder: z
+      .string()
+      .describe('Absolute path of the project folder, usually your working directory.'),
     name: z
       .string()
       .optional()
-      .describe('The address before .mightymouse.app, 3-40 letters, numbers or dashes. Defaults to the last one used, else the folder name.')
+      .describe(
+        'The address before .mightymouse.app, 3-40 letters, numbers or dashes. Defaults to the last one used, else the folder name.'
+      ),
+    host: z
+      .string()
+      .optional()
+      .describe(
+        'Optional custom domain or subdomain you own (e.g. acme.com or pitch.acme.com) to map this site to.'
+      )
   },
-  run: async ({ folder, name }) => {
-    const text = (t: string, isError = false): { content: Array<{ type: 'text'; text: string }>; isError?: boolean } => ({
+  run: async ({ folder, name, host }) => {
+    const text = (
+      t: string,
+      isError = false
+    ): { content: Array<{ type: 'text'; text: string }>; isError?: boolean } => ({
       content: [{ type: 'text', text: t }],
       ...(isError ? { isError } : {})
     })
@@ -239,10 +259,28 @@ const publishSiteHandler: VerbHandler<{ folder: z.ZodString; name: z.ZodOptional
     try {
       const wanted = name || (await readSite(folder))?.name || basename(folder)
       const site = await putOnline(folder, basename(folder), wanted, () => {})
-      return text(`Online at ${site.url} (${site.files} ${site.files === 1 ? 'file' : 'files'}). Give the user this link.`)
+      if (host) {
+        const mapped = await mapDomainHost(host.trim().toLowerCase(), site.name)
+        if (!mapped.ok)
+          return text(
+            `Site is online at ${site.url}, but could not attach ${host}: ${mapped.error}`,
+            true
+          )
+        return text(
+          `Online at ${mapped.url} (${site.files} ${site.files === 1 ? 'file' : 'files'}). Give the user this link.`
+        )
+      }
+      return text(
+        `Online at ${site.url} (${site.files} ${site.files === 1 ? 'file' : 'files'}). Give the user this link.`
+      )
     } catch (err) {
       if (err instanceof PublishError)
-        return text(err.planRequired ? `${err.message} Plans: https://getmightymouse.com/pricing/` : err.message, true)
+        return text(
+          err.planRequired
+            ? `${err.message} Plans: https://getmightymouse.com/pricing/`
+            : err.message,
+          true
+        )
       return text(DROPPED, true)
     }
   }

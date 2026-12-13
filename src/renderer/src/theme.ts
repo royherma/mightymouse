@@ -1,5 +1,6 @@
 import { CONFIG } from '../../shared/config'
 import { APP_THEMES, THEME_APPEARANCE_PARAM, isAppThemeId, type AppThemeId } from '../../shared/config/theme-tokens'
+import type { SharedLookPayload } from '../../shared/types'
 
 const LIGHT_TOKENS = { ...CONFIG.THEME_TOKENS }
 const listeners = new Set<() => void>()
@@ -176,3 +177,278 @@ export const paneHeaderPref = localPref<PaneHeaderId>('mm-pane-header', PANE_HEA
 })
 
 export const appThemePref: Pref<AppThemeId> = { get: getAppTheme, preview: previewAppTheme, set: setAppTheme, fallback: 'light' }
+
+export type ThemeLook = {
+  appTheme: AppThemeId
+  terminalTheme: TerminalThemeId
+  appFont: AppFontId
+  terminalFont: TerminalFontId
+  paneFocus: PaneFocusId
+  paneHeader: PaneHeaderId
+}
+
+export type ThemePreset = {
+  id: string
+  name: string
+  look: ThemeLook
+  builtin?: boolean
+}
+
+const PRESETS_KEY = 'mm-theme-presets'
+const SELECTED_PRESET_KEY = 'mm-theme-preset-selected'
+
+const BUILTIN_PRESETS: ThemePreset[] = [
+  {
+    id: 'builtin:default',
+    name: 'Default',
+    builtin: true,
+    look: { appTheme: 'light', terminalTheme: 'dark', appFont: 'system', terminalFont: 'sfmono', paneFocus: 'classic', paneHeader: 'light' }
+  },
+  {
+    id: 'builtin:dark',
+    name: 'Dark',
+    builtin: true,
+    look: { appTheme: 'dark', terminalTheme: 'dark', appFont: 'system', terminalFont: 'sfmono', paneFocus: 'classic', paneHeader: 'light' }
+  },
+  {
+    id: 'builtin:matrix',
+    name: 'Matrix',
+    builtin: true,
+    look: { appTheme: 'matrix', terminalTheme: 'green', appFont: 'mono', terminalFont: 'sfmono', paneFocus: 'matrix', paneHeader: 'terminal' }
+  },
+  {
+    id: 'builtin:studio',
+    name: 'Studio',
+    builtin: true,
+    look: { appTheme: 'ocean', terminalTheme: 'ocean', appFont: 'geist', terminalFont: 'jetbrains', paneFocus: 'dual-comet', paneHeader: 'terminal' }
+  }
+]
+
+const hasKey = <T extends Record<string, unknown>>(table: T, v: unknown): v is keyof T => typeof v === 'string' && Object.hasOwn(table, v)
+
+function parseCustomPresets(raw: string | null): ThemePreset[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const out: ThemePreset[] = []
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue
+      const { id, name, look } = item as Record<string, unknown>
+      if (typeof id !== 'string' || typeof name !== 'string' || !name.trim() || !look || typeof look !== 'object') continue
+      const l = look as Record<string, unknown>
+      if (
+        !isAppThemeId(l.appTheme) ||
+        !hasKey(TERMINAL_THEMES, l.terminalTheme) ||
+        !hasKey(APP_FONTS, l.appFont) ||
+        !hasKey(TERMINAL_FONTS, l.terminalFont) ||
+        !hasKey(PANE_FOCUS_MODES, l.paneFocus) ||
+        !hasKey(PANE_HEADERS, l.paneHeader)
+      ) continue
+      out.push({
+        id,
+        name: name.trim(),
+        look: {
+          appTheme: l.appTheme,
+          terminalTheme: l.terminalTheme,
+          appFont: l.appFont,
+          terminalFont: l.terminalFont,
+          paneFocus: l.paneFocus,
+          paneHeader: l.paneHeader
+        }
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+let customPresets: ThemePreset[] = parseCustomPresets(localStorage.getItem(PRESETS_KEY))
+let allPresets: readonly ThemePreset[] = [...BUILTIN_PRESETS, ...customPresets]
+let selectedCustomPresetId: string | null = localStorage.getItem(SELECTED_PRESET_KEY)
+if (selectedCustomPresetId && !customPresets.some((p) => p.id === selectedCustomPresetId)) selectedCustomPresetId = null
+
+function setSelectedCustomPresetId(id: string | null): void {
+  selectedCustomPresetId = id
+  if (id) localStorage.setItem(SELECTED_PRESET_KEY, id)
+  else localStorage.removeItem(SELECTED_PRESET_KEY)
+}
+
+function persistCustomPresets(next: ThemePreset[]): void {
+  customPresets = next
+  allPresets = [...BUILTIN_PRESETS, ...customPresets]
+  if (selectedCustomPresetId && !customPresets.some((p) => p.id === selectedCustomPresetId)) {
+    setSelectedCustomPresetId(null)
+  }
+  localStorage.setItem(PRESETS_KEY, JSON.stringify(customPresets))
+  notify()
+}
+
+window.addEventListener('storage', (e) => {
+  if (e.key === PRESETS_KEY) {
+    customPresets = parseCustomPresets(e.newValue)
+    allPresets = [...BUILTIN_PRESETS, ...customPresets]
+    if (selectedCustomPresetId && !customPresets.some((p) => p.id === selectedCustomPresetId)) {
+      selectedCustomPresetId = null
+    }
+    notify()
+  } else if (e.key === SELECTED_PRESET_KEY) {
+    selectedCustomPresetId = e.newValue && customPresets.some((p) => p.id === e.newValue) ? e.newValue : null
+    notify()
+  }
+})
+
+export function getCurrentLook(): ThemeLook {
+  return {
+    appTheme: appThemePref.get(),
+    terminalTheme: terminalThemePref.get(),
+    appFont: appFontPref.get(),
+    terminalFont: terminalFontPref.get(),
+    paneFocus: paneFocusPref.get(),
+    paneHeader: paneHeaderPref.get()
+  }
+}
+
+function looksEqual(a: ThemeLook, b: ThemeLook): boolean {
+  return (
+    a.appTheme === b.appTheme &&
+    a.terminalTheme === b.terminalTheme &&
+    a.appFont === b.appFont &&
+    a.terminalFont === b.terminalFont &&
+    a.paneFocus === b.paneFocus &&
+    a.paneHeader === b.paneHeader
+  )
+}
+
+export const getThemePresets = (): readonly ThemePreset[] => allPresets
+
+export function getActivePresetId(): string | null {
+  const cur = getCurrentLook()
+  if (selectedCustomPresetId) {
+    const selected = customPresets.find((p) => p.id === selectedCustomPresetId)
+    if (selected && looksEqual(selected.look, cur)) return selected.id
+  }
+  return allPresets.find((p) => looksEqual(p.look, cur))?.id ?? null
+}
+
+export function getModifiedPresetId(): string | null {
+  if (!selectedCustomPresetId) return null
+  const selected = customPresets.find((p) => p.id === selectedCustomPresetId)
+  if (!selected) return null
+  return looksEqual(selected.look, getCurrentLook()) ? null : selected.id
+}
+
+export function previewThemeLook(look: ThemeLook): void {
+  appThemePref.preview(look.appTheme)
+  terminalThemePref.preview(look.terminalTheme)
+  appFontPref.preview(look.appFont)
+  terminalFontPref.preview(look.terminalFont)
+  paneFocusPref.preview(look.paneFocus)
+  paneHeaderPref.preview(look.paneHeader)
+}
+
+export function applyThemeLook(look: ThemeLook): void {
+  appThemePref.set(look.appTheme)
+  terminalThemePref.set(look.terminalTheme)
+  appFontPref.set(look.appFont)
+  terminalFontPref.set(look.terminalFont)
+  paneFocusPref.set(look.paneFocus)
+  paneHeaderPref.set(look.paneHeader)
+}
+
+export function applyThemePreset(preset: ThemePreset): void {
+  setSelectedCustomPresetId(preset.builtin ? null : preset.id)
+  applyThemeLook(preset.look)
+}
+
+export function updateThemePreset(id: string): ThemePreset | null {
+  const existing = customPresets.find((p) => p.id === id)
+  if (!existing) return null
+  const updated: ThemePreset = { ...existing, look: getCurrentLook() }
+  setSelectedCustomPresetId(updated.id)
+  persistCustomPresets(customPresets.map((p) => (p.id === id ? updated : p)))
+  return updated
+}
+
+export function saveThemePreset(rawName: string): ThemePreset | null {
+  const name = rawName.trim()
+  if (!name) return null
+  const look = getCurrentLook()
+  const key = name.toLowerCase()
+  const existing = customPresets.find((p) => p.name.toLowerCase() === key)
+  if (existing) {
+    const updated: ThemePreset = { ...existing, name, look }
+    setSelectedCustomPresetId(updated.id)
+    persistCustomPresets(customPresets.map((p) => (p.id === existing.id ? updated : p)))
+    return updated
+  }
+  const created: ThemePreset = { id: `custom:${Date.now()}`, name, look }
+  setSelectedCustomPresetId(created.id)
+  persistCustomPresets([...customPresets, created])
+  return created
+}
+
+export function deleteThemePreset(id: string): void {
+  const next = customPresets.filter((p) => p.id !== id)
+  if (next.length !== customPresets.length) persistCustomPresets(next)
+}
+
+const DEMO_MODE_KEY = 'mm-demo-mode'
+const SHARE_LOOK_ORIGIN = 'https://getmightymouse.com/looks/'
+
+let demoMode = localStorage.getItem(DEMO_MODE_KEY) === '1'
+const applyDemoMode = (on: boolean): void => {
+  root.dataset.demoMode = on ? 'on' : 'off'
+}
+applyDemoMode(demoMode)
+
+window.addEventListener('storage', (e) => {
+  if (e.key !== DEMO_MODE_KEY) return
+  demoMode = e.newValue === '1'
+  applyDemoMode(demoMode)
+  notify()
+})
+
+export const getDemoMode = (): boolean => demoMode
+
+export function setDemoMode(on: boolean): void {
+  demoMode = on
+  localStorage.setItem(DEMO_MODE_KEY, on ? '1' : '0')
+  applyDemoMode(on)
+  notify()
+}
+
+export const toggleDemoMode = (): void => setDemoMode(!demoMode)
+
+export function buildShareLookUrl(look: ThemeLook = getCurrentLook(), name?: string): string {
+  const params = new URLSearchParams({
+    app: look.appTheme,
+    term: look.terminalTheme,
+    font: look.appFont,
+    tfont: look.terminalFont,
+    focus: look.paneFocus,
+    header: look.paneHeader
+  })
+  const cleanName = name?.trim()
+  if (cleanName) params.set('name', cleanName.slice(0, 28))
+  return `${SHARE_LOOK_ORIGIN}?${params.toString()}`
+}
+
+export function applySharedLook(payload: SharedLookPayload): void {
+  const cur = getCurrentLook()
+  const next: ThemeLook = {
+    appTheme: isAppThemeId(payload.appTheme) ? payload.appTheme : cur.appTheme,
+    terminalTheme: hasKey(TERMINAL_THEMES, payload.terminalTheme) ? payload.terminalTheme : cur.terminalTheme,
+    appFont: hasKey(APP_FONTS, payload.appFont) ? payload.appFont : cur.appFont,
+    terminalFont: hasKey(TERMINAL_FONTS, payload.terminalFont) ? payload.terminalFont : cur.terminalFont,
+    paneFocus: hasKey(PANE_FOCUS_MODES, payload.paneFocus) ? payload.paneFocus : cur.paneFocus,
+    paneHeader: hasKey(PANE_HEADERS, payload.paneHeader) ? payload.paneHeader : cur.paneHeader
+  }
+  applyThemeLook(next)
+  if (payload.name?.trim()) saveThemePreset(payload.name)
+}
+
+if (typeof window !== 'undefined' && typeof window.api?.onApplyLook === 'function') {
+  window.api.onApplyLook(applySharedLook)
+}

@@ -7,7 +7,7 @@
 // rule, so every tool call this shim proxies is answered by the real Mac app.
 
 import { execFileSync } from 'child_process'
-import { appendFileSync, mkdirSync, readFileSync, statSync, truncateSync, watch } from 'fs'
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, truncateSync, watch } from 'fs'
 import { connect } from 'net'
 import { homedir } from 'os'
 import { basename, dirname, join, resolve } from 'path'
@@ -413,6 +413,19 @@ function agySessionId() {
 let codexPaneId = ''
 let codexPaneCheckedAt = 0
 
+// A subagent's rollout carries its parent's id as session_id, so helpers resolve to the one main thread.
+function rolloutRootId(path) {
+  try {
+    const fd = openSync(path, 'r')
+    const head = Buffer.alloc(1024)
+    const n = readSync(fd, head, 0, head.length, 0)
+    closeSync(fd)
+    return /"session_id":"([a-f0-9-]{36})"/i.exec(head.toString('utf8', 0, n))?.[1] || ''
+  } catch {
+    return ''
+  }
+}
+
 function codexPaneSessionId() {
   if (!process.env.TMUX_PANE || Date.now() - codexPaneCheckedAt < 5000) return codexPaneId
   codexPaneCheckedAt = Date.now()
@@ -421,8 +434,8 @@ function codexPaneSessionId() {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000
     })
     const ids = [...new Set(open.split('\n').flatMap((line) => {
-      const id = line.match(/^n.*\/rollout-[^\n]*-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.jsonl$/i)?.[1]
-      return id ? [id] : []
+      const hit = line.match(/^n(.*\/rollout-[^\n]*-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.jsonl)$/i)
+      return hit ? [rolloutRootId(hit[1]) || hit[2]] : []
     }))]
     codexPaneId = ids.length === 1 ? ids[0] : ''
   } catch {}

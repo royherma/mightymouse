@@ -172,6 +172,7 @@ export function holdAgentCursor(fallback: { x: number; y: number }, label: strin
 export function hideAgentCursor(): void {
   if (idleHide) clearTimeout(idleHide)
   idleHide = null
+  pendingShow = null
   lastPoint = null
   controls = null
   if (agentCursorWindow && !agentCursorWindow.isDestroyed()) {

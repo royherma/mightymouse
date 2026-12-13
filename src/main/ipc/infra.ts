@@ -14,6 +14,14 @@ import {
 } from '../infra/scan'
 import { onInfraTracked, withLive } from '../infra/track'
 import { getSite, publishSite, unpublishSite } from '../publish'
+import {
+  attachDomain,
+  claimDomain,
+  listDomains,
+  mapDomainHost,
+  searchDomains,
+  unmapDomainHost
+} from '../domains'
 import { MIGHTY } from '../store/mighty'
 
 function send(infra: ProjectInfra): void {
@@ -85,7 +93,8 @@ export function registerInfraHandlers(): void {
     const result = await setInfraBrief(projectId, brief)
     const project = MIGHTY.getProject(projectId)
     // The bump is what makes the account copy take this edit; the brief lives in the repo folder, not on the project.
-    if (result.record && project) MIGHTY.upsertProject({ ...project, updated: new Date().toISOString() })
+    if (result.record && project)
+      MIGHTY.upsertProject({ ...project, updated: new Date().toISOString() })
     return publish(result)
   })
 
@@ -121,6 +130,14 @@ export function registerInfraHandlers(): void {
     })
   )
   ipcMain.handle(CHANNELS.siteUnpublish, (_, projectId: string) => unpublishSite(projectId))
+  ipcMain.handle(CHANNELS.domainsList, () => listDomains())
+  ipcMain.handle(CHANNELS.domainsSearch, (_, q: string) => searchDomains(q))
+  ipcMain.handle(CHANNELS.domainsClaim, (_, domain: string) => claimDomain(domain))
+  ipcMain.handle(CHANNELS.domainsAttach, (_, domain: string) => attachDomain(domain))
+  ipcMain.handle(CHANNELS.domainsMap, (_, host: string, siteName: string) =>
+    mapDomainHost(host, siteName)
+  )
+  ipcMain.handle(CHANNELS.domainsUnmap, (_, host: string) => unmapDomainHost(host))
 
   ipcMain.handle(
     CHANNELS.infraSetup,

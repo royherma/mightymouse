@@ -354,8 +354,9 @@ const STOP_KEY = 'Escape'
 
 function actingGlowHtml(): string {
   const color = CONFIG.THEME_TOKENS.orange
+  const rgb = CONFIG.THEME_TOKENS.orangeRgb
   return `<html><body style="margin:0;background:transparent;overflow:hidden">
-<div style="position:fixed;inset:0;border-radius:12px;box-shadow:inset 0 0 0 3px ${color},inset 0 0 48px 6px ${color}88;animation:b 2s ease-in-out infinite"></div>
+<div style="position:fixed;inset:0;border-radius:12px;box-shadow:inset 0 0 0 3px ${color},inset 0 0 48px 6px rgba(${rgb},0.55);animation:b 2s ease-in-out infinite"></div>
 <style>@keyframes b{0%,100%{opacity:.65}50%{opacity:1}}</style></body></html>`
 }
 
@@ -387,24 +388,81 @@ function showActingGlow(): void {
   actingGlow = win
 }
 
-const LOOK_FLASH_MS = 450
-const LOOK_FLASH_JS = `(() => { const f = document.createElement('div'); f.style.cssText = 'position:fixed;inset:0;border-radius:12px;pointer-events:none;box-shadow:inset 0 0 0 3px #fff,inset 0 0 36px 4px rgba(255,255,255,.4);opacity:0;transition:opacity 120ms ease-out'; document.body.appendChild(f); requestAnimationFrame(() => { f.style.opacity = '1'; setTimeout(() => { f.style.transition = 'opacity 330ms ease-in'; f.style.opacity = '0' }, 120); setTimeout(() => f.remove(), ${LOOK_FLASH_MS}) }) })()`
+const LOOK_FLASH_MS = 680
 
-// Edge-only light so a screenshot taken mid-flash still shows the page untouched.
+function lookFlashScript(): string {
+  const rgb = CONFIG.THEME_TOKENS.orangeRgb
+  const white = CONFIG.THEME_TOKENS.onAccent
+  const css = `
+.mm-lf{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:999999}
+.mm-lf-veil{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(255,255,255,0.16) 0%,rgba(${rgb},0.22) 70%,rgba(${rgb},0.5) 100%);opacity:0;animation:mm-lf-veil 380ms cubic-bezier(.16,1,.3,1) forwards}
+.mm-lf-edge{position:absolute;inset:0;border-radius:14px;box-shadow:inset 0 0 0 6px ${white},inset 0 0 0 12px rgba(${rgb},0.95),inset 0 0 72px 18px rgba(${rgb},0.72),inset 0 0 160px 28px rgba(${rgb},0.34);opacity:0;animation:mm-lf-edge 620ms cubic-bezier(.16,1,.3,1) forwards}
+.mm-lf-scan{position:absolute;left:0;right:0;top:0;height:4px;background:linear-gradient(90deg,transparent 0%,${white} 16%,${white} 84%,transparent 100%);box-shadow:0 0 24px 6px rgba(${rgb},0.95),0 0 64px 16px rgba(${rgb},0.55);opacity:0;animation:mm-lf-scan 420ms cubic-bezier(.16,1,.3,1) forwards}
+.mm-lf-scan::before{content:'';position:absolute;left:0;right:0;bottom:2px;height:96px;background:linear-gradient(to top,rgba(${rgb},0.42),transparent)}
+.mm-lf-b{position:absolute;inset:18px;opacity:0;animation:mm-lf-b 620ms cubic-bezier(.16,1,.3,1) forwards}
+.mm-lf-b span{position:absolute;width:54px;height:54px;border-color:${white};border-style:solid;filter:drop-shadow(0 0 10px rgba(${rgb},1)) drop-shadow(0 0 24px rgba(${rgb},0.85))}
+.mm-lf-b span:nth-child(1){top:0;left:0;border-width:4px 0 0 4px;border-radius:6px 0 0 0}
+.mm-lf-b span:nth-child(2){top:0;right:0;border-width:4px 4px 0 0;border-radius:0 6px 0 0}
+.mm-lf-b span:nth-child(3){bottom:0;left:0;border-width:0 0 4px 4px;border-radius:0 0 0 6px}
+.mm-lf-b span:nth-child(4){bottom:0;right:0;border-width:0 4px 4px 0;border-radius:0 0 6px 0}
+@keyframes mm-lf-veil{0%{opacity:0}7%{opacity:1}35%{opacity:0.35}100%{opacity:0}}
+@keyframes mm-lf-edge{0%{opacity:0;transform:scale(1.018)}8%{opacity:1;transform:scale(1)}30%{opacity:0.92;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
+@keyframes mm-lf-scan{0%{transform:translateY(-40px);opacity:0}12%{opacity:1}85%{opacity:0.95}100%{transform:translateY(104vh);opacity:0}}
+@keyframes mm-lf-b{0%{opacity:0;transform:scale(1.08)}14%{opacity:1;transform:scale(0.992)}24%{opacity:1;transform:scale(1)}68%{opacity:0.9;transform:scale(1)}100%{opacity:0;transform:scale(1.02)}}
+`.trim()
+  return `(() => {
+    if (!document.getElementById('mm-lf-css')) {
+      const s = document.createElement('style');
+      s.id = 'mm-lf-css';
+      s.textContent = ${JSON.stringify(css)};
+      document.head.appendChild(s);
+    }
+    const f = document.createElement('div');
+    f.className = 'mm-lf';
+    f.innerHTML = '<div class="mm-lf-veil"></div><div class="mm-lf-edge"></div><div class="mm-lf-scan"></div><div class="mm-lf-b"><span></span><span></span><span></span><span></span></div>';
+    document.body.appendChild(f);
+    setTimeout(() => f.remove(), ${LOOK_FLASH_MS});
+  })()`
+}
+
 export function flashScreenLook(): void {
+  const script = lookFlashScript()
   if (actingGlow && !actingGlow.isDestroyed()) {
-    void actingGlow.webContents.executeJavaScript(LOOK_FLASH_JS).catch(() => {})
+    const run = (): void => {
+      if (actingGlow && !actingGlow.isDestroyed()) {
+        void actingGlow.webContents.executeJavaScript(script).catch(() => {})
+      }
+    }
+    if (actingGlow.webContents.isLoading()) actingGlow.webContents.once('did-finish-load', run)
+    else run()
     return
   }
   const b = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds
-  const win = new BrowserWindow({ ...b, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, show: false, resizable: false, focusable: false, hasShadow: false, enableLargerThanScreen: true })
+  const win = new BrowserWindow({
+    ...b,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    show: false,
+    resizable: false,
+    focusable: false,
+    hasShadow: false,
+    enableLargerThanScreen: true
+  })
   win.setIgnoreMouseEvents(true, { forward: false })
   win.setAlwaysOnTop(true, 'screen-saver')
-  win.loadURL('data:text/html,' + encodeURIComponent('<html><body style="margin:0;background:transparent;overflow:hidden"></body></html>'))
+  chrome.showOnAllWorkspaces(win)
+  win.loadURL(
+    'data:text/html,' +
+      encodeURIComponent(
+        '<html><head></head><body style="margin:0;background:transparent;overflow:hidden"></body></html>'
+      )
+  )
   win.once('ready-to-show', () => {
     if (win.isDestroyed()) return
     win.showInactive()
-    void win.webContents.executeJavaScript(LOOK_FLASH_JS).catch(() => {})
+    void win.webContents.executeJavaScript(script).catch(() => {})
     setTimeout(() => !win.isDestroyed() && win.close(), LOOK_FLASH_MS + 100)
   })
 }

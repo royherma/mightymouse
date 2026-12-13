@@ -852,9 +852,11 @@ export function CodePanel(props: {
     setAgentFromTable(false)
   }
   const projectsPick = detailLabel ? detailSession : startingSession
-  const projectsKey = projectsPick ? senderMatchKey(projectsPick.stated ?? projectsPick.label) : ''
-  const selectedRowKey = projectsPick ? sessionRowKey(projectsPick) : ''
-  const activeAgentGroup = projectsPick
+  // The starting placeholder's only name is the project's, which a real session can also carry.
+  const pickedRow = detailLabel ? projectsPick : null
+  const projectsKey = pickedRow ? senderMatchKey(pickedRow.stated ?? pickedRow.label) : ''
+  const selectedRowKey = pickedRow ? sessionRowKey(pickedRow) : ''
+  const activeAgentGroup = pickedRow
     ? (agentGroups.find((g) => g.entries.some((e) => sessionRowKey(e.session) === selectedRowKey)) ?? null)
     : agentsProjectFocus
       ? (agentGroups.find((g) => g.id === agentsProjectFocus) ?? null)
@@ -1075,9 +1077,9 @@ export function CodePanel(props: {
     if (!pick) return
     const ref = sessionRef(pick)
     startThreadKeys.current.set(ref, `start-${awaitingAgent.since}`)
-    setDetailLabel(ref)
+    if (detailLabel === null) setDetailLabel(ref)
     setAwaitingAgent((prev) => (prev ? { ...prev, handedTo: ref } : null))
-  }, [allSessions, awaitingAgent])
+  }, [allSessions, awaitingAgent, detailLabel])
 
   // Main and the transcript both hold the opening message by now; this copy only bridges the gap.
   useEffect(() => {

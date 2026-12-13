@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.60.7',
+  APP_VERSION: '0.60.8',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -2019,6 +2019,7 @@ THIS TURN IS A WRITING JOB. Fastest path, in this order:
     EDGE_REGION: 'us-east-1',
     SITES: {
       FN: 'publish-site',
+      DOMAINS_FN: 'domains',
       HOST_SUFFIX:
         SUPABASE_ENV.NAME === 'staging' ? '-staging.mightymouse.app' : '.mightymouse.app',
       FOLDERS: ['dist', 'build', 'out', 'public', ''],
@@ -2048,9 +2049,9 @@ THIS TURN IS A WRITING JOB. Fastest path, in this order:
     }>,
 
     YEARLY_PLANS: [
-      { id: 'plan_starter_year', name: 'Starter', label: '$50/yr', bonus_label: 'A live site, plus extra usage', shown: true },
-      { id: 'plan_monthly_year', name: 'Pro', label: '$200/yr', bonus_label: '5x the usage of Free', shown: true },
-      { id: 'plan_max_year', name: 'Max', label: '$600/yr', bonus_label: '3x the usage of Pro', shown: true }
+      { id: 'plan_starter_year', name: 'Starter', label: '$50/yr', bonus_label: 'Free .com, .dev, or .app domain + a live site', shown: true },
+      { id: 'plan_monthly_year', name: 'Pro', label: '$200/yr', bonus_label: 'Free domain + 5x the usage of Free', shown: true },
+      { id: 'plan_max_year', name: 'Max', label: '$600/yr', bonus_label: 'Free domain + 3x the usage of Pro', shown: true }
     ] as Array<{
       id: 'plan_starter_year' | 'plan_monthly_year' | 'plan_max_year'
       name: string

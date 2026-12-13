@@ -20,6 +20,7 @@ import type {
 import type { UsageMeter } from '../../../../shared/billing-math'
 import { derivePairing } from '../../../../shared/phone-remote-pairing'
 import { CONFIG } from '../../../../shared/config'
+import type { FullAccessProvider } from '../../../../shared/model-sources'
 import type { RelayVerbWire } from '../../../../shared/phone-remote-protocol'
 import {
   DEFAULT_RELAY_PUSH_FILTER,
@@ -139,6 +140,7 @@ export function useSettingsState({
   const [advancedMode, setAdvancedMode] = useState(false)
   const [webAccess, setWebAccess] = useState(true)
   const [codeOwnCopy, setCodeOwnCopy] = useState(false)
+  const [codeFullAccess, setCodeFullAccess] = useState<Partial<Record<FullAccessProvider, boolean>>>({})
 
   // Live PREFS toggles (write-through on change, not gated behind Save)
   const [backend, setBackend] = useState<BackendId>('claude')
@@ -186,6 +188,7 @@ export function useSettingsState({
   const [voiceRoutingAgents, setVoiceRoutingAgents] = useState(true)
   const [feedbackEnabled, setFeedbackEnabled] = useState(true)
   const [listenAutoPaste, setListenAutoPaste] = useState(true)
+  const [listenScreenshot, setListenScreenshot] = useState(false)
   const [transcriptFormats, setTranscriptFormats] = useState<Record<string, boolean>>({})
   const [sendPhrases, setSendPhrases] = useState('')
   const [contextLog, setContextLog] = useState(false)
@@ -356,6 +359,7 @@ export function useSettingsState({
     setAdvancedMode(s.advancedMode)
     setWebAccess(s.webAccess)
     setCodeOwnCopy(s.codeOwnCopy)
+    setCodeFullAccess(s.codeFullAccess)
     setTranscriptFormats(s.transcriptFormats)
     setSendPhrases(s.sendPhrases)
   }, [])
@@ -400,6 +404,7 @@ export function useSettingsState({
       setActHighlight(p.actHighlight)
       setFeedbackEnabled(p.feedbackEnabled)
       setListenAutoPaste(p.listenAutoPaste)
+      setListenScreenshot(p.listenScreenshot)
       setContextLog(p.contextLog)
       setAgentPhotos(p.agentPhotos)
       setDecisionCards(p.decisionCards)
@@ -1021,6 +1026,11 @@ export function useSettingsState({
     setCodeOwnCopy(s.codeOwnCopy)
   }
 
+  const toggleCodeFullAccess = async (provider: FullAccessProvider, next: boolean): Promise<void> => {
+    const s = await window.api.settingsSave({ codeFullAccess: { [provider]: next } })
+    setCodeFullAccess(s.codeFullAccess)
+  }
+
   const toggleWebAccess = async (next: boolean): Promise<void> => {
     const s = await window.api.settingsSave({ webAccess: next })
     setWebAccess(s.webAccess)
@@ -1082,6 +1092,16 @@ export function useSettingsState({
     setAgentRelay((prev) => ({ ...prev, enabled: next })) // optimistic
     setAgentRelayTestState('idle')
     setAgentRelay(await window.api.agentRelaySetEnabled(next))
+  }
+
+  const toggleCloudMcp = async (next: boolean): Promise<void> => {
+    setAgentRelay((prev) => ({ ...prev, cloudMcpEnabled: next }))
+    setAgentRelay(await window.api.agentRelaySetCloudMcp(next))
+  }
+
+  const toggleCloudMcpAgents = async (next: boolean): Promise<void> => {
+    setAgentRelay((prev) => ({ ...prev, cloudMcpAgentsEnabled: next }))
+    setAgentRelay(await window.api.agentRelaySetCloudMcpAgents(next))
   }
 
   const toggleRelayPush = async (verb: RelayVerbWire, next: boolean): Promise<void> => {
@@ -1180,6 +1200,12 @@ export function useSettingsState({
     setListenAutoPaste(next) // optimistic
     const confirmed = await window.api.settingsSetListenAutoPaste(next)
     setListenAutoPaste(confirmed)
+  }
+
+  const toggleListenScreenshot = async (next: boolean): Promise<void> => {
+    setListenScreenshot(next)
+    const confirmed = await window.api.settingsSetListenScreenshot(next)
+    setListenScreenshot(confirmed)
   }
 
   const toggleShowTiming = async (next: boolean): Promise<void> => {
@@ -1471,6 +1497,8 @@ export function useSettingsState({
     setWebAccess,
     codeOwnCopy,
     setCodeOwnCopy,
+    codeFullAccess,
+    setCodeFullAccess,
     backend,
     setBackend,
     backendRowRef,
@@ -1534,6 +1562,8 @@ export function useSettingsState({
     setFeedbackEnabled,
     listenAutoPaste,
     setListenAutoPaste,
+    listenScreenshot,
+    setListenScreenshot,
     transcriptFormats,
     setTranscriptFormats,
     contextLog,
@@ -1691,11 +1721,14 @@ export function useSettingsState({
     toggleHoldForSmart,
     pickListenMaxMin,
     toggleCodeOwnCopy,
+    toggleCodeFullAccess,
     toggleWebAccess,
     toggleCoverNow,
     toggleStayAwakeWithClamshell,
     togglePhoneRemote,
     toggleAgentRelay,
+    toggleCloudMcp,
+    toggleCloudMcpAgents,
     toggleRelayPush,
     setRelayNotifyLevel,
     setRelayTurnEndPing,
@@ -1707,6 +1740,7 @@ export function useSettingsState({
     retryTunnel,
     toggleFeedback,
     toggleListenAutoPaste,
+    toggleListenScreenshot,
     toggleShowTiming,
     toggleAgentPhotos,
     toggleDecisionCards,

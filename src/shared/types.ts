@@ -4277,6 +4277,16 @@ export interface SharedModResult {
   canRetry?: boolean
 }
 
+export interface SharedLookPayload {
+  appTheme?: string
+  terminalTheme?: string
+  appFont?: string
+  terminalFont?: string
+  paneFocus?: string
+  paneHeader?: string
+  name?: string
+}
+
 export interface SiteModState {
   id: string
   name: string

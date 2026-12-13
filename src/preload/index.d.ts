@@ -43,6 +43,7 @@ import {
   MightyEventPayload,
   MightyTurnAppendedPayload,
   MediaAttachment,
+  SharedLookPayload,
   DroppedImage,
   ResumeSessionResult,
   BinaryStatus,
@@ -275,6 +276,7 @@ interface CustomAPI {
   onPanelReseed: (callback: (data: PanelInitData) => void) => () => void
   onMediaFocusFolder: (callback: (folder: string) => void) => () => void
   onMightyFocusCode: (callback: (codeTab?: CodeTab) => void) => () => void
+  onApplyLook: (callback: (look: SharedLookPayload) => void) => () => void
   codeTakeStartedAgent: () => Promise<CodeTabHandoff | null>
   codeNoProjectFolder: () => Promise<string>
   codeStartupPeek: (pane: string) => Promise<StartupPeek>
@@ -1277,6 +1279,14 @@ interface CustomAPI {
     site: (projectId: string) => Promise<import('../shared/infra').SiteState>
     publishSite: (projectId: string, name: string) => Promise<import('../shared/infra').SiteState>
     unpublishSite: (projectId: string) => Promise<import('../shared/infra').SiteState>
+    domainsList: () => Promise<import('../shared/infra').DomainsState>
+    domainsSearch: (
+      q: string
+    ) => Promise<{ domains: import('../shared/infra').DomainSearchItem[]; sandbox: boolean; error?: string }>
+    domainsClaim: (domain: string) => Promise<import('../shared/infra').DomainActionResult>
+    domainsAttach: (domain: string) => Promise<import('../shared/infra').DomainActionResult>
+    domainsMap: (host: string, siteName: string) => Promise<import('../shared/infra').DomainActionResult>
+    domainsUnmap: (host: string) => Promise<import('../shared/infra').DomainActionResult>
     onSiteProgress: (
       callback: (progress: import('../shared/infra').SiteProgress) => void
     ) => () => void

@@ -28,6 +28,7 @@ export type SettingKey =
   | 'sound'
   | 'capture_hud'
   | 'listen_auto_paste'
+  | 'listen_screenshot'
   | 'context_log'
   | 'run_transcript'
   | 'show_timing'
@@ -179,24 +180,27 @@ export const ONBOARDING_SURFACES = ['onescreen', 'first-run'] as const;
 
 export type OnboardingSurface = (typeof ONBOARDING_SURFACES)[number];
 
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+type NoProps = {};
+
 export interface AnalyticsEventMap {
   // ── Lifecycle ────────────────────────────────────────────────────────────
-  app_launch: {};
+  app_launch: NoProps;
   /** First process boot on this machine, before auth. Correlates download → open. */
-  app_first_boot: {};
+  app_first_boot: NoProps;
   session_start: { first_run?: boolean };
-  identify: {};
+  identify: NoProps;
 
   // ── Auth ─────────────────────────────────────────────────────────────────
   signin_started: { method?: 'otp' | 'password' };
   signin_completed: { method: 'otp' | 'password' };
-  signout: {};
+  signout: NoProps;
   onboarding_started: { reauth: boolean; surface: OnboardingSurface };
   onboarding_completed: { reauth: boolean; surface: OnboardingSurface };
   /** Gate closed without finishing (red X / ⌘W). The gap between this and
    *  onboarding_completed is people who bounced off the permission ask. */
-  onboarding_abandoned: {};
-  onboarding_required_verified: {};
+  onboarding_abandoned: NoProps;
+  onboarding_required_verified: NoProps;
   // MISNAMED — fires on any status CHANGE, so denials land here too.
   // Always filter on `status`; counting the event counts both directions.
   permission_granted: {
@@ -227,7 +231,7 @@ export interface AnalyticsEventMap {
 
   setup_check_viewed: { failing: number };
   /** Every required row passed. viewed → complete is the funnel that matters. */
-  setup_check_complete: {};
+  setup_check_complete: NoProps;
   setup_fix_ran: { check: string; kind: string; ok: boolean };
   /**
    * One managed-binary download attempt. `setup_fix_ran` only says ok/fail, and
@@ -243,7 +247,7 @@ export interface AnalyticsEventMap {
   // ── Panel lifecycle (the core hotkey surface) ────────────────────────────
   panel_opened: { source: PanelOpenSource };
   /** Panel dismissed without submitting (Esc / cancel). Submit ÷ open = friction. */
-  panel_dismissed: {};
+  panel_dismissed: NoProps;
   /** User hit Stop on a live run — killed the in-flight CLI. `killed` = count SIGKILLed. */
   run_stopped: { killed: number };
 
@@ -296,10 +300,10 @@ export interface AnalyticsEventMap {
    *  stall on the way to activation. */
   checklist_step_completed: { step: ChecklistStepKey; remaining: number };
   /** All 5 rows done — the card collapses. */
-  checklist_completed: {};
+  checklist_completed: NoProps;
 
   // ── Voice / capture ──────────────────────────────────────────────────────
-  capture_screenshot: {};
+  capture_screenshot: NoProps;
   recording_completed: { duration_s: number };
   listen_completed: {
     words: number;
@@ -413,15 +417,15 @@ export interface AnalyticsEventMap {
     /** True on a genuine process start, false on a resume from background. */
     cold: boolean;
   };
-  ios_signin_started: {};
-  ios_signin_completed: {};
+  ios_signin_started: NoProps;
+  ios_signin_completed: NoProps;
   ios_signin_failed: { reason: IosSignInFailReason };
   ios_pair_started: { manual: boolean };
   ios_pair_succeeded: { manual: boolean };
   ios_pair_failed: { manual: boolean; reason: IosPairFailReason };
   ios_discovery_result: { outcome: IosDiscoveryOutcome };
-  ios_local_network_primed: {};
-  ios_chat_opened: {};
+  ios_local_network_primed: NoProps;
+  ios_chat_opened: NoProps;
 
   // ── Agent relay ──────────────────────────────────────────────────────────
   /** An MCP verb minted a request. notify excluded — it settles at mint, so it
@@ -451,7 +455,7 @@ export interface AnalyticsEventMap {
    *  rising `asked` means the agent outlives the wait and the row self-reaps,
    *  which reads to the user as a wrap that did nothing. */
   relay_session_wrap_finished: { source: RelaySessionWrapSource; outcome: string };
-  relay_session_started: {};
+  relay_session_started: NoProps;
   code_session_started: { harness: string };
   code_session_completed: { harness: string; ok: boolean };
   code_project_added: { first: boolean; has_folder: boolean };
@@ -463,8 +467,8 @@ export interface AnalyticsEventMap {
   // ── Feature adoption / value ─────────────────────────────────────────────
   setting_toggled: { key: SettingKey; value: string };
   setting_saved: { key: string };
-  whisper_model_download: {};
-  ffmpeg_install: {};
+  whisper_model_download: NoProps;
+  ffmpeg_install: NoProps;
   panel_mode_override: { mode: AppMode | null };
   panel_ctx_toggle: { on: boolean };
   history_action: { kind: HistoryActionKind };
@@ -526,8 +530,8 @@ export interface AnalyticsEventMap {
   tour_started: { source: TourSource };
   tour_step_viewed: { step: number; key: string };
   tour_skipped: { step: number };
-  tour_completed: {};
-  tour_reopened: {};
+  tour_completed: NoProps;
+  tour_reopened: NoProps;
   /** Closes the permission→tour→panel chain. `dismissed` = red-X, the one exit
    *  that hands off to nothing. */
   tour_handoff: { to: 'panel' | 'none'; dismissed: boolean };

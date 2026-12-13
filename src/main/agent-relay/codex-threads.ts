@@ -230,9 +230,18 @@ function execText(cmd: string, args: string[]): Promise<string> {
   )
 }
 
+// A subagent's rollout carries its parent's id as session_id, so helpers resolve to the one main thread.
+function rolloutRootId(path: string): string {
+  try {
+    return /"session_id":"([0-9a-f-]{36})"/i.exec(readRange(path, 0, 1024))?.[1] ?? ''
+  } catch {
+    return ''
+  }
+}
+
 async function rolloutIdOpenBy(pid: number): Promise<string> {
   const open = await execText('lsof', ['-nP', '-a', '-p', String(pid), '-Fn'])
-  const ids = new Set([...open.matchAll(/^n.*\/rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/gim)].map((m) => m[1]))
+  const ids = new Set([...open.matchAll(/^n(.*\/rollout-.*-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl)$/gim)].map((m) => rolloutRootId(m[1]) || m[2]))
   return ids.size === 1 ? [...ids][0] : ''
 }
 

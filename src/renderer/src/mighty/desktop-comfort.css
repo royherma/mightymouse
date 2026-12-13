@@ -61,7 +61,7 @@
 }
 
 .mighty-chat-sidebar .project-group-header:hover {
-  background: rgba(var(--shadow-rgb), 0.04);
+  background: var(--bg-hover);
 }
 
 .mighty-chat-sidebar .project-group-header:not(:hover) [data-button-variant='icon'] {
@@ -178,11 +178,11 @@
 }
 
 .mighty-chat-sidebar .agent-projects-list .agent-session-row-wrap > .agent-projects-row:hover {
-  background: rgba(var(--shadow-rgb), 0.04);
+  background: var(--bg-hover);
 }
 
 .mighty-chat-sidebar .agent-projects-list .agent-session-row-wrap > .agent-projects-row[data-active] {
-  background: rgba(var(--shadow-rgb), 0.065);
+  background: var(--bg-hover);
   color: var(--on-surface);
   font-weight: 400;
 }
@@ -237,7 +237,7 @@
   position: absolute;
   inset: -4px;
   border-radius: 50%;
-  border: 1.5px solid rgba(var(--shadow-rgb), 0.18);
+  border: 1.5px solid color-mix(in srgb, var(--on-surface) 22%, transparent);
 }
 
 .mighty-chat-sidebar .agent-projects-list [data-project] > [data-finished] .agent-projects-row {
@@ -275,7 +275,7 @@
 
 .mighty-chat-sidebar .agent-projects-list .agent-projects-headrow:hover .project-group-header,
 .mighty-chat-sidebar .agent-projects-list .agent-projects-headrow:focus-within .project-group-header {
-  background: rgba(var(--shadow-rgb), 0.04);
+  background: var(--bg-hover);
 }
 
 .mighty-chat-sidebar .agent-projects-tool {
@@ -409,4 +409,16 @@
   font-size: var(--font-lg);
   font-weight: 600;
   color: var(--on-surface);
+}
+
+:root[data-demo-mode='on'] .mighty-desktop {
+  --desktop-font-micro: 13px;
+  --desktop-font-secondary: 14px;
+  --desktop-font-label: 15px;
+  --desktop-font-body: 16px;
+}
+
+:root[data-demo-mode='on'] .xterm-viewport,
+:root[data-demo-mode='on'] .xterm-rows {
+  letter-spacing: 0.01em;
 }

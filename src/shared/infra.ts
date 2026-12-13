@@ -199,9 +199,67 @@ export interface ProjectInfra {
 export interface PublishedSite {
   name: string
   url: string
+  customHost?: string
   publishedAt: string
   files: number
   folder: string
+}
+
+export interface UserDomain {
+  domain: string
+  source: 'managed' | 'byo' | 'sandbox'
+  status: 'provisioning' | 'active' | 'pending_dns' | 'failed' | 'transferred'
+  included_free: boolean
+  cost_cents: number
+  email_forward_to: string | null
+  renews_at: string | null
+  created_at: string
+}
+
+export interface DomainRoute {
+  host: string
+  domain: string
+  site_name: string | null
+  created_at: string
+}
+
+export interface DomainOffer {
+  enabled: boolean
+  cap: number
+  remaining: number
+  allowedTlds: string[]
+  eligible: boolean
+  alreadyClaimed: boolean
+  reason: string | null
+}
+
+export interface DomainSearchItem {
+  domain: string
+  registrable: boolean
+  tier: string
+  costCents: number
+  renewalCents: number
+  freeEligible: boolean
+}
+
+export interface DomainsState {
+  domains: UserDomain[]
+  routes: DomainRoute[]
+  sandbox: boolean
+  offer: DomainOffer
+  error?: string
+}
+
+export interface DomainActionResult {
+  ok: boolean
+  domain?: string
+  host?: string
+  url?: string
+  cnameTarget?: string
+  remaining?: number
+  sandbox?: boolean
+  error?: string
+  planRequired?: boolean
 }
 
 export interface SiteState {

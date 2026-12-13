@@ -112,9 +112,40 @@
   gap: 10px;
 }
 
-.theme-reset {
+.theme-footer {
   grid-column: 1 / -1;
-  justify-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.theme-demo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.theme-demo-btn:hover {
+  background: var(--surface3);
+  color: var(--on-surface);
+}
+
+.theme-demo-btn[data-active='true'] {
+  background: var(--accent-bg-subtle);
+  color: var(--accent-text);
+}
+
+.theme-reset {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -127,5 +158,202 @@
 
 .theme-reset:hover {
   background: var(--surface3);
+  color: var(--on-surface);
+}
+
+.theme-presets {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 4px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.theme-presets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.theme-presets-head .theme-picker-title {
+  padding: 2px 4px;
+}
+
+.theme-presets-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.theme-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: var(--radius-full);
+  background: var(--surface2);
+  border: 1px solid var(--border-subtle);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.theme-preset-chip:hover {
+  background: var(--surface3);
+}
+
+.theme-preset-chip[data-active='true'] {
+  background: var(--accent-bg-subtle);
+  border-color: var(--accent-border-subtle);
+}
+
+.theme-preset-chip[data-modified='true'] {
+  border-color: var(--accent-border-subtle);
+}
+
+.theme-preset-dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.theme-presets-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.theme-preset-update-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.theme-preset-update-btn:hover {
+  filter: brightness(1.06);
+}
+
+.theme-preset-apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 10px 0 6px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--on-surface);
+}
+
+.theme-preset-chip[data-custom='true'] .theme-preset-apply {
+  padding-right: 4px;
+}
+
+.theme-preset-swatch {
+  width: 16px;
+  height: 16px;
+}
+
+.theme-preset-swatch span:first-child {
+  left: 3px;
+  top: 5px;
+  width: 9px;
+}
+
+.theme-preset-swatch span:last-child {
+  left: 3px;
+  top: 10px;
+  width: 6px;
+}
+
+.theme-preset-delete {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 3px;
+  border-radius: var(--radius-full);
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+.theme-preset-delete:hover {
+  background: var(--bg-hover);
+  color: var(--on-surface);
+  opacity: 1;
+}
+
+.theme-preset-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.theme-preset-save-btn:hover {
+  background: var(--surface2);
+  color: var(--on-surface);
+}
+
+.theme-preset-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.theme-preset-input {
+  width: 150px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-dark);
+  background: var(--surface2);
+  color: var(--on-surface);
+  font-size: 12px;
+  outline: none;
+}
+
+.theme-preset-input:focus {
+  border-color: var(--accent);
+}
+
+.theme-preset-confirm {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.theme-preset-confirm:disabled {
+  opacity: 0.45;
+}
+
+.theme-preset-cancel {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  color: var(--muted);
+}
+
+.theme-preset-cancel:hover {
+  background: var(--surface2);
   color: var(--on-surface);
 }

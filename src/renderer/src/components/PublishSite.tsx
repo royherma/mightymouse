@@ -5,6 +5,7 @@ import { CONFIG } from '../../../shared/config'
 import { SITE_BUILD_PROMPT, type SiteProgress, type SiteState } from '../../../shared/infra'
 import type { MightyProject } from '../../../shared/types'
 import { Button } from './Button'
+import { CustomDomainBar } from './CustomDomainBar'
 
 type Busy = 'publish' | 'unpublish' | null
 type Build = { starting?: boolean; pane?: string; error?: string }
@@ -177,6 +178,7 @@ export function PublishSite({
           </Button>
         </div>
       )}
+      {site && !editing && <CustomDomainBar siteName={site.name} />}
       {showForm && (
         <div className="infra-publish-line">
           <input

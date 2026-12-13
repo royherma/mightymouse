@@ -12,7 +12,7 @@ import { getMightyWindow, showAgentInCodeTab, showMightyWindow } from './mighty/
 import { queueAgentUrl } from './side-browser'
 import { modLinkUrl } from './browser-task/shared-mods'
 import { isCodeTab } from '../shared/types'
-import type { CheckoutReturnStatus, CodeTab } from '../shared/types'
+import type { CheckoutReturnStatus, CodeTab, SharedLookPayload } from '../shared/types'
 import { devLog } from '../shared/env'
 import { track } from './analytics'
 import { ANALYTICS_EVENT } from '../shared/analytics-events'
@@ -45,6 +45,7 @@ export type DeepLinkRoute =
   | { kind: 'chat'; session?: string }
   | { kind: 'canvas' }
   | { kind: 'mod'; id: string }
+  | { kind: 'look'; look: SharedLookPayload }
   | { kind: 'unknown' }
 
 /**
@@ -81,6 +82,20 @@ export function parseDeepLink(rawUrl: string): DeepLinkRoute {
   if (url.hostname === 'canvas') return { kind: 'canvas' }
   if (url.hostname === 'chat') return { kind: 'chat', session: url.searchParams.get('session')?.trim() || undefined }
   if (url.hostname === 'mod' && /^[0-9a-z]{10}$/.test(action)) return { kind: 'mod', id: action.toUpperCase() }
+  if (url.hostname === 'look') {
+    const look: SharedLookPayload = {
+      appTheme: url.searchParams.get('app')?.trim() || undefined,
+      terminalTheme: url.searchParams.get('term')?.trim() || undefined,
+      appFont: url.searchParams.get('font')?.trim() || undefined,
+      terminalFont: url.searchParams.get('tfont')?.trim() || undefined,
+      paneFocus: url.searchParams.get('focus')?.trim() || undefined,
+      paneHeader: url.searchParams.get('header')?.trim() || undefined,
+      name: url.searchParams.get('name')?.trim().slice(0, 28) || undefined
+    }
+    if (look.appTheme || look.terminalTheme || look.appFont || look.terminalFont || look.paneFocus || look.paneHeader) {
+      return { kind: 'look', look }
+    }
+  }
   // <scheme>://code, or <scheme>://code/agents to name the sub-tab. An
   // unrecognised tab falls back to the Code tab's own default rather than
   // failing the link.
@@ -161,6 +176,21 @@ export async function handleDeepLink(rawUrl: string): Promise<void> {
     queueAgentUrl(modLinkUrl(route.id))
     showMightyWindow()
     getMightyWindow()?.webContents.send(CHANNELS.sideBrowserOpenUrl)
+    return
+  }
+  if (route.kind === 'look') {
+    devLog.log('[deeplink] apply shared look')
+    if (isMac && app.dock) void app.dock.show()
+    showMightyWindow()
+    const win = getMightyWindow()
+    if (win && !win.isDestroyed()) {
+      const send = (): void => {
+        if (!win.isDestroyed()) win.webContents.send(CHANNELS.applyLook, route.look)
+      }
+      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
+      else send()
+    }
+    setImmediate(() => applyDockIcon())
     return
   }
   if (route.kind === 'chat') {

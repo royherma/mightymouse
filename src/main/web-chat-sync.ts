@@ -306,7 +306,7 @@ async function reconcile(gen: number): Promise<boolean> {
     for (const session of recent) {
       const row = remote.get(session.id)
       if (!row) {
-        if (synced.has(session.id) && remoteComplete) {
+        if (synced.has(session.id)) {
           MIGHTY.deleteSession(session.id)
           broadcastMightyTurnAppended(session.id)
         }

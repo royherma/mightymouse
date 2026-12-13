@@ -11,7 +11,8 @@ vi.mock('electron', () => ({
 
 const { sendPaneText } = await import('../picker-keys')
 
-const TMUX = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((p) => existsSync(p))
+const { resolveBinary } = await import('../../platform')
+const TMUX = resolveBinary('tmux')
 const START = '<<MM-START-7f3a>>'
 const END = '<<MM-END-7f3a>>'
 

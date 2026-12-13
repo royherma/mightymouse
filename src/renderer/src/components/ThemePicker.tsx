@@ -1,6 +1,6 @@
 import { CSSProperties, JSX, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, RotateCcw } from 'lucide-react'
+import { Check, Plus, RotateCcw, Save, Share2, Video, X } from 'lucide-react'
 import { Button } from './Button'
 import { APP_THEMES } from '../../../shared/config/theme-tokens'
 import {
@@ -11,11 +11,24 @@ import {
   TERMINAL_THEMES,
   appFontPref,
   appThemePref,
+  applyThemePreset,
+  buildShareLookUrl,
+  deleteThemePreset,
+  getActivePresetId,
+  getCurrentLook,
+  getDemoMode,
+  getModifiedPresetId,
+  getThemePresets,
   paneFocusPref,
   paneHeaderPref,
+  previewThemeLook,
+  saveThemePreset,
   subscribeTheme,
   terminalFontPref,
-  terminalThemePref
+  terminalThemePref,
+  toggleDemoMode,
+  updateThemePreset,
+  type ThemePreset
 } from '../theme'
 import './ThemePicker.css'
 
@@ -51,17 +64,166 @@ const resetAll = (kind: Kind): void => GROUPS[kind].forEach((g) => commit(g, g.p
 
 const preview = (g: Group, id: string): void => (g.pref.preview as (id: string) => void)(id)
 const commit = (g: Group, id: string): void => (g.pref.set as (id: string) => void)(id)
-const revertPreviews = (kind: Kind): void => GROUPS[kind].forEach((g) => preview(g, g.pref.get()))
+const revertPreviews = (kind: Kind): void => {
+  if (kind === 'look' || kind === 'app') {
+    previewThemeLook(getCurrentLook())
+    return
+  }
+  GROUPS[kind].forEach((g) => preview(g, g.pref.get()))
+}
 
-const TITLES: Record<Kind, string> = { app: 'App look', terminal: 'Terminal look', look: 'App and terminal colours' }
+const presetSwatch = (preset: ThemePreset): string[] => [
+  APP_THEMES[preset.look.appTheme].swatch[0],
+  TERMINAL_THEMES[preset.look.terminalTheme].swatch[1],
+  APP_THEMES[preset.look.appTheme].swatch[2]
+]
 
-export function ThemeSwatch({ swatch }: { swatch: string[] }): JSX.Element {
+export function ThemeSwatch({ swatch, className }: { swatch: string[]; className?: string }): JSX.Element {
   const [bg, fg, accent] = swatch
   return (
-    <span className="theme-swatch" style={{ background: bg }}>
+    <span className={`theme-swatch ${className ?? ''}`} style={{ background: bg }}>
       <span style={{ background: fg }} />
       <span style={{ background: accent }} />
     </span>
+  )
+}
+
+function PresetStrip(): JSX.Element {
+  const presets = useSyncExternalStore(subscribeTheme, getThemePresets)
+  const activeId = useSyncExternalStore(subscribeTheme, getActivePresetId)
+  const modifiedId = useSyncExternalStore(subscribeTheme, getModifiedPresetId)
+  const modifiedPreset = modifiedId ? presets.find((p) => p.id === modifiedId) ?? null : null
+  const [naming, setNaming] = useState(false)
+  const [draftName, setDraftName] = useState('')
+  const [copied, setCopied] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const copyTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+
+  const shareLook = (): void => {
+    const activePreset = activeId ? presets.find((p) => p.id === activeId && !p.builtin) : null
+    const url = buildShareLookUrl(getCurrentLook(), activePreset?.name)
+    void navigator.clipboard.writeText(url).then(() => {
+      setCopied(true)
+      window.clearTimeout(copyTimer.current)
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1800)
+    })
+  }
+
+  useEffect(() => {
+    if (naming) inputRef.current?.focus()
+  }, [naming])
+
+  const submit = (): void => {
+    const saved = saveThemePreset(draftName)
+    if (!saved) return
+    setDraftName('')
+    setNaming(false)
+  }
+
+  return (
+    <div className="theme-presets">
+      <div className="theme-presets-head">
+        <div className="theme-picker-title">Presets</div>
+        {naming ? (
+          <form
+            className="theme-preset-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit()
+            }}
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              className="theme-preset-input"
+              value={draftName}
+              onChange={(e) => setDraftName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  setNaming(false)
+                  setDraftName('')
+                }
+              }}
+              placeholder="Name (e.g. Demo)"
+              maxLength={28}
+              aria-label="Preset name"
+            />
+            <Button variant="bare" type="submit" className="theme-preset-confirm" disabled={!draftName.trim()}>
+              Save
+            </Button>
+            <Button
+              variant="bare"
+              className="theme-preset-cancel"
+              onClick={() => {
+                setNaming(false)
+                setDraftName('')
+              }}
+              aria-label="Cancel"
+            >
+              <X size={12} />
+            </Button>
+          </form>
+        ) : (
+          <div className="theme-presets-actions">
+            {modifiedPreset && (
+              <Button
+                variant="bare"
+                className="theme-preset-update-btn"
+                onClick={() => updateThemePreset(modifiedPreset.id)}
+                title={`Update ${modifiedPreset.name} with current settings`}
+              >
+                <Save size={12} />
+                Update {modifiedPreset.name}
+              </Button>
+            )}
+            <Button variant="bare" className="theme-preset-save-btn" onClick={shareLook} title="Copy a link to share this look">
+              {copied ? <Check size={12} /> : <Share2 size={12} />}
+              {copied ? 'Link copied' : 'Share look'}
+            </Button>
+            <Button variant="bare" className="theme-preset-save-btn" onClick={() => setNaming(true)}>
+              <Plus size={12} />
+              {modifiedPreset ? 'Save as new' : 'Save current'}
+            </Button>
+          </div>
+        )}
+      </div>
+      <div className="theme-presets-list" onMouseLeave={() => previewThemeLook(getCurrentLook())}>
+        {presets.map((p) => {
+          const active = activeId === p.id
+          const modified = modifiedId === p.id
+          return (
+            <div key={p.id} className="theme-preset-chip" data-active={active} data-modified={modified} data-custom={!p.builtin}>
+              <Button
+                variant="bare"
+                className="theme-preset-apply"
+                onMouseEnter={() => previewThemeLook(p.look)}
+                onFocus={() => previewThemeLook(p.look)}
+                onClick={() => applyThemePreset(p)}
+              >
+                <ThemeSwatch swatch={presetSwatch(p)} className="theme-preset-swatch" />
+                <span>{p.name}</span>
+                {active && <Check size={12} className="theme-option-check" />}
+                {modified && <span className="theme-preset-dirty" title="Unsaved changes" />}
+              </Button>
+              {!p.builtin && (
+                <Button
+                  variant="bare"
+                  className="theme-preset-delete"
+                  onClick={() => deleteThemePreset(p.id)}
+                  title={`Delete ${p.name}`}
+                  aria-label={`Delete ${p.name}`}
+                >
+                  <X size={11} />
+                </Button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }
 
@@ -93,8 +255,10 @@ function GroupOptions({ group }: { group: Group }): JSX.Element {
 export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
   const columns = COLUMNS[kind]
   const isChanged = useSyncExternalStore(subscribeTheme, () => changed(kind))
+  const demoOn = useSyncExternalStore(subscribeTheme, getDemoMode)
   return (
     <div className="theme-groups" style={{ '--theme-cols': columns.length } as CSSProperties}>
+      {(kind === 'look' || kind === 'app') && <PresetStrip />}
       {columns.map((col) => (
         <div key={col[0].title} className="theme-column">
           {col.map((g) => (
@@ -102,24 +266,40 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
           ))}
         </div>
       ))}
-      <Button
-        variant="bare"
-        className="theme-reset"
-        disabled={!isChanged}
-        style={isChanged ? undefined : { visibility: 'hidden' }}
-        onClick={() => resetAll(kind)}
-        title="Put every look back to the original"
-      >
-        <RotateCcw size={12} />
-        Reset to original
-      </Button>
+      <div className="theme-footer">
+        <Button
+          variant="bare"
+          className="theme-demo-btn"
+          data-active={demoOn}
+          aria-pressed={demoOn}
+          onClick={toggleDemoMode}
+          title="Bigger text so your screen recordings stay crisp"
+        >
+          <Video size={12} />
+          Demo mode{demoOn ? ': On' : ''}
+        </Button>
+        <Button
+          variant="bare"
+          className="theme-reset"
+          disabled={!isChanged}
+          style={isChanged ? undefined : { visibility: 'hidden' }}
+          onClick={() => resetAll(kind)}
+          title="Put every look back to the original"
+        >
+          <RotateCcw size={12} />
+          Reset to original
+        </Button>
+      </div>
     </div>
   )
 }
 
+const TITLES: Record<Kind, string> = { app: 'App look', terminal: 'Terminal look', look: 'App and terminal colours' }
+
 export function ThemePicker({ kind, className, children }: { kind: Kind; className?: string; children: ReactNode }): JSX.Element {
   const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<number | undefined>(undefined)
   const openTimer = useRef<number | undefined>(undefined)
   const menuWidth = Math.max(MENU_WIDTH, COLUMNS[kind].length * 186)
@@ -141,6 +321,8 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
     window.clearTimeout(openTimer.current)
     window.clearTimeout(closeTimer.current)
     closeTimer.current = window.setTimeout(() => {
+      const active = document.activeElement
+      if (active instanceof HTMLInputElement && menuRef.current?.contains(active)) return
       revertPreviews(kind)
       setPos(null)
     }, CLOSE_DELAY_MS)
@@ -164,8 +346,10 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
         onMouseLeave={closeSoon}
         onClick={() => {
           window.clearTimeout(openTimer.current)
-          if (pos) setPos(null)
-          else open()
+          if (pos) {
+            revertPreviews(kind)
+            setPos(null)
+          } else open()
         }}
         title={TITLES[kind]}
         aria-label={TITLES[kind]}
@@ -176,6 +360,7 @@ export function ThemePicker({ kind, className, children }: { kind: Kind; classNa
       {pos &&
         createPortal(
           <div
+            ref={menuRef}
             className="theme-picker-menu"
             style={{ ...pos, width: menuWidth }}
             onMouseEnter={open}

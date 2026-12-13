@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 const ROOT = resolve(__dirname, '../../..')
 const HOOK = readFileSync(join(ROOT, '.githooks/pre-push'), 'utf8')
 const OPEN = "node --input-type=module -e '\n"
-const CLOSE = "\n' \"$(cat)\""
+const CLOSE = "\n' \"$REFS\""
 const SCRIPT = HOOK.slice(HOOK.indexOf(OPEN) + OPEN.length, HOOK.indexOf(CLOSE))
 const ZERO = '0'.repeat(40)
 

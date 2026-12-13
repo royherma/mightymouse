@@ -4,6 +4,7 @@ import { BarChart3, Check, ChevronDown, ChevronRight, Ellipsis, Orbit, Factory, 
 import { Button } from '../components/Button'
 import { ThemePicker } from '../components/ThemePicker'
 import { usePostUpdateNotice } from '../components/UpdateNudge'
+import { FreeDomainNotice } from '../components/CustomDomainBar'
 import { SidebarNotices } from '../components/SidebarNotices'
 import { CONFIG } from '../../../shared/config'
 import { IS_DEV, IS_DEVTEST } from '../../../shared/env'
@@ -91,10 +92,10 @@ export function SidebarRow({
   title?: string
 }): JSX.Element {
   const look = card
-    ? 'h-[34px] rounded-[9px] bg-[var(--surface-solid)] font-[560] text-on-surface shadow-[0_0_0_1px_rgba(var(--shadow-rgb),0.07),0_1px_2px_rgba(var(--shadow-rgb),0.06)]'
+    ? 'h-[34px] rounded-[9px] bg-[var(--surface-solid)] font-[560] text-on-surface shadow-[0_0_0_1px_var(--border-subtle),0_1px_2px_rgba(var(--shadow-rgb),0.06)]'
     : active
-      ? 'h-[30px] rounded-[7px] bg-[rgba(var(--shadow-rgb),0.065)] font-[560] text-on-surface'
-      : 'h-[30px] rounded-[7px] font-[480] text-[var(--text-muted-dark)] hover:bg-[rgba(var(--shadow-rgb),0.04)]'
+      ? 'h-[30px] rounded-[7px] bg-[var(--bg-hover)] font-[560] text-on-surface'
+      : 'h-[30px] rounded-[7px] font-[480] text-[var(--text-muted-dark)] hover:bg-[var(--bg-hover)]'
   return (
     <Button
       variant="bare"
@@ -189,6 +190,7 @@ export function MightySidebar({
   oneApp?: boolean
 }): JSX.Element {
   usePostUpdateNotice()
+  const openInfra = useCallback(() => onCodeView('infra'), [onCodeView])
   const [width, setWidth] = useState<number>(CONFIG.MIGHTY.SIDEBAR.DEFAULT_WIDTH)
   const [dragging, setDragging] = useState(false)
   const isAdmin = useIsAdmin()
@@ -363,7 +365,7 @@ export function MightySidebar({
             variant="bare"
             onClick={() => actionsRef.current?.querySelector('button')?.click()}
             title={oneApp ? L.ONE_APP_NEW : mode === 'code' ? L.CODE_SIDEBAR_NEW_SESSION : L.SIDEBAR_NEW_CHAT}
-            className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-0.5 pl-1 pr-1.5 transition-colors hover:bg-[rgba(var(--shadow-rgb),0.05)] active:bg-[rgba(var(--shadow-rgb),0.08)]"
+            className="-ml-1 flex min-w-0 flex-1 items-center gap-2 rounded-[8px] py-0.5 pl-1 pr-1.5 transition-colors hover:bg-[var(--bg-hover)] active:bg-surface2"
           >
             <span className="relative shrink-0" title={BUILD_BADGE ? CONFIG.BRAND_NAME : undefined}>
               <img
@@ -371,7 +373,7 @@ export function MightySidebar({
                 alt=""
                 width={24}
                 height={24}
-                className="rounded-[7px] shadow-[0_0_0_1px_rgba(var(--shadow-rgb),0.08)]"
+                className="rounded-[7px] shadow-[0_0_0_1px_var(--border-subtle)]"
               />
               {BUILD_BADGE && (
                 <span
@@ -393,8 +395,8 @@ export function MightySidebar({
                 aria-haspopup="menu"
                 aria-expanded={modeOpen}
                 onClick={() => setModeOpen((v) => !v)}
-                className={`flex h-[26px] items-center gap-1.5 rounded-[7px] pl-2 pr-1.5 text-[12.5px] font-[560] text-on-surface shadow-[0_0_0_1px_rgba(var(--shadow-rgb),0.09)] transition-colors hover:bg-[rgba(var(--shadow-rgb),0.05)] ${
-                  modeOpen ? 'bg-[rgba(var(--shadow-rgb),0.06)]' : 'bg-[var(--surface-solid)]'
+                className={`flex h-[26px] items-center gap-1.5 rounded-[7px] pl-2 pr-1.5 text-[12.5px] font-[560] text-on-surface shadow-[0_0_0_1px_var(--border-dark)] transition-colors hover:bg-[var(--bg-hover)] ${
+                  modeOpen ? 'bg-surface2' : 'bg-[var(--surface-solid)]'
                 }`}
               >
                 <currentMode.icon size={13} className="text-muted" />
@@ -477,16 +479,17 @@ export function MightySidebar({
         <div ref={onAgentsSlot} className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden" />
       )}
       <div ref={onListSlot} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-0 py-1" />
-      <div className="mighty-sidebar-foot mb-1 ml-3 mr-2.5 mt-1.5 shrink-0 border-t border-[rgba(var(--shadow-rgb),0.07)] pt-2.5">
-        <SidebarNotices />
+      <div className="mighty-sidebar-foot mb-1 ml-3 mr-2.5 mt-1.5 shrink-0 border-t border-[var(--border-subtle)] pt-2.5">
+        <FreeDomainNotice onOpenInfra={openInfra} />
+      <SidebarNotices />
         <div className="group relative">
         <Button
           variant="bare"
           onClick={() => onSelect('settings')}
           title={SETTINGS.label}
           aria-current={tab === 'settings' ? 'page' : undefined}
-          className={`flex h-[34px] w-full min-w-0 items-center gap-[9px] rounded-[7px] px-2.5 text-left text-[14px] text-[var(--text-muted-dark)] hover:bg-[rgba(var(--shadow-rgb),0.04)] ${
-            tab === 'settings' ? 'bg-[rgba(var(--shadow-rgb),0.065)] text-on-surface' : ''
+          className={`flex h-[34px] w-full min-w-0 items-center gap-[9px] rounded-[7px] px-2.5 text-left text-[14px] text-[var(--text-muted-dark)] hover:bg-[var(--bg-hover)] ${
+            tab === 'settings' ? 'bg-[var(--bg-hover)] text-on-surface' : ''
           }`}
         >
           {account ? (
@@ -509,7 +512,7 @@ export function MightySidebar({
           onClick={() => window.api.specialistOpen()}
           title="Ask a Specialist"
           aria-label="Ask a Specialist"
-          className="absolute right-[64px] top-1/2 grid h-[26px] w-[26px] -translate-y-1/2 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-[rgba(var(--shadow-rgb),0.06)] hover:text-on-surface focus-visible:opacity-100 group-hover:opacity-100"
+          className="absolute right-[64px] top-1/2 grid h-[26px] w-[26px] -translate-y-1/2 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-[var(--bg-hover)] hover:text-on-surface focus-visible:opacity-100 group-hover:opacity-100"
         >
           <Headset size={15} />
         </Button>
