@@ -20,6 +20,7 @@ const LSOF_TIMEOUT_MS = 1200
 const FOLDER_CACHE_MS = 60_000
 const TRANSCRIPT_TAIL_BYTES = 1024 * 1024
 const CLAUDE_TRANSCRIPTS = join(homedir(), '.claude', 'projects')
+const AGY_TRANSCRIPTS = join(homedir(), '.gemini', 'antigravity-cli', 'brain')
 
 export function repoRootOf(cwd: string): string {
   for (let dir = cwd; dir !== dirname(dir); dir = dirname(dir)) {
@@ -62,8 +63,8 @@ function needlesFor(url: URL): RegExp[] {
   const path = url.pathname.replace(/\/+$/, '')
   if (isLocalHost(url.hostname)) {
     if (url.port === '') return []
-    const origin = `(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):${url.port}`
-    return [...(path === '' ? [] : [new RegExp(origin + escape(path))]), new RegExp(`${origin}(?!\\d)`)]
+    const origin = `(?:[a-z0-9-]+\\.)?(?:localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0):${url.port}`
+    return [...(path === '' ? [] : [new RegExp(origin + escape(path), 'i')]), new RegExp(`${origin}(?!\\d)`, 'i')]
   }
   const needles = path === '' ? [] : [new RegExp(escape(url.host + path))]
   if (!SHARED_HOSTS.has(url.hostname)) needles.push(new RegExp(`${escape(url.host)}(?![\\w.-])`))
@@ -71,7 +72,10 @@ function needlesFor(url: URL): RegExp[] {
 }
 
 function transcriptPath(session: AgentSink['session']): string {
-  if (!session.sessionId || !session.cwd) return ''
+  if (!session.sessionId) return ''
+  const agy = join(AGY_TRANSCRIPTS, session.sessionId, '.system_generated', 'logs', 'transcript.jsonl')
+  if (existsSync(agy)) return agy
+  if (!session.cwd) return ''
   return join(CLAUDE_TRANSCRIPTS, session.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${session.sessionId}.jsonl`)
 }
 
@@ -89,13 +93,13 @@ async function readTail(path: string): Promise<string> {
   }
 }
 
-// Only the agent's own turns count: system context repeats the same domains in every session.
 function lastMentionAt(tail: string, needle: RegExp): number {
   const lines = tail.split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]
-    if (!line.includes('"type":"assistant"') || !needle.test(line)) continue
-    const at = Date.parse(/"timestamp":"([^"]+)"/.exec(line)?.[1] ?? '')
+    const isAgentTurn = line.includes('"type":"assistant"') || line.includes('"source":"MODEL"')
+    if (!isAgentTurn || !needle.test(line)) continue
+    const at = Date.parse(/"(?:timestamp|created_at)":"([^"]+)"/.exec(line)?.[1] ?? '')
     return Number.isNaN(at) ? 0 : at
   }
   return -1
@@ -131,9 +135,37 @@ function mostRecentlyActive(agents: readonly AgentSink[]): AgentSink | null {
   return agents.reduce<AgentSink | null>((best, s) => (best === null || when(s) > when(best) ? s : best), null)
 }
 
-/** Which agent the page on screen belongs to: the one that last named it, else the newest agent in the folder serving it. Never throws. */
-export async function findPageOwner(rawUrl: string, agents: readonly AgentSink[]): Promise<PageOwner | null> {
-  if (rawUrl === '' || agents.length === 0) return null
+const GENERIC_TITLE_TOKENS = new Set(['google', 'chrome', 'safari', 'new', 'tab', 'home', 'dashboard', 'settings', 'untitled', 'document', 'localhost'])
+
+function titleNeedles(rawTitle: string): { label: string; needles: RegExp[] } | null {
+  const head = rawTitle.split(/\s+[\u2014\u2013|-]\s+/)[0]?.trim() ?? ''
+  const token = head.replace(/[^a-zA-Z0-9_-]+/g, ' ').trim().split(/\s+/).find((w) => w.length >= 4 && !GENERIC_TITLE_TOKENS.has(w.toLowerCase()))
+  if (!token) return null
+  return { label: head || token, needles: [new RegExp(`\\b${escape(token)}\\b`, 'i')] }
+}
+
+export async function findPageOwner(
+  rawUrl: string,
+  agents: readonly AgentSink[],
+  rawTitle = ''
+): Promise<PageOwner | null> {
+  if (agents.length === 0) return null
+  if (rawUrl === '') {
+    const byTitle = titleNeedles(rawTitle)
+    if (!byTitle) return null
+    try {
+      const tails = await readTails(agents)
+      const user = lastUser(tails, byTitle.needles)
+      if (!user) return null
+      return {
+        sinkId: user.id,
+        strength: 'used',
+        phrase: `This agent was the last to work on ${byTitle.label}, the page on screen right now.`
+      }
+    } catch {
+      return null
+    }
+  }
   let url: URL
   try {
     url = new URL(rawUrl)

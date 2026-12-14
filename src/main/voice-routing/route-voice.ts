@@ -15,9 +15,12 @@ import { collectNewAgentSinks, type NewAgentSink } from './new-agent-sink'
 import { collectSkillSinks, type SkillSink } from './skill-sinks'
 import { findLastScreenshot } from './screenshot-attach'
 import { readScreenContext, forRanking, forDelivery, type ScreenContext } from './screen-context'
+import { recordRecentScreen, snapshotRecentContext } from './recent-context'
 import { findPageOwner, type PageOwner } from './page-owner'
 import { devLog } from '../../shared/env'
 import { warmJev, canDecide } from '../actions/decide-transport'
+import { canGeminiDecide } from './gemini-decision'
+import { captureScreenshot } from '../platform'
 import { prepareActions, resolveActions } from '../actions/engine'
 import type { ActionCardPayload } from '../../shared/action-engine'
 
@@ -50,6 +53,7 @@ export interface VoiceRoute {
   suggestedSinkId: string
   confidence: number
   submitNow: boolean
+  autoSendEligible: boolean
   /** True when confidence cleared the floor. Below it the card still shows the
    *  ranking, but nothing is pre-selected and Enter does not fire. */
   confident: boolean
@@ -138,13 +142,17 @@ function withPickHints(helpers: readonly HelperSink[], picks: Record<string, num
 export async function routeVoiceNote(
   runId: string,
   transcript: string,
-  fromHistory = false
+  fromHistory = false,
+  force = false,
+  startScreenshotPath = '',
+  captureEndShot = false
 ): Promise<VoiceRoute | null> {
-  if (!PREFS.getVoiceRouting()) return null
+  if (!force && !PREFS.getVoiceRouting()) return null
   const t0 = Date.now()
-  warmJev()
+  const useGemini = canGeminiDecide()
+  if (!useGemini) warmJev()
 
-  if (!(await canDecide())) {
+  if (!useGemini && !(await canDecide())) {
     devLog.warn('[routing] enabled but not signed in; skipping')
     return null
   }
@@ -166,15 +174,19 @@ export async function routeVoiceNote(
     : { sinks: [] as DesktopSink[], frontmostSinkId: '', screen: null }
   if (useApps && sinks.length === 0) return null
 
-  // Helpers path: this is the only screen read. Async — spawnSync here freezes the skeleton.
-  // fromHistory: the screen and the last screenshot are from NOW, the words are not.
-  const screen = fromHistory ? null : useApps ? screenFromSinks : await readScreenContext()
+  const wantEndShot = !fromHistory && useGemini && (captureEndShot || !startScreenshotPath)
+  const [screen, endShot] = await Promise.all([
+    fromHistory ? Promise.resolve(null) : useApps ? Promise.resolve(screenFromSinks) : readScreenContext(),
+    wantEndShot ? captureScreenshot().catch(() => null) : Promise.resolve(null)
+  ])
+  if (screen) recordRecentScreen(screen)
   const tScreen = Date.now()
+  const decisionShots = [startScreenshotPath, endShot ?? ''].filter((p) => p !== '')
 
   const agentHelpers = helpers.filter((h): h is AgentSink => h.kind === 'agent')
   const [prepared, owner] = await Promise.all([
     prepareActions(runId, 'voice', transcript),
-    findPageOwner(screen?.url ?? '', agentHelpers)
+    findPageOwner(screen?.url ?? '', agentHelpers, screen?.title ?? '')
   ])
   const tActions = Date.now()
 
@@ -185,7 +197,9 @@ export async function routeVoiceNote(
     withPageOwner(withPickHints(helpers, picks), owner),
     frontmostSinkId,
     forRanking(screen),
-    prepared ? { state: prepared.state, questions: prepared.questions } : undefined
+    prepared ? { state: prepared.state, questions: prepared.questions } : undefined,
+    fromHistory ? undefined : snapshotRecentContext(),
+    fromHistory ? undefined : decisionShots
   )
   console.log(
     `[route] ${runId} sinks+screen=${tScreen - t0}ms actions=${tActions - tScreen}ms jev=${Date.now() - tActions}ms`
@@ -247,6 +261,7 @@ export async function routeVoiceNote(
     suggestedSinkId: confident ? ranking.sinkId : '',
     confidence: ranking.confidence,
     submitNow: ranking.submitNow,
+    autoSendEligible: ranking.autoSendEligible || ownerPick !== '',
     confident,
     screenshotPath: lastShot && ranking.wantsScreenshot ? lastShot.path : '',
     picks,

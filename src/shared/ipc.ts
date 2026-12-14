@@ -102,6 +102,8 @@ export const CHANNELS = Object.freeze({
   voiceRouteResize: 'voice-route-resize',
   voiceRouteWidth: 'voice-route-width',
   voiceRouteMove: 'voice-route-move',
+  voiceRouteGracePause: 'voice-route-grace-pause',
+  voiceRouteGraceResume: 'voice-route-grace-resume',
   // Settings → main: read/write the voice-routing flags.
   voiceRoutingConfigGet: 'voice-routing-config-get',
   voiceRoutingConfigSet: 'voice-routing-config-set',
@@ -195,6 +197,7 @@ export const CHANNELS = Object.freeze({
   settingsSetRunTranscript: 'settings-set-run-transcript',
   settingsSetShowTiming: 'settings-set-show-timing',
   settingsSetDynamicIsland: 'settings-set-dynamic-island',
+  settingsSetConversationEmojis: 'settings-set-conversation-emojis',
   // Selection bar (pops over highlighted text). Starts/stops the mouse watcher
   // live, same as settingsSetDynamicIsland shows/hides its window.
   settingsSetSelectionBar: 'settings-set-selection-bar',
@@ -323,6 +326,7 @@ export const CHANNELS = Object.freeze({
   // can offer the jump without waiting for the agent to ask something first.
   agentRelayRevealSession: 'agent-relay-reveal-session',
   agentRelayRenameSession: 'agent-relay-rename-session',
+  agentRelayRefreshSessionEmojis: 'agent-relay-refresh-session-emojis',
   // Suggested chips for an idle card -- the Mac deck's route to the same
   // generator the phone reaches over WS (`requestSuggestions`).
   agentRelaySuggest: 'agent-relay-suggest',
@@ -864,6 +868,8 @@ export const CHANNELS = Object.freeze({
   // Main → routing-card renderer: delivery finished, show the result then fade.
   voiceRouteResult: 'voice-route-result',
   voiceRouteEnhanced: 'voice-route-enhanced',
+  voiceRouteGrace: 'voice-route-grace',
+  voiceRouteRemove: 'voice-route-remove',
   actionCardShow: 'action-card-show',
   actionChordMods: 'action-chord-mods',
   actionResult: 'action-result',
@@ -1055,6 +1061,7 @@ export const CHANNELS = Object.freeze({
   sideBrowserState: 'side-browser-state',
   sideBrowserStopAgent: 'side-browser-stop-agent',
   sideBrowserPauseAgent: 'side-browser-pause-agent',
+  sideBrowserAgentStep: 'side-browser-agent-step',
   sideBrowserPopup: 'side-browser-popup',
   sideBrowserPageAction: 'side-browser-page-action',
   sideBrowserShortcut: 'side-browser-shortcut',

@@ -663,9 +663,11 @@ export function ContextRail({
   pendingSources = [],
   onAddSource,
   head,
+  focus,
   details
 }: {
   head?: React.ReactNode
+  focus?: boolean
   details?: React.ReactNode
   name: string
   turns: MightyTurn[]
@@ -712,7 +714,10 @@ export function ContextRail({
     setOpenSections((prev) => ({ ...prev, [key]: !isOpen(key, count) }))
 
   return (
-    <aside className="flex h-full min-w-0 flex-1 shrink-0 flex-col border-l border-surface3 bg-surface1">
+    <aside
+      className="flex h-full min-w-0 flex-1 shrink-0 flex-col border-l border-surface3 bg-surface1"
+      data-focus={focus ? '' : undefined}
+    >
       {head && (
         <div className="px-3 pt-3">{head}</div>
       )}

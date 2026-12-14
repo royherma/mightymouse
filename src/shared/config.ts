@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.60.8',
+  APP_VERSION: '0.61.0',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -336,7 +336,10 @@ export const CONFIG = {
     CARET_BLINK_MS: 1000,
     FADE_MS: 200,
     IDLE_HIDE_MS: 60_000,
-    PULSE_MS: 1600
+    PULSE_MS: 1600,
+    TYPE_MS_PER_CHAR: 28,
+    TYPE_MAX_MS: 1400,
+    TYPE_SHOWN_CHARS: 34
   },
 
   CANVAS: {
@@ -923,7 +926,6 @@ export const CONFIG = {
   FIRST_RUN: {
     WIDTH: 520,
     HEIGHT: 520,
-    TRANSCRIPT_HOLD_MS: 3000,
     GRANT_POLL_MS: 1000,
     GRANT_SLOW_MS: 60_000,
     title: `Set up ${APP_NAME_BASE}`,
@@ -954,7 +956,11 @@ export const CONFIG = {
     talk: {
       titlePrefix: 'Now hold',
       titleSuffix: 'and say anything.',
-      phoneTitle: 'Now press the mic on your phone and say anything.',
+      phoneTitle: 'Hold the mic on your phone and say one thing to do tomorrow.',
+      phoneSub: 'Try “Send the photos tomorrow.” Your words will appear here.',
+      confirmTitle: 'Did that come out right?',
+      confirm: 'Yes, that’s what I said',
+      retry: 'Try again',
       sub: 'Runs on your Mac. Free. Nothing leaves it.',
       placeholder: 'Your words land here',
       loadingTitle: 'Getting ready...',
@@ -964,7 +970,9 @@ export const CONFIG = {
       skipWait: "Don't wait, I'll try it later"
     },
     done: {
-      title: "That's it. Your phone now runs your Mac.",
+      title: 'Your voice is ready.',
+      phoneTitle: 'Try your next reply by voice.',
+      phoneNext: 'Click in a draft on your computer, then hold the mic on your phone.',
       rowTalk: 'Talk, it types',
       rowKept: 'Everything you say is saved. Find it later.',
       openLibrary: 'See saved',
@@ -1274,6 +1282,15 @@ export const CONFIG = {
       'remove',
       'transfer',
       'unsubscribe'
+    ],
+    HARMLESS_CONTROLS: [
+      /^(sort|filter|order) by\b/,
+      /\bsort order\b/,
+      /^remove (filter|filters|tag|label|selection|search|item from (view|list))\b/,
+      /^(clear|reset) (filter|filters|search|selection)\b/,
+      /^(my )?orders?$/,
+      /^order (history|status|details)\b/,
+      /^payment (method|methods|history|settings)$/
     ],
     HAND_OVER_AFTER_TYPING: [
       'post',

@@ -10,11 +10,12 @@
 // see PanelApp call-sites). Styling lives in `.md` rules in index.css, keyed off
 // THEME_TOKENS vars so it matches the panel in every theme. Links open externally
 // via the preload bridge; never in-window (would nav the renderer away).
-import { useMemo, type ReactElement, type ReactNode } from 'react'
+import { useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Brain } from 'lucide-react'
+import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
 import { splitThinkBlocks } from '../think-blocks'
 import { findPaths, hrefToPath, LocalPathLink, PathLabel } from './local-path'
 import { WebLink } from './link-card'
@@ -78,10 +79,12 @@ function linkPaths(node: MdNode, cwd?: string): void {
 }
 
 export function Markdown({ children, cwd }: { children: string; cwd?: string }): ReactElement {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
+  const source = redact ? redactForStream(children) : children
   // Local reasoning models (Qwen via Ollama/Rapid-MLX) inline their deliberation as
   // <think>…</think>. Render it as a collapsed disclosure instead of prose — it's real
   // output worth being able to read, just never the answer. See think-blocks.ts.
-  const { reasoning, answer } = splitThinkBlocks(children)
+  const { reasoning, answer } = splitThinkBlocks(source)
   const remarkPlugins = useMemo(
     () => [remarkGfm, () => (tree: MdNode) => linkPaths(tree, cwd)],
     [cwd]

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowDown, EyeOff, X } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
+import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
 import { Button } from './Button'
 import { findPaths, isFilePath } from './local-path'
 import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
@@ -674,17 +675,19 @@ export function AgentScreen(props: {
     )
   }
 
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   if (!screen) return null
   let pen: Pen = {}
   const lines = !props.fill
-    ? screen.text.replace(ESCAPE, '')
+    ? (redact ? redactForStream(screen.text.replace(ESCAPE, '')) : screen.text.replace(ESCAPE, ''))
     : screen.text.split('\n').map((line, i) => {
         const parsed = parseAnsi(line, pen)
         pen = parsed.pen
-        const links = findLinks(parsed.runs.map((run) => run.text).join(''), props.cwd)
+        const runs = redact ? parsed.runs.map((r) => ({ ...r, text: redactForStream(r.text) })) : parsed.runs
+        const links = findLinks(runs.map((run) => run.text).join(''), props.cwd)
         return (
           <div key={i} className="agent-screen-line">
-            {lineSpans(parsed.runs, links, pictures)}
+            {lineSpans(runs, links, pictures)}
           </div>
         )
       })

@@ -16,6 +16,8 @@ import type {
   VoiceRoutePayload,
   VoiceRoutePendingPayload,
   VoiceRouteEnhancePayload,
+  VoiceRouteGracePayload,
+  VoiceRouteRemovePayload,
   VoiceRouteResultPayload,
   VoiceRoutePickPayload,
   VoiceRoutingMode,
@@ -424,6 +426,20 @@ const api = {
     ipcRenderer.on(CHANNELS.voiceRouteEnhanced, handler)
     return () => ipcRenderer.removeListener(CHANNELS.voiceRouteEnhanced, handler)
   },
+  onVoiceRouteGrace: (callback: (payload: VoiceRouteGracePayload) => void) => {
+    const handler = (_: unknown, payload: Parameters<typeof callback>[0]): void => callback(payload)
+    ipcRenderer.on(CHANNELS.voiceRouteGrace, handler)
+    return () => ipcRenderer.removeListener(CHANNELS.voiceRouteGrace, handler)
+  },
+  onVoiceRouteRemove: (callback: (payload: VoiceRouteRemovePayload) => void) => {
+    const handler = (_: unknown, payload: Parameters<typeof callback>[0]): void => callback(payload)
+    ipcRenderer.on(CHANNELS.voiceRouteRemove, handler)
+    return () => ipcRenderer.removeListener(CHANNELS.voiceRouteRemove, handler)
+  },
+  voiceRouteGracePause: (runId: string) =>
+    ipcRenderer.send(CHANNELS.voiceRouteGracePause, { runId }),
+  voiceRouteGraceResume: (runId: string) =>
+    ipcRenderer.send(CHANNELS.voiceRouteGraceResume, { runId }),
   voiceRouteResize: (runId: string, height: number) =>
     ipcRenderer.send(CHANNELS.voiceRouteResize, {
       runId,
@@ -1001,6 +1017,8 @@ const api = {
   settingsSetShowTiming: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetShowTiming, on),
   settingsSetDynamicIsland: (on: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetDynamicIsland, on),
+  settingsSetConversationEmojis: (count: 0 | 1 | 2 | 3) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetConversationEmojis, count),
   settingsSetSelectionBar: (on: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetSelectionBar, on),
   settingsSetSelectionBarFast: (on: boolean) =>
@@ -1277,6 +1295,8 @@ const api = {
   agentRelayRevealSession: (label: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelayRevealSession, label),
   agentRelayRenameSession: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelayRenameSession, ref),
+  agentRelayRefreshSessionEmojis: (ref: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelayRefreshSessionEmojis, ref),
   agentRelaySuggest: (label: string, context: string, said?: string, fresh?: boolean) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySuggest, label, context, said, fresh),
   agentRelaySessionReply: (
@@ -1693,8 +1713,8 @@ const api = {
       ipcRenderer.on(CHANNELS.firstRunModelProgress, handler)
       return () => ipcRenderer.removeListener(CHANNELS.firstRunModelProgress, handler)
     },
-    onTranscript: (callback: (text: string) => void) => {
-      const handler = (_: unknown, text: string): void => callback(text)
+    onTranscript: (callback: (text: string, fromPhone: boolean) => void) => {
+      const handler = (_: unknown, text: string, fromPhone = false): void => callback(text, fromPhone)
       ipcRenderer.on(CHANNELS.firstRunTranscript, handler)
       return () => ipcRenderer.removeListener(CHANNELS.firstRunTranscript, handler)
     },
@@ -1810,6 +1830,11 @@ const api = {
     stopAgent: (id: string): Promise<void> => ipcRenderer.invoke(CHANNELS.sideBrowserStopAgent, id),
     pauseAgent: (id: string, paused: boolean): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.sideBrowserPauseAgent, id, paused),
+    onAgentStep: (callback: (step: import('../shared/types').AgentStepEvent) => void) => {
+      const handler = (_: unknown, step: import('../shared/types').AgentStepEvent): void => callback(step)
+      ipcRenderer.on(CHANNELS.sideBrowserAgentStep, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.sideBrowserAgentStep, handler)
+    },
     onState: (callback: (state: SideBrowserTabState) => void) => {
       const handler = (_: unknown, state: SideBrowserTabState): void => callback(state)
       ipcRenderer.on(CHANNELS.sideBrowserState, handler)

@@ -2,12 +2,14 @@ import { deflateSync } from 'zlib'
 import {
   nativeImage,
   nativeTheme,
+  systemPreferences,
   type MenuItemConstructorOptions,
   type NativeImage
 } from 'electron'
 import { DARK_THEME_TOKENS, THEME_TOKENS } from '../shared/config/theme-tokens'
 import type { HideoutPlanProvider, HideoutPlanUsage, HideoutPlanWindow } from '../shared/hideout'
 import { PLAN_LOGINS } from '../shared/plan-logins'
+import type { UsageRowSpec, UsageTone } from './tray-usage-render'
 
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
@@ -35,6 +37,12 @@ interface PaceMetrics {
   badge: string
   resetIn: string
   resetAt: string
+}
+
+// themeSource is forced to 'dark' by the Mighty window; menus still follow the system look
+function menuIsDark(): boolean {
+  if (process.platform !== 'darwin' || !systemPreferences?.getUserDefault) return nativeTheme.shouldUseDarkColors
+  return systemPreferences.getUserDefault('AppleInterfaceStyle', 'string') === 'Dark'
 }
 
 const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
@@ -338,7 +346,7 @@ function drawProviderTile(
 }
 
 function renderProviderIcon(provider: HideoutPlanProvider): NativeImage {
-  const dark = nativeTheme.shouldUseDarkColors
+  const dark = menuIsDark()
   const size = TILE_PT * SCALE
   const pixels = new Uint8Array(size * size * 4)
   drawProviderTile(pixels, size, 0, 0, size, provider, dark)
@@ -349,9 +357,11 @@ function clampPct(n: number): number {
   return Math.max(0, Math.min(100, Math.round(n)))
 }
 
+const RESETTING = 'resetting'
+
 function formatResetIn(resetsAt: number, now: number): string {
   const left = resetsAt - now
-  if (left <= 0) return 'resetting'
+  if (left <= 0) return RESETTING
   const mins = Math.round(left / 60_000)
   if (mins < 60) return `${Math.max(1, mins)}m`
   const hours = Math.floor(mins / 60)
@@ -375,11 +385,13 @@ function formatResetAt(resetsAt: number, now: number): string {
     : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`
 }
 
+const resetText = (m: PaceMetrics): string => (m.resetIn === RESETTING ? RESETTING : `resets in ${m.resetIn}`)
+
 function computePace(w: HideoutPlanWindow, now: number): PaceMetrics {
   const duration = WINDOW_MS[w.name]
   const remaining = Math.max(0, w.resetsAt - now)
   const elapsed = Math.max(0, Math.min(duration, duration - remaining))
-  const usedPct = clampPct(w.usedPct)
+  const usedPct = w.resetsAt <= now ? 0 : clampPct(w.usedPct)
   const pacePct = w.resetsAt <= now ? 0 : clampPct((elapsed / duration) * 100)
   const delta = usedPct - pacePct
   let tone: PaceTone = 'on_pace'
@@ -502,18 +514,20 @@ function drawGauge(
   }
   if (pacePct === null || pacePct <= 0 || pacePct >= 100) return
   const pa = Math.PI * (1 - pacePct / 100)
-  const ax = cx + (r - half - 1.5) * Math.cos(pa)
-  const ay = cy - (r - half - 1.5) * Math.sin(pa)
-  const bx = cx + (r + half + 1.5) * Math.cos(pa)
-  const by = cy - (r + half + 1.5) * Math.sin(pa)
+  const reach = half + 2 + thick * 0.25
+  const stroke = Math.max(1.6, thick * 0.22)
+  const ax = cx + (r - reach) * Math.cos(pa)
+  const ay = cy - (r - reach) * Math.sin(pa)
+  const bx = cx + (r + reach) * Math.cos(pa)
+  const by = cy - (r + reach) * Math.sin(pa)
   const halo: Rgba = dark ? [0, 0, 0, 110] : [255, 255, 255, 170]
   const needle: Rgba = dark ? [255, 255, 255, 240] : [28, 26, 24, 225]
-  for (let y = Math.max(0, Math.floor(Math.min(ay, by) - 3)); y <= Math.min(height - 1, Math.ceil(Math.max(ay, by) + 3)); y++) {
-    for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - 3)); x <= Math.min(canvasW - 1, Math.ceil(Math.max(ax, bx) + 3)); x++) {
+  for (let y = Math.max(0, Math.floor(Math.min(ay, by) - 5)); y <= Math.min(height - 1, Math.ceil(Math.max(ay, by) + 5)); y++) {
+    for (let x = Math.max(0, Math.floor(Math.min(ax, bx) - 5)); x <= Math.min(canvasW - 1, Math.ceil(Math.max(ax, bx) + 5)); x++) {
       const d = segDist(x + 0.5, y + 0.5, ax, ay, bx, by)
-      const haloCov = Math.max(0, Math.min(1, 2.6 - d))
+      const haloCov = Math.max(0, Math.min(1, stroke + 1.4 - d))
       if (haloCov > 0) blendPixel(buf, canvasW, x, y, halo, haloCov)
-      const cov = Math.max(0, Math.min(1, 1.5 - d))
+      const cov = Math.max(0, Math.min(1, stroke - d))
       if (cov > 0) blendPixel(buf, canvasW, x, y, needle, cov)
     }
   }
@@ -523,7 +537,7 @@ function renderRowIcon(
   provider: HideoutPlanProvider,
   dials: Array<PaceMetrics | null>
 ): NativeImage {
-  const dark = nativeTheme.shouldUseDarkColors
+  const dark = menuIsDark()
   const tilePx = TILE_PT * SCALE
   const gapPx = GAP_PT * SCALE
   const barPx = BAR_WIDTH_PT * SCALE
@@ -537,7 +551,7 @@ function renderRowIcon(
   const r = Math.min(slotW / 2 - thick, height - thick - 4)
   dials.forEach((m, i) => {
     const cx = tilePx + gapPx + slotW * i + slotW / 2
-    drawGauge(pixels, width, cx, height - thick / 2 - 3, r, thick, m?.usedPct ?? 0, m?.pacePct ?? null, m ? barFillColor(m, dark) : [0, 0, 0, 0], dark)
+    drawGauge(pixels, width, cx, height - thick / 2 - 3, r, thick, m?.usedPct ?? 0, m?.pacePct ?? null, m ? verdictColor(m, dark) : [0, 0, 0, 0], dark)
   })
   return nativeImage.createFromBuffer(encodePng(width, height, pixels), { scaleFactor: SCALE })
 }
@@ -545,50 +559,60 @@ function renderRowIcon(
 const OVERALL_W_PT = 76
 const OVERALL_H_PT = 42
 
-function landingColor(landPct: number, dark: boolean): Rgba {
-  if (landPct >= 90) return tokenColor('green', dark)
-  if (landPct >= 70) return tokenColor('amber', dark)
-  return tokenColor('red', dark)
-}
-
-function renderOverallIcon(landPct: number): NativeImage {
-  const dark = nativeTheme.shouldUseDarkColors
+function renderOverallIcon(m: PaceMetrics): NativeImage {
+  const dark = menuIsDark()
   const width = OVERALL_W_PT * SCALE
   const height = OVERALL_H_PT * SCALE
   const pixels = new Uint8Array(width * height * 4)
   const thick = 12
-  drawGauge(pixels, width, width / 2, height - thick / 2 - 4, width / 2 - thick / 2 - 4, thick, landPct, null, landingColor(landPct, dark), dark)
+  drawGauge(pixels, width, width / 2, height - thick / 2 - 4, width / 2 - thick / 2 - 4, thick, m.usedPct, m.pacePct, verdictColor(m, dark), dark)
   return nativeImage.createFromBuffer(encodePng(width, height, pixels), { scaleFactor: SCALE })
 }
 
-interface OverallPace {
-  usedPct: number
-  pacePct: number
-  landPct: number
+function verdictColor(m: PaceMetrics, dark: boolean): Rgba {
+  if (m.tone === 'maxed' || m.tone === 'ahead') return tokenColor('red', dark)
+  if (m.tone === 'behind') return tokenColor('green', dark)
+  const ink = tokenColor('onSurface', dark)
+  return [ink[0], ink[1], ink[2], 140]
 }
 
-function overallPace(plans: HideoutPlanUsage[], now: number): OverallPace | null {
+function verdictTone(m: PaceMetrics): UsageTone {
+  if (m.tone === 'maxed' || m.tone === 'ahead') return 'fast'
+  return m.tone === 'behind' ? 'room' : 'calm'
+}
+
+function verdictText(m: PaceMetrics): string {
+  const gap = m.pacePct - m.usedPct
+  if (m.tone === 'maxed') return `Used up, back in ${m.resetIn}`
+  if (m.tone === 'behind') return `Room for ${gap}% more`
+  if (m.tone === 'ahead') return `Slow down, ${-gap}% too fast`
+  return 'On track'
+}
+
+const isFreeTier = (plan: HideoutPlanUsage): boolean => /free/i.test(plan.tier)
+
+function primaryWindow(plan: HideoutPlanUsage, now: number): HideoutPlanWindow | undefined {
+  const timed = plan.windows.filter((w) => w.resetsAt > now)
+  const byUse = (a: HideoutPlanWindow, b: HideoutPlanWindow): number => b.usedPct - a.usedPct
+  return timed.filter((w) => w.name === 'week').sort(byUse)[0] ?? timed.sort(byUse)[0]
+}
+
+function overallPace(plans: HideoutPlanUsage[], now: number): PaceMetrics | null {
   const per = plans
-    .filter((p) => !/free/i.test(p.tier))
-    .map((p) => {
-      const timed = p.windows.filter((w) => w.resetsAt > now)
-      const w =
-        timed.filter((x) => x.name === 'week').sort((a, b) => b.usedPct - a.usedPct)[0] ??
-        timed.sort((a, b) => b.usedPct - a.usedPct)[0]
-      if (!w) return null
-      const m = computePace(w, now)
-      const elapsed = m.pacePct / 100
-      const land = m.usedPct >= PLAN_LOGINS.FULL_PCT ? 100 : elapsed > 0 ? Math.min(100, m.usedPct / elapsed) : 0
-      return { used: m.usedPct, pace: m.pacePct, land }
-    })
-    .filter((x): x is { used: number; pace: number; land: number } => Boolean(x))
+    .filter((p) => !isFreeTier(p))
+    .map((p) => primaryWindow(p, now))
+    .filter((w): w is HideoutPlanWindow => Boolean(w))
+    .map((w) => computePace(w, now))
   if (per.length < 2) return null
-  const avg = (k: 'used' | 'pace' | 'land'): number => Math.round(per.reduce((s, x) => s + x[k], 0) / per.length)
-  return { usedPct: avg('used'), pacePct: avg('pace'), landPct: avg('land') }
+  const used = Math.round(per.reduce((s, m) => s + m.usedPct, 0) / per.length)
+  const pace = Math.round(per.reduce((s, m) => s + m.pacePct, 0) / per.length)
+  const delta = used - pace
+  const tone: PaceTone = delta <= -PACE_BAND ? 'behind' : delta >= PACE_BAND ? 'ahead' : 'on_pace'
+  return { usedPct: used, pacePct: pace, tone, badge: '', resetIn: '', resetAt: '' }
 }
 
 function renderSingleBarIcon(metrics: PaceMetrics | null): NativeImage {
-  const dark = nativeTheme.shouldUseDarkColors
+  const dark = menuIsDark()
   const width = BAR_WIDTH_PT * SCALE
   const height = SINGLE_HEIGHT_PT * SCALE
   const pixels = new Uint8Array(width * height * 4)
@@ -621,9 +645,14 @@ const PROVIDER_ORDER: readonly HideoutPlanProvider[] = ['claude', 'codex', 'anti
 export function buildTrayUsageItems(
   plans: HideoutPlanUsage[],
   refreshing: boolean,
-  actions: { onRefresh: () => void; onManage: () => void }
+  actions: {
+    onRefresh: () => void
+    onManage: () => void
+    pictures?: (rows: UsageRowSpec[], dark: boolean) => NativeImage[] | null
+  }
 ): MenuItemConstructorOptions[] {
   if (!plans.length) return []
+  const specs: Array<[MenuItemConstructorOptions, UsageRowSpec]> = []
   const now = Date.now()
   const grouped = new Map<HideoutPlanProvider, HideoutPlanUsage[]>()
   for (const p of plans) {
@@ -659,16 +688,23 @@ export function buildTrayUsageItems(
       const metrics = summaryWindows.map((w) => computePace(w, now))
       const primary = (week ? computePace(week, now) : metrics[0]) ?? null
 
-      const pctSummary = metrics.length
-        ? metrics.map((m) => `${m.usedPct}%`).join(' · ')
-        : refreshing
+      const verdict = !primary
+        ? refreshing
           ? 'Checking…'
           : 'Not checked'
+        : isFreeTier(plan)
+          ? 'Free'
+          : verdictText(primary)
 
-      const subParts = summaryWindows.map(
-        (w, i) => `${windowNameText(w, false)} ${metrics[i].usedPct}% (${metrics[i].resetIn})`
-      )
-      if (primary) subParts.push(primary.badge.toLowerCase())
+      const subParts: string[] = []
+      if (primary && isFreeTier(plan)) subParts.push('free plan')
+      else if (primary) {
+        const extra = summaryWindows.filter((w) => w !== week && week)
+        subParts.push(`${primary.usedPct}% used`)
+        if (primary.tone !== 'maxed') subParts.push(`should be ${primary.pacePct}% by now`)
+        for (const w of extra) subParts.push(`${windowNameText(w, false)} ${computePace(w, now).usedPct}%`)
+        subParts.push(resetText(primary))
+      }
       if (plan.credits != null) subParts.push(`${plan.credits.toLocaleString()} credits`)
 
       const detailItems: MenuItemConstructorOptions[] = [
@@ -685,7 +721,7 @@ export function buildTrayUsageItems(
               return {
                 icon: renderSingleBarIcon(m),
                 label: `${windowNameText(w, true)} · ${m.usedPct}% used (${left}% left)`,
-                sublabel: `${m.badge} · resets in ${m.resetIn} (${m.resetAt})`,
+                sublabel: `${m.badge} · ${m.resetIn === RESETTING ? RESETTING : `resets in ${m.resetIn} (${m.resetAt})`}`,
                 enabled: false
               }
             })
@@ -710,27 +746,64 @@ export function buildTrayUsageItems(
         }
       ]
 
-      out.push({
+      const row: MenuItemConstructorOptions = {
         icon: renderRowIcon(plan.provider, metrics.length ? metrics : [null]),
-        label: `${title} · ${pctSummary}`,
+        label: `${title} · ${verdict}`,
         sublabel: subParts.join(' · ') || undefined,
         submenu: detailItems
-      })
+      }
+      const free = isFreeTier(plan)
+      specs.push([
+        row,
+        {
+          iconUrl: actions.pictures ? renderProviderIcon(plan.provider).toDataURL() : null,
+          name: [plan.name, plan.tier].filter(Boolean).join(' '),
+          handle: showHandle && plan.email ? plan.email.split('@')[0] : '',
+          verdict,
+          tone: primary && !free ? verdictTone(primary) : 'calm',
+          usedPct: primary?.usedPct ?? null,
+          markPct: primary && !free && primary.tone !== 'maxed' ? primary.pacePct : null,
+          sub: subParts.join(' · ')
+        }
+      ])
+      out.push(row)
     }
   }
 
   const overall = overallPace(plans, now)
-  const header: MenuItemConstructorOptions[] = overall
-    ? [
-        {
-          icon: renderOverallIcon(overall.landPct),
-          label: `${overall.landPct}% of your plans get used this week`,
-          sublabel: `${overall.usedPct}% used · should be ${overall.pacePct}% by now`,
-          enabled: true
-        },
-        { type: 'separator' }
-      ]
-    : []
+  const headerItem: MenuItemConstructorOptions | null = overall
+    ? {
+        icon: renderOverallIcon(overall),
+        label: `All plans: ${verdictText(overall).replace(/^./, (c) => c.toLowerCase())}`,
+        sublabel: `${overall.usedPct}% used · should be ${overall.pacePct}% by now`,
+        enabled: true
+      }
+    : null
+  if (headerItem && overall) {
+    specs.unshift([
+      headerItem,
+      {
+        iconUrl: null,
+        name: 'All plans',
+        handle: '',
+        verdict: verdictText(overall),
+        tone: verdictTone(overall),
+        usedPct: overall.usedPct,
+        markPct: overall.pacePct,
+        sub: headerItem.sublabel ?? '',
+        big: true
+      }
+    ])
+  }
+  const pics = actions.pictures?.(specs.map(([, spec]) => spec), menuIsDark())
+  if (pics && pics.length === specs.length) {
+    specs.forEach(([item], i) => {
+      item.icon = pics[i]
+      item.label = ''
+      item.sublabel = undefined
+    })
+  }
+  const header: MenuItemConstructorOptions[] = headerItem ? [headerItem, { type: 'separator' }] : []
 
   return [...header, ...out, { type: 'separator' }]
 }

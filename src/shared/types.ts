@@ -236,6 +236,7 @@ export interface AgentCursorTarget {
   y: number
   kind: AgentCursorKind
   label?: string
+  typing?: string
   paused?: boolean
   controls?: boolean
 }
@@ -3804,11 +3805,14 @@ export interface AgentRelaySessionInfo {
    *  which by subject. Absent whenever the agent never declared one. */
   tldr?: string
   aiTitle?: string
+  emojis?: string
   /** How far along the agent says it is, 0-1, declared via `notify`. Lives on
    *  the session and not on a card: the number describes the AGENT, so a card
    *  the sheet fails to match must not be able to take the ring down with it. */
   progress?: number
 }
+
+export type ConversationEmojiCount = 0 | 1 | 2 | 3
 
 /** MCP clients we can configure for the user. */
 export type McpClientId = 'claude-code' | 'codex' | 'cursor' | 'vscode' | 'grok-build'
@@ -3842,6 +3846,7 @@ export interface VoiceRoutePendingPayload {
   /** Bands the card should draw placeholder rows for, in order. Read from the
    *  toggles, so the skeleton has the shape the real answer will have. */
   bands: string[]
+  autoSend?: boolean
 }
 
 export interface VoiceRoutePayload {
@@ -3881,6 +3886,22 @@ export interface VoiceRoutePayload {
   sent: VoiceRouteSent
   /** Recent picks per sinkId, from the routing log. */
   picks: Record<string, number>
+  autoSend?: boolean
+  autoSendEligible?: boolean
+  graceMs?: number
+}
+
+export type VoiceRouteGraceStatus = 'armed' | 'paused' | 'cancelled'
+
+export interface VoiceRouteGracePayload {
+  runId: string
+  status: VoiceRouteGraceStatus
+  remainingMs: number
+  totalMs: number
+}
+
+export interface VoiceRouteRemovePayload {
+  runId: string
 }
 
 /** What actually leaves the machine on a send, item by item. Built from the
@@ -4012,7 +4033,7 @@ export interface VoiceRouteResultPayload {
 
 /** When the ranking runs. 'hover' costs nothing until the user hovers the
  *  transcript card and asks for it; 'always' ranks every transcription. */
-export type VoiceRoutingMode = 'off' | 'hover' | 'always'
+export type VoiceRoutingMode = 'off' | 'hover' | 'always' | 'waterfall'
 
 /** Settings ↔ main: the voice-routing flags. */
 export interface VoiceRoutingConfig {
@@ -4092,6 +4113,20 @@ export type SideBrowserShortcut = 'newTab' | 'closeTab' | 'reopenTab' | 'focusAd
 export interface SideBrowserAnnotation {
   path: string
   note: string
+}
+
+export type AgentStepVerb = 'open' | 'read' | 'click' | 'type' | 'select' | 'scroll' | 'key' | 'fill' | 'attach'
+
+export interface AgentStepEvent {
+  id: string
+  sessionId?: string
+  bot: string
+  verb: AgentStepVerb
+  label: string
+  typed?: string
+  ok?: boolean
+  error?: string
+  at: number
 }
 
 export interface SideBrowserTabState {
@@ -4188,6 +4223,7 @@ export interface PageControl {
   required?: boolean
   disabled?: boolean
   secret?: boolean
+  within?: string
 }
 
 export interface PageRead {

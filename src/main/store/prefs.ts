@@ -28,6 +28,7 @@ import {
   PhoneRemoteMirrorPlacement,
   isPhoneRemoteMirrorPlacement,
   VoiceRoutingMode,
+  ConversationEmojiCount,
   MightyMode,
   isMightyMode
 } from '../../shared/types'
@@ -1210,6 +1211,25 @@ export const PREFS = {
     }
   },
 
+  getConversationEmojis(): ConversationEmojiCount {
+    if (!existsSync(PATHS.CONVERSATION_EMOJIS_PREF)) return 0
+    try {
+      const n = Number(readFileSync(PATHS.CONVERSATION_EMOJIS_PREF, 'utf-8').trim())
+      return n === 1 || n === 2 || n === 3 ? n : 0
+    } catch {
+      return 0
+    }
+  },
+
+  setConversationEmojis(count: ConversationEmojiCount): void {
+    const clamped: ConversationEmojiCount = count === 1 || count === 2 || count === 3 ? count : 0
+    try {
+      writeFileSync(PATHS.CONVERSATION_EMOJIS_PREF, String(clamped), 'utf-8')
+    } catch (err) {
+      console.error('Failed to write conversation emojis count:', err)
+    }
+  },
+
   // Selection bar. Default OFF (file-absent); only an explicit '1' turns it on.
   getSelectionBar(): boolean {
     if (!existsSync(PATHS.SELECTION_BAR_PREF)) return false
@@ -1950,6 +1970,7 @@ export const PREFS = {
     try {
       const raw = readFileSync(PATHS.VOICE_ROUTING_PREF, 'utf-8').trim()
       if (raw === 'hover') return 'hover'
+      if (raw === 'waterfall') return 'waterfall'
       if (raw === 'always' || raw === '1') return 'always'
       return 'off'
     } catch {

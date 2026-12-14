@@ -82,6 +82,7 @@ Object.assign(window, {
         loading: state === 'loading',
         canGoBack: true,
         canGoForward: false,
+        agentDoing: state === 'agent' ? 'Clicking "Apply"' : undefined,
         sitePermissions: state === 'perms' ? [{ kind: 'geo', label: 'your location', origin: url, allowed: true }] : []
       }),
       navigate: async () => {},
@@ -90,7 +91,14 @@ Object.assign(window, {
       close: async () => {},
       permission: async () => {},
       find: async () => {},
-      onState: noop,
+      onAgentStep: (cb: (e: unknown) => void) => {
+        if (state === 'agent') playAgent(cb)
+        return noop()
+      },
+      onState: (cb: (s: unknown) => void) => {
+        if (state === 'agent') setInterval(() => cb({ id: 'v0', url: TABS[0].url, title: TABS[0].title, loading: false, canGoBack: true, canGoForward: false, agentDoing: 'Clicking "Publish"' }), 500)
+        return noop()
+      },
       onPopup: noop,
       onShortcut: noop,
       onOpenUrl: noop,
@@ -109,6 +117,26 @@ Object.assign(window, {
     })
   })
 })
+
+function playAgent(cb: (e: unknown) => void): void {
+  const t = Date.now()
+  const rows: Array<[string, string, string, string?, string?]> = [
+    ['read', 'Read the page', 'ok'],
+    ['click', 'Clicked Add new project', 'ok'],
+    ['type', "Typed 'Q4 launch plan'", 'ok', 'Q4 launch plan'],
+    ['select', 'Picked Telecom in Industry', 'ok'],
+    ['type', "Typed '••••••••••'", 'ok', '••••••••••'],
+    ['scroll', 'Scrolled down', 'ok'],
+    ['key', 'Pressed Enter', 'ok'],
+    ['click', 'Clicked Save', 'fail', undefined, 'Could not click "Save".']
+  ]
+  rows.forEach(([verb, label, res, typed, error], i) => {
+    const e = { id: `s${i}`, bot: 'Grok Bot', verb, label, typed, at: t - (rows.length - i) * 4000 }
+    setTimeout(() => cb(e), 300)
+    setTimeout(() => cb({ ...e, ok: res === 'ok', error }), 350)
+  })
+  if (params.get('running')) setTimeout(() => cb({ id: 'live', bot: 'Grok Bot', verb: 'click', label: 'Clicked Publish', at: Date.now() }), 400)
+}
 
 const click = params.get('click')
 if (click) setTimeout(() => (document.querySelector(click) as HTMLElement | null)?.click(), 800)

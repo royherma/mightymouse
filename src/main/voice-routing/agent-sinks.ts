@@ -9,14 +9,87 @@
 // window and cannot land in the wrong app — the failure mode that the desktop
 // paste path needs waitForFrontmost to guard against.
 import { liveAgentSessions, type AgentSession } from '../agent-relay/mcp/http-listener'
+import { providerFacts } from '../agent-relay/provider-state'
 import type { JevSink } from './jev-client'
 import { repoRootOf } from './page-owner'
 import { rowName } from '../ipc/agent-relay'
 import { readableName } from '../../shared/relay-status'
-import { existsSync, readFileSync, statSync } from 'fs'
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'fs'
+import { homedir } from 'os'
 import { basename, join } from 'path'
 
 const MAX_PROJECT_SUMMARY = 160
+const TRANSCRIPT_TAIL_BYTES = 32 * 1024
+const MAX_SNIPPET_CHARS = 180
+const AGY_BRAIN_DIR = join(homedir(), '.gemini', 'antigravity-cli', 'brain')
+const CLAUDE_PROJECTS_DIR = join(homedir(), '.claude', 'projects')
+const snippetCache = new Map<string, { mtime: number; text: string }>()
+
+function readTailSync(path: string): string {
+  const fd = openSync(path, 'r')
+  try {
+    const size = fstatSync(fd).size
+    const len = Math.min(size, TRANSCRIPT_TAIL_BYTES)
+    const buf = Buffer.alloc(len)
+    readSync(fd, buf, 0, len, size - len)
+    return buf.toString('utf8')
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function latestReplySnippet(session: AgentSession): string {
+  if (!session.sessionId) return ''
+  const agyPath = join(AGY_BRAIN_DIR, session.sessionId, '.system_generated', 'logs', 'transcript.jsonl')
+  const claudePath = session.cwd
+    ? join(CLAUDE_PROJECTS_DIR, session.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${session.sessionId}.jsonl`)
+    : ''
+  const file = existsSync(agyPath) ? agyPath : claudePath && existsSync(claudePath) ? claudePath : ''
+  if (!file) return ''
+  try {
+    const mtime = statSync(file).mtimeMs
+    const cached = snippetCache.get(file)
+    if (cached && cached.mtime === mtime) return cached.text
+    const lines = readTailSync(file).split('\n')
+    let found = ''
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i]
+      if (!line.includes('"PLANNER_RESPONSE"') && !line.includes('"type":"assistant"')) continue
+      try {
+        const row = JSON.parse(line) as {
+          source?: string
+          type?: string
+          content?: string
+          message?: { content?: Array<{ type?: string; text?: string }> | string }
+        }
+        let text = ''
+        if (row.source === 'MODEL' && typeof row.content === 'string') {
+          text = row.content
+        } else if (row.type === 'assistant') {
+          const mc = row.message?.content
+          if (typeof mc === 'string') text = mc
+          else if (Array.isArray(mc)) {
+            text = mc
+              .filter((p) => p.type === 'text' && typeof p.text === 'string')
+              .map((p) => p.text)
+              .join(' ')
+          }
+        }
+        const flat = text.replace(/\s+/g, ' ').trim()
+        if (flat.length >= 12) {
+          found = flat.length > MAX_SNIPPET_CHARS ? `${flat.slice(0, MAX_SNIPPET_CHARS - 1)}…` : flat
+          break
+        }
+      } catch {
+        continue
+      }
+    }
+    snippetCache.set(file, { mtime, text: found })
+    return found
+  } catch {
+    return ''
+  }
+}
 
 function readText(path: string): string {
   try {
@@ -160,6 +233,24 @@ function projectSlug(project: string): string {
  *  discards every branch except the one it picked. Description is short: agent
  *  count plus what's actually happening, matching what a description budget of
  *  ~129 tokens for 7 projects bought in the real relay snapshot. */
+function agentTopic(session: AgentSession, providerTitle?: string): string {
+  const parts: string[] = []
+  const tldr = session.tldr?.trim() ?? ''
+  const title = readableName(rowName(session, providerTitle))?.trim() ?? ''
+  const stated = session.stated?.trim() ?? ''
+  if (title && title !== tldr) parts.push(title)
+  if (tldr) parts.push(tldr)
+  else if (stated && stated !== title) parts.push(stated)
+  if (session.affects && session.affects.length > 0) {
+    parts.push(`touches: ${session.affects.slice(0, 3).join(', ')}`)
+  }
+  const snippet = latestReplySnippet(session)
+  if (snippet && !parts.some((p) => p.includes(snippet.slice(0, 40)))) parts.push(snippet)
+  return parts.join(' - ')
+}
+
+const MAX_PROJECT_TOPICS = 3
+
 export function groupAgentSinksByProject(sinks: readonly AgentSink[]): ProjectAgentGroup[] {
   const byProject = new Map<string, AgentSink[]>()
   for (const sink of sinks) {
@@ -171,17 +262,22 @@ export function groupAgentSinksByProject(sinks: readonly AgentSink[]): ProjectAg
   const groups: ProjectAgentGroup[] = []
   for (const [project, projectSinks] of byProject) {
     const working = projectSinks.filter((s) => s.session.busySince !== undefined).length
-    const subjects = projectSinks
-      .map((s) => s.session.tldr)
-      .filter((t): t is string => t !== undefined && t !== '')
-      .slice(0, 3)
+    const seen = new Set<string>()
+    const subjects: string[] = []
+    for (const s of projectSinks) {
+      const topic = agentTopic(s.session, providerFacts(s.session, homedir())?.title)
+      if (!topic || seen.has(topic)) continue
+      seen.add(topic)
+      subjects.push(topic.slice(0, 90))
+      if (subjects.length >= MAX_PROJECT_TOPICS) break
+    }
     const countPhrase = `${projectSinks.length} agent${projectSinks.length === 1 ? '' : 's'}`
     const workingPhrase = working > 0 ? `, ${working} working right now` : ''
     const subjectsPhrase = subjects.length > 0 ? `: ${subjects.join('; ')}` : ''
     groups.push({
       project,
       slug: projectSlug(project),
-      description: `${project}${projectIdentityPhrase(project, projectSinks[0].session.cwd ?? '')} — ${countPhrase}${workingPhrase}${subjectsPhrase}`,
+      description: `${project}${projectIdentityPhrase(project, projectSinks[0].session.cwd ?? '')} \u2014 ${countPhrase}${workingPhrase}${subjectsPhrase}`,
       sinks: projectSinks
     })
   }
@@ -239,18 +335,16 @@ export function collectAgentSinks(options: { includeStale?: boolean } = {}): Age
     .sort((a, b) => recencyRank(b) - recencyRank(a) || recencyTimestamp(b) - recencyTimestamp(a))
     .slice(0, MAX_AGENT_SINKS)
     .map((session) => {
-      // `tldr` is the agent's own line about what it is working on, which is the
-      // only field that tells six panes on one checkout apart by subject — and
-      // so the strongest thing Jev can rank on.
-      const subject = session.tldr ?? ''
+      const providerTitle = providerFacts(session, homedir())?.title
+      const subject = agentTopic(session, providerTitle)
       const where = locationPhrase(session)
       const activity = activityPhrase(session)
       const base = `A coding agent${where === '' ? '' : ` in ${where}`} (${activity})`
       return {
         kind: 'agent' as const,
         id: agentSinkId(session),
-        label: displayLabel(session),
-        description: subject !== '' ? `${base}, currently working on: ${subject}` : base,
+        label: displayLabel(session, providerTitle),
+        description: subject !== '' ? `${base}, working on: ${subject}` : base,
         session,
         project: session.facts?.repo ?? session.derived ?? session.cwd ?? 'unknown',
         branch: session.facts?.branch ?? '',
@@ -259,8 +353,8 @@ export function collectAgentSinks(options: { includeStale?: boolean } = {}): Age
     })
 }
 
-function displayLabel(session: AgentSession): string {
-  const name = readableName(rowName(session)) || session.tldr?.trim()
+function displayLabel(session: AgentSession, providerTitle?: string): string {
+  const name = readableName(rowName(session, providerTitle)) || session.tldr?.trim()
   if (!name) return session.label
   const dash = session.label.indexOf(' - ')
   return `${dash > 0 ? session.label.slice(0, dash) : session.label} - ${name}`

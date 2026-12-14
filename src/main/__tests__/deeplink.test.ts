@@ -131,3 +131,17 @@ describe('handleDeepLink', () => {
     expect(H.send).not.toHaveBeenCalled()
   })
 })
+
+describe('a shared look link', () => {
+  it('reads every part of the look, trims it, and cuts the name at 28 characters', () => {
+    const q = new URLSearchParams({ app: ' ocean ', term: 'green', font: 'geist', tfont: 'menlo', focus: 'fire', header: 'terminal', name: 'x'.repeat(60) })
+    expect(parseDeepLink(`${SCHEME}://look?${q}`)).toEqual({
+      kind: 'look',
+      look: { appTheme: 'ocean', terminalTheme: 'green', appFont: 'geist', terminalFont: 'menlo', paneFocus: 'fire', paneHeader: 'terminal', name: 'x'.repeat(28) }
+    })
+  })
+
+  it.each(['look', 'look?name=Mine', 'look?app=&term=%20', 'look?theme=ocean'])('%s carries no look, so nothing happens', (path) => {
+    expect(parseDeepLink(`${SCHEME}://${path}`)).toEqual({ kind: 'unknown' })
+  })
+})

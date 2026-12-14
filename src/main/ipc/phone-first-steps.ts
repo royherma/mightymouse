@@ -10,12 +10,17 @@ import { PHONE_FIRST_STEPS, PHONE_WELCOME_PICKS, type PhoneFirstStep } from '../
 
 type FirstSteps = Record<PhoneFirstStep, number | null> & {
   shownAt: number | null
+  reminded: boolean
+  repeated: boolean
   welcomed: number | null
   micBlocked: boolean
   expired: boolean
 }
 
-const SHOW_FOR_MS = 7 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+const SHOW_FOR_MS = 7 * DAY_MS
+const RETURN_HINT_MS = 12_000
+let returnHint: ReturnType<typeof setTimeout> | null = null
 const HEARD_FOR_MS = 8_000
 
 let heard: string | null = null
@@ -39,6 +44,8 @@ function load(): FirstSteps {
   }
   cached = {
     shownAt: stamp(raw.shownAt),
+    reminded: raw.reminded === true,
+    repeated: raw.repeated === true,
     welcomed: stamp(raw.welcomed),
     move: stamp(raw.move),
     tap: stamp(raw.tap),
@@ -65,13 +72,19 @@ function allDone(state: FirstSteps): boolean {
   return PHONE_FIRST_STEPS.every((step) => state[step] !== null)
 }
 
+function inReturnWindow(state: FirstSteps): boolean {
+  if (state.talk === null) return false
+  const elapsed = Date.now() - state.talk
+  return elapsed >= DAY_MS && elapsed < SHOW_FOR_MS
+}
+
 export function sendFirstStepsToPhone(): void {
   const state = load()
   if (!allDone(state) && !state.expired) {
     if (state.shownAt === null) {
       state.shownAt = Date.now()
       save(state)
-      track(ANALYTICS_EVENT.phone_first_step, { step: 'shown', s_since_shown: 0 })
+      track(ANALYTICS_EVENT.phone_first_step, { step: 'shown', s_since_shown: 0, preview_enabled: true })
     } else if (Date.now() - state.shownAt > SHOW_FOR_MS) {
       state.expired = true
       save(state)
@@ -81,9 +94,18 @@ export function sendFirstStepsToPhone(): void {
       })
     }
   }
+  if (!state.reminded && !state.repeated && allDone(state) && inReturnWindow(state)) {
+    state.reminded = true
+    save(state)
+    returnHint = setTimeout(() => {
+      returnHint = null
+      sendFirstStepsToPhone()
+    }, RETURN_HINT_MS)
+  }
   sendToPhone({
+    returnHint: returnHint !== null,
     type: 'firstSteps',
-    show: (!allDone(state) && !state.expired) || heard !== null,
+    show: returnHint !== null || (!allDone(state) && !state.expired) || heard !== null,
     welcome: state.welcomed === null && !state.expired,
     advanced: SETTINGS.advancedMode(),
     micBlocked: state.micBlocked,
@@ -97,6 +119,16 @@ export function sendFirstStepsToPhone(): void {
 // Called on every pointer move the phone sends: the early return must stay a cached compare.
 export function notePhoneFirstStep(step: PhoneFirstStep, text?: string): void {
   const state = load()
+  if (step === 'talk' && !state.repeated && inReturnWindow(state)) {
+    state.repeated = true
+    save(state)
+    track(ANALYTICS_EVENT.phone_first_step, { step: 'repeat_talk', s_since_shown: secondsSinceShown(state) })
+    if (returnHint) {
+      clearTimeout(returnHint)
+      returnHint = null
+      sendFirstStepsToPhone()
+    }
+  }
   if (step === 'talk' && state.talk === null && text?.trim()) showHeard(text.trim())
   if (state[step] !== null) return
   if (step !== 'talk' && !PERMISSIONS.hasAccessibility(false)) return

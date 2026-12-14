@@ -36,6 +36,7 @@ export type SettingKey =
   | 'selection_bar'
   | 'selection_bar_fast'
   | 'dock_icon'
+  | 'conversation_emojis'
   | 'suggestions'
   | 'click_enabled'
   | 'fn_listen_enabled'
@@ -390,9 +391,11 @@ export interface AnalyticsEventMap {
     ended_by: 'human' | 'disconnect';
   };
 
+  dictation_preview_confirmed: { source: 'phone' | 'computer' };
   phone_first_step: {
-    step: 'shown' | `welcome_${PhoneWelcomePick}` | 'move' | 'tap' | 'talk' | 'mic_denied' | 'expired';
+    step: 'shown' | `welcome_${PhoneWelcomePick}` | 'move' | 'tap' | 'talk' | 'mic_denied' | 'expired' | 'repeat_talk';
     s_since_shown: number;
+    preview_enabled?: boolean;
   };
 
   phone_session_ended: {
@@ -598,6 +601,7 @@ export const ANALYTICS_EVENT = {
   phone_device_paired: 'phone_device_paired',
   phone_connect_failed: 'phone_connect_failed',
   phone_device_revoked: 'phone_device_revoked',
+  dictation_preview_confirmed: 'dictation_preview_confirmed',
   phone_first_step: 'phone_first_step',
   phone_session_ended: 'phone_session_ended',
   away_mode_session: 'away_mode_session',

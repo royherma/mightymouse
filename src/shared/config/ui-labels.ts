@@ -703,6 +703,8 @@ export const buildUiLabels = (appName: string) => ({
   CAPTURE_HUD: 'Show a recording card',
   CAPTURE_HUD_HINT: 'A small card appears while recording, so you can see it is running.',
   DYNAMIC_ISLAND_HINT: 'Show what it is doing near the notch, like a live activity.',
+  CONVERSATION_EMOJIS: 'Conversation emojis',
+  CONVERSATION_EMOJIS_HINT: 'Show 1 to 3 bespoke emojis next to each conversation so you can spot it at a glance.',
   // Selection bar. Benefit, not mechanic: the user gets a rewrite without
   // reaching for a hotkey, so the label says what appears and what it does.
   SELECTION_BAR: 'Offer to fix text I highlight',

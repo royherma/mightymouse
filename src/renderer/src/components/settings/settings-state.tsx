@@ -164,6 +164,7 @@ export function useSettingsState({
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [captureHud, setCaptureHud] = useState(true)
   const [dynamicIsland, setDynamicIsland] = useState(false)
+  const [conversationEmojis, setConversationEmojis] = useState<0 | 1 | 2 | 3>(0)
   const [selectionBar, setSelectionBar] = useState(true)
   const [liveCompanion, setLiveCompanion] = useState(false)
   // Whether a voice turn may CLICK AND TYPE on the Mac, as opposed to only
@@ -392,6 +393,7 @@ export function useSettingsState({
       setSoundEnabled(p.soundEnabled)
       setCaptureHud(p.captureHud)
       setDynamicIsland(p.dynamicIsland)
+      setConversationEmojis(p.conversationEmojis)
       setSelectionBar(p.selectionBar)
       setLiveCompanion(p.liveCompanion)
       setLiveActs(p.liveActs)
@@ -825,6 +827,12 @@ export function useSettingsState({
     setDynamicIsland(next) // optimistic
     const confirmed = await window.api.settingsSetDynamicIsland(next)
     setDynamicIsland(confirmed)
+  }
+
+  const toggleConversationEmojis = async (next: 0 | 1 | 2 | 3): Promise<void> => {
+    setConversationEmojis(next)
+    const confirmed = await window.api.settingsSetConversationEmojis(next)
+    setConversationEmojis(confirmed)
   }
 
   const toggleSelectionBar = async (next: boolean): Promise<void> => {
@@ -1532,6 +1540,8 @@ export function useSettingsState({
     setCaptureHud,
     dynamicIsland,
     setDynamicIsland,
+    conversationEmojis,
+    setConversationEmojis,
     selectionBar,
     setSelectionBar,
     liveCompanion,
@@ -1694,6 +1704,7 @@ export function useSettingsState({
     toggleCaptureHud,
     toggleSuggestions,
     toggleDynamicIsland,
+    toggleConversationEmojis,
     toggleSelectionBar,
     toggleLiveCompanion,
     toggleLiveActs,

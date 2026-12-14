@@ -20,7 +20,13 @@ import { PREFS } from '../../store/prefs'
 import { isCurrentUserAdmin } from '../../auth'
 import type { AgentCursorKind, ComputerUseStatus } from '../../../shared/types'
 import { driveAgentCursor, hideAgentCursor, showAgentCursor } from './agent-cursor'
-import { isSecretField, observeScreen, type Observation } from './observe'
+import {
+  isReadOnlyGoal,
+  isSecretField,
+  observeScreen,
+  summarizeObservation,
+  type Observation
+} from './observe'
 import { decideStep, type StepDecision, type StepKind } from './step-decide'
 import { writeText, type WriterResult, type WriterTrail } from './writer'
 
@@ -87,6 +93,8 @@ const MAX_REPLACE_CHARS = 2_000
 const PASTE_OVER_CHARS = 120
 const SHOWN_TEXT_CHARS = 60
 const OPENS_SOMETHING: readonly StepKind[] = ['search', 'site', 'app']
+const withinOf = (seen: Observation): 'popup' | 'dialog' | undefined =>
+  seen.popupOpen ? 'popup' : seen.modalOpen ? 'dialog' : undefined
 const PAUSE_POLL_MS = 100
 const PAUSED_LINE = 'Paused'
 const CURSOR_KINDS: Partial<Record<StepKind, AgentCursorKind>> = {
@@ -208,7 +216,8 @@ export function isComputerUseRunning(): boolean {
 export function needsOwner(label: string, typedThisRun: boolean): boolean {
   const text = label.trim().toLowerCase()
   const hasWord = (words: readonly string[]): boolean =>
-    words.some((w) => new RegExp(`(^|[^a-z])${w.replace(/ /g, '\\s+')}`).test(text))
+    words.some((w) => new RegExp(`(^|[^a-z])${w.replace(/ /g, '\\s+')}(?![a-z])`).test(text))
+  if (CONFIG.COMPUTER_USE.HARMLESS_CONTROLS.some((re) => re.test(text))) return false
   if (hasWord(CONFIG.COMPUTER_USE.ALWAYS_HAND_OVER)) return true
   return typedThisRun && hasWord(CONFIG.COMPUTER_USE.HAND_OVER_AFTER_TYPING)
 }
@@ -350,6 +359,7 @@ async function act(
       const pressed = await context.axPress({
         bundleId: seen.bundleId,
         press: [label],
+        within: withinOf(seen),
         timeoutMs: PRESS_TIMEOUT_MS
       })
       const ok =
@@ -364,6 +374,7 @@ async function act(
       const focused = await context.axPress({
         bundleId: seen.bundleId,
         press: [field.label],
+        within: seen.modalOpen ? 'dialog' : undefined,
         timeoutMs: PRESS_TIMEOUT_MS
       })
       if (focused.status === 'not-found' || focused.status === 'not-running') {
@@ -437,6 +448,8 @@ async function act(
       const written = await writeText({ ...writerRequest, purpose: 'site', fieldLabel: '' })
       const host = written.ok ? written.text.toLowerCase().replace(/^https?:\/\//, '') : ''
       if (!HOST_RE.test(host)) return finish(false, 'Could not work out the web address', written)
+      if (host.replace(/^www\./, '') === seen.urlHost.replace(/^www\./, ''))
+        return finish(true, `${host} is already open`, written)
       await openUrl(`https://${host}`, seen.bundleId)
       return finish(true, `Opened ${host}`, written)
     }
@@ -482,6 +495,8 @@ export async function runComputerUse(req: ComputerUseRequest): Promise<ActionRun
   let lastKind: StepKind | null = null
   let lastKindRun = 0
   let lastFingerprint = ''
+  const opened: StepKind[] = []
+  let readSummary = ''
   const timesDone = new Map<string, number>()
   let handoverLabel = ''
   let reason: StopReason = 'step-cap'
@@ -529,7 +544,20 @@ export async function runComputerUse(req: ComputerUseRequest): Promise<ActionRun
       }
       lastFingerprint = seen.fingerprint
 
-      const progress = { step, lastKind, lastKindRun, scrollsUsed, hasSelection: selection !== '' }
+      if (isReadOnlyGoal(req.goal)) {
+        readSummary = summarizeObservation(seen)
+        reason = 'done'
+        break
+      }
+
+      const progress = {
+        step,
+        lastKind,
+        lastKindRun,
+        scrollsUsed,
+        hasSelection: selection !== '',
+        opened
+      }
       let decided = await decideStep(req.goal, seen, history, progress)
       jevCalls++
       if ('failure' in decided && !stopRequested) {
@@ -594,6 +622,7 @@ export async function runComputerUse(req: ComputerUseRequest): Promise<ActionRun
       writerChargedCents += outcome.writer?.chargedCents ?? 0
       writerCostMicros += outcome.writer?.costUsdMicros ?? 0
       if (SCROLLS.includes(decision.kind)) scrollsUsed++
+      if (OPENS_SOMETHING.includes(decision.kind)) opened.push(decision.kind)
 
       appendLog({
         event: 'step',
@@ -647,7 +676,7 @@ export async function runComputerUse(req: ComputerUseRequest): Promise<ActionRun
 
       const stepKey =
         decision.kind === 'type'
-          ? `type:${decision.item?.label ?? ''}`
+          ? `type:${decision.item?.label ?? ''}:${decision.item?.value ?? ''}`
           : `${decision.item?.role ?? ''}:${outcome.line}`
       const count = MAY_REPEAT.includes(decision.kind) ? 1 : (timesDone.get(stepKey) ?? 0) + 1
       timesDone.set(stepKey, count)
@@ -714,7 +743,8 @@ export async function runComputerUse(req: ComputerUseRequest): Promise<ActionRun
       : reason === 'act-failed' && failedLine !== ''
         ? `Stopped - ${failedLine}`
         : STOP_LINES[reason]
-  const line = `${stopLine} - ${steps} ${stepWord}, ${seconds.toFixed(1)} s`
+  const line =
+    readSummary !== '' ? readSummary : `${stopLine} - ${steps} ${stepWord}, ${seconds.toFixed(1)} s`
   tell({ state: 'ended', step: steps, line, detail: NEXT_MOVES[reason] })
   return {
     ok: reason === 'done' || reason === 'handover' || reason === 'yours',

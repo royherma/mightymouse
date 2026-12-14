@@ -33,19 +33,17 @@ import {
   Minimize2,
   MoreHorizontal,
   PanelsTopLeft,
-  Pause,
-  Play,
   Plus,
   RotateCw,
   ShieldCheck,
   Sparkles,
-  Square,
   SquareDashedMousePointer,
   X
 } from 'lucide-react'
 import { Button } from './Button'
 import { SideBrowserImport } from './side-browser-import'
 import { SideBrowserTask } from './side-browser-task'
+import { AgentSteps } from './side-browser-steps'
 import { BrowserPageContext, type BrowserPage } from './session-thread'
 import ReplyApp, { useReplyChats, type ReplyAim } from '../ReplyApp'
 import { BrokenModBar, ModOffers, ModsMenu, type ModEdit } from './side-browser-mods'
@@ -244,30 +242,62 @@ function saveStore(conversationKey: string, store: BrowserStore): void {
   writeStorage(STORAGE_PREFIX + conversationKey, JSON.stringify({ urls, active }))
 }
 
+function RailFocusButton({ focus, onToggle }: { focus: boolean; onToggle: () => void }): JSX.Element {
+  const label = focus ? 'Shrink panel' : 'Expand panel'
+  return (
+    <Button
+      variant="bare"
+      className="side-browser-nav"
+      aria-label={label}
+      aria-pressed={focus}
+      title={label}
+      data-on={focus ? '' : undefined}
+      onClick={onToggle}
+    >
+      {focus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+    </Button>
+  )
+}
+
 export function RailModeSwitch({
   mode,
-  onMode
+  onMode,
+  focus = false,
+  onToggleFocus
 }: {
   mode: RailMode
   onMode: (mode: RailMode) => void
+  focus?: boolean
+  onToggleFocus?: () => void
 }): JSX.Element {
-  return (
+  const pill = (
     <div className="side-rail-switch" role="tablist">
-      {(['details', 'browser'] as const).map((m) => (
-        <Button
-          key={m}
-          variant="bare"
-          role="tab"
-          aria-selected={mode === m}
-          title={m === 'details' ? 'Details' : 'Browser'}
-          data-on={mode === m ? '' : undefined}
-          className="side-rail-switch-btn"
-          onClick={() => onMode(m)}
-        >
-          {m === 'details' ? <PanelsTopLeft size={14} strokeWidth={2.25} /> : <Globe size={14} strokeWidth={2.25} />}
-          <span className="side-rail-switch-label">{m === 'details' ? 'Details' : 'Browser'}</span>
-        </Button>
-      ))}
+      {(['details', 'browser'] as const).map((m) => {
+        const name = m === 'details' ? 'Details' : 'Browser'
+        return (
+          <Button
+            key={m}
+            variant="bare"
+            role="tab"
+            aria-selected={mode === m}
+            title={onToggleFocus ? `${name} · double-click to ${focus ? 'shrink' : 'expand'}` : name}
+            data-on={mode === m ? '' : undefined}
+            className="side-rail-switch-btn"
+            onClick={() => onMode(m)}
+            onDoubleClick={onToggleFocus}
+          >
+            {m === 'details' ? <PanelsTopLeft size={14} /> : <Globe size={14} />}
+            <span className="side-rail-switch-label">{name}</span>
+          </Button>
+        )
+      })}
+    </div>
+  )
+  if (!onToggleFocus) return pill
+  return (
+    <div className="side-browser-head">
+      {pill}
+      <RailFocusButton focus={focus} onToggle={onToggleFocus} />
     </div>
   )
 }
@@ -504,23 +534,6 @@ function FindBar({
   )
 }
 
-function AgentBar({ viewId, doing, paused }: { viewId: string; doing: string; paused: boolean }): JSX.Element {
-  return (
-    <div className="side-browser-agent" data-paused={paused || undefined}>
-      <span className="side-browser-agent-dot" />
-      <span className="side-browser-agent-doing">{paused ? 'Paused - your turn' : `MightyMouse: ${doing}`}</span>
-      <Button variant="ghost" onClick={() => void window.api.sideBrowser.pauseAgent(viewId, !paused)}>
-        {paused ? <Play size={12} /> : <Pause size={12} />}
-        {paused ? 'Resume' : 'Pause'}
-      </Button>
-      <Button variant="ghost" onClick={() => void window.api.sideBrowser.stopAgent(viewId)}>
-        <Square size={11} />
-        Stop
-      </Button>
-    </div>
-  )
-}
-
 interface BarTool {
   key: string
   label: string
@@ -629,6 +642,8 @@ const BrowserChat = memo(function BrowserChat({ aim, page, onClose, minimized, o
 export function SideBrowser({
   conversationKey,
   head,
+  focus: focusProp,
+  onToggleFocus,
   cwd,
   chatAim,
   className = '',
@@ -636,6 +651,8 @@ export function SideBrowser({
 }: {
   conversationKey: string
   head?: ReactNode
+  focus?: boolean
+  onToggleFocus?: () => void
   cwd?: string
   chatAim?: ReplyAim
   className?: string
@@ -661,7 +678,9 @@ export function SideBrowser({
     setTasking(true)
   }
   const [finding, setFinding] = useState(false)
-  const [focus, setFocus] = useState(false)
+  const [localFocus, setLocalFocus] = useState(false)
+  const focus = focusProp ?? localFocus
+  const toggleFocus = onToggleFocus ?? (() => setLocalFocus((v) => !v))
   const draft = typed?.key === conversationKey ? typed.text : null
   const setDraft = (text: string | null): void =>
     setTyped(text === null ? null : { key: conversationKey, text })
@@ -1101,20 +1120,14 @@ export function SideBrowser({
       data-closes={RAIL_PANEL}
       data-focus={focus ? '' : undefined}
     >
-      <div className="side-browser-head">
-        {head}
-        <Button
-          variant="bare"
-          className="side-browser-nav"
-          aria-label={focus ? 'Make the browser smaller' : 'Make the browser bigger'}
-          aria-pressed={focus}
-          title={focus ? 'Make the browser smaller' : 'Make the browser bigger'}
-          data-on={focus ? '' : undefined}
-          onClick={() => setFocus((v) => !v)}
-        >
-          {focus ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-        </Button>
-      </div>
+      {head && onToggleFocus ? (
+        head
+      ) : (
+        <div className="side-browser-head">
+          {head}
+          <RailFocusButton focus={focus} onToggle={toggleFocus} />
+        </div>
+      )}
       {store.tabs.some((tab) => tab.url) && (
         <div className="side-browser-tabs" role="tablist">
           {cwd && (
@@ -1147,6 +1160,7 @@ export function SideBrowser({
                   setFinding(false)
                   update((prev) => ({ ...prev, active: tab.key }))
                 }}
+                onDoubleClick={toggleFocus}
               >
                 {filePathOf(tab.url) ? (
                   <FileText size={12} className="side-browser-favicon" />
@@ -1333,8 +1347,8 @@ export function SideBrowser({
           onTry={editMod}
         />
       )}
-      {active?.viewId && active.agentDoing && !activePath && !importing && (
-        <AgentBar viewId={active.viewId} doing={active.agentDoing} paused={!!active.agentPaused} />
+      {active?.viewId && !activePath && !importing && (
+        <AgentSteps viewId={active.viewId} driving={!!active.agentDoing} paused={!!active.agentPaused} />
       )}
       {active?.findOpen && active.viewId && !activePath && !importing && (
         <FindBar key={active.viewId} viewId={active.viewId} found={active.found} />

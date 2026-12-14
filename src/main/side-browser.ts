@@ -25,9 +25,19 @@ import type {
   SiteModAction
 } from '../shared/types'
 import { signsInOutsideApp } from '../shared/types'
-import { forgetSiteModPreview, sharedModAction, siteModAction, siteModState, watchSiteMods } from './browser-task/site-mods'
+import {
+  forgetSiteModPreview,
+  sharedModAction,
+  siteModAction,
+  siteModState,
+  watchSiteMods
+} from './browser-task/site-mods'
 import { browserDir, importCookies, listImportSources } from './side-browser-import'
-import { driveAgentCursor, hideAgentCursor, pauseAgentCursor } from './actions/computer-use/agent-cursor'
+import {
+  driveAgentCursor,
+  hideAgentCursor,
+  pauseAgentCursor
+} from './actions/computer-use/agent-cursor'
 import { passkeysEntitled, registerSideBrowserPasskeyHandlers } from './side-browser-passkeys'
 import { getSupabase } from './supabase'
 import { annotate, endAnnotate } from './side-browser-annotate'
@@ -56,7 +66,8 @@ import {
 const PARTITION = 'persist:mm-side-browser'
 const SEARCH_URL = 'https://www.google.com/search?q='
 const SESSION_COOKIE_KEEP_S = 30 * 24 * 3600
-const BLOCKED_DOWNLOAD_EXT = /\.(?:command|sh|app|dmg|pkg|exe|msi|scr|bat|cmd|vbs|js|mjs|cjs|jar|plist|workflow)$/i
+const BLOCKED_DOWNLOAD_EXT =
+  /\.(?:command|sh|app|dmg|pkg|exe|msi|scr|bat|cmd|vbs|js|mjs|cjs|jar|plist|workflow)$/i
 const SAFE_EXTERNAL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:'])
 
 interface Tab {
@@ -69,7 +80,12 @@ interface Tab {
   findOpen: boolean
   findText: string
   found?: { active: number; matches: number }
-  agent?: { sessionId?: string; doing: string; paused?: boolean; resume: Array<(go: boolean) => void> }
+  agent?: {
+    sessionId?: string
+    doing: string
+    paused?: boolean
+    resume: Array<(go: boolean) => void>
+  }
   agentOpened?: boolean
   lastPopupAt?: number
 }
@@ -110,10 +126,15 @@ function browserSession(): Electron.Session {
 function sendClientHints(sess: Electron.Session): void {
   const hints = clientHints()
   sess.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, done) => {
-    if (isGoogleSignIn(details.url)) return done({ requestHeaders: { ...details.requestHeaders, 'User-Agent': googleSignInAgent(sess) } })
+    if (isGoogleSignIn(details.url))
+      return done({
+        requestHeaders: { ...details.requestHeaders, 'User-Agent': googleSignInAgent(sess) }
+      })
     const requestHeaders = { ...hints, ...details.requestHeaders }
     if (!agentDriving(details.webContentsId)) return done({ requestHeaders })
-    void agentSignature(new URL(details.url).host).then((signed) => done({ requestHeaders: { ...requestHeaders, ...signed } }))
+    void agentSignature(new URL(details.url).host).then((signed) =>
+      done({ requestHeaders: { ...requestHeaders, ...signed } })
+    )
   })
 }
 
@@ -127,7 +148,8 @@ function isGoogleSignIn(url: string): boolean {
 }
 
 function agentDriving(webContentsId: number | undefined): boolean {
-  for (const tab of tabs.values()) if ((tab.agent || tab.agentOpened) && tab.view.webContents.id === webContentsId) return true
+  for (const tab of tabs.values())
+    if ((tab.agent || tab.agentOpened) && tab.view.webContents.id === webContentsId) return true
   return false
 }
 
@@ -135,7 +157,10 @@ const SIGN_TIMEOUT_MS = 1500
 const STILL_JPEG_QUALITY = 80
 // Worker signatures live 300s; refetch a minute early so a page load never straddles expiry.
 const SIGN_REFRESH_EARLY_S = 60
-const signatures = new Map<string, Promise<{ headers: Record<string, string>; expires: number } | null>>()
+const signatures = new Map<
+  string,
+  Promise<{ headers: Record<string, string>; expires: number } | null>
+>()
 
 // Web Bot Auth: while the agent drives, every request carries MightyMouse's signed-agent badge for its host.
 async function agentSignature(host: string): Promise<Record<string, string>> {
@@ -146,7 +171,9 @@ async function agentSignature(host: string): Promise<Record<string, string>> {
   return (await pending)?.headers ?? {}
 }
 
-async function fetchSignature(host: string): Promise<{ headers: Record<string, string>; expires: number } | null> {
+async function fetchSignature(
+  host: string
+): Promise<{ headers: Record<string, string>; expires: number } | null> {
   try {
     const { data } = await getSupabase().auth.getSession()
     const jwt = data.session?.access_token
@@ -173,7 +200,12 @@ function clientHints(): Record<string, string> {
   return {
     'sec-ch-ua': major % 2 === 0 ? `${grease}, ${chromium}` : `${chromium}, ${grease}`,
     'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': process.platform === 'darwin' ? '"macOS"' : process.platform === 'win32' ? '"Windows"' : '"Linux"'
+    'sec-ch-ua-platform':
+      process.platform === 'darwin'
+        ? '"macOS"'
+        : process.platform === 'win32'
+          ? '"Windows"'
+          : '"Linux"'
   }
 }
 
@@ -213,16 +245,19 @@ function isLocalPage(url: string): boolean {
   return /^file:\/\/\/.+\.html?(?:[?#].*)?$/i.test(url)
 }
 
-const PORTAL_HOST = /(^|\.)getmightymouse\.com$|^mightymouse-portal-staging\.pages\.dev$|^localhost$/
+const PORTAL_HOST =
+  /(^|\.)getmightymouse\.com$|^mightymouse-portal-staging\.pages\.dev$|^localhost$/
 
 function pageAction(url: string): SideBrowserPageAction | null {
   const link = URL.parse(url)
   if (!link || !PORTAL_HOST.test(link.hostname)) return null
   const asked = link.searchParams
   const text = asked.get('q')
-  if (link.pathname === '/chat' && text && (asked.has('style') || asked.has('app'))) return { do: 'compose', text }
+  if (link.pathname === '/chat' && text && (asked.has('style') || asked.has('app')))
+    return { do: 'compose', text }
   const kind = asked.get('kind')
-  if (link.pathname === '/playbooks' && kind && asked.has('save')) return { do: 'projectKind', kind }
+  if (link.pathname === '/playbooks' && kind && asked.has('save'))
+    return { do: 'projectKind', kind }
   return null
 }
 
@@ -284,14 +319,24 @@ function open(owner: BrowserWindow, address: string): SideBrowserTabState {
       nodeIntegration: false,
       preload: join(__dirname, '../preload/side-browser-tab.js'),
       additionalArguments: [
-        passkeysEntitled() ? `--mm-passkey-channel=${CHANNELS.sideBrowserPasskey}` : '--mm-no-passkeys',
+        passkeysEntitled()
+          ? `--mm-passkey-channel=${CHANNELS.sideBrowserPasskey}`
+          : '--mm-no-passkeys',
         `--mm-location-channel=${CHANNELS.sideBrowserLocation}`,
         `--mm-mod-world=${CONFIG.BROWSER_TASK.MOD_WORLD_ID}`
       ]
     }
   })
   view.setBackgroundColor('#ffffff')
-  const tab: Tab = { view, owner, attached: false, bounds: null, findOpen: false, findText: '', agentOpened: address === agentUrlTaken }
+  const tab: Tab = {
+    view,
+    owner,
+    attached: false,
+    bounds: null,
+    findOpen: false,
+    findText: '',
+    agentOpened: address === agentUrlTaken
+  }
   if (tab.agentOpened) agentUrlTaken = null
   tabs.set(id, tab)
   newestTab = { wc: view.webContents, at: Date.now() }
@@ -327,7 +372,9 @@ function open(owner: BrowserWindow, address: string): SideBrowserTabState {
   })
   wc.on('did-start-navigation', (details) => {
     if (details.isMainFrame && !details.isSameDocument)
-      wc.setUserAgent(isGoogleSignIn(details.url) ? googleSignInAgent(wc.session) : wc.session.getUserAgent())
+      wc.setUserAgent(
+        isGoogleSignIn(details.url) ? googleSignInAgent(wc.session) : wc.session.getUserAgent()
+      )
   })
   wc.on('did-navigate-in-page', update)
   wc.on('page-title-updated', (_e, title) => {
@@ -434,7 +481,10 @@ function showContextMenu(id: string, tab: Tab, p: Electron.ContextMenuParams): v
     const short = text.length > 24 ? `${text.slice(0, 24)}…` : text
     items.push(
       { role: 'copy' },
-      { label: `Search Google for "${short}"`, click: () => openInTab(SEARCH_URL + encodeURIComponent(text)) },
+      {
+        label: `Search Google for "${short}"`,
+        click: () => openInTab(SEARCH_URL + encodeURIComponent(text))
+      },
       sep
     )
   }
@@ -615,8 +665,18 @@ export function agentUrlQueuedAt(): number {
   return agentUrlAt
 }
 
+export function agentUrlWaiting(): boolean {
+  return agentUrl !== null
+}
+
 export function tabOpenedSince(at: number): Electron.WebContents | null {
   return newestTab && newestTab.at >= at && !newestTab.wc.isDestroyed() ? newestTab.wc : null
+}
+
+export function allTabs(): Electron.WebContents[] {
+  return [...tabs.values()]
+    .filter((t) => !t.view.webContents.isDestroyed())
+    .map((t) => t.view.webContents)
 }
 
 export function currentTab(): Electron.WebContents | null {
@@ -631,7 +691,11 @@ function tabIdOf(wc: Electron.WebContents): string | null {
   return null
 }
 
-export function agentStep(wc: Electron.WebContents, sessionId: string | undefined, doing: string): Promise<boolean> {
+export function agentStep(
+  wc: Electron.WebContents,
+  sessionId: string | undefined,
+  doing: string
+): Promise<boolean> {
   const id = tabIdOf(wc)
   const tab = id ? tabs.get(id) : undefined
   if (!id || !tab) return Promise.resolve(true)
@@ -662,7 +726,8 @@ export function endAgentDriving(sessionId?: string, halt = false): void {
   let ended = false
   for (const [id, tab] of tabs) {
     if (!tab.agent) tab.agentOpened = false
-    if (!tab.agent || (sessionId && tab.agent.sessionId && tab.agent.sessionId !== sessionId)) continue
+    if (!tab.agent || (sessionId && tab.agent.sessionId && tab.agent.sessionId !== sessionId))
+      continue
     for (const go of tab.agent.resume) go(false)
     tab.agent = undefined
     tab.agentOpened = false
@@ -685,7 +750,8 @@ async function stopAgentIn(id: string): Promise<void> {
   const { sendPaneKeys } = await import('./agent-relay/picker-keys')
   const { setAgentSessionBusy } = await import('./agent-relay/mcp/http-listener')
   const session = resolveSessionRef(sessionId)
-  if (session && (await sendPaneKeys(session.origin, [{ key: 'Escape' }]))) setAgentSessionBusy(session.sessionId, false)
+  if (session && (await sendPaneKeys(session.origin, [{ key: 'Escape' }])))
+    setAgentSessionBusy(session.sessionId, false)
 }
 
 export function tabScreenCenter(wc: Electron.WebContents): { x: number; y: number } | null {
@@ -696,13 +762,26 @@ export function tabScreenCenter(wc: Electron.WebContents): { x: number; y: numbe
   return tabScreenPoint(wc, view.width / zoom / 2, view.height / zoom / 3)
 }
 
-export function tabScreenPoint(wc: Electron.WebContents, x: number, y: number): { x: number; y: number } | null {
+export function tabScreenPoint(
+  wc: Electron.WebContents,
+  x: number,
+  y: number
+): { x: number; y: number } | null {
   const tab = [...tabs.values()].find((t) => t.view.webContents === wc)
-  if (!tab?.attached || tab.owner.isDestroyed() || !tab.owner.isVisible() || tab.owner.isMinimized()) return null
+  if (
+    !tab?.attached ||
+    tab.owner.isDestroyed() ||
+    !tab.owner.isVisible() ||
+    tab.owner.isMinimized()
+  )
+    return null
   const content = tab.owner.getContentBounds()
   const view = tab.view.getBounds()
   const zoom = wc.getZoomFactor()
-  return { x: Math.round(content.x + view.x + x * zoom), y: Math.round(content.y + view.y + y * zoom) }
+  return {
+    x: Math.round(content.x + view.x + x * zoom),
+    y: Math.round(content.y + view.y + y * zoom)
+  }
 }
 
 function ownerOf(event: IpcMainInvokeEvent): BrowserWindow | null {
@@ -711,9 +790,13 @@ function ownerOf(event: IpcMainInvokeEvent): BrowserWindow | null {
 
 export function registerSideBrowserHandlers(): void {
   registerSideBrowserPasskeyHandlers()
-  void import('./agent-relay/mcp/http-listener').then((m) => m.addSessionTurnEndedListener(endAgentDriving))
+  void import('./agent-relay/mcp/http-listener').then((m) =>
+    m.addSessionTurnEndedListener(endAgentDriving)
+  )
   ipcMain.handle(CHANNELS.sideBrowserStopAgent, (_e, id: string) => stopAgentIn(id))
-  ipcMain.handle(CHANNELS.sideBrowserPauseAgent, (_e, id: string, paused: boolean) => pauseAgentIn(id, paused))
+  ipcMain.handle(CHANNELS.sideBrowserPauseAgent, (_e, id: string, paused: boolean) =>
+    pauseAgentIn(id, paused)
+  )
   ipcMain.handle(CHANNELS.sideBrowserOpen, (event, address: string) => {
     const owner = ownerOf(event)
     return owner ? open(owner, address) : null
@@ -722,9 +805,7 @@ export function registerSideBrowserHandlers(): void {
     const tab = tabs.get(id)
     if (tab) tab.agentOpened = address === agentUrlTaken
     if (tab?.agentOpened) agentUrlTaken = null
-    void tab
-      ?.view.webContents.loadURL(normalizeAddress(address))
-      .catch(() => undefined)
+    void tab?.view.webContents.loadURL(normalizeAddress(address)).catch(() => undefined)
   })
   ipcMain.handle(CHANNELS.sideBrowserCommand, (_e, id: string, cmd: SideBrowserCommand) =>
     command(id, cmd)
@@ -733,8 +814,9 @@ export function registerSideBrowserHandlers(): void {
     place(id, bounds)
   )
   ipcMain.handle(CHANNELS.sideBrowserStill, (_e, id: string) => still(id))
-  ipcMain.handle(CHANNELS.sideBrowserFind, (_e, id: string, text: string | null, forward?: boolean) =>
-    find(id, text, forward)
+  ipcMain.handle(
+    CHANNELS.sideBrowserFind,
+    (_e, id: string, text: string | null, forward?: boolean) => find(id, text, forward)
   )
   ipcMain.handle(
     CHANNELS.sideBrowserPermission,
@@ -745,30 +827,44 @@ export function registerSideBrowserHandlers(): void {
       push(id)
     }
   )
-  ipcMain.handle(CHANNELS.sideBrowserMod, (_e, id: string, action: SiteModAction, modId?: string, name?: string) => {
-    const tab = tabs.get(id)
-    const list = siteModAction(tab?.view.webContents ?? null, action, modId, name)
-    if (tab) push(id)
-    return list
-  })
-  ipcMain.handle(CHANNELS.sideBrowserSharedMod, async (_e, id: string, request: SharedModRequest) => {
-    const tab = tabs.get(id)
-    const result = await sharedModAction(tab?.view.webContents ?? null, request)
-    for (const tabId of tabs.keys()) push(tabId)
-    return result
-  })
+  ipcMain.handle(
+    CHANNELS.sideBrowserMod,
+    (_e, id: string, action: SiteModAction, modId?: string, name?: string) => {
+      const tab = tabs.get(id)
+      const list = siteModAction(tab?.view.webContents ?? null, action, modId, name)
+      if (tab) push(id)
+      return list
+    }
+  )
+  ipcMain.handle(
+    CHANNELS.sideBrowserSharedMod,
+    async (_e, id: string, request: SharedModRequest) => {
+      const tab = tabs.get(id)
+      const result = await sharedModAction(tab?.view.webContents ?? null, request)
+      for (const tabId of tabs.keys()) push(tabId)
+      return result
+    }
+  )
   ipcMain.handle(CHANNELS.sideBrowserLocation, (event) => siteLocation(event.sender, pushTabOf))
   ipcMain.handle(CHANNELS.sideBrowserClose, (_e, id: string) => destroy(id))
   ipcMain.handle(CHANNELS.sideBrowserImportSources, () => listImportSources())
-  ipcMain.handle(CHANNELS.sideBrowserImportCookies, async (_e, browser: string, profile: string) => {
-    const result = await importCookies(browserSession(), browser, profile)
-    if (result.ok) {
-      const dir = browserDir(browser)
-      if (dir) try { importHistory(dir, profile) } catch { /* history is best-effort */ }
-      for (const tab of tabs.values()) tab.view.webContents.reload()
+  ipcMain.handle(
+    CHANNELS.sideBrowserImportCookies,
+    async (_e, browser: string, profile: string) => {
+      const result = await importCookies(browserSession(), browser, profile)
+      if (result.ok) {
+        const dir = browserDir(browser)
+        if (dir)
+          try {
+            importHistory(dir, profile)
+          } catch {
+            /* history is best-effort */
+          }
+        for (const tab of tabs.values()) tab.view.webContents.reload()
+      }
+      return result
     }
-    return result
-  })
+  )
   ipcMain.handle(CHANNELS.sideBrowserSuggest, (_e, query: string) => inlineIcons(suggest(query)))
   ipcMain.handle(CHANNELS.sideBrowserTopSites, () => inlineIcons(topSites()))
   ipcMain.handle(CHANNELS.sideBrowserRecent, () => inlineIcons(recent()))

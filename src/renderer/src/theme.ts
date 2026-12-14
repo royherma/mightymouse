@@ -1,6 +1,13 @@
 import { CONFIG } from '../../shared/config'
 import { APP_THEMES, THEME_APPEARANCE_PARAM, isAppThemeId, type AppThemeId } from '../../shared/config/theme-tokens'
 import type { SharedLookPayload } from '../../shared/types'
+import {
+  applySharedStreamerExtras,
+  getStreamerConfig,
+  patchStreamerConfig,
+  streamerShareParams,
+  type StreamerConfig
+} from './streamer-mode'
 
 const LIGHT_TOKENS = { ...CONFIG.THEME_TOKENS }
 const listeners = new Set<() => void>()
@@ -191,6 +198,7 @@ export type ThemePreset = {
   id: string
   name: string
   look: ThemeLook
+  streamer?: Partial<StreamerConfig>
   builtin?: boolean
 }
 
@@ -245,6 +253,9 @@ function parseCustomPresets(raw: string | null): ThemePreset[] {
         !hasKey(PANE_FOCUS_MODES, l.paneFocus) ||
         !hasKey(PANE_HEADERS, l.paneHeader)
       ) continue
+      const streamer = item && typeof (item as Record<string, unknown>).streamer === 'object' && (item as Record<string, unknown>).streamer !== null
+        ? ((item as Record<string, unknown>).streamer as Partial<StreamerConfig>)
+        : undefined
       out.push({
         id,
         name: name.trim(),
@@ -255,7 +266,8 @@ function parseCustomPresets(raw: string | null): ThemePreset[] {
           terminalFont: l.terminalFont,
           paneFocus: l.paneFocus,
           paneHeader: l.paneHeader
-        }
+        },
+        ...(streamer ? { streamer } : {})
       })
     }
     return out
@@ -360,12 +372,18 @@ export function applyThemeLook(look: ThemeLook): void {
 export function applyThemePreset(preset: ThemePreset): void {
   setSelectedCustomPresetId(preset.builtin ? null : preset.id)
   applyThemeLook(preset.look)
+  if (preset.streamer) patchStreamerConfig(preset.streamer)
 }
 
 export function updateThemePreset(id: string): ThemePreset | null {
   const existing = customPresets.find((p) => p.id === id)
   if (!existing) return null
-  const updated: ThemePreset = { ...existing, look: getCurrentLook() }
+  const currentStreamer = getStreamerConfig()
+  const updated: ThemePreset = {
+    ...existing,
+    look: getCurrentLook(),
+    ...(currentStreamer.enabled ? { streamer: currentStreamer } : {})
+  }
   setSelectedCustomPresetId(updated.id)
   persistCustomPresets(customPresets.map((p) => (p.id === id ? updated : p)))
   return updated
@@ -375,15 +393,17 @@ export function saveThemePreset(rawName: string): ThemePreset | null {
   const name = rawName.trim()
   if (!name) return null
   const look = getCurrentLook()
+  const currentStreamer = getStreamerConfig()
+  const streamer = currentStreamer.enabled ? currentStreamer : undefined
   const key = name.toLowerCase()
   const existing = customPresets.find((p) => p.name.toLowerCase() === key)
   if (existing) {
-    const updated: ThemePreset = { ...existing, name, look }
+    const updated: ThemePreset = { ...existing, name, look, ...(streamer ? { streamer } : {}) }
     setSelectedCustomPresetId(updated.id)
     persistCustomPresets(customPresets.map((p) => (p.id === existing.id ? updated : p)))
     return updated
   }
-  const created: ThemePreset = { id: `custom:${Date.now()}`, name, look }
+  const created: ThemePreset = { id: `custom:${Date.now()}`, name, look, ...(streamer ? { streamer } : {}) }
   setSelectedCustomPresetId(created.id)
   persistCustomPresets([...customPresets, created])
   return created
@@ -432,7 +452,15 @@ export function buildShareLookUrl(look: ThemeLook = getCurrentLook(), name?: str
   })
   const cleanName = name?.trim()
   if (cleanName) params.set('name', cleanName.slice(0, 28))
+  for (const [k, v] of Object.entries(streamerShareParams())) params.set(k, v)
   return `${SHARE_LOOK_ORIGIN}?${params.toString()}`
+}
+
+function unusedPresetName(name: string): string {
+  const taken = new Set(customPresets.map((p) => p.name.toLowerCase()))
+  let candidate = name
+  for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = `${name} ${n}`
+  return candidate
 }
 
 export function applySharedLook(payload: SharedLookPayload): void {
@@ -446,7 +474,12 @@ export function applySharedLook(payload: SharedLookPayload): void {
     paneHeader: hasKey(PANE_HEADERS, payload.paneHeader) ? payload.paneHeader : cur.paneHeader
   }
   applyThemeLook(next)
-  if (payload.name?.trim()) saveThemePreset(payload.name)
+  applySharedStreamerExtras(payload)
+  const name = payload.name?.trim()
+  if (!name) return
+  const same = customPresets.find((p) => looksEqual(p.look, next))
+  if (same) setSelectedCustomPresetId(same.id)
+  else saveThemePreset(unusedPresetName(name))
 }
 
 if (typeof window !== 'undefined' && typeof window.api?.onApplyLook === 'function') {

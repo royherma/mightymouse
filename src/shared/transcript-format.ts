@@ -131,3 +131,15 @@ export function takeEndSubmit(
   }
   return { text, submit: false }
 }
+
+const AUTO_SEND_END = new RegExp(
+  String.raw`,*\s*(?:\b(?:and\s+then|and\s+now|then|and|now),?\s+)?\bauto[\s\-]?send[\s,.!?]*$`,
+  'i'
+)
+
+export function takeAutoSendCue(text: string): { text: string; autoSend: boolean } {
+  const trimmed = text.trim()
+  if (!AUTO_SEND_END.test(trimmed)) return { text, autoSend: false }
+  const cleaned = tidy(trimmed.replace(AUTO_SEND_END, ''))
+  return { text: cleaned || text, autoSend: cleaned.length > 0 }
+}

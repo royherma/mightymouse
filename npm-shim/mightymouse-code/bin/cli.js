@@ -10,13 +10,17 @@ const USAGE = `MightyMouse CLI — drive your signed-in Browser tab, local agent
 
 Usage:
   mightymouse-code browser open <url>
-  mightymouse-code browser read
-  mightymouse-code browser press <ref> [--user-asked]
+  mightymouse-code browser read [--brief]
+  mightymouse-code browser press <ref> [--user-asked] [--confirm]
+  mightymouse-code browser select <ref> <option>
+  mightymouse-code browser key <key> [--ref <ref>]
+  mightymouse-code browser scroll [down|up] [--ref <ref>]
   mightymouse-code browser type <ref> <text>
   mightymouse-code browser fill <instruction> [--file <path> ...]
   mightymouse-code browser attach <path...> [--ref <ref>]
   mightymouse-code desktop tabs [--browser chrome|safari|arc|brave|edge|firefox]
   mightymouse-code desktop focus <url-or-title> [--browser ...]
+  mightymouse-code desktop read|press|type|select|key|scroll ...   (the active tab of real Chrome)
   mightymouse-code screen read [--app "Google Chrome"]
   mightymouse-code screen <goal> [--app "Google Chrome"]
   mightymouse-code ask <question> [--options a,b,c] [--capture]
@@ -59,11 +63,17 @@ function buildToolCall(argv) {
     const [sub, ...subRest] = rest
     const { positional, flags } = parseFlags(subRest)
     if (sub === 'open' && positional[0]) return { name: 'browser_open', arguments: { url: positional[0] } }
-    if (sub === 'read') return { name: 'browser_read', arguments: {} }
+    if (sub === 'read') return { name: 'browser_read', arguments: flags.brief ? { brief: true } : {} }
+    if (sub === 'select' && positional[1])
+      return { name: 'browser_select', arguments: { ref: positional[0], option: positional.slice(1).join(' ') } }
+    if (sub === 'key' && positional[0])
+      return { name: 'browser_key', arguments: { key: positional[0], ...(flags.ref ? { ref: String(flags.ref) } : {}) } }
+    if (sub === 'scroll')
+      return { name: 'browser_scroll', arguments: { direction: positional[0] === 'up' ? 'up' : 'down', ...(flags.ref ? { ref: String(flags.ref) } : {}) } }
     if (sub === 'press' && positional[0]) {
       return {
         name: 'browser_press',
-        arguments: { ref: positional[0], ...(flags['user-asked'] ? { user_asked: true } : {}) }
+        arguments: { ref: positional[0], ...(flags['user-asked'] ? { user_asked: true } : {}), ...(flags.confirm ? { confirm: true } : {}) }
       }
     }
     if (sub === 'type' && positional[0] && positional.length >= 2) {
@@ -97,6 +107,20 @@ function buildToolCall(argv) {
         arguments: { target: positional.join(' '), ...(browser ? { browser } : {}) }
       }
     }
+    const b = browser ? { browser } : {}
+    if (sub === 'read') return { name: 'desktop_browser_read', arguments: { ...b, ...(flags.brief ? { brief: true } : {}) } }
+    if (sub === 'press' && positional[0])
+      return {
+        name: 'desktop_browser_press',
+        arguments: { ref: positional[0], ...b, ...(flags['user-asked'] ? { user_asked: true } : {}), ...(flags.confirm ? { confirm: true } : {}) }
+      }
+    if (sub === 'type' && positional[1])
+      return { name: 'desktop_browser_type', arguments: { ref: positional[0], text: positional.slice(1).join(' '), ...b } }
+    if (sub === 'select' && positional[1])
+      return { name: 'desktop_browser_select', arguments: { ref: positional[0], option: positional.slice(1).join(' '), ...b } }
+    if (sub === 'key' && positional[1]) return { name: 'desktop_browser_key', arguments: { key: positional[0], ref: positional[1], ...b } }
+    if (sub === 'scroll')
+      return { name: 'desktop_browser_scroll', arguments: { direction: positional[0] === 'up' ? 'up' : 'down', ...(flags.ref ? { ref: String(flags.ref) } : {}), ...b } }
     return { error: `Unknown or incomplete desktop browser command: ${sub ?? '(none)'}` }
   }
 

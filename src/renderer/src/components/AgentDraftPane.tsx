@@ -265,14 +265,17 @@ export function AgentDraftPane({
       {withRail && railMode === 'browser' && (
         <SideBrowser
           conversationKey={browserKey}
-          head={<RailModeSwitch mode={railMode} onMode={setRailMode} />}
+          head={<RailModeSwitch mode={railMode} onMode={setRailMode} focus={rail.focus} onToggleFocus={rail.toggleFocus} />}
+          focus={rail.focus}
+          onToggleFocus={rail.toggleFocus}
           cwd={draft.cwd}
           chatAim={{ cwd: draft.cwd }}
         />
       )}
       {withRail && railMode === 'details' && (
         <DraftRail
-          head={<RailModeSwitch mode={railMode} onMode={setRailMode} />}
+          head={<RailModeSwitch mode={railMode} onMode={setRailMode} focus={rail.focus} onToggleFocus={rail.toggleFocus} />}
+          focus={rail.focus}
           projectName={draft.name}
           cwd={draft.cwd}
           harness={models.selected ? HARNESS_NAME[models.selected.harness] : undefined}

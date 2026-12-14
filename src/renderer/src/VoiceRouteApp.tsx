@@ -20,6 +20,13 @@ import { AppIcon } from './components/AppIcon'
 import { Button } from './components/Button'
 import { HoverScroll } from './components/hover-scroll'
 import { EnhanceBand } from './VoiceRouteEnhance'
+import {
+  GraceBanner,
+  WaterfallHeroCard,
+  WaterfallStack,
+  WaterfallWaitingCard,
+  type WaterfallItem
+} from './VoiceRouteWaterfall'
 import { useIpcSubscriptions } from './hooks/useIpcSubscriptions'
 import type {
   MightyProject,
@@ -151,25 +158,13 @@ export default function VoiceRouteApp({
 }: {
   preview?: VoiceRoutePreview
 } = {}): React.JSX.Element | null {
-  const [route, setRoute] = useState<VoiceRoutePayload | null>(preview?.route ?? null)
-  // The card before the ranking lands: the words being routed plus the bands it
-  // is about to fill. Replaced by `route`, never shown alongside it.
-  const [waiting, setWaiting] = useState<VoiceRoutePendingPayload | null>(
-    preview?.waiting ?? null
-  )
-  const [result, setResult] = useState<VoiceRouteResultPayload | null>(preview?.result ?? null)
+  const [items, setItems] = useState<WaterfallItem[]>([])
+  const [activeId, setActiveId] = useState('')
   const [projects, setProjects] = useState<MightyProject[]>([])
   useEffect(() => {
     void window.api.mighty.listProjects().then(setProjects).catch(() => {})
   }, [])
   const [hovered, setHovered] = useState('')
-  // A row the user CLICKED open, which hover can no longer close. Reaching from
-  // the row title down to its buttons crosses sibling rows, and each one fires
-  // onMouseEnter and stole `hovered` — the menu vanished mid-reach.
-  // Which bands the user clicked open, by title. Per-band and click-only: one
-  // shared flag meant brushing the card unfolded all three at once, and the
-  // card jumping to its full height under the pointer is the thing that makes
-  // it hard to aim at the row you were already reading.
   const [openBands, setOpenBands] = useState<string[]>([])
   const cardRef = useRef<HTMLDivElement>(null)
   const closeTimer = useRef<number | undefined>(undefined)
@@ -184,8 +179,6 @@ export default function VoiceRouteApp({
     tip.style.top = `${Math.max(margin, Math.min(row.getBoundingClientRect().top, maxTop))}px`
   }, [])
   useLayoutEffect(placeTip)
-  // An action card is up and waiting on a yes. Also gates the idle dismiss:
-  // retiring the window would take the pending action with it.
   const [acting, setActing] = useState(false)
   const [showSent, setShowSent] = useState(false)
   const [showShot, setShowShot] = useState(false)
@@ -193,26 +186,79 @@ export default function VoiceRouteApp({
   const [searching, setSearching] = useState(false)
   const [searchPick, setSearchPick] = useState('')
   const [sending, setSending] = useState('')
+  const [expandedAll, setExpandedAll] = useState(false)
   const [enhance, setEnhance] = useState<VoiceRouteEnhancePayload | null>(preview?.enhance ?? null)
+
+  const activeItem = preview
+    ? null
+    : (items.find((it) => it.runId === activeId) ?? items[0] ?? null)
+  const otherItems = preview ? [] : items.filter((it) => it.runId !== activeItem?.runId)
+  const route = preview ? (preview.route ?? null) : (activeItem?.route ?? null)
+  const waiting = preview ? (preview.waiting ?? null) : (activeItem?.waiting ?? null)
+  const result = preview ? (preview.result ?? null) : (activeItem?.result ?? null)
+  const grace = preview ? null : (activeItem?.grace ?? null)
+  const setResult = useCallback(
+    (next: VoiceRouteResultPayload | null) => {
+      if (preview || !activeItem) return
+      setItems((prev) =>
+        prev.map((it) => (it.runId === activeItem.runId ? { ...it, result: next } : it))
+      )
+    },
+    [preview, activeItem]
+  )
 
   const runId = preview ? '' : (route?.runId ?? waiting?.runId ?? '')
 
   useIpcSubscriptions(() => preview ? [] : [
-    window.api.onVoiceRoutePending((payload) => setWaiting(payload)),
+    window.api.onVoiceRoutePending((payload) => {
+      setItems((prev) => {
+        const exists = prev.some((it) => it.runId === payload.runId)
+        if (exists) return prev.map((it) => (it.runId === payload.runId ? { ...it, waiting: payload } : it))
+        return [{ runId: payload.runId, waiting: payload, route: null, result: null, grace: null }, ...prev]
+      })
+      setActiveId(payload.runId)
+      setExpandedAll(false)
+      setHovered('')
+      setSearching(false)
+      setEnhance(null)
+    }),
     window.api.onVoiceRouteInit((payload) => {
-      setRoute(payload)
-      setWaiting(null)
+      setItems((prev) => {
+        const exists = prev.some((it) => it.runId === payload.runId)
+        if (exists) {
+          return prev.map((it) =>
+            it.runId === payload.runId ? { ...it, route: payload, waiting: null } : it
+          )
+        }
+        return [{ runId: payload.runId, waiting: null, route: payload, result: null, grace: null }, ...prev]
+      })
+      setActiveId((cur) => cur || payload.runId)
     }),
     window.api.onVoiceRouteResult((payload) => {
-      setResult(payload)
+      setItems((prev) =>
+        prev.map((it) => (it.runId === payload.runId ? { ...it, result: payload, grace: null } : it))
+      )
       setStarting('')
       setSending('')
     }),
+    window.api.onVoiceRouteGrace((payload) => {
+      setItems((prev) =>
+        prev.map((it) =>
+          it.runId === payload.runId ? { ...it, grace: { ...payload, receivedAt: Date.now() } } : it
+        )
+      )
+    }),
+    window.api.onVoiceRouteRemove(({ runId: removedId }) => {
+      setItems((prev) => {
+        const next = prev.filter((it) => it.runId !== removedId)
+        setActiveId((cur) => (cur === removedId ? (next[0]?.runId ?? '') : cur))
+        return next
+      })
+    }),
     window.api.onVoiceRouteEnhanced((payload) => setEnhance(payload)),
     window.api.onVoiceRouteReset(() => {
-      setRoute(null)
-      setWaiting(null)
-      setResult(null)
+      setItems([])
+      setActiveId('')
       setHovered('')
       setOpenBands([])
       setActing(false)
@@ -222,6 +268,7 @@ export default function VoiceRouteApp({
       setSearching(false)
       setSearchPick('')
       setSending('')
+      setExpandedAll(false)
       setEnhance(null)
     }),
     window.api.onVoiceRouteSearchOpen(() => setSearching(true))
@@ -352,6 +399,26 @@ export default function VoiceRouteApp({
     if (runId) window.api.voiceRouteSearchFocus(runId, true)
   }, [runId])
 
+  const sendTopItem = useCallback((item: WaterfallItem): void => {
+    if (!item.route || preview) return
+    const sinkId =
+      item.route.helperOptions.length > 0 ? item.route.suggestedHelperId : item.route.suggestedSinkId
+    if (!sinkId) return
+    window.api.voiceRoutePick({
+      runId: item.runId,
+      sinkId,
+      mode: 'paste',
+      submit: item.route.submitNow
+    })
+  }, [preview])
+
+  const sendActiveTop = useCallback((): void => {
+    if (!route || preview) return
+    const sinkId = route.helperOptions.length > 0 ? route.suggestedHelperId : route.suggestedSinkId
+    if (!sinkId) return
+    send(sinkId, 'paste')
+  }, [route, preview, send])
+
   // A failure that arrived while the skeleton was up belongs IN the skeleton.
   // Swapping the card for a smaller box moved the words out from under the
   // pointer that was waiting on them, which is the jump this avoids.
@@ -361,9 +428,31 @@ export default function VoiceRouteApp({
   // below — it is the ranked card with the names not yet known, so nothing moves
   // when they arrive.
   if (!route && waiting && (!result || rankFailed)) {
+    if (waiting.autoSend && !rankFailed) {
+      return (
+        <div ref={cardRef} className="hud-shell vroute-shell">
+          <WaterfallWaitingCard
+            waiting={waiting}
+            onMoveDrag={startMoveDrag}
+            onCancel={() => dismiss(waiting.runId)}
+          />
+          <WaterfallStack
+            items={otherItems}
+            onSelect={setActiveId}
+            onSendTop={sendTopItem}
+            onDismiss={dismiss}
+          />
+        </div>
+      )
+    }
     return (
       <div ref={cardRef} className="hud-shell vroute-shell">
-        <div className="hud-container">
+        <div
+        className="hud-container"
+        onMouseEnter={() => {
+          if (grace?.status === 'armed' && runId) window.api.voiceRouteGracePause(runId)
+        }}
+      >
           <div className="vroute-head" onPointerDown={startMoveDrag}>
             <span className="vroute-label">Where should this go?</span>
             <Button
@@ -444,6 +533,12 @@ export default function VoiceRouteApp({
             </div>
           )}
         </div>
+        <WaterfallStack
+          items={otherItems}
+          onSelect={setActiveId}
+          onSendTop={sendTopItem}
+          onDismiss={dismiss}
+        />
       </div>
     )
   }
@@ -515,6 +610,42 @@ export default function VoiceRouteApp({
 
   if (!route) return null
 
+  if (route.autoSend && !expandedAll && !searching && !enhance) {
+    return (
+      <div ref={cardRef} className="hud-shell vroute-shell">
+        <WaterfallHeroCard
+          route={route}
+          result={result}
+          grace={grace}
+          projects={projects}
+          sending={sending}
+          onMoveDrag={startMoveDrag}
+          onSend={(sinkId, kind) => {
+            if (kind === 'new-agent') startAgent(sinkId)
+            else send(sinkId, 'paste')
+          }}
+          onPause={() => runId && window.api.voiceRouteGracePause(runId)}
+          onResume={() => runId && window.api.voiceRouteGraceResume(runId)}
+          onCancel={() => dismiss(route.runId)}
+          onExpand={() => {
+            if (runId) window.api.voiceRouteGracePause(runId)
+            setExpandedAll(true)
+          }}
+          onGoTo={(id) => goTo(id, '')}
+        />
+        <WaterfallStack
+          items={otherItems}
+          onSelect={(id) => {
+            setExpandedAll(false)
+            setActiveId(id)
+          }}
+          onSendTop={sendTopItem}
+          onDismiss={dismiss}
+        />
+      </div>
+    )
+  }
+
   // Split what arrived into one column per kind. Skills and agents are separate
   // lists because they are different things to pick between: a skill is work you
   // start, an agent is a conversation you continue. Apps are the fallback column
@@ -549,9 +680,9 @@ export default function VoiceRouteApp({
   const columns: Array<{ title: string; rows: Row[] }> =
     helperRows.length > 0
       ? [
-          { title: 'Skills', rows: helperRows.filter((r) => r.kind === 'skill') },
           { title: 'Agents', rows: helperRows.filter((r) => r.kind === 'agent') },
-          { title: 'New agent', rows: helperRows.filter((r) => r.kind === 'new-agent') }
+          { title: 'New agent', rows: helperRows.filter((r) => r.kind === 'new-agent') },
+          { title: 'Skills', rows: helperRows.filter((r) => r.kind === 'skill') }
         ].filter((c) => c.rows.length > 0)
       : [
           {
@@ -582,6 +713,12 @@ export default function VoiceRouteApp({
     rankedRows.length === 0
       ? ''
       : rankedRows.reduce((best, row) => (row.percent > best.percent ? row : best)).sinkId
+  const topTargetLabel = (() => {
+    const h = route.helperOptions.find((o) => o.sinkId === route.suggestedHelperId)
+    if (h) return h.label
+    const s = route.options.find((o) => o.sinkId === route.suggestedSinkId)
+    return s?.label ?? ''
+  })()
 
   return (
     <div
@@ -592,7 +729,12 @@ export default function VoiceRouteApp({
          that is supposed to be telling main how tall to grow. */
       style={{ '--vroute-bands-max': `${screen.availHeight - BANDS_SCREEN_RESERVE}px` } as React.CSSProperties}
     >
-      <div className="hud-container">
+      <div
+        className="hud-container"
+        onMouseEnter={() => {
+          if (grace?.status === 'armed' && runId) window.api.voiceRouteGracePause(runId)
+        }}
+      >
         <div
           className="vroute-grip"
           onPointerDown={startWidthDrag}
@@ -642,6 +784,16 @@ export default function VoiceRouteApp({
           </Button>
         </div>
         <div className="vroute-preview">{route.preview}</div>
+        <GraceBanner
+          grace={grace}
+          targetLabel={topTargetLabel}
+          autoSend={route.autoSend}
+          autoSendEligible={route.autoSendEligible}
+          onSendNow={sendActiveTop}
+          onPause={() => runId && window.api.voiceRouteGracePause(runId)}
+          onResume={() => runId && window.api.voiceRouteGraceResume(runId)}
+          onCancel={() => dismiss(route.runId)}
+        />
         {route.screenshotName !== '' && (
           <div
             className="vroute-shot"
@@ -673,14 +825,16 @@ export default function VoiceRouteApp({
         {/* Its own block, not a band in the destination list: doing the thing
             and picking where to paste are different answers to different
             questions, and stacking them read as one more place to send text. */}
-        <div className="vroute-do">
-          <ActionsSection
+        {!route.autoSend && (
+          <div className="vroute-do">
+            <ActionsSection
               heading="Want me to…"
               onActive={setActing}
               persist
               onClose={closeCard}
             />
-        </div>
+          </div>
+        )}
 
         {helperRows.length > 0 && (
           <VoiceRouteSearch
@@ -965,6 +1119,12 @@ export default function VoiceRouteApp({
         </div>
         )}
       </div>
+      <WaterfallStack
+        items={otherItems}
+        onSelect={setActiveId}
+        onSendTop={sendTopItem}
+        onDismiss={dismiss}
+      />
     </div>
   )
 }

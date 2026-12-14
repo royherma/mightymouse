@@ -26,6 +26,8 @@ let keptWidth = savedWidth()
 export interface RailResize {
   width: number | undefined
   dragging: boolean
+  focus: boolean
+  toggleFocus: () => void
   onGripDown: (down: ReactMouseEvent) => void
   reset: () => void
   style: CSSProperties | undefined
@@ -52,6 +54,8 @@ export function useRailResize(
     setWidth(undefined)
   }, [])
   const [dragging, setDragging] = useState(false)
+  const [focus, setFocus] = useState(false)
+  const toggleFocus = useCallback(() => setFocus((v) => !v), [])
   const onGripDown = useCallback(
     (down: ReactMouseEvent) => {
       down.preventDefault()
@@ -78,6 +82,8 @@ export function useRailResize(
   return {
     width,
     dragging,
+    focus,
+    toggleFocus,
     onGripDown,
     reset,
     style: width ? ({ '--rail-width': `${width}px` } as CSSProperties) : undefined,

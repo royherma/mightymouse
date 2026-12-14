@@ -3,6 +3,7 @@ import { WindowFrame } from './WindowFrame'
 import { Row } from './components/Layout'
 import { Button } from './components/Button'
 import { UpdateNudge } from './components/UpdateNudge'
+import { StreamerStage } from './components/StreamerStage'
 import { ViewModeMenu } from './components/ViewModeMenu'
 import { CodePanel, codeViewTitle } from './components/CodePanel'
 import { useAgentRelay } from './hooks/useAgentRelay'
@@ -133,6 +134,7 @@ export default function MightyApp(): JSX.Element {
   const [bubbaRail, setBubbaRail] = useState(false)
   const showBrowserRail = useCallback(() => {
     if (tabRef.current === 'bubba') setBubbaRail(true)
+    else if (tabRef.current === 'code') setShowAgentRail(true)
     else {
       setShowRail(true)
       void window.api.mighty.setContextRailShown(true)
@@ -316,6 +318,7 @@ export default function MightyApp(): JSX.Element {
     <OneAppProvider on={oneApp}>
       <UpdateNudge readyInSidebar={showList && tab !== 'settings'} />
       <RecoveredRecordingSheet onOpen={openCapture} />
+      <StreamerStage />
       <WindowFrame
         className="mighty-desktop"
         leading={

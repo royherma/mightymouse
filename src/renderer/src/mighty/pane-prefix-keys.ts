@@ -79,7 +79,7 @@ export type CmuxCommand =
   | { kind: 'jump'; index: number }
   | { kind: 'group'; step: 1 | -1 }
   | { kind: 'next' }
-  | { kind: 'zoom' }
+  | { kind: 'zoom'; preferHover?: true }
   | { kind: 'new' }
   | { kind: 'close' }
 
@@ -92,7 +92,10 @@ export function cmuxCommand(e: KeyLike & Pick<KeyboardEvent, 'code'>): CmuxComma
     if (e.code === 'BracketLeft') return { kind: 'group', step: -1 }
     if (e.key === 'Enter') return { kind: 'zoom' }
   }
-  if (cmd && !shift && !opt && !ctrl && e.code === 'KeyD') return { kind: 'new' }
+  if (cmd && !shift && !opt && !ctrl) {
+    if (e.code === 'KeyD') return { kind: 'new' }
+    if (e.code === 'KeyZ') return { kind: 'zoom', preferHover: true }
+  }
   return null
 }
 

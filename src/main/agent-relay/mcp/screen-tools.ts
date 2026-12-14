@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { nativeImage, screen as electronScreen } from 'electron'
 import { z } from 'zod'
 import { flashAgentCursor } from '../../actions/computer-use/agent-cursor'
+import { CHROME_PAGE_HANDLERS } from './chrome-page'
 import type { VerbHandler, VerbToolResult } from './verbs'
 
 const execFileAsync = promisify(execFile)
@@ -64,9 +65,7 @@ async function runOsascript(script: string, args: string[] = []): Promise<string
 function matchBrowsers(requested?: string): readonly BrowserSpec[] {
   if (!requested?.trim()) return SUPPORTED_BROWSERS
   const q = requested.trim().toLowerCase()
-  return SUPPORTED_BROWSERS.filter(
-    (b) => b.id === q || b.appName.toLowerCase().includes(q)
-  )
+  return SUPPORTED_BROWSERS.filter((b) => b.id === q || b.appName.toLowerCase().includes(q))
 }
 
 function listTabsScript(spec: BrowserSpec): string {
@@ -106,6 +105,8 @@ function focusTabScript(spec: BrowserSpec): string {
   return `
 on run argv
   set needle to item 1 of argv
+  set mode to item 2 of argv
+  set pageUrl to item 3 of argv
   tell application "${spec.appName}"
     if not running then return "NOT_RUNNING"
     repeat with w in windows
@@ -122,8 +123,20 @@ on run argv
         on error
           set ttl to ""
         end try
-        if (u contains needle) or (ttl contains needle) then
+        set hit to false
+        if mode is "exact" then
+          set hit to (u is pageUrl) or (u is (pageUrl & "/"))
+        else if mode is "host" then
+          set hit to (u contains needle)
+        else
+          set hit to (u contains needle) or (ttl contains needle)
+        end if
+        if hit then
           ${selectTab}
+          if mode is "host" then
+            set URL of t to pageUrl
+            set ttl to pageUrl
+          end if
           set index of w to 1
           activate
           try
@@ -151,24 +164,29 @@ end run`
 
 const desktopBrowserTabsHandler: VerbHandler<{ browser: z.ZodOptional<z.ZodString> }> = {
   description:
-    'List open tabs across the user\'s real desktop browsers (Chrome, Safari, Arc, Brave, Edge). ' +
+    "List open tabs across the user's real desktop browsers (Chrome, Safari, Arc, Brave, Edge). " +
     'Pass `browser` to filter to one browser, or omit it to scan every running browser.',
   inputSchema: { browser: z.string().min(1).max(64).optional() },
   async run(args) {
-    if (process.platform !== 'darwin') return textResult('Desktop browser control is only available on macOS.', true)
+    if (process.platform !== 'darwin')
+      return textResult('Desktop browser control is only available on macOS.', true)
     const specs = matchBrowsers(args.browser)
     if (specs.length === 0) return textResult(`Unknown browser "${args.browser}".`, true)
     const lines: string[] = []
     for (const spec of specs) {
       if (spec.kind === 'activate-only') {
-        const running = await runOsascript(`application "${spec.appName}" is running`).catch(() => 'false')
-        if (running === 'true') lines.push(`${spec.appName} | running (use screen_do with app="${spec.appName}")`)
+        const running = await runOsascript(`application "${spec.appName}" is running`).catch(
+          () => 'false'
+        )
+        if (running === 'true')
+          lines.push(`${spec.appName} | running (use screen_do with app="${spec.appName}")`)
         continue
       }
       const out = await runOsascript(listTabsScript(spec)).catch(() => '')
       if (out) lines.push(out)
     }
-    if (lines.length === 0) return textResult('No supported desktop browser tabs are open right now.')
+    if (lines.length === 0)
+      return textResult('No supported desktop browser tabs are open right now.')
     return textResult(lines.join('\n'))
   }
 }
@@ -185,24 +203,40 @@ const desktopBrowserFocusHandler: VerbHandler<{
     browser: z.string().min(1).max(64).optional()
   },
   async run(args) {
-    if (process.platform !== 'darwin') return textResult('Desktop browser control is only available on macOS.', true)
+    if (process.platform !== 'darwin')
+      return textResult('Desktop browser control is only available on macOS.', true)
     const specs = matchBrowsers(args.browser)
     if (specs.length === 0) return textResult(`Unknown browser "${args.browser}".`, true)
-    for (const spec of specs) {
-      if (spec.kind === 'activate-only') continue
-      const out = await runOsascript(focusTabScript(spec), [args.target]).catch(() => '')
-      if (out.startsWith('FOCUSED |')) {
-        flashBotActivity(args, `focused ${spec.appName}`)
-        return textResult(out)
+    const page = /^https?:\/\//i.test(args.target) ? new URL(args.target) : null
+    const passes: [string, string][] = page
+      ? [
+          ['exact', page.href.replace(/\/$/, '')],
+          ['host', `${page.protocol}//${page.host}`]
+        ]
+      : [['text', args.target]]
+    for (const [mode, needle] of passes) {
+      for (const spec of specs) {
+        if (spec.kind === 'activate-only') continue
+        const out = await runOsascript(focusTabScript(spec), [
+          needle,
+          mode,
+          page?.href.replace(/\/$/, '') ?? ''
+        ]).catch(() => '')
+        if (out.startsWith('FOCUSED |')) {
+          flashBotActivity(args, `focused ${spec.appName}`)
+          return textResult(
+            mode === 'host' ? `${out} (reused this site's tab and went to the page)` : out
+          )
+        }
       }
     }
     if (/^https?:\/\//i.test(args.target)) {
       const targetBrowser = specs[0]
-      await execFileAsync('open', ['-a', targetBrowser.appName, args.target], { timeout: OSASCRIPT_TIMEOUT_MS }).catch(
-        async () => {
-          await execFileAsync('open', [args.target], { timeout: OSASCRIPT_TIMEOUT_MS })
-        }
-      )
+      await execFileAsync('open', ['-a', targetBrowser.appName, args.target], {
+        timeout: OSASCRIPT_TIMEOUT_MS
+      }).catch(async () => {
+        await execFileAsync('open', [args.target], { timeout: OSASCRIPT_TIMEOUT_MS })
+      })
       return textResult(`OPENED | ${targetBrowser.appName} | ${args.target}`)
     }
     return textResult(`No open browser tab matches "${args.target}".`, true)
@@ -211,8 +245,8 @@ const desktopBrowserFocusHandler: VerbHandler<{
 
 const screenDoHandler: VerbHandler<{ goal: z.ZodString; app: z.ZodOptional<z.ZodString> }> = {
   description:
-    'Control the user\'s real computer screen - works with ANY browser (Chrome, Safari, Arc, Brave, Edge, Firefox) ' +
-    'or desktop app using MightyMouse\'s built-in Computer Use engine. Pass a concrete `goal` and optional `app` ' +
+    "Control the user's real computer screen - works with ANY browser (Chrome, Safari, Arc, Brave, Edge, Firefox) " +
+    "or desktop app using MightyMouse's built-in Computer Use engine. Pass a concrete `goal` and optional `app` " +
     'to bring to the front first. Stops automatically on passwords, payments, or if the user presses Escape.',
   inputSchema: {
     goal: z.string().min(1).max(2000),
@@ -226,9 +260,9 @@ const screenDoHandler: VerbHandler<{ goal: z.ZodString; app: z.ZodOptional<z.Zod
       const realApp = matched?.appName ?? appName
       bundleId = matched?.bundleId ?? ''
       flashBotActivity(args, `working in ${realApp}`)
-      await runOsascript('on run argv\ntell application (item 1 of argv) to activate\nend run', [realApp]).catch(
-        () => {}
-      )
+      await runOsascript('on run argv\ntell application (item 1 of argv) to activate\nend run', [
+        realApp
+      ]).catch(() => {})
     } else {
       flashBotActivity(args, 'working on screen')
     }
@@ -249,7 +283,7 @@ const screenDoHandler: VerbHandler<{ goal: z.ZodString; app: z.ZodOptional<z.Zod
 
 const screenReadHandler: VerbHandler<{ app: z.ZodOptional<z.ZodString> }> = {
   description:
-    'Read and visually inspect what is currently on the user\'s screen (works with Chrome, Safari, Arc, Brave, ' +
+    "Read and visually inspect what is currently on the user's screen (works with Chrome, Safari, Arc, Brave, " +
     'Edge, Firefox, or any desktop app). Optionally pass `app` to bring that app to the front first. ' +
     'Returns a screenshot image plus the front window title, URL host, and visible buttons/fields. Read-only: never clicks or submits.',
   inputSchema: { app: z.string().min(1).max(120).optional() },
@@ -261,9 +295,9 @@ const screenReadHandler: VerbHandler<{ app: z.ZodOptional<z.ZodString> }> = {
       const realApp = matched?.appName ?? appName
       bundleId = matched?.bundleId ?? ''
       flashBotActivity(args, `reading ${realApp}`)
-      await runOsascript('on run argv\ntell application (item 1 of argv) to activate\nend run', [realApp]).catch(
-        () => {}
-      )
+      await runOsascript('on run argv\ntell application (item 1 of argv) to activate\nend run', [
+        realApp
+      ]).catch(() => {})
       await new Promise((r) => setTimeout(r, 350))
     } else {
       flashBotActivity(args, 'reading screen')
@@ -297,7 +331,8 @@ const screenReadHandler: VerbHandler<{ app: z.ZodOptional<z.ZodString> }> = {
       const img = nativeImage.createFromPath(shotPath)
       if (!img.isEmpty()) {
         const size = img.getSize()
-        const resized = size.width > SCREEN_READ_WIDTH ? img.resize({ width: SCREEN_READ_WIDTH }) : img
+        const resized =
+          size.width > SCREEN_READ_WIDTH ? img.resize({ width: SCREEN_READ_WIDTH }) : img
         content.push({
           type: 'image',
           data: resized.toJPEG(SCREEN_READ_JPEG_QUALITY).toString('base64'),
@@ -313,5 +348,6 @@ export const SCREEN_HANDLERS: Record<string, VerbHandler<z.ZodRawShape>> = {
   desktop_browser_tabs: desktopBrowserTabsHandler as unknown as VerbHandler<z.ZodRawShape>,
   desktop_browser_focus: desktopBrowserFocusHandler as unknown as VerbHandler<z.ZodRawShape>,
   screen_read: screenReadHandler as unknown as VerbHandler<z.ZodRawShape>,
-  screen_do: screenDoHandler as unknown as VerbHandler<z.ZodRawShape>
+  screen_do: screenDoHandler as unknown as VerbHandler<z.ZodRawShape>,
+  ...CHROME_PAGE_HANDLERS
 }

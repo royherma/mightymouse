@@ -40,6 +40,7 @@ export interface RunProgress {
   lastKindRun: number
   scrollsUsed: number
   hasSelection: boolean
+  opened?: readonly StepKind[]
 }
 
 export interface StepDecideFailure {
@@ -92,8 +93,14 @@ const ITEM_KINDS: Partial<
 const RUN_CAPPED: readonly StepKind[] = ['scroll_down', 'scroll_up', 'wait']
 const OTHER_SITE = 'other'
 
-function offeredKinds(screen: Observation, progress: RunProgress): StepKind[] {
+const ONCE_PER_RUN: readonly StepKind[] = ['search', 'site', 'app']
+
+export function offeredKinds(screen: Observation, progress: RunProgress): StepKind[] {
   const { lastKind, lastKindRun, scrollsUsed } = progress
+  if (screen.popupOpen) {
+    const inPopup: StepKind[] = ['click', 'key', 'wait', 'done', 'yours', 'stuck']
+    return inPopup.filter((kind) => kind !== 'click' || screen.pressables.length > 0)
+  }
   const canSee = screen.pressables.length + screen.fields.length > 0
   const kinds: StepKind[] = []
   if (screen.pressables.length > 0) kinds.push('click')
@@ -101,7 +108,8 @@ function offeredKinds(screen: Observation, progress: RunProgress): StepKind[] {
   if (screen.fields.length > 0) kinds.push('type')
   if (lastKind === 'type') kinds.push('enter')
   if (progress.hasSelection) kinds.push('selection')
-  kinds.push('search', 'site', 'app', 'key')
+  const opened = progress.opened ?? []
+  kinds.push(...ONCE_PER_RUN.filter((kind) => !opened.includes(kind)), 'key')
   if (canSee && scrollsUsed < CONFIG.COMPUTER_USE.MAX_SCROLLS_PER_RUN)
     kinds.push('scroll_down', 'scroll_up')
   kinds.push('wait', 'done', 'yours', 'stuck')
@@ -138,7 +146,9 @@ export async function decideStep(
       type: 'choice',
       instructions:
         'An assistant is operating this computer for the user, one operation at a time, to reach the goal. ' +
-        'Pick the single next operation. Never repeat an operation that already left the screen unchanged.',
+        'Pick the single next operation. Never repeat an operation that already left the screen unchanged. ' +
+        'A field or dropdown marked (now: X) already holds X: if X is what the goal wants there, that part is done, so move to the next part of the goal. ' +
+        'A dropdown is opened by pressing it, then one of its listed options is pressed. If a popup list is open, its options are the only controls offered: press the wanted one.',
       criteria: kindCriteria
     },
     [SITE_QUESTION]: {
@@ -184,6 +194,8 @@ export async function decideStep(
     window: screen.windowTitle,
     website: screen.urlHost,
     selected_text: progress.hasSelection ? 'yes' : 'no',
+    popup_list_open: screen.popupOpen ? 'yes - only its options are offered' : 'no',
+    fields_now: screen.fields.map(describeItem),
     step: progress.step,
     steps_so_far: history.slice(-CONFIG.COMPUTER_USE.HISTORY_STEPS)
   }

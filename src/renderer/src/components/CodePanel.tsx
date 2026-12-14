@@ -1717,8 +1717,8 @@ export function CodePanel(props: {
                         onNewWindow={() => void window.api.mighty.openCopy(agentTable.id)}
                         onNewSession={
                           homeDraft
-                            ? async () => {
-                                const result = await window.api.codeStartAgent({ project: homeDraft.name, cwd: homeDraft.cwd, inApp: true })
+                            ? async (pick) => {
+                                const result = await window.api.codeStartAgent({ project: homeDraft.name, cwd: homeDraft.cwd, inApp: true, ...pick })
                                 return result.ok ? null : result.reason
                               }
                             : undefined

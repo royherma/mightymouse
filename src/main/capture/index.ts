@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'fs'
 import { PATHS } from '../store/paths'
 import { HUD_MODE, HUD_CAPTURE, SETTINGS_SECTION } from '../../shared/types'
 import { CONFIG } from '../../shared/config'
-import { SEND_PHRASES_DEFAULT, takeEndSubmit } from '../../shared/transcript-format'
+import { SEND_PHRASES_DEFAULT, takeAutoSendCue, takeEndSubmit } from '../../shared/transcript-format'
 import { showSettingsWindow } from '../settings-window'
 import { startCaptureHotkey, stopCaptureHotkey, isCaptureHotkeyAvailable } from './capture-hotkey'
 import { fireScreenshot } from './screenshot'
@@ -579,8 +579,10 @@ async function stopListenAndCopy(): Promise<void> {
     st.transcriptFormats,
     st.sendPhrases ?? SEND_PHRASES_DEFAULT
   )
-  text = spoken.text
+  const autoCue = takeAutoSendCue(spoken.text)
+  text = autoCue.text
   submitNow = submitNow || spoken.submit
+  const autoSend = autoCue.autoSend || PREFS.getVoiceRoutingMode?.() === 'waterfall'
 
   // Smart dictation (double-tapped): hand the transcript to the screen-aware flow
   // instead of the plain copy/paste below. It owns the HUD from here (pastes an
@@ -647,7 +649,17 @@ async function stopListenAndCopy(): Promise<void> {
     // places. offerVoiceRoute resolves false whenever routing did not take the
     // job (flag off, no key, ranking failed), so the normal paste still runs.
     // A forgotten mic picked up whatever was around: copy it, never type it into the frontmost app.
-    routed = !capped && (await offerVoiceRoute(runId, text, routeNow, submitNow))
+    routed =
+      !capped &&
+      (await offerVoiceRoute(
+        runId,
+        text,
+        routeNow || autoCue.autoSend,
+        submitNow,
+        autoSend,
+        res.screenshotPath ?? '',
+        (res.durationS ?? 0) >= 2.5
+      ))
     if (!routed && !capped && PREFS.getListenAutoPaste()) {
       pasteText(text)
         .then(() => (submitNow ? submitFrontmost() : undefined))
@@ -894,6 +906,11 @@ export function startCapture(handlers: {
     onReply: handlers.onReply,
     onCanvas: handlers.onCanvas,
     onClone: handlers.onClone,
+    onWaterfallToggle: () => {
+      const next = PREFS.getVoiceRoutingMode() === 'waterfall' ? 'always' : 'waterfall'
+      PREFS.setVoiceRoutingMode(next)
+      setActivity('done', next === 'waterfall' ? 'Auto-send on' : 'Auto-send off')
+    },
     onArmCancel: handleArmCancel,
     isCapturing
   })

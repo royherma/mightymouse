@@ -123,6 +123,12 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+.theme-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .theme-demo-btn {
   display: inline-flex;
   align-items: center;

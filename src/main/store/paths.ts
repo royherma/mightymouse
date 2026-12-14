@@ -72,6 +72,7 @@ export const PATHS = {
   // to nobody. This file is the only record of what was said and which verb ran.
   INTENT_LOG: join(ROOT_DIR, 'intent-log.jsonl'),
   COMPUTER_USE_LOG: join(ROOT_DIR, 'computer-use-log.jsonl'),
+  BROWSER_CALLS_LOG: join(ROOT_DIR, 'browser-calls.jsonl'),
   HIDEOUT_TODAY: join(ROOT_DIR, 'hideout-today.json'),
   COMPUTER_USE_RECORDING: join(ROOT_DIR, 'computer-use-recording.jsonl'),
   HISTORY: join(ROOT_DIR, 'rewrite-history.jsonl'),
@@ -163,6 +164,8 @@ export const PATHS = {
   // Runtime-only: the bundle sets no LSUIElement, so this flips live via
   // app.dock.show()/hide() with no restart.
   DOCK_ICON_PREF: join(ROOT_DIR, 'dock-icon-enabled.txt'),
+  CONVERSATION_EMOJIS_PREF: join(ROOT_DIR, 'conversation-emojis-enabled.txt'),
+  SESSION_EMOJIS: join(ROOT_DIR, 'session-emojis.json'),
   // Live Voice Companion overlay toggle ("Live mode"). Absent/0 = off (opt-in), 1 = on.
   COMPANION_PREF: join(ROOT_DIR, 'live-companion-enabled.txt'),
   // Whether a live turn may DRIVE the Mac (click/type) rather than only answer.

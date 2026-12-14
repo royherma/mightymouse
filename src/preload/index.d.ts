@@ -65,6 +65,8 @@ import {
   VoiceRoutePayload,
   VoiceRoutePendingPayload,
   VoiceRouteEnhancePayload,
+  VoiceRouteGracePayload,
+  VoiceRouteRemovePayload,
   VoiceRouteResultPayload,
   VoiceRoutePickPayload,
   VoiceRoutingConfig,
@@ -334,6 +336,10 @@ interface CustomAPI {
   voiceRouteRetry: (runId: string) => void
   voiceRouteEnhance: (runId: string, sinkId: string, select?: number, copy?: boolean) => void
   onVoiceRouteEnhanced: (callback: (payload: VoiceRouteEnhancePayload) => void) => () => void
+  onVoiceRouteGrace: (callback: (payload: VoiceRouteGracePayload) => void) => () => void
+  onVoiceRouteRemove: (callback: (payload: VoiceRouteRemovePayload) => void) => () => void
+  voiceRouteGracePause: (runId: string) => void
+  voiceRouteGraceResume: (runId: string) => void
   voiceRouteResize: (runId: string, height: number) => void
   voiceRouteWidth: (runId: string, width: number) => void
   voiceRouteMove: (runId: string, dx: number, dy: number) => void
@@ -622,6 +628,7 @@ interface CustomAPI {
     runTranscript: boolean
     showTiming: boolean
     dynamicIsland: boolean
+    conversationEmojis: 0 | 1 | 2 | 3
     selectionBar: boolean
     selectionBarFast: boolean
     dockIcon: boolean
@@ -668,6 +675,7 @@ interface CustomAPI {
   settingsSetRunTranscript: (on: boolean) => Promise<boolean>
   settingsSetShowTiming: (on: boolean) => Promise<boolean>
   settingsSetDynamicIsland: (on: boolean) => Promise<boolean>
+  settingsSetConversationEmojis: (count: 0 | 1 | 2 | 3) => Promise<0 | 1 | 2 | 3>
   settingsSetSelectionBar: (on: boolean) => Promise<boolean>
   settingsSetSelectionBarFast: (on: boolean) => Promise<boolean>
   settingsSetDockIcon: (on: boolean) => Promise<boolean>
@@ -890,6 +898,7 @@ interface CustomAPI {
    *  rather than leaving a button that appears to do nothing. */
   agentRelayRevealSession: (label: string) => Promise<{ ok: true; via: string } | { ok: false }>
   agentRelayRenameSession: (ref: string) => Promise<{ ok: true; name: string } | { ok: false }>
+  agentRelayRefreshSessionEmojis: (ref: string) => Promise<{ ok: boolean }>
   /** Suggested chips for an idle card. Empty array is a real answer ("keep the
    *  canned three") -- every failure path resolves that way, never rejects. */
   agentRelaySuggest: (
@@ -1251,7 +1260,7 @@ interface CustomAPI {
     getFirstBootAtMs: () => Promise<number | null>
     modelReady: () => Promise<boolean>
     onModelProgress: (callback: (pct: number) => void) => () => void
-    onTranscript: (callback: (text: string) => void) => () => void
+    onTranscript: (callback: (text: string, fromPhone: boolean) => void) => () => void
     onPhoneMoved: (callback: () => void) => () => void
   }
   infra: {
@@ -1312,6 +1321,7 @@ interface CustomAPI {
     find: (id: string, text: string | null, forward?: boolean) => Promise<void>
     stopAgent: (id: string) => Promise<void>
     pauseAgent: (id: string, paused: boolean) => Promise<void>
+    onAgentStep: (callback: (step: import('../shared/types').AgentStepEvent) => void) => () => void
     onState: (cb: (state: SideBrowserTabState) => void) => () => void
     onPopup: (cb: (popup: { openerId: string; url: string }) => void) => () => void
     onPageAction: (cb: (asked: { viewId: string; url: string; action: import('../shared/types').SideBrowserPageAction }) => void) => () => void

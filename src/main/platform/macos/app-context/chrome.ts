@@ -98,10 +98,21 @@ export async function readActiveTab(
          end tell
        end tell`
   const out = await runOsaAsync(script)
-  if (!out) return null
-  const i = out.indexOf(FIELD_SEP)
-  if (i < 0) return { title: out, url: '' }
-  return { title: out.slice(0, i), url: out.slice(i + FIELD_SEP.length) }
+  if (out) {
+    const i = out.indexOf(FIELD_SEP)
+    if (i < 0) return { title: out, url: '' }
+    return { title: out.slice(0, i), url: out.slice(i + FIELD_SEP.length) }
+  }
+  if (!isChromiumDialect(adapterId)) return null
+  const fallback = await runOsaAsync(
+    `tell application "System Events"
+       set p to first application process whose bundle identifier is "com.google.Chrome" and background only is false
+       return name of first window of p
+     end tell`
+  )
+  if (!fallback) return null
+  const cleanTitle = fallback.replace(/\s+-\s+Google Chrome(?:\s+-\s+.*)?$/i, '').trim()
+  return cleanTitle ? { title: cleanTitle, url: '' } : null
 }
 
 async function listTabs(adapterId: AppAdapterId): Promise<AppContextItem[]> {

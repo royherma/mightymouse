@@ -170,7 +170,7 @@ export function useCodeModelPrefs(): {
   const [favorites, setFavorites] = useState<string[]>([])
   const [efforts, setEfforts] = useState<Record<string, ReasoningChoice>>(readCodeEfforts)
   useEffect(() => {
-    void window.api.codeModelPrefs().then((p) => {
+    void window.api?.codeModelPrefs?.().then((p) => {
       setFavorites(p.favorites)
       const saved = Object.fromEntries(Object.entries(p.efforts).filter((e): e is [string, ReasoningChoice] => e[1] === 'default' || isReasoningEffort(e[1])))
       const local = readCodeEfforts()
@@ -239,7 +239,7 @@ export function useAgentModels(): {
   const canFullAccess = fullAccessProvider !== null
   const fullAccess = fullAccessProvider !== null && fullAccessByProvider[fullAccessProvider] === true
   const refreshFullAccess = (): void => {
-    void window.api.settingsGet?.().then((s) => {
+    void window.api?.settingsGet?.().then((s) => {
       if (s?.codeFullAccess && typeof s.codeFullAccess === 'object') {
         writeCachedFullAccess(s.codeFullAccess)
         setFullAccessByProvider(s.codeFullAccess)
@@ -275,14 +275,14 @@ export function useAgentModels(): {
     prefs.setEffort(key, choice)
   }
   const load = (): Promise<void> =>
-    window.api.codeAgentModels().then((r) => {
+    window.api?.codeAgentModels ? window.api.codeAgentModels().then((r) => {
       lastModels = { options: r.options, selected: r.selected, needsSetup: r.needsSetup }
       writeCachedModels(lastModels)
       setOptions(r.options)
       setSelected(r.selected)
       setNeedsSetup(r.needsSetup)
       setLoaded(true)
-    }, () => setLoaded(true))
+    }, () => setLoaded(true)) : Promise.resolve()
   useEffect(() => {
     void load()
     refreshFullAccess()
@@ -300,10 +300,10 @@ export function useAgentModels(): {
       }
     }
     window.addEventListener('storage', onStorage)
-    const offSetup = window.api.onAgentSetupProgress((p) => setSetup((s) => ({ ...s, [p.harness]: p })))
+    const offSetup = window.api?.onAgentSetupProgress?.((p) => setSetup((s) => ({ ...s, [p.harness]: p })))
     return () => {
       window.removeEventListener('storage', onStorage)
-      offSetup()
+      offSetup?.()
     }
   }, [])
   const choose = (choice: AgentModelChoice): void => {

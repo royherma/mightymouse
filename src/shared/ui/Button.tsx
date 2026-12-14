@@ -3,7 +3,9 @@ import { Loader2 } from 'lucide-react'
 
 export type ButtonVariant =
   | 'primary'
+  | 'ink'
   | 'secondary'
+  | 'outline'
   | 'ghost'
   | 'text'
   | 'success'
@@ -11,11 +13,12 @@ export type ButtonVariant =
   | 'icon'
   | 'quiet'
   | 'bare'
-export type ButtonSize = 'md' | 'lg'
+export type ButtonSize = 'sm' | 'md' | 'lg'
 
 const CHROME =
   'cursor-pointer disabled:cursor-default outline-none focus-visible:shadow-focus'
 const FRAME: Record<ButtonSize, string> = {
+  sm: `inline-flex min-h-7 items-center justify-center gap-1 rounded-[9px] px-2.5 text-xs font-medium ${CHROME}`,
   md: `min-h-8 rounded-sm px-3.5 py-1 text-md font-semibold ${CHROME}`,
   lg: `inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 py-1.5 text-md font-semibold ${CHROME}`
 }
@@ -29,10 +32,13 @@ const FILLED = 'border-0 transition-opacity hover:opacity-90 active:opacity-80 d
 
 const VARIANT: Record<ButtonVariant, string> = {
   primary: `bg-accent text-on-accent ${FILLED}`,
+  ink: `bg-on-surface text-bg font-semibold ${FILLED}`,
   success: `bg-green text-on-accent ${FILLED}`,
   danger: `bg-red text-on-accent ${FILLED}`,
   secondary:
     'bg-surface2 text-on-surface border-0 transition-colors hover:bg-surface3 disabled:opacity-50',
+  outline:
+    'border border-surface3 bg-transparent text-muted transition-colors hover:bg-surface2 hover:text-on-surface disabled:opacity-50',
   ghost:
     'bg-[var(--surface-solid)] border-0 shadow-card text-on-surface transition-colors hover:bg-surface2 active:bg-surface3 disabled:opacity-50',
   text: 'bg-transparent border-0 text-muted transition-colors hover:text-on-surface disabled:opacity-50',

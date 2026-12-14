@@ -351,6 +351,11 @@ export function SessionsTable({
         )}
         <td className="agent-project-main">
           <div className="sessions-table-title-line">
+            {session.emojis && (
+              <span className="agent-projects-row-emojis" aria-hidden>
+                {session.emojis}
+              </span>
+            )}
             <span className="agent-project-name" title={title}>
               {title}
             </span>

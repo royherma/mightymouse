@@ -438,8 +438,10 @@ export async function handlePhoneAudio(
     fell_back: result.fellBack
   })
   phoneSession.voiceRuns += 1
-  notePhoneFirstStep('talk', text)
-  sendToFirstRunRenderer(CHANNELS.firstRunTranscript, text)
+  if (!historyOnly) {
+    notePhoneFirstStep('talk', text)
+    sendToFirstRunRenderer(CHANNELS.firstRunTranscript, text, true)
+  }
 
   doneHud(runId, true, text, loggedFolder, durationS, {
     actions: ['ask', 'act'],

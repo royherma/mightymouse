@@ -97,7 +97,10 @@ export function dumpElements(bundleId: string): Promise<AxElement[]> {
                 label: el.label,
                 actions: Array.isArray(el.actions) ? el.actions.map(String) : [],
                 offscreen,
-                frame
+                frame,
+                ...(typeof el.value === 'string' && el.value !== '' ? { value: el.value } : {}),
+                ...(el.popup === true ? { popup: true } : {}),
+                ...(el.inDialog === true ? { inDialog: true } : {})
               }
             ]
           })

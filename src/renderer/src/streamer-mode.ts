@@ -1,0 +1,485 @@
+import type { SharedLookPayload } from '../../shared/types'
+import techguyverAvatar from './assets/techguyver-avatar.jpg'
+
+export type StreamerPlatform = 'ig' | 'x' | 'youtube' | 'tiktok' | 'twitch' | 'web'
+export type RecordingFrame = 'off' | '16:9' | '9:16'
+export type WebcamCorner = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'
+export type BroadcastStyle = 'canvas' | 'broadcast' | 'telemetry' | 'hype'
+export type StreamerScale = 'compact' | 'bold' | 'cinema'
+export type StudioBackdrop = 'obsidian' | 'terracotta' | 'midnight' | 'kyoto' | 'sunset' | 'paper'
+export type WebcamShape = 'circle' | 'squircle' | 'card'
+
+export interface StreamerConfig {
+  enabled: boolean
+  style: BroadcastStyle
+  scale: StreamerScale
+  backdrop: StudioBackdrop
+  redactSecrets: boolean
+  hideProjects: boolean
+  cameraZoom: boolean
+  spotlightPane: boolean
+  handle: string
+  avatarUrl: string
+  platform: StreamerPlatform
+  tagline: string
+  liveBadge: boolean
+  showBrand: boolean
+  voiceHotkeyHud: boolean
+  frame: RecordingFrame
+  webcam: boolean
+  webcamCorner: WebcamCorner
+  webcamShape: WebcamShape
+  goal: string
+  goalStartedAt: number | null
+  shipCount: number
+  showShipCounter: boolean
+  ctaLabel: string
+  ctaUrl: string
+  ctaQr: boolean
+}
+
+export interface StreamerHudEvent {
+  id: number
+  kind: 'voice' | 'hotkey' | 'hype'
+  text: string
+  at: number
+}
+
+export const BROADCAST_STYLES: readonly { id: BroadcastStyle; label: string; hint: string }[] = [
+  { id: 'canvas', label: 'Studio Canvas', hint: 'Frames the whole app with big title & badge outside - zero overlap' },
+  { id: 'broadcast', label: 'Lower-Third', hint: 'Bold ESPN/Keynote broadcast bar across the bottom' },
+  { id: 'telemetry', label: 'Pit Wall', hint: 'Live multi-agent status deck + mission telemetry' },
+  { id: 'hype', label: 'Hype / Reels', hint: 'Giant viral captions, 3D keycaps, and celebration bursts' }
+]
+
+export const STREAMER_SCALES: readonly { id: StreamerScale; label: string }[] = [
+  { id: 'compact', label: 'Compact' },
+  { id: 'bold', label: 'Bold' },
+  { id: 'cinema', label: 'Cinema' }
+]
+
+export const STUDIO_BACKDROPS: readonly { id: StudioBackdrop; label: string }[] = [
+  { id: 'obsidian', label: 'Obsidian' },
+  { id: 'terracotta', label: 'Terracotta' },
+  { id: 'midnight', label: 'Midnight' },
+  { id: 'kyoto', label: 'Kyoto' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'paper', label: 'Paper' }
+]
+
+export const WEBCAM_SHAPES: readonly { id: WebcamShape; label: string }[] = [
+  { id: 'circle', label: 'Circle' },
+  { id: 'squircle', label: 'Squircle' },
+  { id: 'card', label: 'Card' }
+]
+
+export const STREAMER_PLATFORMS: readonly { id: StreamerPlatform; label: string; prefix: string }[] = [
+  { id: 'ig', label: 'IG', prefix: '@' },
+  { id: 'x', label: 'X', prefix: '@' },
+  { id: 'youtube', label: 'YouTube', prefix: '@' },
+  { id: 'tiktok', label: 'TikTok', prefix: '@' },
+  { id: 'twitch', label: 'Twitch', prefix: '' },
+  { id: 'web', label: 'Web', prefix: '' }
+]
+
+export const RECORDING_FRAMES: readonly { id: RecordingFrame; label: string }[] = [
+  { id: 'off', label: 'Full' },
+  { id: '16:9', label: '16:9' },
+  { id: '9:16', label: '9:16' }
+]
+
+export const WEBCAM_CORNERS: readonly WebcamCorner[] = [
+  'bottom-right',
+  'bottom-left',
+  'top-right',
+  'top-left'
+]
+
+export const DEFAULT_STREAMER_CONFIG: StreamerConfig = {
+  enabled: false,
+  style: 'canvas',
+  scale: 'bold',
+  backdrop: 'obsidian',
+  redactSecrets: true,
+  hideProjects: false,
+  cameraZoom: true,
+  spotlightPane: false,
+  handle: '',
+  avatarUrl: '',
+  platform: 'x',
+  tagline: 'Building in public',
+  liveBadge: true,
+  showBrand: true,
+  voiceHotkeyHud: true,
+  frame: 'off',
+  webcam: false,
+  webcamCorner: 'bottom-right',
+  webcamShape: 'squircle',
+  goal: '',
+  goalStartedAt: null,
+  shipCount: 0,
+  showShipCounter: true,
+  ctaLabel: '',
+  ctaUrl: 'https://getmightymouse.com',
+  ctaQr: false
+}
+
+const STREAMER_KEY = 'mm-streamer-mode'
+const LOCKED_PANES_KEY = 'mm-streamer-locked-panes'
+const PLATFORM_IDS = new Set<string>(STREAMER_PLATFORMS.map((p) => p.id))
+const FRAME_IDS = new Set<string>(RECORDING_FRAMES.map((f) => f.id))
+const CORNER_IDS = new Set<string>(WEBCAM_CORNERS)
+const STYLE_IDS = new Set<string>(BROADCAST_STYLES.map((s) => s.id))
+const SCALE_IDS = new Set<string>(STREAMER_SCALES.map((s) => s.id))
+const BACKDROP_IDS = new Set<string>(STUDIO_BACKDROPS.map((b) => b.id))
+const WEBCAM_SHAPE_IDS = new Set<string>(WEBCAM_SHAPES.map((w) => w.id))
+
+const listeners = new Set<() => void>()
+const notify = (): void => listeners.forEach((fn) => fn())
+
+export function subscribeStreamer(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+
+function parseConfig(raw: string | null): StreamerConfig {
+  if (!raw) return { ...DEFAULT_STREAMER_CONFIG }
+  try {
+    const p = JSON.parse(raw) as Record<string, unknown>
+    if (!p || typeof p !== 'object') return { ...DEFAULT_STREAMER_CONFIG }
+    return {
+      enabled: typeof p.enabled === 'boolean' ? p.enabled : DEFAULT_STREAMER_CONFIG.enabled,
+      style: typeof p.style === 'string' && STYLE_IDS.has(p.style) ? (p.style as BroadcastStyle) : DEFAULT_STREAMER_CONFIG.style,
+      scale: typeof p.scale === 'string' && SCALE_IDS.has(p.scale) ? (p.scale as StreamerScale) : DEFAULT_STREAMER_CONFIG.scale,
+      backdrop: typeof p.backdrop === 'string' && BACKDROP_IDS.has(p.backdrop) ? (p.backdrop as StudioBackdrop) : DEFAULT_STREAMER_CONFIG.backdrop,
+      redactSecrets: typeof p.redactSecrets === 'boolean' ? p.redactSecrets : DEFAULT_STREAMER_CONFIG.redactSecrets,
+      hideProjects: typeof p.hideProjects === 'boolean' ? p.hideProjects : DEFAULT_STREAMER_CONFIG.hideProjects,
+      cameraZoom: typeof p.cameraZoom === 'boolean' ? p.cameraZoom : DEFAULT_STREAMER_CONFIG.cameraZoom,
+      spotlightPane: typeof p.spotlightPane === 'boolean' ? p.spotlightPane : DEFAULT_STREAMER_CONFIG.spotlightPane,
+      handle: typeof p.handle === 'string' ? p.handle.slice(0, 40) : DEFAULT_STREAMER_CONFIG.handle,
+      avatarUrl: typeof p.avatarUrl === 'string' ? p.avatarUrl.slice(0, 200_000) : DEFAULT_STREAMER_CONFIG.avatarUrl,
+      platform: typeof p.platform === 'string' && PLATFORM_IDS.has(p.platform) ? (p.platform as StreamerPlatform) : DEFAULT_STREAMER_CONFIG.platform,
+      tagline: typeof p.tagline === 'string' ? p.tagline.slice(0, 64) : DEFAULT_STREAMER_CONFIG.tagline,
+      liveBadge: typeof p.liveBadge === 'boolean' ? p.liveBadge : DEFAULT_STREAMER_CONFIG.liveBadge,
+      showBrand: typeof p.showBrand === 'boolean' ? p.showBrand : DEFAULT_STREAMER_CONFIG.showBrand,
+      voiceHotkeyHud: typeof p.voiceHotkeyHud === 'boolean' ? p.voiceHotkeyHud : DEFAULT_STREAMER_CONFIG.voiceHotkeyHud,
+      frame: typeof p.frame === 'string' && FRAME_IDS.has(p.frame) ? (p.frame as RecordingFrame) : DEFAULT_STREAMER_CONFIG.frame,
+      webcam: typeof p.webcam === 'boolean' ? p.webcam : DEFAULT_STREAMER_CONFIG.webcam,
+      webcamCorner: typeof p.webcamCorner === 'string' && CORNER_IDS.has(p.webcamCorner) ? (p.webcamCorner as WebcamCorner) : DEFAULT_STREAMER_CONFIG.webcamCorner,
+      webcamShape: typeof p.webcamShape === 'string' && WEBCAM_SHAPE_IDS.has(p.webcamShape) ? (p.webcamShape as WebcamShape) : DEFAULT_STREAMER_CONFIG.webcamShape,
+      goal: typeof p.goal === 'string' ? p.goal.slice(0, 80) : DEFAULT_STREAMER_CONFIG.goal,
+      goalStartedAt: typeof p.goalStartedAt === 'number' && Number.isFinite(p.goalStartedAt) ? p.goalStartedAt : null,
+      shipCount: typeof p.shipCount === 'number' && Number.isFinite(p.shipCount) ? Math.max(0, Math.floor(p.shipCount)) : DEFAULT_STREAMER_CONFIG.shipCount,
+      showShipCounter: typeof p.showShipCounter === 'boolean' ? p.showShipCounter : DEFAULT_STREAMER_CONFIG.showShipCounter,
+      ctaLabel: typeof p.ctaLabel === 'string' ? p.ctaLabel.slice(0, 48) : DEFAULT_STREAMER_CONFIG.ctaLabel,
+      ctaUrl: typeof p.ctaUrl === 'string' ? p.ctaUrl.slice(0, 160) : DEFAULT_STREAMER_CONFIG.ctaUrl,
+      ctaQr: typeof p.ctaQr === 'boolean' ? p.ctaQr : DEFAULT_STREAMER_CONFIG.ctaQr
+    }
+  } catch {
+    return { ...DEFAULT_STREAMER_CONFIG }
+  }
+}
+
+function parseLockedPanes(raw: string | null): ReadonlySet<string> {
+  if (!raw) return new Set()
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((k): k is string => typeof k === 'string'))
+  } catch {
+    return new Set()
+  }
+}
+
+const safeGet = (store: 'local' | 'session', key: string): string | null => {
+  try {
+    const s = store === 'local' ? (typeof localStorage !== 'undefined' ? localStorage : null) : typeof sessionStorage !== 'undefined' ? sessionStorage : null
+    return s?.getItem(key) ?? null
+  } catch {
+    return null
+  }
+}
+
+const safeSet = (store: 'local' | 'session', key: string, value: string): void => {
+  try {
+    const s = store === 'local' ? (typeof localStorage !== 'undefined' ? localStorage : null) : typeof sessionStorage !== 'undefined' ? sessionStorage : null
+    s?.setItem(key, value)
+  } catch {
+    /* ignore */
+  }
+}
+
+let config: StreamerConfig = parseConfig(safeGet('local', STREAMER_KEY))
+let previewConfig: StreamerConfig | null = null
+let curtain = false
+let lockedPanes: ReadonlySet<string> = parseLockedPanes(safeGet('session', LOCKED_PANES_KEY))
+let hudEvent: StreamerHudEvent | null = null
+let hudSeq = 0
+const redactedSamples = new Set<string>()
+let redactedNotifyQueued = false
+
+const activeConfig = (): StreamerConfig => previewConfig ?? config
+
+function syncDom(): void {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  const c = activeConfig()
+  const on = c.enabled
+  root.dataset.streamerMode = on ? 'on' : 'off'
+  root.dataset.streamerStyle = on ? c.style : 'off'
+  root.dataset.streamerScale = on ? c.scale : 'bold'
+  root.dataset.streamerBackdrop = on ? c.backdrop : 'obsidian'
+  root.dataset.streamerZoom = on && c.cameraZoom ? 'on' : 'off'
+  root.dataset.streamerHideProjects = on && c.hideProjects ? 'on' : 'off'
+  root.dataset.streamerSpotlight = on && c.spotlightPane ? 'on' : 'off'
+  root.dataset.streamerFrame = on ? c.frame : 'off'
+  root.dataset.streamerCurtain = curtain ? 'on' : 'off'
+}
+
+syncDom()
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== STREAMER_KEY) return
+    config = parseConfig(e.newValue)
+    syncDom()
+    notify()
+  })
+}
+
+export const getStreamerConfig = (): StreamerConfig => activeConfig()
+export const getCommittedStreamerConfig = (): StreamerConfig => config
+export const getStreamerCurtain = (): boolean => curtain
+export const getLockedPanes = (): ReadonlySet<string> => lockedPanes
+export const isPanePrivate = (key: string): boolean => lockedPanes.has(key)
+export const getStreamerHudEvent = (): StreamerHudEvent | null => hudEvent
+export const isSecretRedactionOn = (): boolean => activeConfig().enabled && activeConfig().redactSecrets
+export const getRedactedSecretCount = (): number => redactedSamples.size
+
+export function previewStreamerConfig(patch: Partial<StreamerConfig>): void {
+  previewConfig = { ...config, ...patch }
+  syncDom()
+  notify()
+}
+
+export function revertStreamerPreview(): void {
+  if (!previewConfig) return
+  previewConfig = null
+  syncDom()
+  notify()
+}
+
+function recordRedactedSecret(match: string): void {
+  const key = match.slice(0, 24)
+  if (redactedSamples.has(key) || redactedSamples.size >= 99) return
+  redactedSamples.add(key)
+  if (!redactedNotifyQueued) {
+    redactedNotifyQueued = true
+    queueMicrotask(() => {
+      redactedNotifyQueued = false
+      notify()
+    })
+  }
+}
+
+export function patchStreamerConfig(patch: Partial<StreamerConfig>): void {
+  const nextGoal = patch.goal !== undefined ? patch.goal : config.goal
+  let goalStartedAt = patch.goalStartedAt !== undefined ? patch.goalStartedAt : config.goalStartedAt
+  if (patch.goal !== undefined && nextGoal.trim() && !config.goal.trim() && goalStartedAt === null) {
+    goalStartedAt = Date.now()
+  } else if (patch.goal !== undefined && !nextGoal.trim()) {
+    goalStartedAt = null
+  }
+  previewConfig = null
+  config = { ...config, ...patch, goalStartedAt }
+  safeSet('local', STREAMER_KEY, JSON.stringify(config))
+  syncDom()
+  notify()
+}
+
+export function setStreamerEnabled(on: boolean): void {
+  patchStreamerConfig({ enabled: on })
+}
+
+export function toggleStreamerMode(): void {
+  setStreamerEnabled(!config.enabled)
+}
+
+export function setStreamerCurtain(on: boolean): void {
+  if (curtain === on) return
+  curtain = on
+  syncDom()
+  notify()
+}
+
+export function toggleStreamerCurtain(): void {
+  setStreamerCurtain(!curtain)
+}
+
+export function togglePanePrivacy(key: string): void {
+  const next = new Set(lockedPanes)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  lockedPanes = next
+  safeSet('session', LOCKED_PANES_KEY, JSON.stringify([...next]))
+  notify()
+}
+
+export function pushStreamerHud(kind: StreamerHudEvent['kind'], text: string): void {
+  const clean = text.trim()
+  if (!clean || !config.enabled) return
+  if (kind !== 'hype' && !config.voiceHotkeyHud) return
+  hudSeq += 1
+  hudEvent = { id: hudSeq, kind, text: clean.slice(0, 120), at: Date.now() }
+  notify()
+}
+
+export function triggerShippedBurst(message?: string): void {
+  const nextCount = config.shipCount + 1
+  patchStreamerConfig({ shipCount: nextCount, enabled: true })
+  pushStreamerHud('hype', message?.trim() || `SHIPPED #${nextCount}`)
+}
+
+export function clearStreamerHud(id?: number): void {
+  if (!hudEvent || (id !== undefined && hudEvent.id !== id)) return
+  hudEvent = null
+  notify()
+}
+
+export function cycleWebcamCorner(): void {
+  const idx = WEBCAM_CORNERS.indexOf(config.webcamCorner)
+  const next = WEBCAM_CORNERS[(idx + 1) % WEBCAM_CORNERS.length]
+  patchStreamerConfig({ webcamCorner: next })
+}
+
+export function resetGoalTimer(): void {
+  patchStreamerConfig({ goalStartedAt: config.goal.trim() ? Date.now() : null })
+}
+
+export function formatStreamerHandle(handle: string, platform: StreamerPlatform): string {
+  const clean = handle.trim()
+  if (!clean) return ''
+  const entry = STREAMER_PLATFORMS.find((p) => p.id === platform)
+  if (!entry?.prefix) return clean
+  return clean.startsWith(entry.prefix) ? clean : `${entry.prefix}${clean}`
+}
+
+const UNAVATAR_PROVIDER: Record<StreamerPlatform, string | null> = {
+  x: 'x',
+  ig: null,
+  youtube: 'youtube',
+  tiktok: 'tiktok',
+  twitch: 'twitch',
+  web: null
+}
+
+export function resolveStreamerAvatars(config: Pick<StreamerConfig, 'avatarUrl' | 'handle' | 'platform'>): string[] {
+  const custom = config.avatarUrl.trim()
+  if (custom) return [custom]
+  const raw = config.handle.trim().replace(/^@+/, '')
+  if (!raw) return []
+  const urls: string[] = []
+  if (raw.toLowerCase() === 'techguyver') urls.push(techguyverAvatar)
+  const enc = encodeURIComponent(raw)
+  const provider = UNAVATAR_PROVIDER[config.platform]
+  if (provider) urls.push(`https://unavatar.io/${provider}/${enc}?fallback=false`)
+  const xUrl = `https://unavatar.io/x/${enc}?fallback=false`
+  if (!urls.includes(xUrl)) urls.push(xUrl)
+  urls.push(`https://unavatar.io/${enc}`)
+  return urls
+}
+
+const HOME_PATH_RE = /\/(?:Users|home)\/[A-Za-z0-9._-]+/g
+const SECRET_TOKEN_RE = /\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[bpas]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|(?:pk|rk)_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{12,}|sbp_[A-Za-z0-9]{20,})\b/g
+const BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi
+const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
+const ENV_ASSIGN_RE = /\b([A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASS|DSN|AUTH|CREDENTIAL|PRIVATE)[A-Z0-9_]*\s*[=:]\s*)(['"]?)([^\s'"`]{4,})\2/g
+const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
+
+export function redactForStream(text: string): string {
+  if (!text) return text
+  return text
+    .replace(HOME_PATH_RE, '~')
+    .replace(JWT_RE, (m) => {
+      recordRedactedSecret(m)
+      return '•••.•••.•••'
+    })
+    .replace(SECRET_TOKEN_RE, (m) => {
+      recordRedactedSecret(m)
+      return '••••••••••••'
+    })
+    .replace(BEARER_RE, (m, prefix: string) => {
+      recordRedactedSecret(m)
+      return `${prefix}••••••••`
+    })
+    .replace(ENV_ASSIGN_RE, (m, prefix: string, quote: string) => {
+      recordRedactedSecret(m)
+      return `${prefix}${quote}••••••••${quote}`
+    })
+    .replace(EMAIL_RE, '•••@•••')
+}
+
+export interface StreamerLookExtras {
+  streamer?: boolean
+  handle?: string
+  platform?: StreamerPlatform
+  tagline?: string
+  frame?: RecordingFrame
+  liveBadge?: boolean
+  goal?: string
+  ctaLabel?: string
+  ctaUrl?: string
+  ctaQr?: boolean
+}
+
+export function streamerShareParams(c: StreamerConfig = config): Record<string, string> {
+  if (!c.enabled) return {}
+  const out: Record<string, string> = { streamer: '1', style: c.style, scale: c.scale, backdrop: c.backdrop }
+  if (c.handle.trim()) out.handle = c.handle.trim().slice(0, 40)
+  if (c.platform !== 'x') out.platform = c.platform
+  if (c.tagline.trim()) out.tagline = c.tagline.trim().slice(0, 64)
+  if (c.frame !== 'off') out.frame = c.frame
+  if (c.liveBadge) out.live = '1'
+  if (c.spotlightPane) out.spotlight = '1'
+  if (c.goal.trim()) out.goal = c.goal.trim().slice(0, 80)
+  if (c.ctaLabel.trim()) out.cta = c.ctaLabel.trim().slice(0, 48)
+  if (c.ctaUrl.trim() && c.ctaUrl.trim() !== DEFAULT_STREAMER_CONFIG.ctaUrl) out.ctaUrl = c.ctaUrl.trim().slice(0, 160)
+  if (c.ctaQr) out.qr = '1'
+  return out
+}
+
+export function applySharedStreamerExtras(payload: SharedLookPayload): void {
+  const p = payload as SharedLookPayload & {
+    streamer?: boolean | string
+    style?: string
+    scale?: string
+    backdrop?: string
+    handle?: string
+    platform?: string
+    tagline?: string
+    frame?: string
+    live?: boolean | string
+    spotlight?: boolean | string
+    goal?: string
+    cta?: string
+    ctaUrl?: string
+    qr?: boolean | string
+  }
+  if (!p.streamer && !p.handle && !p.frame && !p.goal && !p.cta && !p.style) return
+  const patch: Partial<StreamerConfig> = {}
+  if (p.streamer !== undefined) patch.enabled = p.streamer === true || p.streamer === '1'
+  if (typeof p.style === 'string' && STYLE_IDS.has(p.style)) patch.style = p.style as BroadcastStyle
+  if (typeof p.scale === 'string' && SCALE_IDS.has(p.scale)) patch.scale = p.scale as StreamerScale
+  if (typeof p.backdrop === 'string' && BACKDROP_IDS.has(p.backdrop)) patch.backdrop = p.backdrop as StudioBackdrop
+  if (typeof p.handle === 'string') patch.handle = p.handle.slice(0, 40)
+  if (typeof p.platform === 'string' && PLATFORM_IDS.has(p.platform)) patch.platform = p.platform as StreamerPlatform
+  if (typeof p.tagline === 'string') patch.tagline = p.tagline.slice(0, 64)
+  if (typeof p.frame === 'string' && FRAME_IDS.has(p.frame)) patch.frame = p.frame as RecordingFrame
+  if (p.live !== undefined) patch.liveBadge = p.live === true || p.live === '1'
+  if (p.spotlight !== undefined) patch.spotlightPane = p.spotlight === true || p.spotlight === '1'
+  if (typeof p.goal === 'string') patch.goal = p.goal.slice(0, 80)
+  if (typeof p.cta === 'string') patch.ctaLabel = p.cta.slice(0, 48)
+  if (typeof p.ctaUrl === 'string' && /^https?:\/\//i.test(p.ctaUrl)) patch.ctaUrl = p.ctaUrl.slice(0, 160)
+  if (p.qr !== undefined) patch.ctaQr = p.qr === true || p.qr === '1'
+  patchStreamerConfig(patch)
+}

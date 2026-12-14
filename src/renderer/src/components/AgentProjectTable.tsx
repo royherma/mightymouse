@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AppWindow, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Columns3, GanttChart, Rows3, Search } from 'lucide-react'
 import { MultiSelectDropdown } from './MultiSelectDropdown'
 import { formatCpu, formatMem, tone } from './session-load'
-import { SessionPanes } from './SessionPanes'
+import { SessionPanes, type NewSessionPick } from './SessionPanes'
 import { SessionTimeline } from './SessionTimeline'
 import { TalkButton } from './TalkButton'
 import { deliverTask } from '../../../shared/task-route'
@@ -398,7 +398,7 @@ export function AgentProjectTable({
   home?: ProjectHome
   loads?: Record<string, SessionLoad>
   renderPane?: (session: AgentRelaySessionInfo, headActions?: ReactNode) => ReactNode
-  onNewSession?: () => Promise<string | null>
+  onNewSession?: (pick: NewSessionPick) => Promise<string | null>
   onNewWindow?: () => void
   subprojectIcons?: { on: boolean; onToggle: () => void }
   active?: boolean
@@ -463,18 +463,18 @@ export function AgentProjectTable({
   const descending = panes || sortDesc
   const multi = groups.length > 1
   const byProject = groupBy === 'project' && multi
-  const all = useMemo(
-    () =>
-      groups.flatMap((group) =>
+  const all = useMemo(() => {
+    const blank = groups.flatMap((g) => g.entries).filter(neverMessaged)
+    const newestBlank = panes ? blank.reduce<SessionEntry | undefined>((a, e) => ((e.session.since ?? 0) > (a?.session.since ?? 0) ? e : a), undefined) : undefined
+    return groups.flatMap((group) =>
         group.entries
-          .filter((entry) => !neverMessaged(entry))
+          .filter((entry) => entry === newestBlank || !neverMessaged(entry))
           .map((entry) => ({
             entry: { ...entry, priority: priority.rows.get(priorityKey(entry.session)) },
             group
           }))
-      ),
-    [groups, priority.rows]
-  )
+      )
+  }, [groups, priority.rows, panes])
 
   const anyBranch = all.some(({ entry }) => entry.row.branch)
   const available = COLUMNS.filter(

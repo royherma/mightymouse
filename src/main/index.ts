@@ -27,6 +27,7 @@ import {
   startPlanUsagePolling
 } from './hideout-plans'
 import { buildTrayUsageItems } from './tray-usage'
+import { disposeUsageRenderWindow, usageRowPictures } from './tray-usage-render'
 import { initializePaths, cleanupTmp } from './store/paths'
 import { HISTORY, reconcileHistoryEncryption } from './store/history'
 import { MIGHTY } from './store/mighty'
@@ -1012,7 +1013,8 @@ function buildTrayMenu(): Menu {
     ...unreadItems,
     ...buildTrayUsageItems(currentPlanUsage(), isPlanUsageRefreshing(), {
       onRefresh: () => refreshPlanUsage(true),
-      onManage: () => showSettingsWindow()
+      onManage: () => showSettingsWindow(),
+      pictures: (rows, dark) => usageRowPictures(rows, dark, refreshTrayMenu)
     }),
     ...(advanced
       ? [    {
@@ -1570,6 +1572,7 @@ if (!gotTheLock) {
     e.preventDefault()
     analyticsFlushed = true
     disposeThumbWindow()
+    disposeUsageRenderWindow()
     // Cap the wait so a hung network call can't block quit forever.
     const done = (): void => {
       app.quit()

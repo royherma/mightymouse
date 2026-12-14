@@ -73,7 +73,7 @@ export function CapturePage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={holdForSmart} onChange={toggleHoldForSmart} />}
           >
             <div className="text-muted text-sm">
-              Hold it 3 seconds and MightyMouse rewrites what you said to fit the app you're in.
+              Hold it 3 seconds and MightyMouse rewrites what you said to fit the app you&apos;re in.
             </div>
           </SettingRow>
           <SettingRow className="mt-4 pt-4 border-t border-surface3" title={CONFIG.UI_LABELS.LISTEN_MAX}>
@@ -234,11 +234,12 @@ export function CapturePage({ s }: { s: SettingsCtx }): JSX.Element {
               items={[
                 { id: 'off', label: 'Off' },
                 { id: 'hover', label: 'With a button' },
-                { id: 'always', label: 'Always' }
+                { id: 'always', label: 'Always' },
+                { id: 'waterfall', label: 'Auto-send' }
               ]}
               active={voiceRoutingMode}
               onChange={(m) => void pickVoiceRoutingMode(m)}
-              className="mt-3 max-w-[420px]"
+              className="mt-3 max-w-[460px]"
             />
             <div className="text-muted text-sm">
               {voiceRoutingMode === 'hover'
@@ -248,7 +249,9 @@ export function CapturePage({ s }: { s: SettingsCtx }): JSX.Element {
                     : '')
                 : voiceRoutingMode === 'always'
                   ? 'Every dictation opens the list of places to send it.'
-                  : 'Dictation pastes into whatever app you are in.'}
+                  : voiceRoutingMode === 'waterfall'
+                    ? 'Rapid-fire stack: each recording ranks in the background, counts down 3.5s, and sends to the top match unless you hover to pause, click another row, or press Esc. Toggle anytime with Cmd+Opt+Shift+W or say "auto send".'
+                    : 'Dictation pastes into whatever app you are in.'}
             </div>
           </SettingRow>
 

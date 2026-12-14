@@ -6,6 +6,7 @@
  */
 import { getModelCatalog } from '../model-catalog'
 import { clearAntigravityModelCache } from '../voice-routing/agent-models'
+import { broadcastStatus as broadcastAgentRelayStatus } from './agent-relay'
 import { ipcMain } from 'electron'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
@@ -646,6 +647,7 @@ export function registerSettingsHandlers(): void {
     runTranscript: PREFS.getRunTranscript(),
     showTiming: PREFS.getShowTiming(),
     dynamicIsland: PREFS.getDynamicIsland(),
+    conversationEmojis: PREFS.getConversationEmojis(),
     selectionBar: PREFS.getSelectionBar(),
     selectionBarFast: PREFS.getSelectionBarFast(),
     dockIcon: PREFS.getDockIcon(),
@@ -770,6 +772,14 @@ export function registerSettingsHandlers(): void {
     // play the first-run demo so the user immediately sees what it does.
     setIslandWindow(next, next)
     track(ANALYTICS_EVENT.setting_toggled, { key: 'dynamic_island', value: String(next) })
+    return next
+  })
+
+  ipcMain.handle(CHANNELS.settingsSetConversationEmojis, async (_, count: number) => {
+    const next = count === 1 || count === 2 || count === 3 ? count : 0
+    PREFS.setConversationEmojis(next)
+    broadcastAgentRelayStatus()
+    track(ANALYTICS_EVENT.setting_toggled, { key: 'conversation_emojis', value: String(next) })
     return next
   })
 

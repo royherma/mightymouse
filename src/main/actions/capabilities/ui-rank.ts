@@ -14,6 +14,9 @@ export interface AxElement {
   actions: string[]
   offscreen?: boolean
   frame?: AxFrame
+  value?: string
+  popup?: boolean
+  inDialog?: boolean
 }
 
 const ROLE_RANK: Record<string, number> = {

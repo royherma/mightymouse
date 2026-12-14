@@ -51,7 +51,7 @@ export function PhonePath({
   const [needsRestart, setNeedsRestart] = useState(false)
   useEffect(() => {
     if (state !== 'move' || !allowed) return
-    return window.api.firstRun.onPhoneMoved(() => setState('ready'))
+    return window.api.firstRun.onPhoneMoved(() => setState('talk'))
   }, [state, allowed])
 
   const grantStartedRef = useRef(false)
@@ -103,10 +103,10 @@ export function PhonePath({
   const [modelReady, setModelReady] = useState(false)
   const [modelPct, setModelPct] = useState(0)
   const [transcript, setTranscript] = useState('')
+  const [phonePreview, setPhonePreview] = useState(false)
   useEffect(() => {
     if (state !== 'talk') return
     let live = true
-    let advanceTimer: ReturnType<typeof setTimeout> | undefined
     void window.api.firstRun.modelReady().then((ready) => {
       if (live) setModelReady(ready)
     })
@@ -114,14 +114,14 @@ export function PhonePath({
       setModelPct(pct)
       if (pct >= 100) setModelReady(true)
     })
-    const offTranscript = window.api.firstRun.onTranscript((text) => {
+    const offTranscript = window.api.firstRun.onTranscript((text, fromPhone) => {
       if (!text.trim()) return
+      setModelReady(true)
       setTranscript(text.trim())
-      advanceTimer = setTimeout(() => setState('done'), CONFIG.FIRST_RUN.TRANSCRIPT_HOLD_MS)
+      setPhonePreview(fromPhone)
     })
     return () => {
       live = false
-      clearTimeout(advanceTimer)
       off()
       offTranscript()
     }
@@ -129,7 +129,12 @@ export function PhonePath({
 
   const keepReady = (): void => {
     void window.api.settingsSetOpenAtLogin(true)
-    setState('talk')
+    setState('done')
+  }
+
+  const confirmPreview = (): void => {
+    window.api.track('dictation_preview_confirmed', { source: phonePreview ? 'phone' : 'computer' })
+    setState(paired ? 'ready' : 'done')
   }
 
   return (
@@ -178,14 +183,14 @@ export function PhonePath({
               variant="bare"
               className="fr-link"
               onClick={() =>
-                allowed ? setState('ready') : void window.api.settingsOpenPane('accessibility')
+                allowed ? setState('talk') : void window.api.settingsOpenPane('accessibility')
               }
             >
               {allowed ? CONFIG.FIRST_RUN.move.skip : CONFIG.FIRST_RUN.move.openSetting}
             </Button>
           )}
           {!allowed && (
-            <Button variant="bare" className="fr-link" onClick={() => setState('ready')}>
+            <Button variant="bare" className="fr-link" onClick={() => setState('talk')}>
               {CONFIG.FIRST_RUN.move.skip}
             </Button>
           )}
@@ -203,7 +208,7 @@ export function PhonePath({
             <Button variant="primary" className="fr-primary" onClick={keepReady}>
               {CONFIG.UI_LABELS.KEEP_READY_BUTTON}
             </Button>
-            <Button variant="bare" className="fr-link" onClick={() => setState('talk')}>
+            <Button variant="bare" className="fr-link" onClick={() => setState('done')}>
               {CONFIG.UI_LABELS.KEEP_READY_SKIP}
             </Button>
           </div>
@@ -217,6 +222,8 @@ export function PhonePath({
           </span>
           {!modelReady ? (
             <span className="fr-title">{CONFIG.FIRST_RUN.talk.loadingTitle}</span>
+          ) : transcript ? (
+            <span className="fr-title">{CONFIG.FIRST_RUN.talk.confirmTitle}</span>
           ) : paired ? (
             <span className="fr-title">{CONFIG.FIRST_RUN.talk.phoneTitle}</span>
           ) : (
@@ -249,8 +256,19 @@ export function PhonePath({
                 )}
                 <span className="fr-caret" />
               </div>
-              <span className="fr-sub">{CONFIG.FIRST_RUN.talk.sub}</span>
-              {!paired && (
+              {transcript ? (
+                <div className="fr-actions">
+                  <Button variant="primary" className="fr-primary" onClick={confirmPreview}>
+                    {CONFIG.FIRST_RUN.talk.confirm}
+                  </Button>
+                  <Button variant="bare" className="fr-link" onClick={() => setTranscript('')}>
+                    {CONFIG.FIRST_RUN.talk.retry}
+                  </Button>
+                </div>
+              ) : (
+                <span className="fr-sub">{paired ? CONFIG.FIRST_RUN.talk.phoneSub : CONFIG.FIRST_RUN.talk.sub}</span>
+              )}
+              {!paired && !transcript && (
                 <span className="fr-sub">
                   {CONFIG.FIRST_RUN.talk.orHold}{' '}
                   <span className="fr-key">
@@ -275,11 +293,11 @@ export function PhonePath({
           <span className="fr-badge fr-badge-done">
             <Check size={24} strokeWidth={3} />
           </span>
-          <span className="fr-title">{CONFIG.FIRST_RUN.done.title}</span>
+          <span className="fr-title">{paired ? CONFIG.FIRST_RUN.done.phoneTitle : CONFIG.FIRST_RUN.done.title}</span>
           <div className="fr-rows">
             <div className="fr-row">
-              <span>{CONFIG.FIRST_RUN.done.rowTalk}</span>
-              <Kbd glyphs={[FN_GLYPH]} />
+              <span>{paired ? CONFIG.FIRST_RUN.done.phoneNext : CONFIG.FIRST_RUN.done.rowTalk}</span>
+              {!paired && <Kbd glyphs={[FN_GLYPH]} />}
             </div>
             <div className="fr-row">
               <span>{CONFIG.FIRST_RUN.done.rowKept}</span>

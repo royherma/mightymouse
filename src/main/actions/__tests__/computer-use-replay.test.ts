@@ -164,6 +164,8 @@ function screen(fingerprint: string, items: ScreenItem[] = []): Observation {
     pressables: items.filter((i) => !i.role.includes('Text')),
     fields: items.filter((i) => i.role.includes('Text')),
     offscreen: [],
+    popupOpen: false,
+    modalOpen: false,
     fingerprint,
     frontIsTarget: true,
     frontMs: 1,
@@ -190,14 +192,15 @@ function decision(kind: StepKind, target: ScreenItem | null = null, confidence =
 async function replay(
   screens: Observation[],
   decisions: Scripted[],
-  selection = ''
+  selection = '',
+  goal = 'a goal'
 ): Promise<{ ok: boolean; line: string; detail?: string }> {
   script.screens = screens
   script.decisions = decisions
   let settled = false
   const run = runComputerUse({
     runId: 'r1',
-    goal: 'a goal',
+    goal,
     bundleId: 'com.google.Chrome',
     recentApps: [],
     selection
@@ -557,5 +560,41 @@ describe('computer-use loop, replayed from scripted screens', () => {
     expect(second).toEqual({ ok: false, line: 'Already doing something - stop that first.' })
     await vi.advanceTimersByTimeAsync(500)
     await first
+  })
+
+  it('answers a read-only goal with what is on screen, never "not sure what to press next"', async () => {
+    const result = await replay(
+      [screen('a', [SEARCH, POST])],
+      [decision('stuck')],
+      '',
+      'report everything on the page, do not click'
+    )
+
+    expect(result.ok).toBe(true)
+    expect(result.line).toContain('App: Google Chrome')
+    expect(result.line).toContain('text field: Search')
+    expect(script.decideCalls).toBe(0)
+    expect(script.acts).toEqual([])
+  })
+
+  it('does not call typing into three different fields a repeat', async () => {
+    const name = { ...item('f1', 'Name', 'AXTextField'), value: '' }
+    const nameDone = { ...name, value: 'Nimbus' }
+    const result = await replay(
+      [screen('a', [name]), screen('b', [nameDone]), screen('c', [nameDone]), screen('d')],
+      [decision('type', name), decision('type', nameDone), decision('type', nameDone), decision('done')]
+    )
+
+    expect(result.line).not.toContain('repeating')
+  })
+
+  it('stops after the same field keeps its value through three typings', async () => {
+    const stuck = { ...item('f1', 'Name', 'AXTextField'), value: 'Nimbus' }
+    const result = await replay(
+      [screen('a', [stuck]), screen('b', [stuck]), screen('c', [stuck]), screen('d', [stuck])],
+      [decision('type', stuck)]
+    )
+
+    expect(result.line).toContain('repeating')
   })
 })

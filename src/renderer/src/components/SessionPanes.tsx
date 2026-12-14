@@ -1,13 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Maximize2, MessageSquare, Plus, Shapes, SquareTerminal, X } from 'lucide-react'
+import { Lock, Maximize2, MessageSquare, Plus, Shapes, SquareTerminal, Unlock, X } from 'lucide-react'
+import { getLockedPanes, getStreamerConfig, subscribeStreamer, togglePanePrivacy } from '../streamer-mode'
 import { Button } from './Button'
+import { AgentSettingsChip, useAgentModels } from './AgentModelPicker'
 import { LoadBadge } from './session-load'
 import { useTerminalView } from './ViewModeMenu'
 import { sessionRow } from '../../../shared/relay-status'
 import { PANE_INPUT_SELECTOR, PREFIX_HELP, cmuxCommand, paneInDirection, usePanePrefixKeys, type CmuxCommand, type PrefixCommand } from '../mighty/pane-prefix-keys'
-import type { AgentRelaySessionInfo, SessionLoad } from '../../../shared/types'
+import { isTypingTarget } from '../mighty/mighty-shared'
+import type { AgentModelChoice, AgentRelaySessionInfo, SessionLoad } from '../../../shared/types'
+import type { ReasoningEffort } from '../../../shared/model-sources'
+
+export type NewSessionPick = { harness?: AgentModelChoice['harness']; model?: string; effort?: ReasoningEffort; plan?: boolean }
 import './SessionPanes.css'
 
 const COLS = 3
@@ -228,7 +234,10 @@ function usePaneKeys(
     }
     if (cmd.kind === 'jump') return focusPane(panes[cmd.index]), true
     if (cmd.kind === 'next') return focusPane(panes[(panes.indexOf(current) + 1) % panes.length]), true
-    if (cmd.kind === 'zoom') return current?.dataset.paneKey ? (open(current.dataset.paneKey), true) : false
+    if (cmd.kind === 'zoom') {
+      const target = cmd.preferHover ? (panes.find((p) => p.matches(':hover')) ?? current) : current
+      return target?.dataset.paneKey ? (open(target.dataset.paneKey), true) : false
+    }
     if (cmd.kind === 'close') return current?.dataset.paneKey ? (close(current.dataset.paneKey), true) : false
     if (!current) return false
     const boxes = panes.map((p) => ({ id: p.dataset.paneKey ?? '', box: p.getBoundingClientRect() }))
@@ -242,7 +251,7 @@ function usePaneKeys(
     const onKey = (e: KeyboardEvent): void => {
       if (e.isComposing || !wrapRef.current?.offsetParent) return
       const cmd = cmuxCommand(e)
-      if (!cmd || !runRef.current(cmd)) return
+      if (!cmd || (cmd.kind === 'zoom' && cmd.preferHover && isTypingTarget(e.target)) || !runRef.current(cmd)) return
       e.preventDefault()
       e.stopPropagation()
     }
@@ -337,7 +346,7 @@ export function SessionPanes(props: {
   renderDetail: (session: AgentRelaySessionInfo, headActions: ReactNode) => ReactNode
   barSlot?: HTMLElement | null
   scopeKey?: string
-  onNewSession?: () => Promise<string | null>
+  onNewSession?: (pick: NewSessionPick) => Promise<string | null>
   subprojectIcons?: { on: boolean; onToggle: () => void }
   bucketOf?: (session: AgentRelaySessionInfo) => string
   bucketMark?: (session: AgentRelaySessionInfo) => ReactNode
@@ -345,11 +354,15 @@ export function SessionPanes(props: {
   const [starting, setStarting] = useState<'idle' | 'busy' | string>('idle')
   const [keysBefore, setKeysBefore] = useState<Set<string> | null>(null)
   const all = uniqueSessions(props.sessions)
+  const models = useAgentModels()
   const startNew = async (start = props.onNewSession): Promise<void> => {
     if (!start || starting === 'busy') return
     const before = new Set(all.map(paneKey))
     setStarting('busy')
-    const failed = await start()
+    const pick: NewSessionPick = models.selected
+      ? { ...models.selected, effort: models.effort === 'default' ? undefined : models.effort, plan: models.plan }
+      : {}
+    const failed = await start(pick)
     if (failed) setStarting(failed)
     else setKeysBefore(before)
   }
@@ -406,8 +419,8 @@ export function SessionPanes(props: {
   const startBeside =
     props.onNewSession ??
     (beside?.cwd && besideProject
-      ? async (): Promise<string | null> => {
-          const result = await window.api.codeStartAgent({ project: besideProject, cwd: beside.cwd ?? '', inApp: true })
+      ? async (pick: NewSessionPick): Promise<string | null> => {
+          const result = await window.api.codeStartAgent({ project: besideProject, cwd: beside.cwd ?? '', inApp: true, ...pick })
           return result.ok ? null : result.reason
         }
       : undefined)
@@ -542,17 +555,22 @@ export function SessionPanes(props: {
     </>
   )
 
+  const streamer = useSyncExternalStore(subscribeStreamer, getStreamerConfig, getStreamerConfig)
+  const lockedPanes = useSyncExternalStore(subscribeStreamer, getLockedPanes, getLockedPanes)
+
   return (
     <div className="session-panes-wrap" ref={wrapRef} style={fit ? { height: fit } : undefined}>
       {props.barSlot ? createPortal(<div className="session-pane-bar" data-slotted="">{barInner}</div>, props.barSlot) : <div className="session-pane-bar">{barInner}</div>}
       <div className="session-panes" role="list" style={{ gridTemplateColumns: track(colFr), gridTemplateRows: track(rowFr) }}>
         {shown.map((session, index) => {
           const key = paneKey(session)
+          const isPrivate = lockedPanes.has(key)
           return (
             <section
               key={key}
               className="session-pane"
               data-pane-key={key}
+              data-private={isPrivate || undefined}
               role="listitem"
               draggable={dragKey === key}
               data-dragging={dragKey === key || undefined}
@@ -585,11 +603,22 @@ export function SessionPanes(props: {
                 session,
                 <span className="session-pane-actions">
                   <LoadBadge load={session.sessionId ? props.loads[session.sessionId] : undefined} />
+                  {(streamer.enabled || isPrivate) && (
+                    <Button
+                      variant="icon"
+                      className={isPrivate ? 'session-pane-lock-active' : 'session-pane-hover'}
+                      onClick={() => togglePanePrivacy(key)}
+                      title={isPrivate ? 'Show this pane again' : 'Blur this pane on stream'}
+                      aria-label={isPrivate ? 'Unlock private pane' : 'Hide this pane on stream'}
+                    >
+                      {isPrivate ? <Lock size={13} /> : <Unlock size={13} />}
+                    </Button>
+                  )}
                   <Button
                     variant="icon"
                     className="session-pane-hover"
                     onClick={() => zoomInto(session)}
-                    title="Open full size (⌘⇧↩)"
+                    title="Open full size (⌘Z or ⌘⇧↩)"
                     aria-label="Open full size"
                   >
                     <Maximize2 size={13} strokeWidth={2} />
@@ -604,6 +633,17 @@ export function SessionPanes(props: {
                     <X size={14} strokeWidth={2} />
                   </Button>
                 </span>
+              )}
+              {isPrivate && (
+                <div className="session-pane-privacy-veil">
+                  <div className="session-pane-privacy-card">
+                    <Lock size={16} />
+                    <span>Private pane</span>
+                    <Button variant="secondary" onClick={() => togglePanePrivacy(key)}>
+                      Reveal
+                    </Button>
+                  </div>
+                </div>
               )}
             </section>
           )
@@ -624,12 +664,17 @@ export function SessionPanes(props: {
                   {starting === 'busy'
                     ? 'Starting…'
                     : startFailed
-                      ? "Couldn't start - try again"
+                      ? `Couldn't start: ${starting} Click to try again.`
                       : props.onNewSession || !besideProject
                         ? 'New session'
                         : `New session in ${besideProject}`}
                 </span>
               </Button>
+            )}
+            {startBeside && (
+              <div className="session-pane-add-settings" title="Model, thinking level and plan mode for the new session - same choice as the New screen">
+                <AgentSettingsChip models={models} />
+              </div>
             )}
           </div>
         )}

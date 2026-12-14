@@ -1,7 +1,9 @@
 import { CSSProperties, JSX, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Plus, RotateCcw, Save, Share2, Video, X } from 'lucide-react'
+import { Check, ChevronDown, Plus, RotateCcw, Save, Share2, Video, X } from 'lucide-react'
 import { Button } from './Button'
+import { StreamerPanel } from './StreamerPanel'
+import { getStreamerConfig, setStreamerEnabled, subscribeStreamer } from '../streamer-mode'
 import { APP_THEMES } from '../../../shared/config/theme-tokens'
 import {
   APP_FONTS,
@@ -16,7 +18,6 @@ import {
   deleteThemePreset,
   getActivePresetId,
   getCurrentLook,
-  getDemoMode,
   getModifiedPresetId,
   getThemePresets,
   paneFocusPref,
@@ -26,7 +27,6 @@ import {
   subscribeTheme,
   terminalFontPref,
   terminalThemePref,
-  toggleDemoMode,
   updateThemePreset,
   type ThemePreset
 } from '../theme'
@@ -255,29 +255,52 @@ function GroupOptions({ group }: { group: Group }): JSX.Element {
 export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
   const columns = COLUMNS[kind]
   const isChanged = useSyncExternalStore(subscribeTheme, () => changed(kind))
-  const demoOn = useSyncExternalStore(subscribeTheme, getDemoMode)
+  const streamer = useSyncExternalStore(subscribeStreamer, getStreamerConfig)
+  const [studioOpen, setStudioOpen] = useState(streamer.enabled)
+  const toggleStreamer = (): void => {
+    const next = !streamer.enabled
+    setStreamerEnabled(next)
+    if (next) setStudioOpen(true)
+  }
   return (
     <div className="theme-groups" style={{ '--theme-cols': columns.length } as CSSProperties}>
       {(kind === 'look' || kind === 'app') && <PresetStrip />}
-      {columns.map((col) => (
-        <div key={col[0].title} className="theme-column">
-          {col.map((g) => (
-            <GroupOptions key={g.title} group={g} />
-          ))}
-        </div>
-      ))}
+      {studioOpen ? (
+        <StreamerPanel />
+      ) : (
+        columns.map((col) => (
+          <div key={col[0].title} className="theme-column">
+            {col.map((g) => (
+              <GroupOptions key={g.title} group={g} />
+            ))}
+          </div>
+        ))
+      )}
       <div className="theme-footer">
-        <Button
-          variant="bare"
-          className="theme-demo-btn"
-          data-active={demoOn}
-          aria-pressed={demoOn}
-          onClick={toggleDemoMode}
-          title="Bigger text so your screen recordings stay crisp"
-        >
-          <Video size={12} />
-          Demo mode{demoOn ? ': On' : ''}
-        </Button>
+        <div className="theme-footer-left">
+          <Button
+            variant="bare"
+            className="theme-demo-btn"
+            data-active={streamer.enabled}
+            aria-pressed={streamer.enabled}
+            onClick={toggleStreamer}
+            title="Hide secrets, show your handle, and make recordings crisp"
+          >
+            <Video size={12} />
+            Streamer mode{streamer.enabled ? ': On' : ''}
+          </Button>
+          <Button
+            variant="bare"
+            className="theme-demo-btn"
+            data-active={studioOpen}
+            aria-expanded={studioOpen}
+            onClick={() => setStudioOpen((v) => !v)}
+            title={studioOpen ? 'Back to app & terminal colours' : 'Open Streamer Studio controls'}
+          >
+            <span>{studioOpen ? 'Back to looks' : 'Studio'}</span>
+            <ChevronDown size={12} />
+          </Button>
+        </div>
         <Button
           variant="bare"
           className="theme-reset"

@@ -13,7 +13,7 @@ import {
   sendVoiceRouteResult,
   showVoiceRouteCard
 } from '../voice-route-window'
-import { setPendingRoute } from '../ipc/voice-routing'
+import { armGrace, setPendingRoute, WATERFALL_GRACE_MS } from '../ipc/voice-routing'
 import { routeVoiceNote } from './route-voice'
 import { screenshotThumb } from './screenshot-attach'
 import type { RankedHelper } from './route-voice'
@@ -35,8 +35,8 @@ function previewOf(transcript: string): string {
  *  rows land. Titles must match the ones VoiceRouteApp builds its columns with. */
 function pendingBands(): string[] {
   const bands: string[] = []
-  if (PREFS.getVoiceRoutingSkills()) bands.push('Skills')
   if (PREFS.getVoiceRoutingAgents()) bands.push('Agents', 'New agent')
+  if (PREFS.getVoiceRoutingSkills()) bands.push('Skills')
   return bands.length > 0 ? bands : ['Apps']
 }
 
@@ -74,20 +74,25 @@ export async function offerVoiceRoute(
   runId: string,
   transcript: string,
   routeNow = false,
-  submitNow = false
+  submitNow = false,
+  autoSend = false,
+  startScreenshotPath = '',
+  captureEndShot = false
 ): Promise<boolean> {
-  // Hover mode: rank nothing, suppress nothing. The normal auto-paste runs and
-  // the card is only built if the user asks for it, so a dictation they never
-  // hover costs zero Jev calls and zero window scans.
-  if (PREFS.getVoiceRoutingMode() === 'hover' && !routeNow) {
+  if (PREFS.getVoiceRoutingMode() === 'hover' && !routeNow && !autoSend) {
     holdForHover(runId, transcript)
     return false
   }
-  // Shift (routeNow) is the user saying "I'll pick where this goes". Walking away
-  // from that card must leave the words nowhere rather than dropping them into
-  // whatever app happened to be in front — the paste is what they pressed Shift
-  // to avoid. The transcript stays on the clipboard either way.
-  return showRouteFor(runId, transcript, routeNow, false, submitNow)
+  return showRouteFor(
+    runId,
+    transcript,
+    routeNow || autoSend,
+    false,
+    submitNow,
+    autoSend,
+    startScreenshotPath,
+    captureEndShot
+  )
 }
 
 let failed: { runId: string; transcript: string; fromHistory: boolean } | null = null
@@ -110,31 +115,31 @@ async function showRouteFor(
   transcript: string,
   skipReleasePaste = false,
   fromHistory = false,
-  forceSubmit = false
+  forceSubmit = false,
+  autoSend = false,
+  startScreenshotPath = '',
+  captureEndShot = false
 ): Promise<boolean> {
-  // Up BEFORE the ranking, not after it: routeVoiceNote takes 1-3s, and that
-  // used to be spent with nothing on screen, so the click read as a no-op. The
-  // card opens holding the words and a skeleton of the bands it is about to
-  // fill, then the real rows replace them below.
-  openVoiceRouteCard({ runId, preview: previewOf(transcript), bands: pendingBands() })
+  const stack = autoSend || PREFS.getVoiceRoutingMode() === 'waterfall'
+  openVoiceRouteCard(
+    { runId, preview: previewOf(transcript), bands: pendingBands(), autoSend: stack },
+    stack
+  )
   try {
-    const route = await routeVoiceNote(runId, transcript, fromHistory)
+    const route = await routeVoiceNote(
+      runId,
+      transcript,
+      fromHistory,
+      autoSend || skipReleasePaste,
+      startScreenshotPath,
+      captureEndShot
+    )
     console.log(
       `[actions] ${runId} card=${route?.actionCard ? route.actionCard.proposals.length + ' proposals' : 'none'} ranked=${route?.ranked.length ?? 0} helpers=${route?.rankedHelpers.length ?? 0}`
     )
     if (route?.actionCard) sendActionCard(route.actionCard)
-    // EITHER list is enough to be worth showing. Checking only `ranked` meant the
-    // card never appeared once skills/agents replaced the apps, because that path
-    // leaves `ranked` empty on purpose — see route-voice.ts. A command proposal
-    // counts too: "turn the volume up" ranks no sink but is the point of the card,
-    // and pasting those words into the front app is exactly the wrong outcome.
     if (!route || (route.ranked.length === 0 && route.rankedHelpers.length === 0)) {
       if (route?.actionCard?.isCommand) return true
-      // A failed call is not the same as "nothing to suggest": closing on an
-      // error made a broken ranking look identical to a working one with no
-      // matches, so the card stays up and says what went wrong. Only when the
-      // ranking itself never came back — a route that ranked nothing still
-      // ranked, and showing an error over its rows is what broke clicking.
       const failure = route === null ? takeDecideFailure() : ''
       if (failure !== '') {
         sendVoiceRouteResult({
@@ -149,26 +154,26 @@ async function showRouteFor(
         failed = { runId, transcript, fromHistory }
         return false
       }
-      // The skeleton is up and nothing is coming to replace it, so take it down
-      // rather than leaving the user reading placeholder rows that never fill.
-      closeVoiceRouteCard()
+      closeVoiceRouteCard(runId)
       return false
     }
 
-    // collectSinks ran inside routeVoiceNote; re-reading here would cost a second
-    // osascript. Instead the ranked list carries the full sink objects we need.
-    setPendingRoute({
-      runId,
-      transcript,
-      sinks: route.ranked.map((r) => r.sink),
-      helpers: route.rankedHelpers.map((r) => r.sink),
-      suggestedSinkId: route.suggestedSinkId,
-      suggestedHelperId: route.suggestedHelperId,
-      screenshotPath: route.screenshotPath,
-      screenHeader: route.screenHeader,
-      skipReleasePaste,
-      submitNow: route.submitNow || forceSubmit
-    })
+    setPendingRoute(
+      {
+        runId,
+        transcript,
+        sinks: route.ranked.map((r) => r.sink),
+        helpers: route.rankedHelpers.map((r) => r.sink),
+        suggestedSinkId: route.suggestedSinkId,
+        suggestedHelperId: route.suggestedHelperId,
+        screenshotPath: route.screenshotPath,
+        screenHeader: route.screenHeader,
+        skipReleasePaste,
+        submitNow: route.submitNow || forceSubmit || autoSend,
+        autoSend
+      },
+      stack
+    )
 
     showVoiceRouteCard({
       runId,
@@ -192,17 +197,16 @@ async function showRouteFor(
       suggestedHelperId: route.suggestedHelperId,
       suggestedSinkId: route.suggestedSinkId,
       confident: route.confident,
-      submitNow: route.submitNow || forceSubmit,
+      submitNow: route.submitNow || forceSubmit || autoSend,
+      autoSend,
+      autoSendEligible: route.autoSendEligible,
+      graceMs: WATERFALL_GRACE_MS,
       offerGoTo: PREFS.getVoiceRoutingGoTo(),
-      // Basename only: the card says WHICH shot is coming along without
-      // printing the user's home directory across the screen.
       screenshotName: route.screenshotPath === '' ? '' : basename(route.screenshotPath),
       screenshotThumb: screenshotThumb(route.screenshotPath),
       preview: previewOf(transcript),
       picks: route.picks,
       latencyMs: route.latencyMs,
-      // Resolved per card rather than once at startup: the user can install a
-      // CLI while the app runs, and this costs a cached lookup.
       newAgentHost: await newAgentHostName(route.rankedHelpers),
       sent: {
         appName: route.screen?.appName ?? '',
@@ -212,10 +216,11 @@ async function showRouteFor(
         transcript
       }
     })
+    if (autoSend && route.autoSendEligible) armGrace(runId)
     return true
   } catch (err) {
     devLog.warn('[routing] offer failed, falling back to plain paste:', err)
-    closeVoiceRouteCard()
+    closeVoiceRouteCard(runId)
     return false
   }
 }

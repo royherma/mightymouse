@@ -574,10 +574,19 @@ body[data-pane-resizing='row'] {
 }
 
 .session-pane-empty {
+  position: relative;
   display: grid;
   min-width: 0;
   min-height: 0;
   background: var(--pane-bg);
+}
+
+.session-pane-add-settings {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  color: var(--pane-fg);
 }
 
 .session-pane-add {
@@ -843,4 +852,40 @@ body[data-pane-resizing='row'] {
 :root[data-pane-header='terminal'][data-theme='light']:not([data-terminal='light'], [data-terminal='paper']) .session-pane:has(.session-detail[data-terminal]) .session-detail-head {
   background: var(--surface1);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.session-pane-lock-active {
+  color: var(--accent-text);
+  opacity: 1;
+}
+
+.session-pane[data-private] > :not(.session-pane-privacy-veil) {
+  filter: blur(14px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.session-pane-privacy-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--surface-solid) 62%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.session-pane-privacy-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-solid);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-popover);
+  color: var(--on-surface);
+  font-size: 13px;
+  font-weight: 600;
 }

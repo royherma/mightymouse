@@ -78,7 +78,17 @@ const api = new Proxy(
       sizes.set(ref, [cols, rows])
       return true
     },
-    onAgentRelaySessionScreenChanged: () => () => {}
+    onAgentRelaySessionScreenChanged: () => () => {},
+    codeModelPrefs: async () => ({ favorites: [], efforts: {} }),
+    codeAgentModels: async () => ({
+      options: [
+        { harness: 'claude', model: 'opus', label: 'Opus 5.5', reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+        { harness: 'claude', model: 'sonnet', label: 'Sonnet 5.5', reasoningEfforts: ['low', 'medium', 'high'] },
+        { harness: 'codex', model: 'gpt-5.5', label: 'GPT-5.5', reasoningEfforts: ['low', 'medium', 'high'] }
+      ],
+      selected: { harness: 'claude', model: 'opus' },
+      needsSetup: []
+    })
   } as Record<string, unknown>,
   { get: (t, k: string) => t[k] ?? (k.startsWith('on') ? () => () => {} : async () => []) }
 )

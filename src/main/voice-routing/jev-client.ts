@@ -25,8 +25,13 @@ import { CONFIG } from '../../shared/config'
 import { devLog } from '../../shared/env'
 import { isAgentSinkId, groupAgentSinksByProject, type AgentSink } from './agent-sinks'
 import { callJev } from '../actions/decide-transport'
+import { callGeminiDecision, canGeminiDecide } from './gemini-decision'
+import type { RecentContextSnapshot } from './recent-context'
 
 const JEV_MODEL = 'jev-latest'
+
+export const JEV_AUTO_SEND_FLOOR = 0.55
+export const JEV_AUTO_SEND_GAP = 0.20
 
 /** The documented confidence floor (docs.typesafe.ai/confidence). Below this Jev
  *  itself reports the answer as genuinely uncertain, so we never pre-select a
@@ -54,6 +59,7 @@ export interface JevRanking {
   /** Jev's read on whether this should be submitted (Return pressed) rather than
    *  just pasted and left for the user to edit. */
   submitNow: boolean
+  autoSendEligible: boolean
   /** True when the transcript is a note to self rather than an instruction. */
   isNote: boolean
   /** True when the text refers to a screenshot the user just took, so the
@@ -151,9 +157,11 @@ function buildAgentFanOutQuestions(agentSinks: readonly AgentSink[]): Record<str
     questions[agentQuestionKey(group.slug)] = {
       type: 'choice',
       instructions:
-        'Which running agent in this project should handle this dictated text. Prefer one ' +
-        "already working on the exact subject the text is about, most of all one working right " +
-        'now, over one merely idle in the same project.',
+        'Which running agent in this project should handle this dictated text. Match the concrete ' +
+        'subject (feature, bug, UI element, file, or recent talk/screen) to an agent working on ' +
+        'that exact subject. Use recency (working right now / active just now) only as a tiebreaker ' +
+        'when subjects match or the text has no specific subject - never pick an unrelated active ' +
+        'agent over one whose topic matches the text.',
       criteria: buildSinkCriteria(group.sinks)
     }
   }
@@ -200,7 +208,9 @@ export async function rankSinks(
   helperSinks: readonly JevSink[],
   frontmostSinkId: string,
   screenLine: string,
-  extra?: { state: Record<string, unknown>; questions: Record<string, unknown> }
+  extra?: { state: Record<string, unknown>; questions: Record<string, unknown> },
+  momentum?: RecentContextSnapshot,
+  screenshotPaths?: readonly string[]
 ): Promise<JevRanking | null> {
   if (transcript.trim() === '') return null
   const hasExtraQuestions = extra !== undefined && Object.keys(extra.questions).length > 0
@@ -227,6 +237,8 @@ export async function rankSinks(
       // question: dictation drops its subject ("update this UI"), and the page
       // in front is usually what that subject was.
       ...(screenLine === '' ? {} : { on_screen: screenLine }),
+      ...(momentum && momentum.recentTalks.length > 0 ? { recent_talks: momentum.recentTalks } : {}),
+      ...(momentum && momentum.recentScreens.length > 0 ? { recent_screens: momentum.recentScreens } : {}),
       sinks: sinks.map((s) => ({ id: s.id, label: s.label, description: s.description })),
       // Helpers are NOT repeated here: the fan-out questions below already carry
       // every agent's id and description in their criteria, and the duplicate
@@ -267,9 +279,16 @@ export async function rankSinks(
         type: 'noul',
         instructions:
           'This text refers to a screenshot or something on screen that the recipient ' +
-          'must actually look at to act on it — for example "look at my last ' +
+          'must actually look at to act on it - for example "look at my last ' +
           'screenshot", "what does this error say", "fix what I just captured". ' +
           'Merely naming a screenshot as the subject of a sentence does not count.'
+      },
+      has_clear_target: {
+        type: 'noul',
+        instructions:
+          'The dictated text, on_screen context, or recent_talks/recent_screens clearly identify ' +
+          'ONE specific destination rather than being a vague generic remark ("looks good, ship it", ' +
+          '"check that again", "tighten the padding") with no clear subject or page match.'
       },
       // Second column: skills, and agents when the fan-out below isn't active
       // (single project or none). Asked in the SAME call as the app ranking —
@@ -283,12 +302,12 @@ export async function rankSinks(
                 'Which skill or running agent should handle this dictated text: a skill runs ' +
                 'once from scratch on the text as its argument, an agent already has context ' +
                 'and mid-task state on a specific repo/subject. Prefer an agent whose stated ' +
-                'subject or repo the text is clearly about — most of all one already working ' +
-                'right now — over a skill that only generically matches. Fall back to a skill ' +
+                'subject or repo the text is clearly about - most of all one already working ' +
+                'right now - over a skill that only generically matches. Fall back to a skill ' +
                 'when no agent is a close match, or the text names a one-shot task a skill ' +
                 'does verbatim. Prefer starting a NEW agent in a project when the text is a ' +
                 'fresh task in that project rather than a continuation of what the agents ' +
-                'already running there are part-way through — handing a new task to a busy ' +
+                'already running there are part-way through - handing a new task to a busy ' +
                 'agent buries it in work it was not asked to do.',
               criteria: buildSinkCriteria(flatHelperSinks)
             }
@@ -303,7 +322,31 @@ export async function rankSinks(
   }
 
   try {
-    const result = await callJev(body, CONFIG.ACTIONS.DECIDE_TIMEOUT_MS)
+    const geminiStateText = [
+      `Dictated text: ${transcript}`,
+      screenLine ? `On screen: ${screenLine}` : '',
+      momentum && momentum.recentTalks.length > 0
+        ? `Recent talks:\n${momentum.recentTalks.join('\n')}`
+        : '',
+      momentum && momentum.recentScreens.length > 0
+        ? `Recent screens:\n${momentum.recentScreens.join('\n')}`
+        : '',
+      sinks.length > 0
+        ? `Open apps: ${sinks.map((s) => `${s.id} (${s.label})`).join(', ')}`
+        : ''
+    ]
+      .filter(Boolean)
+      .join('\n')
+
+    const result =
+      (canGeminiDecide()
+        ? await callGeminiDecision(
+            geminiStateText,
+            body.questions,
+            screenshotPaths ?? [],
+            CONFIG.ACTIONS.DECIDE_TIMEOUT_MS
+          )
+        : null) ?? (await callJev(body, CONFIG.ACTIONS.DECIDE_TIMEOUT_MS))
     if (!result) return null
     const answers = result.answers
 
@@ -335,21 +378,36 @@ export async function rankSinks(
     // the flat helper question (skills, or agents when fan-out wasn't active).
     const fanOutWon = fanOutActive && fanOut.helperSinkId !== ''
 
+    const flatHelperProbs = coerceProbabilities(helper?.probabilities)
     const helperSinkId = fanOutWon ? fanOut.helperSinkId : flatHelperSinkId
     const helperProbabilities = fanOutActive
-      ? { ...coerceProbabilities(helper?.probabilities), ...fanOut.probabilities }
-      : coerceProbabilities(helper?.probabilities)
+      ? { ...flatHelperProbs, ...fanOut.probabilities }
+      : flatHelperProbs
     const helperConfidence = fanOutWon ? fanOut.confidence : pickConfidence(helper)
+
+    const appProbabilities = coerceProbabilities(target?.probabilities)
+    const confidence = sinks.length > 0 ? pickConfidence(target) : helperConfidence
+    const winningProbs =
+      sinks.length > 0 ? appProbabilities : fanOutWon ? fanOut.probabilities : flatHelperProbs
+    const activeProbs = Object.values(winningProbs).sort((a, b) => b - a)
+    const top1 = activeProbs[0] ?? 0
+    const top2 = activeProbs[1] ?? 0
+    const hasClearTarget = coerceNoul(answers['has_clear_target'])
+    const autoSendEligible =
+      confidence >= JEV_AUTO_SEND_FLOOR &&
+      top1 - top2 >= JEV_AUTO_SEND_GAP &&
+      (hasClearTarget || confidence >= 0.8)
 
     return {
       sinkId,
       helperSinkId,
       helperProbabilities,
-      probabilities: coerceProbabilities(target?.probabilities),
+      probabilities: appProbabilities,
       // The app question's confidence, or whichever helper question actually
       // decided the pre-selection, when no apps were offered.
-      confidence: sinks.length > 0 ? pickConfidence(target) : helperConfidence,
+      confidence,
       submitNow: coerceNoul(answers['send_now']),
+      autoSendEligible,
       isNote: coerceNoul(answers['is_note']),
       wantsScreenshot: coerceNoul(answers['wants_screenshot']),
       latencyMs: result.latencyMs,

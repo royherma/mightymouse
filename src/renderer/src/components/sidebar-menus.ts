@@ -51,6 +51,16 @@ export const SESSION_MENU: MenuEntry<SessionMenuContext>[] = [
     when: (c) => Boolean(c.session.sessionId) && Boolean(c.session.agent?.startsWith('claude')),
     run: async (c) => void (await window.api.agentRelayRenameSession(sessionRef(c.session)))
   },
+  {
+    label: 'Refresh emojis',
+    when: (c) => Boolean(c.session.emojis),
+    run: async (c) => void (await window.api.agentRelayRefreshSessionEmojis(sessionRef(c.session)))
+  },
+  {
+    label: 'Hide conversation emojis',
+    when: (c) => Boolean(c.session.emojis),
+    run: async () => void (await window.api.settingsSetConversationEmojis(0))
+  },
   SEPARATOR,
   {
     label: 'Open terminal',

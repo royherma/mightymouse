@@ -13,13 +13,13 @@ import type {
   VoiceRoutePayload,
   VoiceRoutePendingPayload,
   VoiceRouteEnhancePayload,
+  VoiceRouteGracePayload,
+  VoiceRouteRemovePayload,
   VoiceRouteResultPayload
 } from '../shared/types'
 import { hudStackLeftEdge } from './hud-window'
 import { PREFS } from './store/prefs'
-import { currentForeignFrontmostBundleId } from './platform/macos/frontmost-watch'
-import { activateApp } from './platform/macos/activate-app'
-import { chrome } from './platform'
+import { chrome, context } from './platform'
 
 // Opening width. 560 was sized for three columns of names side by side, where
 // each row got a third of it and truncated to "/adsinagents…". Stacked, a row
@@ -46,20 +46,24 @@ const TIP_GUTTER = 264
 // the stack's height made the card jump every time a HUD card came or went.
 const BESIDE_GAP = 16
 const BESIDE_TOP = 58
+const MAX_WATERFALL_CARDS = 5
 
 let dragOffset = { x: 0, y: 0 }
 
-type CardPayload = VoiceRoutePendingPayload | VoiceRoutePayload | ActionCardPayload | ActionResultPayload
+type CardPayload =
+  | VoiceRoutePendingPayload
+  | VoiceRoutePayload
+  | VoiceRouteGracePayload
+  | VoiceRouteRemovePayload
+  | ActionCardPayload
+  | ActionResultPayload
 
 interface RouteCard {
   window: BrowserWindow
-  runId: string
+  runIds: string[]
   height: number
   width: number
   ready: boolean
-  /** Payload that arrived before the renderer mounted, flushed on ready. Either
-   *  kind: the card now opens on a pending payload and the ranked one lands on
-   *  the same window a second or two later, so both can beat the mount. */
   queued: Array<{ channel: string; payload: CardPayload }>
 }
 
@@ -172,15 +176,13 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export function moveVoiceRouteCard(runId: string, dx: number, dy: number): void {
-  if (!card || card.runId !== runId) return
+  if (!card || !card.runIds.includes(runId)) return
   dragOffset = { x: dragOffset.x + dx, y: dragOffset.y + dy }
   position()
 }
 
-/** Widen/narrow to the width the user dragged to. Persisted so the next card
- *  opens at the size they chose rather than snapping back to the default. */
 export function setVoiceRouteWidth(runId: string, width: number): void {
-  if (!card || card.runId !== runId) return
+  if (!card || !card.runIds.includes(runId)) return
   const next = Math.max(CARD_W_MIN, Math.round(width))
   if (next === card.width) return
   card.width = next
@@ -188,12 +190,8 @@ export function setVoiceRouteWidth(runId: string, width: number): void {
   position()
 }
 
-/** Grow/shrink to the renderer's measured height (it expands on hover). Capped
- *  to the work area: a card taller than the screen was drawn past the bottom
- *  edge and its last rows were simply gone. At the cap the renderer scrolls its
- *  own rows instead, so the bottom of the card is always on screen. */
 export function setVoiceRouteHeight(runId: string, height: number): void {
-  if (!card || card.runId !== runId) return
+  if (!card || !card.runIds.includes(runId)) return
   const area = screen.getPrimaryDisplay().workArea
   const maxH = area.height - BESIDE_TOP - CHIP_GUTTER * 2
   const next = Math.min(Math.round(height) - CHIP_GUTTER * 2, maxH)
@@ -209,32 +207,36 @@ function sendOrQueue(channel: string, payload: CardPayload): void {
   else card.queued.push({ channel, payload })
 }
 
-/**
- * The ranked destinations, into the card that is already on screen. Opens one
- * first if there isn't (routing that never went through openVoiceRouteCard).
- */
 export function showVoiceRouteCard(payload: VoiceRoutePayload): void {
-  if (card && card.runId === payload.runId) {
+  if (card && card.runIds.includes(payload.runId)) {
     sendOrQueue(CHANNELS.voiceRouteInit, payload)
     return
   }
-  openVoiceRouteCard({ runId: payload.runId, preview: payload.preview, bands: [] })
+  openVoiceRouteCard({ runId: payload.runId, preview: payload.preview, bands: [] }, Boolean(payload.autoSend))
   sendOrQueue(CHANNELS.voiceRouteInit, payload)
 }
 
-/**
- * Put the card up NOW, holding only the words being routed. Ranking takes 1-3s
- * and used to be spent with nothing on screen at all, which read as the click
- * doing nothing; the card opens on a skeleton instead and fills in when
- * showVoiceRouteCard lands the real rows.
- */
-export function openVoiceRouteCard(payload: VoiceRoutePendingPayload): void {
-  // A second recording replaces the first card. The transcript that card was
-  // holding is still undelivered, so it falls back to the plain paste rather
-  // than disappearing with the window.
-  const replaced = card?.runId ?? ''
+export function openVoiceRouteCard(payload: VoiceRoutePendingPayload, append = false): void {
+  if (append && card && !card.window.isDestroyed()) {
+    if (!card.runIds.includes(payload.runId)) {
+      if (card.runIds.length >= MAX_WATERFALL_CARDS) {
+        const evicted = card.runIds.shift()
+        if (evicted) {
+          sendOrQueue(CHANNELS.voiceRouteRemove, { runId: evicted })
+          abandonListener?.(evicted)
+        }
+      }
+      card.runIds.push(payload.runId)
+    }
+    sendOrQueue(CHANNELS.voiceRoutePending, payload)
+    return
+  }
+
+  const replaced = card ? [...card.runIds] : []
   closeVoiceRouteCard()
-  if (replaced !== '' && replaced !== payload.runId) abandonListener?.(replaced)
+  for (const prev of replaced) {
+    if (prev !== payload.runId) abandonListener?.(prev)
+  }
 
   prewarmVoiceRouteWindow()
   const win = warm as BrowserWindow
@@ -242,7 +244,7 @@ export function openVoiceRouteCard(payload: VoiceRoutePendingPayload): void {
 
   card = {
     window: win,
-    runId: payload.runId,
+    runIds: [payload.runId],
     height: CARD_H,
     width: startWidth,
     ready: false,
@@ -250,43 +252,42 @@ export function openVoiceRouteCard(payload: VoiceRoutePendingPayload): void {
   }
 
   position()
-  // showInactive, never show(): show() would activate our app and steal the
-  // focus the paste depends on.
   if (warmReady) flushQueue()
 }
 
 export function sendActionCard(payload: ActionCardPayload): void {
-  if (!card || card.runId !== payload.runId) {
+  if (!card || !card.runIds.includes(payload.runId)) {
     console.log(
-      `[actions] ${payload.runId} drop at window: card=${card ? card.runId : 'closed'}`
+      `[actions] ${payload.runId} drop at window: card=${card ? card.runIds.join(',') : 'closed'}`
     )
     return
   }
   sendOrQueue(CHANNELS.actionCardShow, payload)
 }
 
-/** ⌘⌥⇧ went down or up: the card numbers its rows while they are held, which is
- *  the only way the chord keys are discoverable on a window that gets no keys. */
 export function sendActionChordMods(held: boolean): void {
   if (!card || card.window.isDestroyed() || !card.ready) return
   card.window.webContents.send(CHANNELS.actionChordMods, held)
 }
 
-// A run started by the ⌘⌥⇧1/2/3 chord has no clicking renderer to reply to, so
-// its outcome reaches the card through the window instead of event.sender.
 export function sendActionResultToCard(payload: ActionResultPayload): void {
-  if (!card || card.runId !== payload.runId) return
+  if (!card || !card.runIds.includes(payload.runId)) return
   sendOrQueue(CHANNELS.actionResult, payload)
 }
 
 export function sendVoiceRouteResult(payload: VoiceRouteResultPayload): void {
-  if (!card || card.runId !== payload.runId || card.window.isDestroyed()) return
+  if (!card || !card.runIds.includes(payload.runId) || card.window.isDestroyed()) return
   card.window.webContents.send(CHANNELS.voiceRouteResult, payload)
 }
 
 export function sendVoiceRouteEnhanced(payload: VoiceRouteEnhancePayload): void {
-  if (!card || card.runId !== payload.runId || card.window.isDestroyed()) return
+  if (!card || !card.runIds.includes(payload.runId) || card.window.isDestroyed()) return
   card.window.webContents.send(CHANNELS.voiceRouteEnhanced, payload)
+}
+
+export function sendVoiceRouteGrace(payload: VoiceRouteGracePayload): void {
+  if (!card || !card.runIds.includes(payload.runId) || card.window.isDestroyed()) return
+  sendOrQueue(CHANNELS.voiceRouteGrace, payload)
 }
 
 let focusedFrom = ''
@@ -297,13 +298,12 @@ export function openVoiceRouteSearch(): boolean {
   return true
 }
 
-/** The card is non-focusable so it never steals a paste target; typing a search is the one time it must take keys. */
 export function setVoiceRouteSearchFocus(runId: string, on: boolean): void {
-  if (!card || card.runId !== runId || card.window.isDestroyed()) return
+  if (!card || !card.runIds.includes(runId) || card.window.isDestroyed()) return
   const win = card.window
   if (on) {
     if (win.isFocused()) return
-    focusedFrom = currentForeignFrontmostBundleId()
+    focusedFrom = context.userFacingFrontmostBundleId()
     win.setFocusable(true)
     app.focus({ steal: true })
     win.focus()
@@ -317,29 +317,31 @@ function releaseFocus(win: BrowserWindow): void {
   win.setFocusable(false)
   const back = focusedFrom
   focusedFrom = ''
-  if (back !== '') activateApp(back)
+  if (back !== '') context.activateApp(back)
 }
 
 export function voiceRouteSearchActive(): boolean {
   return card !== null && !card.window.isDestroyed() && card.window.isFocused()
 }
 
-export function closeVoiceRouteCard(): void {
+export function closeVoiceRouteCard(runId?: string): void {
   if (!card) return
+  if (runId && card.runIds.includes(runId) && card.runIds.length > 1) {
+    card.runIds = card.runIds.filter((id) => id !== runId)
+    if (!card.window.isDestroyed()) sendOrQueue(CHANNELS.voiceRouteRemove, { runId })
+    return
+  }
   if (!card.window.isDestroyed()) releaseFocus(card.window)
   closedAt = Date.now()
   const win = card.window
   card = null
   if (win.isDestroyed()) return
   win.hide()
-  // Hidden, not destroyed, so the next tap has a warm window. The renderer keeps
-  // its state across runs, so it has to be told to clear or the next open flashes
-  // the previous card.
   win.webContents.send(CHANNELS.voiceRouteReset)
 }
 
 export function voiceRouteRunId(): string {
-  return card?.runId ?? ''
+  return card?.runIds[card.runIds.length - 1] ?? ''
 }
 
 let closedAt = 0

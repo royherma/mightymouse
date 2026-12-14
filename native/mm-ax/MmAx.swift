@@ -95,6 +95,8 @@ let grep = flag("--grep")?.lowercased()
 let timeoutMs = Int(flag("--timeout-ms") ?? "") ?? 6000
 let settleMs = Int(flag("--settle-ms") ?? "") ?? 1000
 
+let within = flag("--within")
+
 if verb == "press" && pressLabels.isEmpty {
     emit("usage", exit: 2, detail: ["hint": "press needs --press <label>"])
 }
@@ -128,7 +130,7 @@ let dumpAttrNames = [
     kAXDescriptionAttribute, kAXTitleAttribute, kAXHelpAttribute,
     kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute,
     kAXValueAttribute, kAXFocusedAttribute, kAXPlaceholderValueAttribute,
-    kAXRoleDescriptionAttribute
+    kAXRoleDescriptionAttribute, kAXSubroleAttribute, "AXExpanded" as CFString
 ] as CFArray
 
 struct RawAttrs {
@@ -137,14 +139,15 @@ struct RawAttrs {
     var size: CGSize?
     var value: CFTypeRef?
     var focused = false
-    var placeholder = "", roleDescription = ""
+    var placeholder = "", roleDescription = "", subrole = ""
+    var expanded = false
 }
 
 func copyAll(_ el: AXUIElement) -> RawAttrs {
     var values: CFArray?
     var out = RawAttrs()
     guard AXUIElementCopyMultipleAttributeValues(el, dumpAttrNames, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success,
-          let list = values as? [AnyObject], list.count == 10
+          let list = values as? [AnyObject], list.count == 12
     else { return out }
     func str(_ v: AnyObject) -> String { (v as? String) ?? "" }
     out.description = str(list[0])
@@ -169,6 +172,8 @@ func copyAll(_ el: AXUIElement) -> RawAttrs {
     out.focused = (list[7] as? Bool) ?? false
     out.placeholder = str(list[8])
     out.roleDescription = str(list[9])
+    out.subrole = str(list[10])
+    out.expanded = (list[11] as? Bool) ?? false
     return out
 }
 
@@ -232,10 +237,70 @@ func waitFor(_ wanted: [String], pressable: Bool, ms: Int) -> (AXUIElement, Stri
     let deadline = Date().addingTimeInterval(Double(ms) / 1000)
     repeat {
         walked = 0
-        if let hit = find(axApp, set, pressable: pressable, until: deadline) { return hit }
+        for root in searchRoots() {
+            if let hit = find(root, set, pressable: pressable, until: deadline) { return hit }
+        }
         Thread.sleep(forTimeInterval: 0.2)
     } while Date() < deadline
     return nil
+}
+
+// MARK: - Popups and dialogs
+
+let dialogSubroles: Set<String> = ["AXDialog", "AXSystemDialog", "AXApplicationDialog"]
+
+func isDialogRoot(_ a: RawAttrs) -> Bool {
+    dialogSubroles.contains(a.subrole) || a.role == "AXSheet" || a.roleDescription.lowercased() == "dialog"
+}
+
+func isListbox(_ a: RawAttrs) -> Bool {
+    a.role == "AXList" && a.roleDescription.lowercased().replacingOccurrences(of: " ", with: "") == "listbox"
+}
+
+func hasSize(_ a: RawAttrs) -> Bool { (a.size?.width ?? 0) > 0 && (a.size?.height ?? 0) > 0 }
+
+struct Overlays {
+    var popups: [AXUIElement] = []
+    var dialogs: [AXUIElement] = []
+}
+
+// An open dropdown renders OUTSIDE the dialog (a portal or its own window) and sits late in a breadth-first walk, so the main walk's budget never reaches it.
+func findOverlays(until deadline: Date) -> Overlays {
+    var out = Overlays()
+    var queue: [(AXUIElement, Int)] = [(axApp, 0)]
+    var head = 0
+    var expandedTrigger = false
+    var listboxes: [AXUIElement] = []
+    var count = 0
+    while head < queue.count, count < 900, Date() < deadline {
+        let (el, depth) = queue[head]
+        head += 1
+        count += 1
+        let a = copyAll(el)
+        if a.expanded, a.role == "AXComboBox" || a.role == "AXPopUpButton" || a.role == "AXButton" { expandedTrigger = true }
+        if hasSize(a) {
+            if a.role == "AXMenu" || a.role == "AXPopover" { out.popups.append(el) }
+            else if isListbox(a) { listboxes.append(el) }
+            else if isDialogRoot(a) { out.dialogs.append(el) }
+        }
+        if a.role == "AXMenu", !hasSize(a) { continue }
+        if depth < maxDepth { for child in children(el) { queue.append((child, depth + 1)) } }
+    }
+    if expandedTrigger { out.popups.append(contentsOf: listboxes) }
+    return out
+}
+
+let overlays: Overlays = {
+    if verb == "dump" || within != nil { return findOverlays(until: Date().addingTimeInterval(0.7)) }
+    return Overlays()
+}()
+
+func searchRoots() -> [AXUIElement] {
+    switch within {
+    case "popup": return overlays.popups
+    case "dialog": return overlays.popups + overlays.dialogs
+    default: return [axApp]
+    }
 }
 
 // MARK: - dump
@@ -291,12 +356,13 @@ if verb == "dump" {
     let maxWalked = 700
     // Breadth-first, so the budget buys the shallow controls first. Depth-first
     // reached a scroll container early and never came back up for the toolbar.
-    var queue: [(AXUIElement, Int)] = []
-    func collect(_ el: AXUIElement, _ depth: Int) {
+    var queue: [(AXUIElement, Int, Bool)] = []
+    func collect(_ el: AXUIElement, _ depth: Int, _ inDialog: Bool) {
         if depth > maxDepth || rows.count >= 400 || walked >= maxWalked { return }
         walked += 1
         let a = copyAll(el)
         let name = displayName(a)
+        let inDialogHere = inDialog || isDialogRoot(a)
         if !name.isEmpty, grep == nil || name.lowercased().contains(grep!) {
             let hasFrame = a.position != nil && a.size != nil
             let w = a.size?.width ?? 0
@@ -319,6 +385,7 @@ if verb == "dump" {
                         "frame": ["x": a.position!.x, "y": a.position!.y, "w": w, "h": h],
                         "focused": a.focused
                     ]
+                    if inDialogHere { row["inDialog"] = true }
                     if a.role != "AXSecureTextField", let str = a.value as? String, !str.isEmpty {
                         row["value"] = String(str.prefix(200))
                     }
@@ -341,22 +408,46 @@ if verb == "dump" {
         if let win = windowBounds, a.size != nil, a.size!.height > win.height * 2 {
             kids = Array(kids.prefix(60))
         }
-        for child in kids { queue.append((child, depth + 1)) }
+        for child in kids { queue.append((child, depth + 1, inDialogHere)) }
     }
     // One settle pass: a dump straight after setting AXManualAccessibility on a
     // cold window sees the pre-population tree and reports nothing. Tunable
     // because it is the whole cost of a dump -- the walk itself is ~360ms, so a
     // caller on an already-warm window pays 1s for nothing and blows its budget.
     Thread.sleep(forTimeInterval: Double(settleMs) / 1000)
-    queue.append((axApp, 0))
+    queue.append((axApp, 0, false))
     var head = 0
-    // 1.5s — settle 250ms + this + one 0.3s stalled call must land under ui-dump.ts's 2500ms kill, which returns nothing at all.
-    let walkDeadline = Date().addingTimeInterval(1.5)
+    // 1.1s — settle 250ms + this + one 0.3s stalled call must land under ui-dump.ts's 2500ms kill, which returns nothing at all.
+    let walkDeadline = Date().addingTimeInterval(1.1)
     while head < queue.count, walked < maxWalked, rows.count < 400, Date() < walkDeadline {
-        let (el, depth) = queue[head]
+        let (el, depth, dlg) = queue[head]
         head += 1
-        collect(el, depth)
+        collect(el, depth, dlg)
     }
+    // Popup contents first in `elements`, flagged, so a caller can offer only them while one is open.
+    var popupRows: [[String: Any]] = []
+    for root in overlays.popups {
+        var q: [(AXUIElement, Int)] = [(root, 0)]
+        var h = 0
+        while h < q.count, popupRows.count < 80 {
+            let (el, depth) = q[h]
+            h += 1
+            let a = copyAll(el)
+            var name = displayName(a)
+            if name.isEmpty, a.role == "AXStaticText" || a.role == "AXMenuItem", let v = a.value as? String { name = String(v.prefix(80)) }
+            if !name.isEmpty, let p = a.position, let sz = a.size, sz.width > 0, sz.height > 0 {
+                var actions: CFArray?
+                AXUIElementCopyActionNames(el, &actions)
+                popupRows.append([
+                    "role": a.role, "label": name, "actions": (actions as? [String]) ?? [],
+                    "frame": ["x": p.x, "y": p.y, "w": sz.width, "h": sz.height],
+                    "focused": a.focused, "popup": true
+                ])
+            }
+            if depth < 8 { for child in children(el) { q.append((child, depth + 1)) } }
+        }
+    }
+    rows.insert(contentsOf: popupRows, at: 0)
     // Deduped against the visible labels: a control that is also on screen is
     // always the better target, and offering both splits the classifier's vote.
     let seen = Set(rows.compactMap { $0["label"] as? String })
@@ -367,7 +458,8 @@ if verb == "dump" {
     }
     emit("ok", exit: 0, detail: [
         "walked": walked, "count": rows.count, "elements": rows, "timedOut": Date() >= walkDeadline,
-        "offscreenCount": hidden.count, "offscreen": hidden
+        "offscreenCount": hidden.count, "offscreen": hidden,
+        "popupOpen": !popupRows.isEmpty, "dialogOpen": !overlays.dialogs.isEmpty
     ])
 }
 

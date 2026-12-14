@@ -75,6 +75,7 @@ export interface AxPressRequest {
   /** Labels whose presence BEFOREHAND means there is nothing to do. Without
    *  this, "start X" said twice restarts what the user was in the middle of. */
   already?: string[]
+  within?: 'popup' | 'dialog'
   timeoutMs?: number
 }
 

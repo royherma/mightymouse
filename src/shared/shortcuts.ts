@@ -55,6 +55,7 @@ export const VC = {
   I: 23,
   K: 37, // the navigator chord (⌘⌥⇧K)
   V: 47,
+  W: 17,
   R: 19,
   P: 25, // the stop / kill-switch chord (⌘⌥⇧P) — moved off K when the navigator took it
   T: 20,
@@ -99,6 +100,7 @@ export type ShortcutId =
   | 'reply'
   | 'canvas'
   | 'clone'
+  | 'waterfall'
 
 export interface Shortcut {
   id: ShortcutId
@@ -281,6 +283,16 @@ export const SHORTCUTS: Shortcut[] = [
     title: 'What would I do?',
     desc: 'Reads your screen and predicts what you would say or do next from your past moments.',
     tips: 'Copies the prediction to your clipboard and lets you Ask or Act on it in one tap.'
+  },
+  {
+    id: 'waterfall',
+    mods: BASE_MODS,
+    key: VC.W,
+    glyph: 'W',
+    mnemonic: 'Waterfall',
+    title: 'Auto-send waterfall',
+    desc: 'Toggle rapid-fire voice routing with a short countdown before each note sends to the right place.',
+    tips: 'Hover a card to pause, click another row to swap, or press Esc to cancel.'
   }
 ]
 

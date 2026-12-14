@@ -80,6 +80,10 @@ export const SECTIONS = {
     keywords: 'hud capture card overlay recording indicator'
   },
   island: { title: 'Dynamic Island', keywords: 'dynamic island notch live activity' },
+  conversationEmojis: {
+    title: CONFIG.UI_LABELS.CONVERSATION_EMOJIS,
+    keywords: 'conversation emojis icons visual remember sidebar session badge three'
+  },
   selectionBar: {
     title: 'Highlight to fix',
     keywords: 'selection bar highlight select text rewrite grammar shorten popup'
@@ -210,7 +214,7 @@ export const BUCKETS = {
     'suggestions'
   ],
   // Everyday app behavior — how it looks and sounds, not what it captures.
-  general: ['darkMode', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'autoPaste'],
+  general: ['darkMode', 'conversationEmojis', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'autoPaste'],
   // What gets remembered, logged, or written to disk.
   privacy: ['feedback', 'agentPhotos', 'decisionCards', 'incognito', 'privacy'],
   advanced: [

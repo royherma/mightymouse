@@ -38,6 +38,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     query,
     soundEnabled,
     dynamicIsland,
+    conversationEmojis,
     selectionBar,
     liveCompanion,
     liveActs,
@@ -53,6 +54,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     showBucketHeader,
     toggleSound,
     toggleDynamicIsland,
+    toggleConversationEmojis,
     toggleSelectionBar,
     toggleLiveCompanion,
     toggleLiveActs,
@@ -89,6 +91,35 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
               <ThemeOptions kind="terminal" />
             </div>
           </div>
+        </div>
+      </Section>
+
+      <Section
+        sectionKey="conversationEmojis"
+        title={SECTIONS.conversationEmojis.title}
+        keywords={SECTIONS.conversationEmojis.keywords}
+        query={query}
+        collapse={collapse}
+      >
+        <div className={cardCls}>
+          <SettingRow
+            title={CONFIG.UI_LABELS.CONVERSATION_EMOJIS}
+            control={
+              <SegmentedControl<'0' | '1' | '2' | '3'>
+                items={[
+                  { id: '0', label: 'Off' },
+                  { id: '1', label: '1' },
+                  { id: '2', label: '2' },
+                  { id: '3', label: '3' }
+                ]}
+                active={String(conversationEmojis) as '0' | '1' | '2' | '3'}
+                onChange={(id) => void toggleConversationEmojis(Number(id) as 0 | 1 | 2 | 3)}
+                textSize="text-xs"
+              />
+            }
+          >
+            <div className="text-muted text-sm">{CONFIG.UI_LABELS.CONVERSATION_EMOJIS_HINT}</div>
+          </SettingRow>
         </div>
       </Section>
 

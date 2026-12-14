@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({ lsof: {} as Record<string, string>, ppid: {} as Record<string, string>, calls: [] as string[] }))
 
@@ -74,5 +77,43 @@ describe('withCodexThreads gives an id-less Codex pane the chat id its process h
     withCodexThreads([claude, named])
     await new Promise((done) => setTimeout(done, 20))
     expect(h.calls).toEqual([])
+  })
+})
+
+describe('a Codex session that starts helper agents keeps its own chat id', () => {
+  const ID_C = '019a9999-0000-7000-8000-123456789abc'
+  let dir: string
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mm-rollout-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const openRollout = (id: string, sessionId?: string): string => {
+    const path = join(dir, `rollout-2026-12-10T12-36-20-${id}.jsonl`)
+    const payload = { account_scoped: true, creator_user_id: 'user-x', ...(sessionId ? { session_id: sessionId } : {}), id, base_instructions: 'x'.repeat(5000) }
+    writeFileSync(path, JSON.stringify({ timestamp: '2026-12-10T05:36:20.000Z', type: 'session_meta', payload }) + '\n')
+    return `n${path}`
+  }
+
+  it('its own file plus two helper files resolve to the one main chat', async () => {
+    h.lsof['4242'] = lsofOut(openRollout(ID_B, ID_A), openRollout(ID_A, ID_A), openRollout(ID_C, ID_A))
+    expect(await codexThreadIdForAgent(4242)).toBe(ID_A)
+  })
+
+  it('only a helper file open still names the main chat', async () => {
+    h.lsof['4242'] = lsofOut(openRollout(ID_B, ID_A))
+    expect(await codexThreadIdForAgent(4242)).toBe(ID_A)
+  })
+
+  it('a file from an older Codex with no session_id uses the id in its name', async () => {
+    h.lsof['4242'] = lsofOut(openRollout(ID_B))
+    expect(await codexThreadIdForAgent(4242)).toBe(ID_B)
+  })
+
+  it('two unrelated chats open are still ambiguous', async () => {
+    h.lsof['4242'] = lsofOut(openRollout(ID_A, ID_A), openRollout(ID_B, ID_B))
+    h.ppid['4242'] = '1\n'
+    expect(await codexThreadIdForAgent(4242)).toBe('')
   })
 })

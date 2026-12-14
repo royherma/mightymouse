@@ -321,6 +321,7 @@ export interface AgentContextRailProps {
   sessionRef: string
   steps?: { on: boolean; onChange: (next: boolean) => void }
   head?: React.ReactNode
+  focus?: boolean
   screen?: React.ReactNode
 }
 
@@ -366,7 +367,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
   const proof = proofMoments(props.turns ?? [], session.cwd)
 
   return (
-    <aside className="agent-rail" data-closes={RAIL_PANEL}>
+    <aside className="agent-rail" data-closes={RAIL_PANEL} data-focus={props.focus ? '' : undefined}>
       {props.head}
       <RailScreen sessionRef={sessionRef} chat={props.screen} />
 
@@ -594,9 +595,10 @@ export function DraftRail(props: {
   harness?: string
   model?: string
   head?: React.ReactNode
+  focus?: boolean
 }): React.JSX.Element {
   return (
-    <aside className="agent-rail" data-closes={RAIL_PANEL}>
+    <aside className="agent-rail" data-closes={RAIL_PANEL} data-focus={props.focus ? '' : undefined}>
       {props.head}
       <div className="agent-rail-activity">
         <Fact label="Agent replied" icon={Clock} value="Not started" />

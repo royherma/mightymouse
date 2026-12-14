@@ -411,7 +411,8 @@
   color: var(--on-surface);
 }
 
-:root[data-demo-mode='on'] .mighty-desktop {
+:root[data-demo-mode='on'] .mighty-desktop,
+:root[data-streamer-zoom='on'] .mighty-desktop {
   --desktop-font-micro: 13px;
   --desktop-font-secondary: 14px;
   --desktop-font-label: 15px;
@@ -419,6 +420,173 @@
 }
 
 :root[data-demo-mode='on'] .xterm-viewport,
-:root[data-demo-mode='on'] .xterm-rows {
+:root[data-demo-mode='on'] .xterm-rows,
+:root[data-streamer-zoom='on'] .xterm-viewport,
+:root[data-streamer-zoom='on'] .xterm-rows,
+:root[data-streamer-zoom='on'] .agent-screen {
   letter-spacing: 0.01em;
+  font-size: 14px;
+  line-height: 1.48;
+}
+
+:root[data-streamer-zoom='on'] .session-load-badge,
+:root[data-streamer-zoom='on'] .session-detail-meta-cost {
+  display: none;
+}
+
+:root[data-streamer-hide-projects='on'] .agent-project-name,
+:root[data-streamer-hide-projects='on'] .agent-project-path,
+:root[data-streamer-hide-projects='on'] .mighty-chat-sidebar-project,
+:root[data-streamer-hide-projects='on'] .branch-picker-label,
+:root[data-streamer-hide-projects='on'] .session-detail-branch,
+:root[data-streamer-hide-projects='on'] .session-detail-project {
+  filter: blur(5px);
+  transition: filter 140ms ease;
+}
+
+:root[data-streamer-hide-projects='on'] .agent-project-name:hover,
+:root[data-streamer-hide-projects='on'] .agent-project-path:hover,
+:root[data-streamer-hide-projects='on'] .mighty-chat-sidebar-project:hover,
+:root[data-streamer-hide-projects='on'] .branch-picker-label:hover,
+:root[data-streamer-hide-projects='on'] .session-detail-branch:hover,
+:root[data-streamer-hide-projects='on'] .session-detail-project:hover {
+  filter: none;
+}
+
+:root[data-streamer-mode='on'],
+:root[data-streamer-mode='on'] body {
+  height: 100vh;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+:root[data-streamer-style='canvas'] body,
+:root[data-streamer-frame='16:9'] body,
+:root[data-streamer-frame='9:16'] body {
+  display: grid;
+  place-items: center;
+  padding: 58px 20px 76px;
+  box-sizing: border-box;
+}
+
+:root[data-streamer-mode='on']:not([data-streamer-style='canvas']):not([data-streamer-frame='16:9']):not([data-streamer-frame='9:16']) body {
+  padding: 56px 0 74px;
+}
+
+:root[data-streamer-mode='on'] #root {
+  width: 100%;
+  height: calc(100vh - 134px) !important;
+  max-height: calc(100vh - 134px) !important;
+  overflow: hidden;
+}
+
+:root[data-streamer-mode='on'] .mighty-desktop {
+  height: calc(100vh - 134px) !important;
+  max-height: calc(100vh - 134px) !important;
+}
+
+:root[data-streamer-mode='on'] .mighty-desktop > :last-child {
+  height: calc(100% - 2.75rem) !important;
+  max-height: calc(100% - 2.75rem) !important;
+}
+
+:root[data-streamer-backdrop='obsidian'][data-streamer-style='canvas'] body,
+:root[data-streamer-backdrop='obsidian'][data-streamer-frame='16:9'] body,
+:root[data-streamer-backdrop='obsidian'][data-streamer-frame='9:16'] body {
+  background: radial-gradient(
+    circle at 18% 12%,
+    color-mix(in srgb, var(--accent) 28%, var(--window-bg)),
+    var(--window-bg) 58%,
+    color-mix(in srgb, var(--surface-solid) 86%, var(--accent) 14%)
+  );
+}
+
+:root[data-streamer-backdrop='terracotta'][data-streamer-style='canvas'] body,
+:root[data-streamer-backdrop='terracotta'][data-streamer-frame='16:9'] body,
+:root[data-streamer-backdrop='terracotta'][data-streamer-frame='9:16'] body {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 42%, var(--window-bg)),
+    color-mix(in srgb, var(--accent) 18%, var(--surface-solid)) 55%,
+    color-mix(in srgb, var(--window-bg) 72%, var(--accent) 28%)
+  );
+}
+
+:root[data-streamer-backdrop='midnight'][data-streamer-style='canvas'] body,
+:root[data-streamer-backdrop='midnight'][data-streamer-frame='16:9'] body,
+:root[data-streamer-backdrop='midnight'][data-streamer-frame='9:16'] body {
+  background: radial-gradient(
+    circle at 80% 20%,
+    color-mix(in srgb, var(--blue) 36%, var(--terminal-bg)),
+    var(--terminal-bg) 65%
+  );
+}
+
+:root[data-streamer-backdrop='kyoto'][data-streamer-style='canvas'] body,
+:root[data-streamer-backdrop='kyoto'][data-streamer-frame='16:9'] body,
+:root[data-streamer-backdrop='kyoto'][data-streamer-frame='9:16'] body {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--green) 24%, var(--window-bg)),
+    color-mix(in srgb, var(--surface2) 84%, var(--accent) 16%)
+  );
+}
+
+:root[data-streamer-backdrop='sunset'][data-streamer-style='canvas'] body,
+:root[data-streamer-backdrop='sunset'][data-streamer-frame='16:9'] body,
+:root[data-streamer-backdrop='sunset'][data-streamer-frame='9:16'] body {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 46%, var(--danger) 28%),
+    color-mix(in srgb, var(--accent) 22%, var(--window-bg))
+  );
+}
+
+:root[data-streamer-backdrop='paper'][data-streamer-style='canvas'] body,
+:root[data-streamer-backdrop='paper'][data-streamer-frame='16:9'] body,
+:root[data-streamer-backdrop='paper'][data-streamer-frame='9:16'] body {
+  background: var(--surface2);
+}
+
+:root[data-streamer-style='canvas'] #root,
+:root[data-streamer-frame='16:9'] #root,
+:root[data-streamer-frame='9:16'] #root {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+:root[data-streamer-style='canvas'] .mighty-desktop {
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(var(--shadow-rgb), 0.34), 0 0 0 1px var(--border-subtle);
+}
+
+:root[data-streamer-frame='16:9'] .mighty-desktop {
+  width: min(100%, calc((100vh - 142px) * 16 / 9));
+  height: min(100%, calc((100vw - 48px) * 9 / 16));
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(var(--shadow-rgb), 0.34), 0 0 0 1px var(--border-subtle);
+}
+
+:root[data-streamer-frame='9:16'] .mighty-desktop {
+  width: min(100%, calc((100vh - 142px) * 9 / 16));
+  height: min(100%, calc(100vh - 142px));
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(var(--shadow-rgb), 0.36), 0 0 0 1px var(--border-subtle);
+}
+
+:root[data-streamer-spotlight='on'] .session-panes:has(.session-pane:focus-within) .session-pane:not(:focus-within) {
+  opacity: 0.72;
+  transition: opacity 180ms ease;
+}
+
+:root[data-streamer-spotlight='on'] .session-pane:focus-within {
+  opacity: 1;
+  transition: opacity 180ms ease;
 }

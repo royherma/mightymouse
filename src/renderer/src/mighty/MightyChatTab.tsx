@@ -1384,14 +1384,31 @@ export function ChatTab({
             <ConversationMediaProvider value={chatMedia}>
               <SideBrowser
                 conversationKey={`chat:${railKey}`}
-                head={<RailModeSwitch mode={railMode} onMode={setRailMode} />}
+                head={
+                  <RailModeSwitch
+                    mode={railMode}
+                    onMode={setRailMode}
+                    focus={railResize.focus}
+                    onToggleFocus={railResize.toggleFocus}
+                  />
+                }
+                focus={railResize.focus}
+                onToggleFocus={railResize.toggleFocus}
                 chatAim={railSession ? `chat:${railSession.id}` : undefined}
                 takesLinks={visible}
               />
             </ConversationMediaProvider>
           ) : (
             <ContextRail
-              head={<RailModeSwitch mode={railMode} onMode={setRailMode} />}
+              head={
+                <RailModeSwitch
+                  mode={railMode}
+                  onMode={setRailMode}
+                  focus={railResize.focus}
+                  onToggleFocus={railResize.toggleFocus}
+                />
+              }
+              focus={railResize.focus}
               name={name}
               turns={focusedPaneTurns}
               pendingSources={focusedPendingSources}

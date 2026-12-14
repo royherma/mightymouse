@@ -13,6 +13,7 @@ import {
   closeVoiceRouteCard,
   moveVoiceRouteCard,
   sendVoiceRouteEnhanced,
+  sendVoiceRouteGrace,
   sendVoiceRouteResult,
   setVoiceRouteAbandonListener,
   setVoiceRouteHeight,
@@ -27,6 +28,7 @@ import { PREFS } from '../store/prefs'
 import { SETTINGS } from '../store/settings'
 import { isFullAccessProvider } from '../../shared/model-sources'
 import { appendRoutingOutcome } from '../voice-routing/routing-log'
+import { recordRecentTalk, startRecentContextTracker } from '../voice-routing/recent-context'
 import type { DesktopSink } from '../voice-routing/sinks'
 import { deliverToAgent, goToAgent } from '../voice-routing/deliver-helper'
 import type { AgentSink } from '../voice-routing/agent-sinks'
@@ -68,9 +70,19 @@ interface PendingRoute {
    *  opened, and Option means the user chose to route rather than paste. */
   skipReleasePaste: boolean
   submitNow: boolean
+  autoSend?: boolean
 }
 
-let pending: PendingRoute | null = null
+export const WATERFALL_GRACE_MS = 3500
+const WATERFALL_DONE_DISMISS_MS = 2200
+
+const pending = new Map<string, PendingRoute>()
+const graceTimers = new Map<
+  string,
+  { timer: NodeJS.Timeout | null; endsAt: number; remainingMs: number; totalMs: number }
+>()
+const doneTimers = new Map<string, NodeJS.Timeout>()
+let appPasteChain: Promise<void> = Promise.resolve()
 
 // Must be >= the 30 rows panel.ts hands the history list, or a visible row routes nothing.
 const HISTORY_ROUTE_ROWS = 30
@@ -92,7 +104,7 @@ interface Landing {
   bundleId: string
 }
 
-let landed: Landing | null = null
+const landed = new Map<string, Landing>()
 
 /** Whether a landing is somewhere we can actually take the user. */
 function canOpen(l: Landing | null): boolean {
@@ -112,27 +124,80 @@ function skillPrompt(skill: string, said: string, harness: AgentHarness | undefi
   return (harness ?? defaultCodeUiHarness()) === 'claude' ? `/${skill} ${said}` : `Use the ${skill} skill. ${said}`
 }
 
-export function setPendingRoute(route: PendingRoute | null): void {
-  // A second recording replaces the first card. The route being displaced was
-  // never delivered and its transcript is no longer on the clipboard (the new
-  // recording overwrote it), so paste it the normal way before it is dropped —
-  // otherwise the first dictation lands nowhere and looks like it failed.
-  if (pending && (!route || route.runId !== pending.runId)) releasePendingRoute(pending.runId)
-  pending = route
+function clearDoneTimer(runId: string): void {
+  const t = doneTimers.get(runId)
+  if (!t) return
+  clearTimeout(t)
+  doneTimers.delete(runId)
 }
 
-/**
- * Hand the transcript back to the plain paste when the card ends without a
- * pick. capture/index.ts skips its auto-paste the moment the card is SHOWN, so
- * without this the user dictates, ignores the card, and the words land nowhere
- * — which looks exactly like dictation failing. Every path that retires a card
- * without delivering goes through here.
- */
+export function clearGrace(runId: string): void {
+  const entry = graceTimers.get(runId)
+  if (!entry) return
+  if (entry.timer) clearTimeout(entry.timer)
+  graceTimers.delete(runId)
+}
+
+export function armGrace(runId: string, ms = WATERFALL_GRACE_MS): void {
+  clearGrace(runId)
+  const route = pending.get(runId)
+  if (!route) return
+  const sinkId = route.helpers.length > 0 ? route.suggestedHelperId : route.suggestedSinkId
+  if (sinkId === '') return
+  const totalMs = ms
+  const endsAt = Date.now() + ms
+  const timer = setTimeout(() => {
+    graceTimers.delete(runId)
+    pickRoute({ runId, sinkId, mode: 'paste', submit: route.submitNow })
+  }, ms)
+  graceTimers.set(runId, { timer, endsAt, remainingMs: ms, totalMs })
+  sendVoiceRouteGrace({ runId, status: 'armed', remainingMs: ms, totalMs })
+}
+
+export function pauseGrace(runId: string): void {
+  const entry = graceTimers.get(runId)
+  if (!entry || !entry.timer) return
+  clearTimeout(entry.timer)
+  const remainingMs = Math.max(0, entry.endsAt - Date.now())
+  graceTimers.set(runId, { ...entry, timer: null, remainingMs })
+  sendVoiceRouteGrace({ runId, status: 'paused', remainingMs, totalMs: entry.totalMs })
+}
+
+export function resumeGrace(runId: string): void {
+  const entry = graceTimers.get(runId)
+  if (!entry || entry.timer !== null || entry.remainingMs <= 0) return
+  const route = pending.get(runId)
+  if (!route) {
+    graceTimers.delete(runId)
+    return
+  }
+  const sinkId = route.helpers.length > 0 ? route.suggestedHelperId : route.suggestedSinkId
+  if (sinkId === '') return
+  const endsAt = Date.now() + entry.remainingMs
+  const timer = setTimeout(() => {
+    graceTimers.delete(runId)
+    pickRoute({ runId, sinkId, mode: 'paste', submit: route.submitNow })
+  }, entry.remainingMs)
+  graceTimers.set(runId, { ...entry, timer, endsAt })
+  sendVoiceRouteGrace({ runId, status: 'armed', remainingMs: entry.remainingMs, totalMs: entry.totalMs })
+}
+
+export function setPendingRoute(route: PendingRoute | null, append = false): void {
+  if (!append) {
+    for (const id of [...pending.keys()]) {
+      if (!route || id !== route.runId) releasePendingRoute(id)
+    }
+  }
+  if (route) pending.set(route.runId, route)
+}
+
 export function releasePendingRoute(runId: string): void {
+  clearGrace(runId)
+  clearDoneTimer(runId)
   expireProposals(runId)
-  const route = pending
-  if (!route || route.runId !== runId) return
-  pending = null
+  const route = pending.get(runId)
+  if (!route) return
+  pending.delete(runId)
   if (route.skipReleasePaste) return
   if (!PREFS.getListenAutoPaste()) return
   pasteText(route.transcript).catch((err) =>
@@ -141,12 +206,15 @@ export function releasePendingRoute(runId: string): void {
 }
 
 export function dismissVoiceRoute(runId: string): void {
+  clearGrace(runId)
+  clearDoneTimer(runId)
   releasePendingRoute(runId)
-  closeVoiceRouteCard()
+  closeVoiceRouteCard(runId)
 }
 
 export function markRouteDelivered(runId: string): void {
-  if (pending?.runId === runId) pending = null
+  clearGrace(runId)
+  pending.delete(runId)
 }
 
 /** Start a fresh agent and hand it the transcript as its first instruction.
@@ -172,14 +240,16 @@ function startNewAgentFor(
     })
   }
   const name = `a new ${HARNESS_NAME[harness]} session in ${sink.project}`
-  if (landed?.runId === route.runId) landed = { ...landed, name }
+  const existingLanding = landed.get(route.runId)
+  if (existingLanding) landed.set(route.runId, { ...existingLanding, name })
   const since = Date.now()
   return projectRootFor(sink.cwd).then(async (cwd) => {
     const result = await startNewAgent({ ...sink, cwd }, text, harness, { reveal: false, fullAccess: isFullAccessProvider(harness) && SETTINGS.get().codeFullAccess?.[harness] === true })
     if (!result.ok) return { ok: false, submitted: false, reason: reasonText(result, harness) }
     recordOpeningTurn({ pane: result.pane, cwd }, route.transcript, files)
     const started: StartedAgent = { cwd, project: sink.project, pane: result.pane, message: route.transcript, files, since }
-    if (landed?.runId === route.runId) landed = { ...landed, started, where: IN_APP_WHERE }
+    const currentLanding = landed.get(route.runId)
+    if (currentLanding) landed.set(route.runId, { ...currentLanding, started, where: IN_APP_WHERE })
     return { ok: true, submitted: true }
   })
 }
@@ -196,22 +266,29 @@ export function reasonText(result: { reason: NewAgentFailure; detail: string }, 
   return result.detail ? `the terminal didn't start: ${result.detail}` : "the terminal didn't start"
 }
 
+function queueAppDeliver(
+  said: string,
+  sink: DesktopSink,
+  mode: VoiceRoutePickPayload['mode'],
+  submit: boolean
+): Promise<DeliverResult> {
+  const run = appPasteChain.then(() => deliverToSink(said, sink, mode, submit))
+  appPasteChain = run.then(() => undefined, () => undefined)
+  return run
+}
+
 function pickRoute(payload: VoiceRoutePickPayload): void {
-  const route = pending
-  if (!route || route.runId !== payload.runId) return
+  clearGrace(payload.runId)
+  const route = pending.get(payload.runId)
+  if (!route) return
   const sink = route.sinks.find((s) => s.id === payload.sinkId)
   const helper = sink ? undefined : route.helpers.find((h) => h.id === payload.sinkId)
   if (!sink && !helper) return
 
-  // Clear first: delivery is async and the card must not accept a second pick
-  // while the first one is still activating apps.
-  pending = null
+  pending.delete(payload.runId)
   const said = chosenText(route.runId, route.transcript)
 
-  // Remember the destination so the result card can offer to open it. Set
-  // BEFORE delivery because the new-agent branch fills in its pane id as it
-  // resolves, and that write needs a record to attach to.
-  landed = {
+  landed.set(route.runId, {
     runId: route.runId,
     started: null,
     name: '',
@@ -219,12 +296,10 @@ function pickRoute(payload: VoiceRoutePickPayload): void {
     agent: helper && helper.kind === 'agent' ? helper : null,
     kind: sink ? 'app' : (helper!.kind as Landing['kind']),
     bundleId: sink ? sink.bundleId : ''
-  }
+  })
 
-  // A skill or an agent doesn't paste into an app, so the submit flag never
-  // reaches it. 'goto' raises an existing agent's session, see deliver-helper.ts.
   const delivery = sink
-    ? deliverToSink(said, sink, payload.mode, payload.submit)
+    ? queueAppDeliver(said, sink, payload.mode, payload.submit)
     : helper!.kind === 'skill'
       ? startNewAgentFor(
           skillHome(route),
@@ -246,7 +321,9 @@ function pickRoute(payload: VoiceRoutePickPayload): void {
   void delivery.then((result) => {
     const isNewAgent = helper?.kind === 'new-agent'
     const startsSession = isNewAgent || helper?.kind === 'skill'
-    if (!result.ok && isNewAgent && !pending) pending = route
+    if (!result.ok && isNewAgent && !pending.has(route.runId)) pending.set(route.runId, route)
+    if (result.ok) recordRecentTalk(said, shownName)
+    const entryLanding = landed.get(route.runId) ?? null
     appendRoutingOutcome({
       runId: route.runId,
       chosenSinkId: chosenId,
@@ -262,22 +339,30 @@ function pickRoute(payload: VoiceRoutePickPayload): void {
       sinkId: chosenId,
       ok: result.ok,
       submitted: result.submitted,
-      appName: (isNewAgent && landed?.runId === route.runId && landed.name) || shownName,
-      // Only somewhere there is actually something to open, and only when the
-      // send worked. 'goto' already took the user there, so offering a second
-      // trip would be noise. An app is excluded for the same reason a paste
-      // needs no button: you watched it land.
-      canGo: result.ok && (payload.mode !== 'goto' || startsSession) && canOpen(landed),
-      canPickAgain: !result.ok && isNewAgent && pending?.runId === route.runId,
-      where: startsSession && result.ok && landed?.runId === route.runId ? landed.where : '',
+      appName: (isNewAgent && entryLanding?.name) || shownName,
+      canGo: result.ok && (payload.mode !== 'goto' || startsSession) && canOpen(entryLanding),
+      canPickAgain: !result.ok && isNewAgent && pending.has(route.runId),
+      where: startsSession && result.ok && entryLanding ? entryLanding.where : '',
       reason: result.reason ?? ''
     })
+    if (route.autoSend && result.ok) {
+      clearDoneTimer(route.runId)
+      doneTimers.set(
+        route.runId,
+        setTimeout(() => {
+          doneTimers.delete(route.runId)
+          closeVoiceRouteCard(route.runId)
+        }, WATERFALL_DONE_DISMISS_MS)
+      )
+    }
   })
 }
 
 export function sendSuggestedRoute(): boolean {
-  const route = pending
-  if (!route || voiceRouteRunId() !== route.runId || voiceRouteSearchActive()) return false
+  if (voiceRouteSearchActive()) return false
+  const topRunId = voiceRouteRunId()
+  const route = pending.get(topRunId)
+  if (!route) return false
   const sinkId = route.helpers.length > 0 ? route.suggestedHelperId : route.suggestedSinkId
   if (sinkId === '') return false
   pickRoute({ runId: route.runId, sinkId, mode: 'paste', submit: route.submitNow })
@@ -295,8 +380,9 @@ function enhanceDestination(route: PendingRoute, sinkId: string): EnhanceDestina
 }
 
 function enhancePending(runId: string, sinkId: string, select?: number): boolean {
-  const route = pending
-  if (!route || route.runId !== runId) return false
+  const route = pending.get(runId)
+  if (!route) return false
+  pauseGrace(runId)
   const input = (): EnhanceInput => ({
     transcript: route.transcript,
     destination: enhanceDestination(route, sinkId),
@@ -307,21 +393,24 @@ function enhancePending(runId: string, sinkId: string, select?: number): boolean
 }
 
 function copyEnhanceRow(runId: string, index: number): void {
-  const route = pending
-  if (!route || route.runId !== runId) return
+  const route = pending.get(runId)
+  if (!route) return
+  clearGrace(runId)
   clipboard.writeText(variantText(runId, index, route.transcript))
   expireProposals(runId)
-  pending = null
-  closeVoiceRouteCard()
+  pending.delete(runId)
+  closeVoiceRouteCard(runId)
 }
 
 export function enhanceSuggestedRoute(): boolean {
-  const route = pending
-  if (!route || voiceRouteRunId() !== route.runId || voiceRouteSearchActive()) return false
-  return enhancePending(route.runId, '')
+  if (voiceRouteSearchActive()) return false
+  const topRunId = voiceRouteRunId()
+  if (!topRunId || !pending.has(topRunId)) return false
+  return enhancePending(topRunId, '')
 }
 
 export function registerVoiceRoutingHandlers(): void {
+  startRecentContextTracker()
   setVoiceRouteAbandonListener(releasePendingRoute)
 
   ipcMain.handle(CHANNELS.voiceRoutingConfigGet, () => ({
@@ -383,18 +472,14 @@ export function registerVoiceRoutingHandlers(): void {
   // walking between sessions, not a second kind of send. A new-agent row has no
   // window to raise yet, so it is simply not offered one in the card.
   ipcMain.on(CHANNELS.voiceRouteGo, (_, payload: { runId: string; sinkId: string }) => {
-    const route = pending
-    // After a send there is no `pending` any more, but there IS a landing — the
-    // result card's "Go to it" comes through here with an empty sinkId. This is
-    // the same button either side of the send: before it, a look at a candidate;
-    // after it, the trip to where the words actually went.
-    if (!route && payload.sinkId === '' && landed?.runId === payload.runId) {
-      const l = landed
-      if (l.started) showAgentInCodeTab(l.started)
-      else if (l.kind === 'agent' && l.agent) void goToAgent(l.agent)
+    const route = pending.get(payload.runId)
+    const entryLanding = landed.get(payload.runId)
+    if (!route && payload.sinkId === '' && entryLanding) {
+      if (entryLanding.started) showAgentInCodeTab(entryLanding.started)
+      else if (entryLanding.kind === 'agent' && entryLanding.agent) void goToAgent(entryLanding.agent)
       return
     }
-    if (!route || route.runId !== payload.runId) return
+    if (!route) return
 
     const sink = route.sinks.find((s) => s.id === payload.sinkId)
     if (sink) {
@@ -405,6 +490,14 @@ export function registerVoiceRoutingHandlers(): void {
     const helper = route.helpers.find((h) => h.id === payload.sinkId)
     if (!helper) return
     if (helper.kind === 'agent') void goToAgent(helper)
+  })
+
+  ipcMain.on(CHANNELS.voiceRouteGracePause, (_, payload: { runId: string }) => {
+    pauseGrace(payload.runId)
+  })
+
+  ipcMain.on(CHANNELS.voiceRouteGraceResume, (_, payload: { runId: string }) => {
+    resumeGrace(payload.runId)
   })
 
   ipcMain.on(CHANNELS.voiceRouteDismiss, (_, payload: { runId: string }) => {

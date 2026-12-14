@@ -4,6 +4,26 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.61.0',
+    date: '2026-12-14',
+    changes: [
+      { icon: '🧭', title: 'Agents finish web tasks for you.', detail: 'Grok Bot and your other agents now pick from dropdowns, tick boxes, scroll long lists, press keys and get past cookie banners and popups in the Browser tab, logged in as you. On our 21 kinds of tricky page they pass all 21.' },
+      { icon: '⌨️', title: 'See exactly what an agent types.', detail: 'The cursor shows the real words as they are typed, and passwords show as dots. A live list beside the page shows every step, with Pause and Stop.' },
+      { icon: '⚡', title: 'Faster, and no more stuck loops.', detail: 'Opening a page is instant instead of up to 19 seconds, each click settles in under a second, and an agent that tries the same thing 3 times with no change STOPS and tries another way.' },
+      { icon: '🔒', title: 'Pay, buy and delete stay yours.', detail: 'Agents never press those. They send or post only when you asked, and an "Are you sure?" from the page is answered No unless you said yes.' }
+    ]
+  },
+  {
+    version: '0.60.9',
+    date: '2026-12-14',
+    changes: [
+      { icon: '📊', title: 'See if you are using a plan too fast.', detail: 'The menu bar now puts what you have used next to where you should be by now, so you know when to slow down and when there is ROOM for more. With two or more paid plans you also get one total.' },
+      { icon: '🎨', title: 'Save your look and share it with a link.', detail: 'Keep your themes, fonts and pane style under one name, then copy a link that opens the same look for anyone else. Demo mode makes the text BIGGER for screen recordings.' },
+      { icon: '🪟', title: 'You stay on the agent you picked.', detail: 'Switching away while a new agent starts no longer pulls you back to it. A Codex agent that starts its own helpers also keeps its live view and its replies.' },
+      { icon: '🎙️', title: "Try your phone's mic while you set up.", detail: 'Setup now asks you to say one thing from your phone, shows the words that came out, and lets you try again before you finish.' }
+    ]
+  },
+  {
     version: '0.60.8',
     date: '2026-12-13',
     changes: [

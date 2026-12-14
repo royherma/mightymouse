@@ -32,6 +32,7 @@ import { providerFacts, syncProviderStates, watchProviderStates } from '../agent
 import { agentMessageBody, browserPageTag, cleanAttachmentPaths } from '../../shared/attachments'
 import type { AgentHarness, AgentRelayStatus, AgentRelaySessionInfo, ChangeScope, McpClientId, SessionMark } from '../../shared/types'
 import { importSessionArchive, markSession, rememberedSession, withRememberedSessions } from '../agent-relay/session-archive'
+import { cachedSessionEmojis, queueSessionEmojis, refreshSessionEmojis, type EmojiTarget } from '../agent-relay/session-emojis'
 import type { RelayVerbWire } from '../../shared/phone-remote-protocol'
 import {
   RELAY_PUSH_VERBS,
@@ -269,6 +270,22 @@ export function currentStatus(): AgentRelayStatus {
   remembered.sessions.sort(
     (a, b) => rankOf(a) - rankOf(b) || Number(!!a.stale) - Number(!!b.stale) || sessionActiveAt(b) - sessionActiveAt(a)
   )
+  const emojiCount = PREFS.getConversationEmojis()
+  if (emojiCount > 0) {
+    const missing: EmojiTarget[] = []
+    for (const session of remembered.sessions) {
+      const emojiKey = session.sessionId ?? session.stated ?? session.label
+      const cached = cachedSessionEmojis(emojiKey, emojiCount)
+      if (cached) {
+        session.emojis = cached
+        continue
+      }
+      if (remembered.marks[emojiKey]?.archived) continue
+      const title = session.aiTitle?.trim() || session.stated?.trim() || session.tldr?.trim() || ''
+      if (title) missing.push({ key: emojiKey, title, tldr: session.tldr, project: session.project?.name })
+    }
+    if (missing.length > 0) queueSessionEmojis(missing, broadcastStatus)
+  }
   const agent = {
     lastAgentAt: seen?.at ?? null,
     lastAgentFrom: seen?.from,
@@ -323,7 +340,7 @@ export function importAgentSessionArchive(entries: unknown): void {
   broadcastStatus()
 }
 
-function broadcastStatus(): void {
+export function broadcastStatus(): void {
   const status = currentStatus()
   sendToPanelRenderer(CHANNELS.agentRelayStatusChanged, status)
   sendToMightyWindows(CHANNELS.agentRelayStatusChanged, status)
@@ -789,6 +806,18 @@ export function registerAgentRelayHandlers(): void {
       return { ok: false as const }
     }
     return name ? { ok: true as const, name } : { ok: false as const }
+  })
+
+  ipcMain.handle(CHANNELS.agentRelayRefreshSessionEmojis, async (_e, ref: string) => {
+    if (typeof ref !== 'string') return { ok: false }
+    const session = currentStatus().agentSessions?.find(
+      (s) => s.sessionId === ref || s.stated === ref || s.origin?.tmuxPane === ref || s.label === ref
+    )
+    if (!session) return { ok: false }
+    const key = session.sessionId ?? session.stated ?? session.label
+    const title = session.aiTitle?.trim() || session.stated?.trim() || session.tldr?.trim() || session.label
+    refreshSessionEmojis({ key, title, tldr: session.tldr, project: session.project?.name }, broadcastStatus)
+    return { ok: true }
   })
 
   ipcMain.handle(CHANNELS.agentRelayRevealSession, async (_e, ref: string) => {

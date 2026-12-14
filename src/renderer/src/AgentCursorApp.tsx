@@ -4,13 +4,18 @@ import { Button } from './components/Button'
 import './agent-cursor.css'
 import { CONFIG } from '../../shared/config'
 import type { AgentCursorAction, AgentCursorTarget } from '../../shared/types'
-import { entryPoint, glideMs, planPath, pointAt, type Point } from '../../shared/agent-cursor-motion'
+import {
+  entryPoint,
+  glideMs,
+  planPath,
+  pointAt,
+  type Point
+} from '../../shared/agent-cursor-motion'
 
 // Click-through except the cursor itself, which opens Pause / Stop when the run can be controlled.
 
 const LABEL_MAX = 48
 const M = CONFIG.AGENT_CURSOR
-const TYPING_KEYCAPS = ['⌘', 'A', 'B', '↵'] as const
 
 function parseTelemetryLabel(raw?: string): { bot: string; action: string | null } {
   const clean = raw?.trim()
@@ -19,7 +24,11 @@ function parseTelemetryLabel(raw?: string): { bot: string; action: string | null
   if (sep > 0) {
     return {
       bot: clean.slice(0, sep).trim() || 'MightyMouse',
-      action: clean.slice(sep + 3).trim().slice(0, LABEL_MAX) || null
+      action:
+        clean
+          .slice(sep + 3)
+          .trim()
+          .slice(0, LABEL_MAX) || null
     }
   }
   return { bot: 'MightyMouse', action: clean.slice(0, LABEL_MAX) }
@@ -30,6 +39,37 @@ function kindBadge(kind: AgentCursorTarget['kind'] | undefined, paused: boolean)
   if (kind === 'click') return 'CLICK'
   if (kind === 'type') return 'TYPE'
   return 'SCAN'
+}
+
+function TypingBubble({ text, shadow }: { text: string; shadow: string }): JSX.Element {
+  const [count, setCount] = useState(prefersReducedMotion() ? text.length : 0)
+  useEffect(() => {
+    if (prefersReducedMotion() || text.length === 0) return
+    const step = Math.max(8, Math.min(M.TYPE_MS_PER_CHAR, M.TYPE_MAX_MS / text.length))
+    const started = performance.now()
+    let raf = 0
+    const tick = (now: number): void => {
+      const n = Math.min(text.length, Math.ceil((now - started) / step))
+      setCount(n)
+      if (n < text.length) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [text])
+  const typed = text.slice(0, count).replace(/\s+/g, ' ')
+  const shown = typed.length > M.TYPE_SHOWN_CHARS ? `…${typed.slice(-M.TYPE_SHOWN_CHARS)}` : typed
+  const last = count > 0 && count <= text.length ? text[count - 1] : ''
+  return (
+    <div className="agent-cursor-typing" aria-hidden="true" style={{ boxShadow: shadow }}>
+      <span className="agent-cursor-typing-text">{shown}</span>
+      <span className="agent-cursor-typing-caret" />
+      {count < text.length && last.trim() && (
+        <span key={count} className="agent-cursor-keycap">
+          {last === ' ' ? '␣' : last}
+        </span>
+      )}
+    </div>
+  )
 }
 
 function prefersReducedMotion(): boolean {
@@ -185,7 +225,12 @@ export default function AgentCursorApp(): JSX.Element {
           />
         )}
 
-        <svg width="28" height="28" viewBox="0 0 28 28" style={{ filter: `drop-shadow(${T.shadowBubble})` }}>
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 28 28"
+          style={{ filter: `drop-shadow(${T.shadowBubble})` }}
+        >
           <path
             d="M4 2 L4 22 L10 17 L14 25 L18 23 L14 15 L21 15 Z"
             fill={T.accent}
@@ -227,13 +272,13 @@ export default function AgentCursorApp(): JSX.Element {
                 animationDuration: `${CONFIG.AGENT_CURSOR.CARET_BLINK_MS}ms`
               }}
             />
-            <div className="agent-cursor-keys" aria-hidden="true">
-              {TYPING_KEYCAPS.map((k) => (
-                <span key={k} className="agent-cursor-keycap" style={{ boxShadow: T.shadowBubble }}>
-                  {k}
-                </span>
-              ))}
-            </div>
+            {target.typing && (
+              <TypingBubble
+                key={`typing-${arrived}`}
+                text={target.typing}
+                shadow={T.shadowBubble}
+              />
+            )}
           </>
         )}
 
@@ -260,7 +305,10 @@ export default function AgentCursorApp(): JSX.Element {
             <span className="agent-cursor-meta">{badge}</span>
           </div>
           {hover && !menu && (
-            <span className="agent-cursor-hint" style={{ background: T.surfaceSolid, color: T.muted }}>
+            <span
+              className="agent-cursor-hint"
+              style={{ background: T.surfaceSolid, color: T.muted }}
+            >
               Click to pause or stop
             </span>
           )}

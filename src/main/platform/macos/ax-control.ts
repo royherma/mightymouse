@@ -42,6 +42,7 @@ export function axPress(req: AxPressRequest): Promise<AxPressResult> {
     const args = ['press', req.bundleId, '--press', req.press.join(',')]
     if (req.verify?.length) args.push('--verify', req.verify.join(','))
     if (req.already?.length) args.push('--already', req.already.join(','))
+    if (req.within) args.push('--within', req.within)
     if (req.timeoutMs) args.push('--timeout-ms', String(req.timeoutMs))
 
     const proc = spawn(bin, args)
