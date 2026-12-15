@@ -63,7 +63,16 @@ export function CodeAgentPane({
   onFirstSendTaken?: () => void
   onProjectChange?: (projectId: string | undefined) => void
   onStart?: (opening: { text: string; files: string[] }) => void
-  renderDraft?: (send: (message: string, paths: string[]) => Promise<void>, failure?: string) => JSX.Element
+  renderDraft?: (
+    send: (
+      message: string,
+      paths: string[],
+      model?: AgentModelChoice | null,
+      effort?: ReasoningEffort,
+      plan?: boolean
+    ) => Promise<void>,
+    failure?: string
+  ) => JSX.Element
   bare?: boolean
 }): JSX.Element {
   const names = useMemo(
@@ -112,7 +121,9 @@ export function CodeAgentPane({
     message: string,
     paths: string[],
     model: AgentModelChoice | null,
-    effort?: ReasoningEffort
+    effort?: ReasoningEffort,
+    _count?: number,
+    plan?: boolean
   ): Promise<void> => {
     if (!cwd) return
     const token = ++startTokenRef.current
@@ -130,7 +141,8 @@ export function CodeAgentPane({
         message: page ? browserPageTag(page) + message : message,
         paths,
         ...(model ? { harness: model.harness, model: model.model } : {}),
-        effort
+        effort,
+        plan
       })
     } catch {
       if (token !== startTokenRef.current) return
@@ -180,7 +192,11 @@ export function CodeAgentPane({
           />
         </div>
       )
-    if (!label && cwd && renderDraft) return renderDraft((message, paths) => start(message, paths, null), failure?.reason)
+    if (!label && cwd && renderDraft)
+      return renderDraft(
+        (message, paths, model = null, effort, plan) => start(message, paths, model, effort, undefined, plan),
+        failure?.reason
+      )
     if (!label && cwd)
       return (
         <AgentDraftPane

@@ -4,6 +4,16 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.62.0',
+    date: '2026-12-15',
+    changes: [
+      { icon: '🎥', title: 'Stream your work with your secrets covered.', detail: 'Streamer mode covers the keys, passwords and emails it finds in your chats and agent panes, and LOCK blurs any pane you choose. Add your handle, a tall or wide frame and a webcam bubble, all from the sidebar palette.' },
+      { icon: '🪟', title: 'Pick the model wherever you start an agent.', detail: "An empty pane and the reply window now have the same model, thinking and plan choice as the New screen. If an agent can't start, the pane says WHY." },
+      { icon: '💬', title: 'Find the right conversation faster.', detail: 'An archived one comes back to the sidebar the moment it starts working again. You can also give each conversation 1 to 3 emojis of its OWN in Settings, under General.' },
+      { icon: '🔌', title: 'One list for your phone and computer chats.', detail: "The phone menu now puts your computer's conversations and your phone chats together, newest first, and says when it is still connecting." }
+    ]
+  },
+  {
     version: '0.61.0',
     date: '2026-12-14',
     changes: [

@@ -137,9 +137,13 @@ const AUTO_SEND_END = new RegExp(
   'i'
 )
 
+const TOLD_NOT_TO = /(?:\b(?:not|never|dont|without)|n['’]t)(?:\s+(?:want|need|you|to|ever))*\s*$/i
+
 export function takeAutoSendCue(text: string): { text: string; autoSend: boolean } {
   const trimmed = text.trim()
   if (!AUTO_SEND_END.test(trimmed)) return { text, autoSend: false }
-  const cleaned = tidy(trimmed.replace(AUTO_SEND_END, ''))
+  const before = trimmed.replace(AUTO_SEND_END, '')
+  if (TOLD_NOT_TO.test(before)) return { text, autoSend: false }
+  const cleaned = tidy(before)
   return { text: cleaned || text, autoSend: cleaned.length > 0 }
 }

@@ -34,14 +34,14 @@ const OFFSET_X = 24
 const OFFSET_Y = 28
 const BUBBLE_OFFSET_X = 28
 const BUBBLE_OFFSET_Y = 18
-const BUBBLE_W = 260
+const BUBBLE_W = 336
 const BUBBLE_RADIUS = 8
 const BUBBLE_PAD = 10
 const BUBBLE_GAP = 8
 const MODE_CHIP_W = 54
 // Wide enough for the full ⌘⌥⇧1 accept chord (matches the app's one hotkey set).
 const HINT_W = 50
-const LABEL_MAX_W = 116
+const LABEL_MAX_W = 196
 // macOS modifier glyphs for the accept-chord hint. Same combo as every shortcut.
 const CHORD_MODS = '⌘⌥⇧'
 
@@ -1148,6 +1148,7 @@ function SuggestionChip({
   const [hover, setHover] = useState(false)
   const isWrite = s.kind === 'write'
   const hasDraft = isWrite && (s.text || '').length > 0
+  const hasPreview = hasDraft || (s.instruction || '').length > 0 || Boolean(s.reason)
   // Tint the mode chip by its mode so ask / rewrite / act / write each read as a
   // distinct color at a glance (was: one color for all run modes, cyan for write).
   // Same palette as the Analytics charts — one home in ./mode-colors.
@@ -1174,7 +1175,7 @@ function SuggestionChip({
     devLog.log(
       `[cursor] hover chip i=${i} kind=${s.kind} hasDraft=${hasDraft} draftLen=${(s.text || '').length} previewOpen=${previewOpen}`
     )
-    if (hasDraft) onOpenPreview()
+    if (hasPreview) onOpenPreview()
   }
   return (
     <div
@@ -1273,17 +1274,9 @@ function SuggestionChip({
         )
         return null
       })()}
-      {previewOpen && hasDraft && (
+      {previewOpen && hasPreview && (
         <div
           data-no-drag
-          // Anchored to the right edge of the chip. The breathing-room gap is
-          // paddingLeft (not margin) so the hit area is CONTINUOUS from chip to
-          // panel — a margin gap would be click-through dead space that drops the
-          // hover mid-move. The panel holds its own clickable claim for its whole
-          // life (see SuggestionPreview), so the overlay stays live even after the
-          // bubble's hover claim releases. Auto-close happens on the GROUP wrapper's
-          // onMouseLeave (above) — moving off the chip+panel dismisses the read stage;
-          // editing is exempt. Explicit close (✕, Esc, Paste, Confirm) still works.
           style={{
             position: 'absolute',
             left: '100%',
@@ -1293,11 +1286,15 @@ function SuggestionChip({
           }}
         >
           <SuggestionPreview
-            draft={s.text || ''}
+            title={s.label}
+            reason={s.reason}
+            draft={hasDraft ? s.text || '' : s.instruction}
+            readOnly={!hasDraft}
+            confirmLabel={hasDraft ? 'Paste' : s.mode === 'ask' ? 'Ask' : 'Run'}
             onEditingChange={setPreviewEditing}
             onConfirm={(finalText) => {
               onClosePreview()
-              window.api.cursorAccept(i, finalText)
+              window.api.cursorAccept(i, hasDraft ? finalText : undefined)
             }}
             onClose={onClosePreview}
           />

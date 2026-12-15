@@ -23,7 +23,7 @@ The product name is **MightyMouse**. "ShowAndTell" is an old folder name, never 
 
 | Area | What lives there |
 | --- | --- |
-| `src/main/backend/runner.ts` | The only place an LLM is invoked. Spawns the provider CLI. No HTTP or SDK calls. |
+| `src/main/backend/runner.ts` | The only place an LLM is invoked. Spawns the provider CLI or runs adapter HTTP transport (`adapter.runHttp`). |
 | `src/main/backend/adapters.ts` | `BACKENDS` registry, one adapter per provider. Add a provider by appending one adapter. |
 | `src/main/platform/macos/` | `osascript` and native bridges: selection, window context, permissions. `resolve-binary.ts` finds a CLI at runtime, never hardcode binary paths. |
 | `src/main/store/` | Settings (JSON), prefs (flat text), history (JSONL). See `docs/conventions.md`. |
@@ -57,7 +57,7 @@ Before calling a UI change done, check each place it can show:
 
 Anything floating or fixed added to a shared screen must not cover a button, the composer or content. If it was not asked for on a surface, hide it there.
 
-Adding an IPC call touches four files together: `src/shared/ipc.ts`, `src/main/ipc.ts`, `src/preload/index.ts`, `src/preload/index.d.ts`.
+Adding an IPC call touches four areas together: `src/shared/ipc.ts`, `src/main/ipc/` (plus `src/main/ipc/index.ts`), `src/preload/index.ts`, `src/preload/index.d.ts`.
 
 ## Working rules
 

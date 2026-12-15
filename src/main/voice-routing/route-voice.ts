@@ -261,7 +261,7 @@ export async function routeVoiceNote(
     suggestedSinkId: confident ? ranking.sinkId : '',
     confidence: ranking.confidence,
     submitNow: ranking.submitNow,
-    autoSendEligible: ranking.autoSendEligible || ownerPick !== '',
+    autoSendEligible: ranking.autoSendEligible || (ownerPick !== '' && !owner?.titleOnly),
     confident,
     screenshotPath: lastShot && ranking.wantsScreenshot ? lastShot.path : '',
     picks,

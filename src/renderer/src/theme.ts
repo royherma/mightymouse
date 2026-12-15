@@ -3,9 +3,9 @@ import { APP_THEMES, THEME_APPEARANCE_PARAM, isAppThemeId, type AppThemeId } fro
 import type { SharedLookPayload } from '../../shared/types'
 import {
   applySharedStreamerExtras,
+  getCommittedStreamerConfig,
   getStreamerConfig,
   patchStreamerConfig,
-  streamerShareParams,
   type StreamerConfig
 } from './streamer-mode'
 
@@ -372,7 +372,10 @@ export function applyThemeLook(look: ThemeLook): void {
 export function applyThemePreset(preset: ThemePreset): void {
   setSelectedCustomPresetId(preset.builtin ? null : preset.id)
   applyThemeLook(preset.look)
-  if (preset.streamer) patchStreamerConfig(preset.streamer)
+  if (preset.streamer) {
+    const { shipCount, goalStartedAt } = getCommittedStreamerConfig()
+    patchStreamerConfig({ ...preset.streamer, shipCount, goalStartedAt })
+  }
 }
 
 export function updateThemePreset(id: string): ThemePreset | null {
@@ -452,7 +455,6 @@ export function buildShareLookUrl(look: ThemeLook = getCurrentLook(), name?: str
   })
   const cleanName = name?.trim()
   if (cleanName) params.set('name', cleanName.slice(0, 28))
-  for (const [k, v] of Object.entries(streamerShareParams())) params.set(k, v)
   return `${SHARE_LOOK_ORIGIN}?${params.toString()}`
 }
 

@@ -352,7 +352,7 @@
   flex-shrink: 0;
   width: 300px;
   padding: var(--space2);
-  border-left: 1px solid rgba(var(--shadow-rgb), 0.06);
+  border-left: 1px solid var(--border-subtle);
 }
 .mm-pick-side .mm-dial-box {
   flex: 1;
@@ -509,7 +509,7 @@
   gap: 8px;
   margin: 0;
   padding-top: 12px;
-  border-top: 1px solid rgba(var(--shadow-rgb), 0.06);
+  border-top: 1px solid var(--border-subtle);
 }
 .mm-info dl > div {
   display: grid;

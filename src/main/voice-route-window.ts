@@ -61,6 +61,7 @@ type CardPayload =
 interface RouteCard {
   window: BrowserWindow
   runIds: string[]
+  frontRunId: string
   height: number
   width: number
   ready: boolean
@@ -190,8 +191,10 @@ export function setVoiceRouteWidth(runId: string, width: number): void {
   position()
 }
 
+// The renderer reports height for the card in front, so this is also how main learns which card Esc and Enter mean.
 export function setVoiceRouteHeight(runId: string, height: number): void {
   if (!card || !card.runIds.includes(runId)) return
+  card.frontRunId = runId
   const area = screen.getPrimaryDisplay().workArea
   const maxH = area.height - BESIDE_TOP - CHIP_GUTTER * 2
   const next = Math.min(Math.round(height) - CHIP_GUTTER * 2, maxH)
@@ -228,6 +231,7 @@ export function openVoiceRouteCard(payload: VoiceRoutePendingPayload, append = f
       }
       card.runIds.push(payload.runId)
     }
+    card.frontRunId = payload.runId
     sendOrQueue(CHANNELS.voiceRoutePending, payload)
     return
   }
@@ -245,6 +249,7 @@ export function openVoiceRouteCard(payload: VoiceRoutePendingPayload, append = f
   card = {
     window: win,
     runIds: [payload.runId],
+    frontRunId: payload.runId,
     height: CARD_H,
     width: startWidth,
     ready: false,
@@ -341,7 +346,8 @@ export function closeVoiceRouteCard(runId?: string): void {
 }
 
 export function voiceRouteRunId(): string {
-  return card?.runIds[card.runIds.length - 1] ?? ''
+  if (!card) return ''
+  return card.runIds.includes(card.frontRunId) ? card.frontRunId : (card.runIds[card.runIds.length - 1] ?? '')
 }
 
 let closedAt = 0

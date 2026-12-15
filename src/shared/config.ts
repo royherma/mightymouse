@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.61.0',
+  APP_VERSION: '0.62.0',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -223,13 +223,12 @@ export const CONFIG = {
     { id: 'openai/gpt-6.2-astra', label: 'GPT-6.2 Astra', tier: 'premium' as const },
     { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'mid' as const },
     { id: 'openai/gpt-6-astra', label: 'GPT-6 Astra', tier: 'premium' as const },
-    { id: 'openai/gpt-6.1-sol', label: 'GPT-6.1 Sol', tier: 'mid' as const },
-    { id: 'google/gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro', tier: 'mid' as const },
+    { id: 'google/gemini-4-neon', label: 'Gemini 4 Neon', tier: 'mid' as const },
     { id: 'z-ai/glm-5.3', label: 'GLM 5.3', tier: 'cheap' as const },
     { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro', tier: 'cheap' as const },
-    { id: 'deepseek/deepseek-v4.1-flash-1017', label: 'DeepSeek V4.1 Flash', tier: 'cheap' as const },
+    { id: 'deepseek/deepseek-v4.1-flash-1214', label: 'DeepSeek V4.1 Flash', tier: 'cheap' as const },
     { id: 'moonshotai/kimi-k3', label: 'Kimi K3', tier: 'premium' as const },
-    { id: 'qwen/qwen3.8-max-0902', label: 'Qwen 3.8 Max', tier: 'mid' as const },
+    { id: 'qwen/qwen4-max', label: 'Qwen4 Max', tier: 'mid' as const },
     { id: 'x-ai/grok-4.7', label: 'Grok 4.7', tier: 'mid' as const },
     { id: 'meta/muse-wonder', label: 'Muse Wonder', tier: 'premium' as const }
   ] as ModelCatalogEntry[],

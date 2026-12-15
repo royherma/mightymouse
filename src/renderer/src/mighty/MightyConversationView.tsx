@@ -22,6 +22,7 @@ import {
 import { Button } from '../components/Button'
 import { Row } from '../components/Layout'
 import { Markdown } from '../components/Markdown'
+import { useStreamText } from '../streamer-mode'
 import { GlowDot } from '../components/GlowDot'
 import { SponsorCard } from '../components/sponsor-card'
 import type { HighlightToken } from './speech-highlight'
@@ -359,6 +360,7 @@ export function Bubble({
   const [copied, setCopied] = useState(false)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text)
+  const shown = useStreamText(text)
   const copy = useCallback(() => {
     void navigator.clipboard.writeText(text)
     setCopied(true)
@@ -410,12 +412,12 @@ export function Bubble({
                 }`
           }
         >
-          {highlight ? (
+          {highlight && shown === text ? (
             <SpokenText tokens={highlight.tokens} index={highlight.index} />
           ) : !user && renderMarkup ? (
             <Markdown>{text}</Markdown>
           ) : (
-            text
+            shown
           )}
           {artifacts && artifacts.length > 0 && (
             <Row gap={1.5} className="mt-2 flex-wrap">

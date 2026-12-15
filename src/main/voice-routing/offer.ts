@@ -13,7 +13,7 @@ import {
   sendVoiceRouteResult,
   showVoiceRouteCard
 } from '../voice-route-window'
-import { armGrace, setPendingRoute, WATERFALL_GRACE_MS } from '../ipc/voice-routing'
+import { armGrace, finishMatching, setPendingRoute, startMatching, WATERFALL_GRACE_MS } from '../ipc/voice-routing'
 import { routeVoiceNote } from './route-voice'
 import { screenshotThumb } from './screenshot-attach'
 import type { RankedHelper } from './route-voice'
@@ -125,6 +125,7 @@ async function showRouteFor(
     { runId, preview: previewOf(transcript), bands: pendingBands(), autoSend: stack },
     stack
   )
+  startMatching(runId)
   try {
     const route = await routeVoiceNote(
       runId,
@@ -134,6 +135,10 @@ async function showRouteFor(
       startScreenshotPath,
       captureEndShot
     )
+    if (!finishMatching(runId)) {
+      expireProposals(runId)
+      return skipReleasePaste
+    }
     console.log(
       `[actions] ${runId} card=${route?.actionCard ? route.actionCard.proposals.length + ' proposals' : 'none'} ranked=${route?.ranked.length ?? 0} helpers=${route?.rankedHelpers.length ?? 0}`
     )
@@ -219,6 +224,7 @@ async function showRouteFor(
     if (autoSend && route.autoSendEligible) armGrace(runId)
     return true
   } catch (err) {
+    if (!finishMatching(runId)) return skipReleasePaste
     devLog.warn('[routing] offer failed, falling back to plain paste:', err)
     closeVoiceRouteCard(runId)
     return false

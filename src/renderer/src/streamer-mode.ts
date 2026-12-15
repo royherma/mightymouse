@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import type { SharedLookPayload } from '../../shared/types'
 import techguyverAvatar from './assets/techguyver-avatar.jpg'
 
@@ -390,10 +391,11 @@ export function resolveStreamerAvatars(config: Pick<StreamerConfig, 'avatarUrl' 
 }
 
 const HOME_PATH_RE = /\/(?:Users|home)\/[A-Za-z0-9._-]+/g
-const SECRET_TOKEN_RE = /\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[bpas]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|(?:pk|rk)_live_[A-Za-z0-9]{16,}|whsec_[A-Za-z0-9]{16,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{12,}|sbp_[A-Za-z0-9]{20,})\b/g
+const SECRET_TOKEN_RE = /\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[bpas]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{12,}|whsec_[A-Za-z0-9]{16,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{12,}|sbp_[A-Za-z0-9]{20,})\b/g
 const BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
-const ENV_ASSIGN_RE = /\b([A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASS|DSN|AUTH|CREDENTIAL|PRIVATE)[A-Z0-9_]*\s*[=:]\s*)(['"]?)([^\s'"`]{4,})\2/g
+const ENV_ASSIGN_RE = /\b((?:[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASS|DSN|AUTH|CREDENTIAL|PRIVATE)|PASSWORD|SECRET|TOKEN)[A-Z0-9_]*\s*[=:]\s*)(['"]?)([^\s'"`•]{4,})\2/g
+const JSON_SECRET_RE = /(["'][\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*["']\s*:\s*)(["'])([^"'\n•]{4,})\2/gi
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
 
 export function redactForStream(text: string): string {
@@ -416,7 +418,62 @@ export function redactForStream(text: string): string {
       recordRedactedSecret(m)
       return `${prefix}${quote}••••••••${quote}`
     })
+    .replace(JSON_SECRET_RE, (m, prefix: string, quote: string) => {
+      recordRedactedSecret(m)
+      return `${prefix}${quote}••••••••${quote}`
+    })
     .replace(EMAIL_RE, '•••@•••')
+}
+
+export function useStreamText(text: string): string {
+  return useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn) ? redactForStream(text) : text
+}
+
+function secretRanges(text: string): [number, number][] {
+  const whole = [JWT_RE, SECRET_TOKEN_RE].flatMap((re) => [...text.matchAll(re)].map((m): [number, number] => [m.index, m.index + m[0].length]))
+  const named = [BEARER_RE, ENV_ASSIGN_RE, JSON_SECRET_RE].flatMap((re) =>
+    [...text.matchAll(re)].map((m): [number, number] => [m.index + m[1].length, m.index + m[0].length])
+  )
+  return [...whole, ...named]
+}
+
+const WRAP_SLACK_COLS = 8
+const KEY_CHAR = /[A-Za-z0-9_.+/=-]/
+
+function maskLines(lines: readonly string[], joinWraps: (line: string, next: string) => boolean): string[] {
+  const parts: { at: number; line: number; col: number; text: string }[] = []
+  let flat = ''
+  let indent = 0
+  lines.forEach((line, i) => {
+    const next = lines[i + 1] ?? ''
+    const joins = joinWraps(line, next)
+    const text = joins ? line.slice(indent).replace(/[\s│]+$/, '') : line.slice(indent)
+    parts.push({ at: flat.length, line: i, col: indent, text })
+    flat += joins ? text : `${text}\n`
+    indent = joins ? /^[\s│]*/.exec(next)![0].length : 0
+  })
+  const out = [...lines]
+  for (const [from, to] of secretRanges(flat)) {
+    recordRedactedSecret(flat.slice(from, to))
+    for (const p of parts) {
+      const a = Math.max(from, p.at)
+      const b = Math.min(to, p.at + p.text.length)
+      if (a >= b) continue
+      const start = p.col + a - p.at
+      const end = p.col + b - p.at
+      out[p.line] = out[p.line].slice(0, start) + '•'.repeat(end - start) + out[p.line].slice(end)
+    }
+  }
+  return out
+}
+
+/** Same length per line as given, so colours, links and the cursor still line up. */
+export function maskScreenSecrets(lines: readonly string[], cols: number): string[] {
+  const wraps = (line: string, next: string): boolean => {
+    const end = line.replace(/[\s│]+$/, '')
+    return end.length >= cols - WRAP_SLACK_COLS && KEY_CHAR.test(end.slice(-1)) && KEY_CHAR.test(next.replace(/^[\s│]*/, '').slice(0, 1))
+  }
+  return maskLines(maskLines(lines, wraps), () => false)
 }
 
 export interface StreamerLookExtras {

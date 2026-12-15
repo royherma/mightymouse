@@ -110,7 +110,7 @@ export function SidebarNotices(): JSX.Element | null {
             {notice.action && (
               <Button
                 variant="bare"
-                className="shrink-0 rounded-[7px] bg-[rgba(var(--shadow-rgb),0.06)] px-2.5 py-1 text-[12px] font-[600] text-on-surface hover:bg-[rgba(var(--shadow-rgb),0.1)]"
+                className="shrink-0 rounded-[7px] bg-surface2 px-2.5 py-1 text-[12px] font-[600] text-on-surface hover:bg-surface3"
                 onClick={notice.action.run}
               >
                 {notice.action.label}
@@ -120,7 +120,7 @@ export function SidebarNotices(): JSX.Element | null {
               <Button
                 variant="bare"
                 aria-expanded={openBody === notice.id}
-                className="shrink-0 rounded-[7px] bg-[rgba(var(--shadow-rgb),0.06)] px-2.5 py-1 text-[12px] font-[600] text-on-surface hover:bg-[rgba(var(--shadow-rgb),0.1)]"
+                className="shrink-0 rounded-[7px] bg-surface2 px-2.5 py-1 text-[12px] font-[600] text-on-surface hover:bg-surface3"
                 onClick={() => setOpenBody((id) => (id === notice.id ? null : notice.id))}
               >
                 {openBody === notice.id ? L.NOTICE_HIDE_BODY : L.NOTICE_SHOW_BODY}
@@ -141,7 +141,7 @@ export function SidebarNotices(): JSX.Element | null {
         <Button
           variant="bare"
           aria-expanded={showAll}
-          className="flex items-center gap-1 self-start rounded-[7px] px-2 py-0.5 text-[12px] text-muted hover:bg-[rgba(var(--shadow-rgb),0.04)] hover:text-on-surface"
+          className="flex items-center gap-1 self-start rounded-[7px] px-2 py-0.5 text-[12px] text-muted hover:bg-[var(--bg-hover)] hover:text-on-surface"
           onClick={() => setShowAll((on) => !on)}
         >
           <ChevronDown size={12} className={showAll ? 'rotate-180' : ''} />

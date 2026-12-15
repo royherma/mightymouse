@@ -94,6 +94,50 @@ describe('rememberSessions', () => {
     const next = rememberSessions([], entry(a), NOW)!
     expect(next[sessionArchiveKey(a)].session.project).toEqual({ name: 'mm', icon: undefined })
   })
+
+  it('auto-unarchives an idle archived session when a new turn starts or completes, keeping its pin', () => {
+    const idle = s('a', { lastTurnEndedAt: NOW - 60_000 })
+    const archived = markEntry(entry(idle, { pinned: true }), idle, { archived: true }, NOW - 10_000)
+
+    expect(rememberSessions([idle], archived, NOW)).toBeNull()
+
+    const busy = s('a', { busySince: NOW, lastActivityAt: NOW, lastTurnEndedAt: NOW - 60_000 })
+    const resumed = rememberSessions([busy], archived, NOW)!
+    expect(resumed[sessionArchiveKey(busy)]).toMatchObject({ archived: false, pinned: true })
+    expect(resumed[sessionArchiveKey(busy)].archivedAt).toBeUndefined()
+
+    const fastDone = s('a', { lastTurnEndedAt: NOW })
+    const resumedFast = rememberSessions([fastDone], archived, NOW)!
+    expect(resumedFast[sessionArchiveKey(fastDone)].archived).toBe(false)
+  })
+
+  it('keeps a session archived while the same turn finishes, then unarchives on a new turn', () => {
+    const working = s('a', { busySince: NOW - 30_000, lastActivityAt: NOW - 20_000 })
+    const archived = markEntry({}, working, { archived: true }, NOW - 10_000)
+
+    const finished = s('a', { lastTurnEndedAt: NOW - 5_000 })
+    const afterFinish = rememberSessions([finished], archived, NOW - 5_000)!
+    expect(afterFinish[sessionArchiveKey(finished)].archived).toBe(true)
+
+    const nextTurn = s('a', { busySince: NOW, lastActivityAt: NOW, lastTurnEndedAt: NOW - 5_000 })
+    const afterNext = rememberSessions([nextTurn], afterFinish, NOW)!
+    expect(afterNext[sessionArchiveKey(nextTurn)].archived).toBe(false)
+  })
+
+  it('an archived session that starts asking me something comes back, one I archived while it was asking does not', () => {
+    const asking = s('a', { waiting: 1 })
+    expect(rememberSessions([asking], markEntry({}, s('a'), { archived: true }, NOW), NOW)![sessionArchiveKey(asking)].archived).toBe(false)
+    const later = NOW + 60 * 60_000
+    const still = rememberSessions([asking], markEntry({}, asking, { archived: true }, NOW), later)
+    expect(still![sessionArchiveKey(asking)].archived).toBe(true)
+  })
+
+  it('a turn from before I archived it, seen late, does not bring it back', () => {
+    const idle = s('a', { lastTurnEndedAt: NOW - 60_000 })
+    const archived = markEntry({}, idle, { archived: true }, NOW)
+    const late = rememberSessions([s('a', { lastTurnEndedAt: NOW - 1_000 })], archived, NOW + 5_000)!
+    expect(late[sessionArchiveKey(idle)].archived).toBe(true)
+  })
 })
 
 describe('mergeSessionArchive / marksOf', () => {

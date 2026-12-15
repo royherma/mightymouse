@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowDown, EyeOff, X } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
-import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
+import { isSecretRedactionOn, maskScreenSecrets, redactForStream, subscribeStreamer } from '../streamer-mode'
 import { Button } from './Button'
 import { findPaths, isFilePath } from './local-path'
 import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
@@ -678,12 +678,17 @@ export function AgentScreen(props: {
   const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   if (!screen) return null
   let pen: Pen = {}
+  const plain = screen.text.split('\n').map((line) => line.replace(ESCAPE, ''))
+  const masked = redact ? maskScreenSecrets(plain, screen.cols) : null
   const lines = !props.fill
-    ? (redact ? redactForStream(screen.text.replace(ESCAPE, '')) : screen.text.replace(ESCAPE, ''))
+    ? (masked ? redactForStream(masked.join('\n')) : plain.join('\n'))
     : screen.text.split('\n').map((line, i) => {
         const parsed = parseAnsi(line, pen)
         pen = parsed.pen
-        const runs = redact ? parsed.runs.map((r) => ({ ...r, text: redactForStream(r.text) })) : parsed.runs
+        let at = 0
+        const runs = masked
+          ? parsed.runs.map((r) => ({ ...r, text: redactForStream(masked[i].slice(at, (at += r.text.length))) }))
+          : parsed.runs
         const links = findLinks(runs.map((run) => run.text).join(''), props.cwd)
         return (
           <div key={i} className="agent-screen-line">

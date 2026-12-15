@@ -620,7 +620,7 @@
   border-radius: 16px;
   background: var(--surface-solid);
   box-shadow:
-    0 0 0 1px rgba(var(--shadow-rgb), 0.09),
+    0 0 0 1px var(--border-dark),
     0 2px 4px rgba(var(--shadow-rgb), 0.04),
     0 18px 40px -18px rgba(var(--shadow-rgb), 0.22);
 }
@@ -630,7 +630,7 @@
 .session-detail-thread .session-detail-composer:not([data-disabled]):focus-within {
   border-color: transparent;
   box-shadow:
-    0 0 0 1px rgba(var(--shadow-rgb), 0.22),
+    0 0 0 1px color-mix(in srgb, var(--on-surface) 24%, transparent),
     0 2px 4px rgba(var(--shadow-rgb), 0.04),
     0 18px 40px -18px rgba(var(--shadow-rgb), 0.22);
   background: var(--surface-solid);
@@ -855,7 +855,7 @@
     padding-bottom: 0 !important;
   }
 }
-@media (max-height: 220px) {
+@media (max-height: 190px) {
   [data-reply-window] .session-detail-thread > :not(.session-detail-composer, .session-detail-failed, [data-screen-toggle]) {
     display: none;
   }

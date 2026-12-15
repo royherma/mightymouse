@@ -14,6 +14,7 @@ import { agentMessageKey, toAttachment } from '../../../shared/attachments'
 import type { RelayRequestWire, RelayResponseWire } from '../../../shared/phone-remote-protocol'
 import { Markdown } from './Markdown'
 import { InlineMedia, openLocal, PathText } from './local-path'
+import { useStreamText } from '../streamer-mode'
 import { InlineLinks } from './link-card'
 import { RelayCard } from './relay-card'
 import { shortWhen } from './session-facts'
@@ -161,7 +162,7 @@ function TurnRow(props: { at: number; prevAt?: number; children: React.ReactNode
 
 function ToolTurn(props: { text: string; nested?: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  const { name, detail } = toolParts(props.text)
+  const { name, detail } = toolParts(useStreamText(props.text))
   return (
     <Button
       variant="bare"

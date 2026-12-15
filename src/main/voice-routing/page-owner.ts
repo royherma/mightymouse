@@ -10,6 +10,7 @@ export interface PageOwner {
   /** 'used': this agent's own replies or commands named the page. 'served': the page's local server runs in this agent's folder, nothing more. */
   strength: 'used' | 'served'
   phrase: string
+  titleOnly?: boolean
 }
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]'])
@@ -160,7 +161,8 @@ export async function findPageOwner(
       return {
         sinkId: user.id,
         strength: 'used',
-        phrase: `This agent was the last to work on ${byTitle.label}, the page on screen right now.`
+        phrase: `This agent was the last to work on ${byTitle.label}, the page on screen right now.`,
+        titleOnly: true
       }
     } catch {
       return null

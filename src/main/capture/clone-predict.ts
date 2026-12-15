@@ -5,6 +5,8 @@ import { CONFIG } from '../../shared/config'
 import type { AppMode, ContextData, Suggestion } from '../../shared/types'
 import { captureContext, captureScreenshot } from '../platform'
 import { runBackend } from '../backend/runner'
+import { BACKENDS, type BackendId } from '../backend/adapters'
+import { startHud, failHud } from '../hud-window'
 import { ocrImage } from './ocr'
 import {
   showExternalLoading,
@@ -43,7 +45,6 @@ interface RawCloneMove {
 }
 
 interface RawClonePayload {
-  headline?: string
   moves?: RawCloneMove[]
 }
 
@@ -56,6 +57,51 @@ const MIN_EXAMPLE_WORDS = 4
 const MAX_OCR_CHARS = 1400
 const MAX_MOVES = 3
 const CLONE_ETA_MS = 3500
+const FALLBACK_BACKENDS: BackendId[] = ['claude', 'codex', 'antigravity', 'mightymouse', 'gemini', 'openrouter']
+
+function candidateBackends(primary: BackendId): BackendId[] {
+  const ordered = [primary, ...FALLBACK_BACKENDS.filter((b) => b !== primary)]
+  return ordered.filter((id) => {
+    const adapter = BACKENDS[id]
+    if (!adapter) return false
+    if (id === 'mightymouse') return existsSync(PATHS.AUTH_SESSION)
+    if (adapter.binPath) return existsSync(adapter.binPath)
+    return id === primary
+  })
+}
+
+function runCloneBackendOnce(opts: {
+  backend: BackendId
+  runId: string
+  systemPrompt: string
+  userPrompt: string
+  shot: string
+}): Promise<{ raw: string | null; error: string }> {
+  return new Promise((resolve) => {
+    void runBackend({
+      backend: opts.backend,
+      runId: opts.runId,
+      systemPrompt: opts.systemPrompt,
+      userPrompt: opts.userPrompt,
+      runDir: PATHS.TMP,
+      addDirs: [opts.shot.substring(0, opts.shot.lastIndexOf('/'))],
+      attachments: [{ path: opts.shot, kind: 'image' }],
+      mode: 'rewrite',
+      json: true,
+      timeoutMs: CONFIG.RUN_TIMEOUT_MS.rewrite,
+      lean: true,
+      onPhase: () => {},
+      onDone: (result, exitCode) => {
+        if (exitCode !== 0 || !result || !result.trim()) {
+          const error = (result || '').trim() || `${opts.backend} exited with code ${exitCode}`
+          resolve({ raw: null, error })
+          return
+        }
+        resolve({ raw: result, error: '' })
+      }
+    })
+  })
+}
 
 let cacheMtime = -1
 let cachedRows: SeeSayRow[] = []
@@ -174,9 +220,9 @@ function buildClonePrompts(
     'You are predicting the top 3 concrete next moves this specific user would make RIGHT NOW on their screen.',
     'Study their recent 5-minute momentum and past similar moments closely - match their exact voice, directness, and habits.',
     'Return ONLY valid JSON with this exact shape:',
-    '{"headline":"short 6-10 word read of what they are doing","moves":[{"label":"3-5 word action chip","kind":"write"|"run","mode":"rewrite"|"ask"|"act","reason":"one short sentence on why this move fits right now","text":"exact words to paste if kind=write","instruction":"exact prompt to run if kind=run"}]}',
+    '{"moves":[{"label":"3-5 word action chip","kind":"write"|"run","mode":"rewrite"|"ask"|"act","reason":"one short sentence on why this move fits right now","text":"exact words to paste if kind=write","instruction":"exact prompt to run if kind=run"}]}',
     'Rules:',
-    '- Return 3 distinct, high-value moves ranked best-first.',
+    '- Return 3 distinct, high-value moves ranked best-first. They can be 3 completely different ideas if multiple threads are active.',
     '- Use kind="write" (with "text") when the best move is replying, typing, or pasting exact words in their voice.',
     '- Use kind="run" with mode="act" or "ask" (with "instruction") when the best move is commanding an agent or asking about what is on screen.',
     '- Keep labels punchy (3-5 words). No generic filler like "What is the next step?". Be specific to what is visibly on screen.'
@@ -222,7 +268,6 @@ function parseCloneSuggestions(raw: string): Suggestion[] {
   try {
     const parsed = JSON.parse(cleaned.slice(start, end + 1)) as RawClonePayload
     const moves = Array.isArray(parsed.moves) ? parsed.moves : []
-    const headline = typeof parsed.headline === 'string' ? parsed.headline.trim() : undefined
     const out: Suggestion[] = []
     for (const m of moves) {
       const label = (m.label || '').trim()
@@ -237,8 +282,7 @@ function parseCloneSuggestions(raw: string): Suggestion[] {
         mode: isWrite ? 'rewrite' : normalizeMode(m.mode),
         kind: isWrite ? 'write' : 'run',
         ...(text ? { text } : {}),
-        ...(reason ? { reason } : {}),
-        ...(out.length === 0 && headline ? { advice: headline } : {})
+        ...(reason ? { reason } : {})
       })
       if (out.length >= MAX_MOVES) break
     }
@@ -317,38 +361,49 @@ export async function runClonePredict(): Promise<void> {
     const momentumIds = new Set(momentum.map((r) => r.run_id).filter((id): id is string => Boolean(id)))
     const similar = retrieveSimilar(rows, ctx, ocrText, momentumIds, now)
 
-    const backend = PREFS.getBackend()
+    const primaryBackend = PREFS.getBackend()
+    let usedBackend: string = primaryBackend
     let source: 'local-clone' | 'vision-retrieval' = 'vision-retrieval'
     let suggestions = await tryLocalCloneServer(shot, ctx)
     if (suggestions && suggestions.length > 0) {
       source = 'local-clone'
+      usedBackend = 'local-clone'
     } else {
       const { systemPrompt, userPrompt } = buildClonePrompts(ctx, ocrText, momentum, similar, now)
       const runId = `clone:${Math.random().toString(16).slice(2, 6)}`
-      const raw = await new Promise<string | null>((resolve) => {
-        void runBackend({
-          backend,
+      const candidates = candidateBackends(primaryBackend)
+      let lastError = ''
+      suggestions = []
+
+      for (const candidate of candidates) {
+        const { raw, error } = await runCloneBackendOnce({
+          backend: candidate,
           runId,
           systemPrompt,
           userPrompt,
-          runDir: PATHS.TMP,
-          addDirs: [shot.substring(0, shot.lastIndexOf('/'))],
-          attachments: [{ path: shot, kind: 'image' }],
-          mode: 'rewrite',
-          json: true,
-          timeoutMs: CONFIG.RUN_TIMEOUT_MS.rewrite,
-          lean: true,
-          onPhase: () => {},
-          onDone: (result, exitCode) => {
-            if (exitCode !== 0 || !result || !result.trim()) {
-              resolve(null)
-              return
-            }
-            resolve(result)
-          }
+          shot
         })
-      })
-      suggestions = raw ? parseCloneSuggestions(raw) : []
+        if (!raw) {
+          lastError = error
+          console.error(`[clone-predict] ${candidate} failed, trying fallback:`, error.slice(0, 180))
+          continue
+        }
+        const parsed = parseCloneSuggestions(raw)
+        if (parsed.length > 0) {
+          suggestions = parsed
+          usedBackend = candidate
+          break
+        }
+        lastError = `${candidate} returned no parseable moves`
+        console.error(`[clone-predict] ${candidate} unparseable output:`, raw.slice(0, 180))
+      }
+
+      if (suggestions.length === 0 && lastError) {
+        hideExternalBubble('hidden')
+        startHud(runId, 'What would I do?', '', undefined)
+        failHud(runId, lastError.slice(0, 140))
+        return
+      }
     }
 
     if (!suggestions || suggestions.length === 0) {
@@ -362,12 +417,12 @@ export async function runClonePredict(): Promise<void> {
       suggestions: candidates,
       ctxData: ctx,
       genMs,
-      backend: source === 'local-clone' ? 'local-clone' : backend,
+      backend: usedBackend,
       onDecision: (acceptedIndex, finalText) => {
         appendFeedback({
           ts: new Date().toISOString(),
           source,
-          backend,
+          backend: usedBackend,
           gen_ms: genMs,
           momentum_count: momentum.length,
           similar_count: similar.length,

@@ -1498,6 +1498,8 @@ export interface AdminStats {
        *  for the same reason as the money fields: an env on the older fn omits
        *  it, and the surfaces fall back rather than rendering "never". */
       lastEventAt?: string | null
+      activeDays?: number
+      activeDays7d?: number
       plan?: UserPlan
       /** Live wallet, cents. All-time (credit_balances), not window-bounded. */
       balanceCents?: number

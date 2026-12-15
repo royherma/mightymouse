@@ -161,7 +161,7 @@
 .built-live::after {
   position: absolute;
   inset: -3px;
-  border: 1.5px solid rgba(var(--shadow-rgb), 0.18);
+  border: 1.5px solid color-mix(in srgb, var(--on-surface) 22%, transparent);
   border-radius: 50%;
   content: '';
 }

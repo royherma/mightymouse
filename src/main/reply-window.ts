@@ -9,7 +9,7 @@ import type { ReplyWindowAim, ReplyWindowSeeing } from '../shared/types'
 
 const WIDTH = 420
 const HEIGHT = 600
-const SMALL_HEIGHT = 190
+const SMALL_HEIGHT = 320
 const PROTECTION_SETTLE_MS = 120
 const EDGE_GAP = 16
 const AIM_WAIT_MS = 400

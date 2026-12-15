@@ -4,7 +4,9 @@ import { CONFIG } from '../../shared/config'
 import { previousList, senderMatchKey } from '../../shared/relay-cards'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
 import { sessionIsWorking, sessionRef, sessionRow } from '../../shared/relay-status'
-import type { AgentRelaySessionInfo, AgentTranscriptTurn, MightyProject, MightySession, PopoverMenuItem, ReplyMatch, ReplyWindowAim, ReplyWindowApp, ReplyWindowSeeing } from '../../shared/types'
+import type { AgentModelChoice, AgentRelaySessionInfo, AgentTranscriptTurn, MightyProject, MightySession, PopoverMenuItem, ReplyMatch, ReplyWindowAim, ReplyWindowApp, ReplyWindowSeeing } from '../../shared/types'
+import type { ReasoningEffort } from '../../shared/model-sources'
+import { AgentSettingsChip, useAgentModels } from './components/AgentModelPicker'
 import { Button } from './components/Button'
 import { Tooltip, useTooltip } from './components/Tooltip'
 import { Row } from './components/Layout'
@@ -169,10 +171,17 @@ function NewAgentForPage({
 }: {
   page?: ReplyWindowSeeing
   failure?: string
-  onSend: (message: string, paths: string[]) => Promise<void>
+  onSend: (
+    message: string,
+    paths: string[],
+    model?: AgentModelChoice | null,
+    effort?: ReasoningEffort,
+    plan?: boolean
+  ) => Promise<void>
 }): React.JSX.Element {
   const screen = useContext(ReplyScreenContext)
   const att = useAttachments('reply:new-agent')
+  const models = useAgentModels()
   const [text, setText] = useState('')
   const [talkLive, setTalkLive] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -181,7 +190,13 @@ function NewAgentForPage({
   const send = (): void => {
     if (empty) return
     const paths = [...att.attachments.map((a) => a.path), ...(screen?.on && screen.path ? [screen.path] : [])]
-    void onSend(`${page && !page.ref ? `[about this page in my browser: ${page.url}]\n` : ''}${text.trim()}`, paths)
+    void onSend(
+      `${page && !page.ref ? `[about this page in my browser: ${page.url}]\n` : ''}${text.trim()}`,
+      paths,
+      models.selected,
+      models.effort === 'default' ? undefined : models.effort,
+      models.plan
+    )
     setText('')
     att.clear()
   }
@@ -194,16 +209,19 @@ function NewAgentForPage({
           <AttachBar attachments={att.attachments} onRemove={att.remove} />
         </div>
       )}
-      {screen && (
-        <div data-screen-toggle className="flex flex-none">
+      <div data-screen-toggle className="flex flex-none items-center justify-between gap-2">
+        {screen && (
           <ReplyToggle
             label="Send my screen"
             title="Sends a picture of what was on your screen right before you came here"
             on={screen.on}
             setOn={screen.setOn}
           />
+        )}
+        <div className="ml-auto flex min-w-0 items-center">
+          <AgentSettingsChip models={models} align="right" />
         </div>
-      )}
+      </div>
       <div className="session-detail-composer">
         <AttachButton onClick={() => void att.pick()} />
         <textarea

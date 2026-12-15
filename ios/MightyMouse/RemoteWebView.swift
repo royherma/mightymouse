@@ -249,6 +249,7 @@ private struct ChatWebView: UIViewRepresentable {
         configuration.userContentController.add(context.coordinator, name: "mightymouseChat")
         configuration.userContentController.addUserScript(WKWebView.noZoomViewport)
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.isInspectable = true
         webView.lockZoom()
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
@@ -339,6 +340,7 @@ struct RemoteWebView: UIViewRepresentable {
         bridge.seedCredentials = extraCredentials
         bridge.refreshBootstrap(on: controller) 
         let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.isInspectable = true
         bridge.webView = webView
         webView.navigationDelegate = bridge
         // Camera/mic capture is denied outright without a UI delegate.

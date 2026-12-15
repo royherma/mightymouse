@@ -77,6 +77,7 @@ export const WATERFALL_GRACE_MS = 3500
 const WATERFALL_DONE_DISMISS_MS = 2200
 
 const pending = new Map<string, PendingRoute>()
+const matching = new Set<string>()
 const graceTimers = new Map<
   string,
   { timer: NodeJS.Timeout | null; endsAt: number; remainingMs: number; totalMs: number }
@@ -205,7 +206,17 @@ export function releasePendingRoute(runId: string): void {
   )
 }
 
+export function startMatching(runId: string): void {
+  matching.add(runId)
+}
+
+/** False when the user dismissed the card while the ranking was still running. */
+export function finishMatching(runId: string): boolean {
+  return matching.delete(runId)
+}
+
 export function dismissVoiceRoute(runId: string): void {
+  matching.delete(runId)
   clearGrace(runId)
   clearDoneTimer(runId)
   releasePendingRoute(runId)

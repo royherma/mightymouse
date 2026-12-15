@@ -175,9 +175,9 @@ function buildAgentFanOutQuestions(agentSinks: readonly AgentSink[]): Record<str
 function resolveAgentFanOut(
   answers: Record<string, unknown>,
   agentSinks: readonly AgentSink[]
-): { helperSinkId: string; probabilities: Record<string, number>; confidence: number } {
+): { helperSinkId: string; probabilities: Record<string, number>; confidence: number; projectConfidence: number } {
   const groups = groupAgentSinksByProject(agentSinks)
-  if (groups.length === 0) return { helperSinkId: '', probabilities: {}, confidence: 0 }
+  if (groups.length === 0) return { helperSinkId: '', probabilities: {}, confidence: 0, projectConfidence: 0 }
 
   const projectAnswer = answers['project'] as ChoiceAnswer | undefined
   const projectSlug = typeof projectAnswer?.choice === 'string' ? projectAnswer.choice : ''
@@ -190,7 +190,8 @@ function resolveAgentFanOut(
   return {
     helperSinkId,
     probabilities: coerceProbabilities(agentAnswer?.probabilities),
-    confidence: pickConfidence(agentAnswer)
+    confidence: pickConfidence(agentAnswer),
+    projectConfidence: pickConfidence(projectAnswer)
   }
 }
 
@@ -373,7 +374,7 @@ export async function rankSinks(
     // already reads — the fan-out is invisible past this function.
     const fanOut = fanOutActive
       ? resolveAgentFanOut(answers, agentSinks)
-      : { helperSinkId: '', probabilities: {} as Record<string, number>, confidence: 0 }
+      : { helperSinkId: '', probabilities: {} as Record<string, number>, confidence: 0, projectConfidence: 0 }
     // The fan-out wins when it actually named an agent; otherwise fall back to
     // the flat helper question (skills, or agents when fan-out wasn't active).
     const fanOutWon = fanOutActive && fanOut.helperSinkId !== ''
@@ -393,10 +394,11 @@ export async function rankSinks(
     const top1 = activeProbs[0] ?? 0
     const top2 = activeProbs[1] ?? 0
     const hasClearTarget = coerceNoul(answers['has_clear_target'])
+    const sendConfidence = sinks.length === 0 && fanOutWon ? Math.min(confidence, fanOut.projectConfidence) : confidence
     const autoSendEligible =
-      confidence >= JEV_AUTO_SEND_FLOOR &&
+      sendConfidence >= JEV_AUTO_SEND_FLOOR &&
       top1 - top2 >= JEV_AUTO_SEND_GAP &&
-      (hasClearTarget || confidence >= 0.8)
+      (hasClearTarget || sendConfidence >= 0.8)
 
     return {
       sinkId,

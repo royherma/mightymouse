@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { FileText, FolderOpen, Image } from 'lucide-react'
 import { useMediaViewer } from './media-viewer'
 import { hasRail, openFileInRail } from '../hooks/useRailMode'
+import { useStreamText } from '../streamer-mode'
 import type { FileReadResult } from '../../../shared/types'
 import './local-path.css'
 
@@ -329,18 +330,19 @@ export function openLocal(path: string): void {
 }
 
 export function PathText(props: { text: string; cwd?: string }): ReactElement {
+  const text = useStreamText(props.text)
   const parts: ReactNode[] = []
   let at = 0
-  for (const f of findPaths(props.text, props.cwd)) {
+  for (const f of findPaths(text, props.cwd)) {
     if (f.start < at) continue
-    parts.push(props.text.slice(at, f.start))
+    parts.push(text.slice(at, f.start))
     parts.push(
       <LocalPathLink key={f.start} path={f.path}>
-        {props.text.slice(f.start, f.end)}
+        {text.slice(f.start, f.end)}
       </LocalPathLink>
     )
     at = f.end
   }
-  parts.push(props.text.slice(at))
+  parts.push(text.slice(at))
   return <>{parts}</>
 }

@@ -9,6 +9,7 @@ const INTERIM_AGY_ID = /^agy-\d+$/
 
 export type ArchiveEntry = {
   archived: boolean
+  archivedAt?: number
   pinned?: boolean
   session: AgentRelaySessionInfo
   seenAt?: number
@@ -46,10 +47,14 @@ export function markEntry(
 ): ArchiveEntries {
   const key = sessionArchiveKey(session)
   const previous = entries[key]
+  const archived = change.archived ?? previous?.archived ?? false
+  const archivedAt =
+    change.archived === true ? now : change.archived === false ? undefined : previous?.archivedAt
   return {
     ...entries,
     [key]: {
-      archived: change.archived ?? previous?.archived ?? false,
+      archived,
+      ...(archivedAt !== undefined ? { archivedAt } : {}),
       pinned: (change.pinned ?? previous?.pinned) || undefined,
       session: stored(session),
       seenAt: previous?.seenAt ?? now
@@ -75,6 +80,27 @@ function sameSnapshot(previous: AgentRelaySessionInfo, snapshot: AgentRelaySessi
     JSON.stringify({ ...previous, lastActivityAt: undefined }) ===
     JSON.stringify({ ...snapshot, lastActivityAt: undefined })
   )
+}
+
+function resumedAfterArchive(previous: ArchiveEntry, snapshot: AgentRelaySessionInfo): boolean {
+  if (!previous.archived) return false
+  const cutoff = previous.archivedAt ?? previous.seenAt ?? 0
+  if (
+    snapshot.busySince !== undefined &&
+    snapshot.busySince !== previous.session.busySince &&
+    snapshot.busySince >= cutoff
+  ) {
+    return true
+  }
+  if (
+    previous.session.busySince === undefined &&
+    snapshot.lastTurnEndedAt !== undefined &&
+    snapshot.lastTurnEndedAt !== previous.session.lastTurnEndedAt &&
+    snapshot.lastTurnEndedAt >= cutoff
+  ) {
+    return true
+  }
+  return (snapshot.waiting ?? 0) > 0 && !(previous.session.waiting && previous.session.waiting > 0)
 }
 
 export function rememberSessions(
@@ -103,10 +129,14 @@ export function rememberSessions(
     const key = sessionArchiveKey(session)
     const previous = next[key]
     const snapshot = stored(session)
-    const same = previous && sameSnapshot(previous.session, snapshot)
+    const unarchived = previous ? resumedAfterArchive(previous, snapshot) : false
+    const same = !unarchived && previous && sameSnapshot(previous.session, snapshot)
     if (same && previous.seenAt !== undefined && now - previous.seenAt < SEEN_REFRESH_MS) continue
+    const archived = unarchived ? false : (previous?.archived ?? false)
+    const archivedAt = unarchived ? undefined : previous?.archivedAt
     next[key] = {
-      archived: previous?.archived ?? false,
+      archived,
+      ...(archivedAt !== undefined ? { archivedAt } : {}),
       pinned: previous?.pinned,
       session: snapshot,
       seenAt: now

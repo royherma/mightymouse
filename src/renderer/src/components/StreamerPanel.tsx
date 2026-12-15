@@ -330,7 +330,7 @@ export function StreamerPanel(): JSX.Element {
             variant="bare"
             className="streamer-preset-btn"
             onClick={copyLookLink}
-            title="Copy a 1-click installable look link with your streamer setup"
+            title="Copy a link to share this look"
           >
             {copiedLink ? <Check size={12} /> : <Share2 size={12} />}
             <span>{copiedLink ? 'Copied!' : 'Share look'}</span>
