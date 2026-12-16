@@ -1,7 +1,35 @@
-import { CSSProperties, MouseEvent as ReactMouseEvent, RefObject, useCallback, useState } from 'react'
+import { CSSProperties, MouseEvent as ReactMouseEvent, RefObject, useCallback, useState, useSyncExternalStore } from 'react'
 import { CONFIG } from '../../../shared/config'
 
 const WIDTH_KEY = 'mm.railWidth'
+
+let railFocus = false
+const focusListeners = new Set<() => void>()
+
+export function getRailFocus(): boolean {
+  return railFocus
+}
+
+export function setRailFocus(next: boolean): void {
+  if (railFocus === next) return
+  railFocus = next
+  for (const fn of focusListeners) fn()
+}
+
+export function toggleRailFocus(): void {
+  setRailFocus(!railFocus)
+}
+
+function subscribeRailFocus(listener: () => void): () => void {
+  focusListeners.add(listener)
+  return () => {
+    focusListeners.delete(listener)
+  }
+}
+
+export function useRailFocus(): boolean {
+  return useSyncExternalStore(subscribeRailFocus, getRailFocus, getRailFocus)
+}
 
 function savedWidth(): number | undefined {
   try {
@@ -54,8 +82,8 @@ export function useRailResize(
     setWidth(undefined)
   }, [])
   const [dragging, setDragging] = useState(false)
-  const [focus, setFocus] = useState(false)
-  const toggleFocus = useCallback(() => setFocus((v) => !v), [])
+  const focus = useRailFocus()
+  const toggleFocus = toggleRailFocus
   const onGripDown = useCallback(
     (down: ReactMouseEvent) => {
       down.preventDefault()

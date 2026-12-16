@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { CHANNELS } from '../shared/ipc'
 import { getNavigatorReturnWindow, hideNavigatorWindow, showNavigatorWindow } from './navigator-window'
 import { navigatorCaptureAction } from './capture'
+import { context as platformContext } from './platform'
 import { showAnalyticsWindow } from './analytics-window'
 import { showCheatSheetWindow } from './cheatsheet-window'
 import { showActionsWindow } from './actions-window'
@@ -64,6 +65,8 @@ function runShortcut(id: string, a: NavigatorActions): void {
   else if (id === 'suggest') a.onSuggest()
   else if (id === 'selectionBar') a.onToggleSelectionBar()
   else if (id === 'stop') a.onStop()
+  else if (id === 'swapScreens') platformContext.swapScreens('all')
+  else if (id === 'swapAllScreens') platformContext.swapScreens('top')
 }
 
 const contextByWebContents = new Map<number, Map<string, NavigatorContextAction[]>>()

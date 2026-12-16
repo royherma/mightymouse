@@ -169,6 +169,17 @@ export function copyProjectImage(projectId: string, sourcePath: string): string 
 const SUBPROJECT_CACHE_MS = 60_000
 const subprojectCache = new Map<string, { at: number; items: SubprojectInfo[] }>()
 
+export function clearSubprojectCache(projectId?: string): void {
+  if (!projectId) {
+    subprojectCache.clear()
+    return
+  }
+  const prefix = `${projectId}:`
+  for (const key of subprojectCache.keys()) {
+    if (key.startsWith(prefix)) subprojectCache.delete(key)
+  }
+}
+
 function cachedProjectImage(cacheId: string): string | undefined {
   if (!existsSync(PATHS.MIGHTY_PROJECT_IMAGES)) return undefined
   const prefix = `${cacheId}.`

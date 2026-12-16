@@ -2,6 +2,7 @@ import { execFile } from 'child_process'
 import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, watch, type FSWatcher } from 'fs'
 import { homedir } from 'os'
 import { basename, dirname, join, relative } from 'path'
+import { resolveBinary } from '../platform'
 import type { AgentSession } from './mcp/http-listener'
 
 // Codex Desktop runs ONE mightymouse-code shim for every chat, so its chats are read from disk.
@@ -133,15 +134,16 @@ function parseChat(path: string, size: number, mtimeMs: number): AgentSession | 
   }
 
   const cwd = typeof meta.cwd === 'string' ? mainCheckoutFor(meta.cwd) : undefined
+  const repo = cwd ? basename(cwd) : undefined
   const busy = openTurnAt !== undefined && Date.now() - mtimeMs < WEDGED_TURN_MS
   const title = names.get(meta.id) ?? firstUserText(head) ?? 'Codex chat'
   return {
-    label: title,
+    label: repo ? `${repo} - ${meta.id.slice(0, 8)}` : `codex - ${meta.id.slice(0, 8)}`,
     stated: title,
     since: Date.parse(String(meta.timestamp)) || mtimeMs,
     cwd,
     sessionId: meta.id,
-    facts: { repo: cwd ? basename(cwd) : undefined, agent: 'codex', model, effort },
+    facts: { repo, agent: 'codex', model, effort },
     busySince: busy ? openTurnAt : undefined,
     lastActivityAt: busy ? mtimeMs : undefined,
     lastTurnEndedAt: lastEndedAt
@@ -198,7 +200,7 @@ export function rescanCodexThreads(home = homedir()): AgentSession[] {
     }
     if (cached.row) {
       const name = names.get(cached.row.sessionId ?? '')
-      next.push(name ? { ...cached.row, label: name, stated: name } : cached.row)
+      next.push(name ? { ...cached.row, stated: name } : cached.row)
     }
   }
   for (const path of files.keys()) if (!seen.has(path)) files.delete(path)
@@ -222,6 +224,9 @@ export function codexThreadFor(ref: string): AgentSession | undefined {
 
 const PANE_RETRY_MS = 5000
 const paneThreads = new Map<string, { id: string; at: number }>()
+let threadPanes = new Map<string, { tmuxPane: string; tmuxSocket?: string }>()
+let lastTmuxScanAt = 0
+let scanningTmux = false
 let rowsChanged: () => void = () => undefined
 
 function execText(cmd: string, args: string[]): Promise<string> {
@@ -273,6 +278,68 @@ function paneThreadId(s: AgentSession): string | undefined {
   return undefined
 }
 
+async function scanCodexTmuxPanes(): Promise<void> {
+  const tmux = resolveBinary('tmux')
+  if (!tmux) return
+  const paneLines = (await execText(tmux, ['list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}\t#{socket_path}'])).trim()
+  const next = new Map<string, { tmuxPane: string; tmuxSocket?: string }>()
+  if (paneLines) {
+    const psOut = await execText('ps', ['-eo', 'pid=,ppid=,comm='])
+    const byParent = new Map<number, Array<{ pid: number; comm: string }>>()
+    const commByPid = new Map<number, string>()
+    for (const line of psOut.split('\n')) {
+      const m = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
+      if (!m) continue
+      const pid = Number.parseInt(m[1], 10)
+      const ppid = Number.parseInt(m[2], 10)
+      const comm = m[3]
+      commByPid.set(pid, comm)
+      const list = byParent.get(ppid)
+      if (list) list.push({ pid, comm })
+      else byParent.set(ppid, [{ pid, comm }])
+    }
+    const isCodexComm = (comm: string): boolean => basename(comm.split(/\s+/)[0] ?? '') === 'codex'
+    const findCodexPid = (rootPid: number): number => {
+      const rootComm = commByPid.get(rootPid)
+      if (rootComm && isCodexComm(rootComm)) return rootPid
+      const queue = [rootPid]
+      for (let i = 0; i < queue.length && i < 64; i++) {
+        for (const child of byParent.get(queue[i]) ?? []) {
+          if (isCodexComm(child.comm)) return child.pid
+          queue.push(child.pid)
+        }
+      }
+      return 0
+    }
+    for (const line of paneLines.split('\n')) {
+      const [tmuxPane, pidStr, tmuxSocket] = line.split('\t')
+      const panePid = Number.parseInt(pidStr ?? '', 10)
+      if (!tmuxPane || !(panePid > 1)) continue
+      const codexPid = findCodexPid(panePid)
+      if (!(codexPid > 1)) continue
+      const id = await rolloutIdOpenBy(codexPid)
+      if (id) next.set(id, tmuxSocket ? { tmuxPane, tmuxSocket } : { tmuxPane })
+    }
+  }
+  const changed =
+    next.size !== threadPanes.size ||
+    [...next].some(([id, o]) => {
+      const prev = threadPanes.get(id)
+      return !prev || prev.tmuxPane !== o.tmuxPane || prev.tmuxSocket !== o.tmuxSocket
+    })
+  threadPanes = next
+  if (changed) rowsChanged()
+}
+
+function maybeScanCodexTmuxPanes(): void {
+  if (scanningTmux || Date.now() - lastTmuxScanAt < PANE_RETRY_MS) return
+  scanningTmux = true
+  lastTmuxScanAt = Date.now()
+  void scanCodexTmuxPanes().finally(() => {
+    scanningTmux = false
+  })
+}
+
 // The shared Desktop shim carries no chat id: it is the host process, never a chat, chats or not.
 export function withCodexThreads(listed: AgentSession[]): AgentSession[] {
   const chats = codexThreadRows()
@@ -288,7 +355,13 @@ export function withCodexThreads(listed: AgentSession[]): AgentSession[] {
       const chat = s.origin?.tmuxPane && s.sessionId ? byId.get(s.sessionId) : undefined
       return chat ? { ...s, ...chat, label: s.label, stated: s.stated ?? chat.stated, cwd: s.cwd, origin: s.origin, facts: { ...s.facts, ...chat.facts } } : s
     })
-  return [...kept, ...chats.filter((c) => !ids.has(c.sessionId))]
+  const unmatched = chats.filter((c) => !ids.has(c.sessionId))
+  if (unmatched.length > 0) maybeScanCodexTmuxPanes()
+  const recovered = unmatched.map((c) => {
+    const origin = c.sessionId ? threadPanes.get(c.sessionId) : undefined
+    return origin ? { ...c, origin } : c
+  })
+  return [...kept, ...recovered]
 }
 
 export function watchCodexThreads(onChange: () => void, home = homedir()): void {
@@ -300,10 +373,12 @@ export function watchCodexThreads(onChange: () => void, home = homedir()): void 
     timer = setTimeout(() => {
       timer = null
       rescanCodexThreads(home)
+  if (rows.length > 0) maybeScanCodexTmuxPanes()
       onChange()
     }, RESCAN_DEBOUNCE_MS)
   }
   rescanCodexThreads(home)
+  if (rows.length > 0) maybeScanCodexTmuxPanes()
   for (const w of watchers) w.close()
   watchers = []
   for (const [dir, recursive] of [[join(root, 'sessions'), true], [root, false]] as const) {

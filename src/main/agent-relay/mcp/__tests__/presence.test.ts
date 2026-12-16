@@ -13,7 +13,10 @@ import {
   liveAgentSessions,
   listedAgentSessions,
   nameAgentSession,
-  setAgentSessionsListener
+  setAgentSessionsListener,
+  registerLaunchedSession,
+  forgetLaunchedPane,
+  hasRegisteredShim
 } from '../http-listener'
 
 const open: Socket[] = []
@@ -25,7 +28,8 @@ function openSession(
   cwd?: string,
   sessionId?: string,
   facts?: string,
-  attempts?: string
+  attempts?: string,
+  origin?: string
 ): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = connect({ host: '127.0.0.1', port }, () => {
@@ -39,6 +43,7 @@ function openSession(
       if (sessionId) lines.push(`${CONFIG.AGENT_RELAY.SESSION_HEADER}: ${sessionId}`)
       if (facts) lines.push(`${CONFIG.AGENT_RELAY.FACTS_HEADER}: ${facts}`)
       if (attempts) lines.push(`${CONFIG.AGENT_RELAY.ATTEMPTS_HEADER}: ${attempts}`)
+      if (origin) lines.push(`${CONFIG.AGENT_RELAY.ORIGIN_HEADER}: ${origin}`)
       socket.write(lines.join('\r\n') + '\r\n\r\n')
     })
     open.push(socket)
@@ -77,10 +82,7 @@ describe('agent session presence', () => {
 
     await openSession(port, 'other-repo/main')
     expect(liveAgentSessions()).toHaveLength(2)
-    expect(liveAgentSessions().map((s) => s.label)).toEqual([
-      'mighty-mouse/dev',
-      'other-repo/main'
-    ])
+    expect(liveAgentSessions().map((s) => s.label)).toEqual(['mighty-mouse/dev', 'other-repo/main'])
   })
 
   it('drops the session when the agent process goes away', async () => {
@@ -353,6 +355,56 @@ describe('agent session presence', () => {
 
       expect(liveAgentSessions().every((s) => s.attempts === undefined)).toBe(true)
     })
+  })
+
+  it('seeds a resumed tmux pane immediately and hands off sessionId when the shim connects', async () => {
+    const started = await startAgentRelayMcp(0)
+    const port = (started as { port: number }).port
+
+    registerLaunchedSession({
+      sessionId: '01a27d13-1eee-7063-acdb-e92a39dfd88e',
+      pane: '%42',
+      cwd: '/Users/roy/proj',
+      project: 'proj',
+      agent: 'codex',
+      busy: true
+    })
+
+    expect(liveAgentSessions()).toHaveLength(1)
+    expect(liveAgentSessions()[0]).toMatchObject({
+      sessionId: '01a27d13-1eee-7063-acdb-e92a39dfd88e',
+      origin: { tmuxPane: '%42', termProgram: 'tmux' }
+    })
+    expect(hasRegisteredShim('%42')).toBe(false)
+
+    await openSession(
+      port,
+      'proj',
+      '/Users/roy/proj',
+      undefined,
+      JSON.stringify({ agent: 'codex' }),
+      undefined,
+      JSON.stringify({ tmuxPane: '%42', tmuxSocket: '/tmp/tmux-502/default', termProgram: 'tmux' })
+    )
+
+    expect(liveAgentSessions()).toHaveLength(1)
+    expect(liveAgentSessions()[0].sessionId).toBe('01a27d13-1eee-7063-acdb-e92a39dfd88e')
+    expect(liveAgentSessions()[0].origin?.tmuxSocket).toBe('/tmp/tmux-502/default')
+    expect(hasRegisteredShim('%42')).toBe(true)
+  })
+
+  it('drops a launched pane if it exits before its shim connects', () => {
+    registerLaunchedSession({
+      sessionId: '11111111-2222-3333-4444-555555555555',
+      pane: '%99',
+      cwd: '/Users/roy/proj',
+      project: 'proj',
+      agent: 'claude'
+    })
+    expect(liveAgentSessions()).toHaveLength(1)
+
+    forgetLaunchedPane('%99')
+    expect(liveAgentSessions()).toHaveLength(0)
   })
 
   it('reports nothing open once the relay is switched off', async () => {

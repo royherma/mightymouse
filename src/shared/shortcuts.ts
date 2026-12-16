@@ -28,6 +28,8 @@ export const BASE_MODS: Mods = { meta: true, alt: true, shift: true }
 // the BASE_MODS chord (e.g. Ctrl+Space → listen). Lives here so the alias and
 // the cheat sheet derive from one definition.
 export const CTRL_ONLY_MODS: Mods = { meta: false, alt: false, shift: false, ctrl: true }
+export const CTRL_ALT_MODS: Mods = { meta: false, alt: true, shift: false, ctrl: true }
+export const CTRL_ALT_SHIFT_MODS: Mods = { meta: false, alt: true, shift: true, ctrl: true }
 
 // Display glyphs for the modifier keys, in render order. Paired with each
 // shortcut's own `glyph` to build the key-cap row in the cheat sheet.
@@ -60,6 +62,7 @@ export const VC = {
   P: 25, // the stop / kill-switch chord (⌘⌥⇧P) — moved off K when the navigator took it
   T: 20,
   Y: 21,
+  X: 45,
   // Number-row digits 1/2/3 — the suggestion-accept chords (⌘⌥⇧1/2/3).
   ONE: 2,
   TWO: 3,
@@ -101,6 +104,8 @@ export type ShortcutId =
   | 'canvas'
   | 'clone'
   | 'waterfall'
+  | 'swapScreens'
+  | 'swapAllScreens'
 
 export interface Shortcut {
   id: ShortcutId
@@ -293,6 +298,28 @@ export const SHORTCUTS: Shortcut[] = [
     title: 'Auto-send waterfall',
     desc: 'Toggle rapid-fire voice routing with a short countdown before each note sends to the right place.',
     tips: 'Hover a card to pause, click another row to swap, or press Esc to cancel.'
+  },
+  {
+    id: 'swapScreens',
+    mods: CTRL_ALT_MODS,
+    key: VC.S,
+    comboAliases: [{ mods: BASE_MODS, key: VC.X, glyph: 'X' }],
+    glyph: 'S',
+    altHint: 'or Cmd+Opt+Shift+X',
+    mnemonic: 'Swap',
+    title: 'Swap screens',
+    desc: 'Move every window between your two displays while keeping their stack order.',
+    tips: 'Press Ctrl+Opt+Shift+S to swap just the top window on each display.'
+  },
+  {
+    id: 'swapAllScreens',
+    mods: CTRL_ALT_SHIFT_MODS,
+    key: VC.S,
+    glyph: 'S',
+    mnemonic: 'Screens',
+    title: 'Swap top windows',
+    desc: 'Trade only the top window on each display without moving windows behind them.',
+    tips: 'Press Ctrl+Opt+S to swap every window on both displays.'
   }
 ]
 

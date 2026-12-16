@@ -4,6 +4,23 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.63.0',
+    date: '2026-12-16',
+    changes: [
+      { icon: '✨', title: 'Scan any agent reply in one second.', detail: 'Key lines, decisions, warnings, links, quotes and dates now stand out inside your agent panes, with a Signals list in the Details rail so you can jump STRAIGHT to what matters.' },
+      { icon: '🎨', title: 'Pick your Highlights style live.', detail: 'Theme Picker adds a Highlights column with live hover preview and a mini preview card, so you can switch styles or turn them off and see the difference RIGHT away.' },
+      { icon: '🎙️', title: 'Voice apps and leading "auto send".', detail: 'Hand tasks to voice apps like Skydive straight from your voice, say "auto send" at the START of a dictation as well as the end, and keep the companion notch out of your way.' },
+      { icon: '🏠', title: 'Smoother Hideout and session controls.', detail: 'Hideout gets cleaner expand and flow views, new sessions open right inside the project group you picked, and Broadcast mode stays clearly marked in the header.' }
+    ]
+  },
+  {
+    version: '0.62.1',
+    date: '2026-12-16',
+    changes: [
+      { icon: '🧠', title: 'Newer models, same spot in the list.', detail: 'Gemini 4 Neon, Qwen4 Max, GPT-6.2 Sol and a fresher DeepSeek V4.1 Flash take over from their older versions. Images and video get NEWER models too, and Nano Banana 3 makes cheap images.' }
+    ]
+  },
+  {
     version: '0.62.0',
     date: '2026-12-15',
     changes: [

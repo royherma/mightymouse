@@ -4,6 +4,7 @@ import { shortcutsCapability } from './capabilities/shortcuts'
 import { uiCapability } from './capabilities/ui'
 import { inputCapability } from './capabilities/input'
 import { computerUseCapability } from './computer-use/loop'
+import { voiceAppsCapability } from './capabilities/voice-apps'
 import { loadPluginCapabilities, pluginLoadErrors } from './plugin-loader'
 import type {
   ActionContextSnapshot,
@@ -20,7 +21,8 @@ export const CAPABILITIES: readonly Capability[] = [
   shortcutsCapability,
   uiCapability,
   inputCapability,
-  computerUseCapability
+  computerUseCapability,
+  voiceAppsCapability
 ]
 
 function allCapabilities(): Capability[] {

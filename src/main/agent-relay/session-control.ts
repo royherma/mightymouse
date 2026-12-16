@@ -12,6 +12,7 @@ import {
 import { track } from '../analytics'
 import { BUSY_MAX_MS } from '../../shared/relay-status'
 import { sendPaneText } from './picker-keys'
+import { withCodexThreads } from './codex-threads'
 import {
   forgetAgentSession,
   listedAgentSessions,
@@ -48,11 +49,13 @@ export function canWrapUp(session: Pick<AgentSession, 'facts' | 'staleSince'>): 
  * wrong terminal. Refusing beats guessing here -- someone else's agent reading
  * your text is worse than being told to name the session. */
 export function resolveSessionRef(ref: string): AgentSession | undefined {
-  const sessions = listedAgentSessions()
+  const sessions = withCodexThreads(listedAgentSessions())
   // Id first, and exactly: a real session id can never be ambiguous, so a
   // surface that has one is immune to the collision below.
   const full = resolveSessionId(ref)
   if (full) return sessions.find((s) => s.sessionId === full)
+  const byId = sessions.find((s) => s.sessionId === ref)
+  if (byId) return byId
   const byPane = sessions.filter((s) => !s.staleSince && s.origin?.tmuxPane === ref)
   if (/^%\d+$/.test(ref)) return byPane.length === 1 ? byPane[0] : undefined
   const hits = sessions.filter((s) => s.label === ref || s.stated === ref)

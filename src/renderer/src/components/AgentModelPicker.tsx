@@ -1,4 +1,4 @@
-import { JSX, type ReactNode, useEffect, useState } from 'react'
+import { JSX, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Brain, Check, ChevronDown, Columns3, Minus, Plus, ShieldCheck, SlidersHorizontal, Zap } from 'lucide-react'
 import { Button } from './Button'
 import { SegmentedControl } from './SegmentedControl'
@@ -169,25 +169,33 @@ export function useCodeModelPrefs(): {
 } {
   const [favorites, setFavorites] = useState<string[]>([])
   const [efforts, setEfforts] = useState<Record<string, ReasoningChoice>>(readCodeEfforts)
+  const dirtyFavs = useRef(new Map<string, boolean>())
+  const dirtyEfforts = useRef<Record<string, ReasoningChoice>>({})
   useEffect(() => {
     void window.api?.codeModelPrefs?.().then((p) => {
-      setFavorites(p.favorites)
+      const mergedFavs = p.favorites.filter((id) => dirtyFavs.current.get(id) !== false)
+      for (const [id, on] of dirtyFavs.current) {
+        if (on && !mergedFavs.includes(id)) mergedFavs.push(id)
+      }
+      setFavorites(mergedFavs)
       const saved = Object.fromEntries(Object.entries(p.efforts).filter((e): e is [string, ReasoningChoice] => e[1] === 'default' || isReasoningEffort(e[1])))
       const local = readCodeEfforts()
       for (const [id, effort] of Object.entries(local)) {
         if (!(id in saved)) void window.api.codeSetModelPref({ id, effort })
       }
-      setEfforts({ ...local, ...saved })
+      setEfforts({ ...local, ...saved, ...dirtyEfforts.current })
     })
   }, [])
   return {
     favorites,
     efforts,
     setFavorite: (id, on) => {
+      dirtyFavs.current.set(id, on)
       setFavorites((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)))
       void window.api.codeSetModelPref({ id, favorite: on })
     },
     setEffort: (id, effort) => {
+      dirtyEfforts.current[id] = effort
       setEfforts((cur) => ({ ...cur, [id]: effort }))
       void window.api.codeSetModelPref({ id, effort })
     }
@@ -195,6 +203,7 @@ export function useCodeModelPrefs(): {
 }
 
 let lastModels: CachedModels | null = readCachedModels()
+let modelChoiceGen = 0
 
 export function useAgentModels(): {
   loaded: boolean
@@ -238,8 +247,11 @@ export function useAgentModels(): {
   const fullAccessProvider: FullAccessProvider | null = isFullAccessProvider(rawProvider) ? rawProvider : null
   const canFullAccess = fullAccessProvider !== null
   const fullAccess = fullAccessProvider !== null && fullAccessByProvider[fullAccessProvider] === true
+  const fullAccessGen = useRef(0)
   const refreshFullAccess = (): void => {
+    const gen = fullAccessGen.current
     void window.api?.settingsGet?.().then((s) => {
+      if (gen !== fullAccessGen.current) return
       if (s?.codeFullAccess && typeof s.codeFullAccess === 'object') {
         writeCachedFullAccess(s.codeFullAccess)
         setFullAccessByProvider(s.codeFullAccess)
@@ -247,12 +259,14 @@ export function useAgentModels(): {
     }, () => undefined)
   }
   const setProviderFullAccess = (provider: FullAccessProvider, on: boolean): void => {
+    const gen = ++fullAccessGen.current
     setFullAccessByProvider((prev) => {
       const next = { ...prev, [provider]: on }
       writeCachedFullAccess(next)
       return next
     })
     void window.api.settingsSave?.({ codeFullAccess: { [provider]: on } }).then((s) => {
+      if (gen !== fullAccessGen.current) return
       if (s?.codeFullAccess && typeof s.codeFullAccess === 'object') {
         writeCachedFullAccess(s.codeFullAccess)
         setFullAccessByProvider(s.codeFullAccess)
@@ -274,15 +288,19 @@ export function useAgentModels(): {
     if (!selected || (choice !== 'default' && !efforts.includes(choice))) return
     prefs.setEffort(key, choice)
   }
-  const load = (): Promise<void> =>
-    window.api?.codeAgentModels ? window.api.codeAgentModels().then((r) => {
-      lastModels = { options: r.options, selected: r.selected, needsSetup: r.needsSetup }
+  const load = (): Promise<void> => {
+    if (!window.api?.codeAgentModels) return Promise.resolve()
+    const gen = modelChoiceGen
+    return window.api.codeAgentModels().then((r) => {
+      const nextSelected = modelChoiceGen !== gen && lastModels?.selected ? lastModels.selected : r.selected
+      lastModels = { options: r.options, selected: nextSelected, needsSetup: r.needsSetup }
       writeCachedModels(lastModels)
       setOptions(r.options)
-      setSelected(r.selected)
+      setSelected(nextSelected)
       setNeedsSetup(r.needsSetup)
       setLoaded(true)
-    }, () => setLoaded(true)) : Promise.resolve()
+    }, () => setLoaded(true))
+  }
   useEffect(() => {
     void load()
     refreshFullAccess()
@@ -307,10 +325,11 @@ export function useAgentModels(): {
     }
   }, [])
   const choose = (choice: AgentModelChoice): void => {
-    if (lastModels) {
-      lastModels = { ...lastModels, selected: choice }
-      writeCachedModels(lastModels)
-    }
+    modelChoiceGen++
+    lastModels = lastModels
+      ? { ...lastModels, selected: choice }
+      : { options, selected: choice, needsSetup }
+    writeCachedModels(lastModels)
     setSelected(choice)
     void window.api.codeSetAgentModel(choice)
   }

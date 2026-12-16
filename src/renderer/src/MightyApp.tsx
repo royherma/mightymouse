@@ -1,4 +1,4 @@
-import { JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { JSX, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { WindowFrame } from './WindowFrame'
 import { Row } from './components/Layout'
 import { Button } from './components/Button'
@@ -15,7 +15,7 @@ import { CONFIG } from '../../shared/config'
 import { MediaLibraryBody, type TypeFilter } from './MediaLibraryApp'
 import CanvasApp from './CanvasApp'
 import { SideBrowser } from './components/side-browser'
-import { useRailResize } from './hooks/useRailResize'
+import { getRailFocus, setRailFocus, useRailFocus, useRailResize } from './hooks/useRailResize'
 import { isCodeTab } from '../../shared/types'
 import type { ChatTabNameFormat, CodeTab, MightyProject } from '../../shared/types'
 import { ProjectAvatar } from './components/ProjectIcon'
@@ -35,7 +35,14 @@ import {
   tabLabel,
   useTabHistory
 } from './mighty/mighty-shared'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, Shield } from 'lucide-react'
+import {
+  getBroadcastMode,
+  getRedactedSecretCount,
+  getStreamerConfig,
+  subscribeStreamer,
+  toggleBroadcastMode
+} from './streamer-mode'
 import { JobsTab, MadeTab } from './mighty/MightySecondaryTabs'
 import SettingsApp from './SettingsApp'
 import { PaneToggleGroup } from './mighty/MightyConversationView'
@@ -208,7 +215,9 @@ export default function MightyApp(): JSX.Element {
   const [codeGrid, setCodeGrid] = useState(false)
   const [gridRequest, setGridRequest] = useState<GridRequest | null>(null)
   const gridOnCode = nerdMode && codeGrid && tab === 'code'
+  const railFocus = useRailFocus()
   useCloseKey(() => {
+    setRailFocus(false)
     if (tab === 'chat' || gridOnCode) {
       setShowRail(false)
       void window.api.mighty.setContextRailShown(false)
@@ -247,10 +256,59 @@ export default function MightyApp(): JSX.Element {
   const toggleRail = useCallback(() => {
     setShowRail((prev) => {
       const next = !prev
+      if (!next) setRailFocus(false)
       void window.api.mighty.setContextRailShown(next)
       return next
     })
   }, [])
+
+  const toggleAgentRail = useCallback(() => {
+    setShowAgentRail((prev) => {
+      const next = !prev
+      if (!next) setRailFocus(false)
+      return next
+    })
+  }, [])
+
+  const toggleBubbaRail = useCallback(() => {
+    setBubbaRail((prev) => {
+      const next = !prev
+      if (!next) setRailFocus(false)
+      return next
+    })
+  }, [])
+
+  const toggleActiveRightRail = useCallback(() => {
+    if (tab === 'chat' || gridOnCode) toggleRail()
+    else if (tab === 'code') toggleAgentRail()
+    else if (tab === 'bubba') toggleBubbaRail()
+  }, [tab, gridOnCode, toggleRail, toggleAgentRail, toggleBubbaRail])
+
+  const toggleMiddlePane = useCallback(() => {
+    if (getRailFocus()) {
+      setRailFocus(false)
+      return
+    }
+    if (tab === 'chat' || gridOnCode) {
+      setShowRail(true)
+      void window.api.mighty.setContextRailShown(true)
+    } else if (tab === 'code') {
+      setShowAgentRail(true)
+    } else if (tab === 'bubba') {
+      setBubbaRail(true)
+    } else {
+      return
+    }
+    setRailFocus(true)
+  }, [tab, gridOnCode])
+
+  useEffect(() => {
+    return window.api.sideBrowser?.onShortcut?.(({ shortcut }) => {
+      if (shortcut === 'toggleLeft') toggleSidebar()
+      else if (shortcut === 'toggleMiddle') toggleMiddlePane()
+      else if (shortcut === 'toggleRight') toggleActiveRightRail()
+    })
+  }, [toggleSidebar, toggleMiddlePane, toggleActiveRightRail])
 
   useEffect(() => {
     void (async () => {
@@ -276,12 +334,20 @@ export default function MightyApp(): JSX.Element {
       }
       if (e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && e.code === 'KeyB') {
         e.preventDefault()
-        if (tab === 'chat' || gridOnCode) toggleRail()
-        else if (tab === 'code') setShowAgentRail((v) => !v)
-        else if (tab === 'bubba') setBubbaRail((v) => !v)
+        toggleActiveRightRail()
+        return
+      }
+      if (e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && e.code === 'Backslash') {
+        e.preventDefault()
+        toggleMiddlePane()
         return
       }
       if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return
+      if (e.code === 'Backslash') {
+        e.preventDefault()
+        toggleSidebar()
+        return
+      }
       if (e.key === ',') {
         e.preventDefault()
         setTab('settings')
@@ -308,9 +374,12 @@ export default function MightyApp(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tabs, nerdMode, setNerdMode, tab, mode, isAdmin, gridOnCode, toggleRail, nav])
+  }, [tabs, nerdMode, setNerdMode, tab, mode, isAdmin, toggleSidebar, toggleMiddlePane, toggleActiveRightRail, nav])
 
   const backLabel = nav.back && !(oneApp && (nav.back === 'chat' || nav.back === 'code')) ? tabLabel(nav.back) : null
+  const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)
+  const streamer = useSyncExternalStore(subscribeStreamer, getStreamerConfig, getStreamerConfig)
+  const redactedCount = useSyncExternalStore(subscribeStreamer, getRedactedSecretCount, getRedactedSecretCount)
   const titleProject =
     tab === 'chat' ? chatProject : tab === 'code' && (codeTab ?? 'agents') === 'agents' ? codeProject : undefined
 
@@ -351,32 +420,55 @@ export default function MightyApp(): JSX.Element {
         }
         action={
           <Row>
+            {broadcastMode && !streamer.enabled && (
+              <Button
+                variant="bare"
+                onClick={toggleBroadcastMode}
+                title="Broadcast mode on - hiding sensitive info (⌘⇧B to turn off)"
+                aria-label="Turn off Broadcast mode"
+                className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs font-semibold"
+                style={{
+                  color: 'var(--blue)',
+                  background: 'var(--blue-bg-subtle)',
+                  border: '1px solid var(--blue-border-subtle)'
+                }}
+              >
+                <Shield size={11} />
+                <span>{redactedCount > 0 ? `Broadcast · ${redactedCount}` : 'Broadcast'}</span>
+              </Button>
+            )}
             {(tab === 'chat' || tab === 'code') && (
               <ViewModeMenu nerdMode={nerdMode} setNerdMode={setNerdMode} withTerminal={tab === 'code'} />
             )}
             {(tab === 'chat' || gridOnCode) && (
               <PaneToggleGroup
                 leftOn={showList}
+                middleOn={!railFocus}
                 rightOn={showRail}
                 onToggleLeft={toggleSidebar}
+                onToggleMiddle={toggleMiddlePane}
                 onToggleRight={toggleRail}
               />
             )}
             {tab === 'bubba' && (
               <PaneToggleGroup
                 leftOn={showList}
+                middleOn={!railFocus}
                 rightOn={bubbaRail}
                 onToggleLeft={toggleSidebar}
-                onToggleRight={() => setBubbaRail((v) => !v)}
+                onToggleMiddle={toggleMiddlePane}
+                onToggleRight={toggleBubbaRail}
                 rightLabel="the browser"
               />
             )}
             {tab === 'code' && !gridOnCode && (
               <PaneToggleGroup
                 leftOn={showList}
+                middleOn={!railFocus}
                 rightOn={showAgentRail}
                 onToggleLeft={toggleSidebar}
-                onToggleRight={() => setShowAgentRail((v) => !v)}
+                onToggleMiddle={toggleMiddlePane}
+                onToggleRight={toggleAgentRail}
                 leftLabel="the list"
                 rightLabel="the details"
               />
@@ -423,7 +515,6 @@ export default function MightyApp(): JSX.Element {
                 handoff={historyHandoff}
                 onHandoffConsumed={() => setHistoryHandoff(null)}
                 showRail={showRail}
-                toggleSidebar={toggleSidebar}
                 setShowList={setShowList}
                 projectsRevision={projectsRevision}
                 actionsSlot={chatOwnsSidebar ? actionsSlot : null}
@@ -451,7 +542,7 @@ export default function MightyApp(): JSX.Element {
                   onProjectInView={setCodeProject}
                   active={tab === 'code'}
                   showAgentRail={showAgentRail}
-                  onToggleAgentRail={() => setShowAgentRail((v) => !v)}
+                  onToggleAgentRail={toggleAgentRail}
                   initialTab={codeTab}
                   tabsInSidebar
                   onTabChange={setCodeTab}
@@ -540,7 +631,12 @@ function BubbaTab({
       {showBrowser && <div {...railResize.gripProps} />}
       {showBrowser && (
         <div className="chat-rail" data-mode="browser" style={railResize.style}>
-          <SideBrowser conversationKey="bubba" takesLinks={active} />
+          <SideBrowser
+            conversationKey="bubba"
+            takesLinks={active}
+            focus={railResize.focus}
+            onToggleFocus={railResize.toggleFocus}
+          />
         </div>
       )}
     </div>

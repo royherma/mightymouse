@@ -90,4 +90,37 @@ describe('a key on a terminal screen', () => {
     expect(s.maskScreenSecrets(['ghp_aB3dE5gH7jK9mN1pQ3sT5vW7', 'Tests passed'], COLS)[1]).toBe('Tests passed')
     expect(s.maskScreenSecrets(['A_KEY=abc12345', 'PORT=4800'], COLS)).toEqual(['A_KEY=••••••••', 'PORT=4800'])
   })
+
+  it('blurs full local paths and URL paths while keeping the tail or domain readable', () => {
+    const applyBlur = (line: string): string => {
+      const ranges = s.screenSecretRanges([line], 160)[0]
+      let out = ''
+      let at = 0
+      for (const [start, end] of ranges) {
+        out += `${line.slice(at, start)}[BLUR:${line.slice(start, end)}]`
+        at = end
+      }
+      return out + line.slice(at)
+    }
+
+    expect(
+      applyBlur('cd /Users/pat/Desktop/Development/side-projects/focus-day/server.mjs')
+    ).toBe('cd /Users/[BLUR:pat/Desktop/Development/side-projects]/focus-day/server.mjs')
+
+    expect(applyBlur('open /Users/pat and ~/Desktop/secret/notes.md')).toBe(
+      'open /Users/[BLUR:pat] and ~/[BLUR:Desktop]/secret/notes.md'
+    )
+
+    expect(applyBlur('http://focus-day.localhost:4789 and http://focus-day.localhost:4789/inbox?tab=1')).toBe(
+      'http://focus-day.localhost:4789 and http://focus-day.localhost:4789[BLUR:/inbox?tab=1]'
+    )
+
+    expect(
+      applyBlur(
+        'https://acme-alerts.roy.workers.dev/run https://xyz12345.supabase.co/rest/v1 https://github.com/org/repo/pull/42'
+      )
+    ).toBe(
+      'https://acme-alerts[BLUR:.roy.workers.dev/run] https://[BLUR:xyz12345].supabase.co[BLUR:/rest/v1] https://github.com[BLUR:/org/repo/pull/42]'
+    )
+  })
 })

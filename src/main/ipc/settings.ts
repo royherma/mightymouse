@@ -1007,6 +1007,16 @@ export function registerSettingsHandlers(): void {
     return confirmed
   })
 
+  ipcMain.handle(CHANNELS.settingsGetBroadcastMode, () => PREFS.getBroadcastMode())
+
+  ipcMain.handle(CHANNELS.settingsSetBroadcastMode, async (_, on: boolean) => {
+    PREFS.setBroadcastMode(on === true)
+    const confirmed = PREFS.getBroadcastMode()
+    const { broadcastBroadcastMode } = await import('../index')
+    broadcastBroadcastMode(confirmed)
+    return confirmed
+  })
+
   // Wipe history (backs up to ~/MightyMouse/backups/ first). Returns the backup path.
   ipcMain.handle(CHANNELS.settingsClearHistory, async () => {
     track(ANALYTICS_EVENT.setting_saved, { key: 'history_clear' })

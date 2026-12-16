@@ -172,6 +172,14 @@ function hideoutCommand(): ActionDefinition {
       const cmd = HIDEOUT_COMMANDS.find((c) => c.value === input.slots.command)
       if (!cmd) return { ok: false, line: 'No Hideout command chosen.' }
       const hideout = await import('../../hideout')
+      if (
+        cmd.needsOpen &&
+        !hideout.isHideoutOpen() &&
+        (cmd.value === 'external' || cmd.value === 'laptop' || cmd.value === 'other')
+      ) {
+        const line = hideout.runHideoutClause(`open hideout and ${cmd.say}`)
+        return line ? { ok: true, line } : { ok: false, line: "The Hideout didn't take that." }
+      }
       const opened = cmd.needsOpen && !hideout.isHideoutOpen() ? hideout.runHideoutClause('open hideout') : null
       const line = hideout.runHideoutClause(cmd.say) ?? opened
       return line ? { ok: true, line } : { ok: false, line: "The Hideout didn't take that." }
@@ -276,6 +284,25 @@ function screenAnswer(): ActionDefinition {
   }
 }
 
+function turnOffHeyMighty(): ActionDefinition {
+  return {
+    id: 'system.turnOffCompanion',
+    capabilityId: 'system',
+    title: 'Turn off Hey Mighty',
+    when: 'The user wants Hey Mighty (the voice companion, pill, notch, or voice mode) to close itself, turn off, shut down, hide, dismiss itself, stop listening, or go away. Not for quitting another app or closing the Hideout dashboard.',
+    icon: 'mic-off',
+    runKind: 'builtin',
+    safety: 'safe',
+    triggers: ['voice', 'phone'],
+    slots: [],
+    async run(): Promise<ActionRunResult> {
+      const { turnOffCompanion } = await import('../../capture/live-listen')
+      turnOffCompanion()
+      return { ok: true, line: 'Turned off Hey Mighty.' }
+    }
+  }
+}
+
 export const systemCapability: Capability = {
   id: 'system',
   title: 'System',
@@ -294,6 +321,7 @@ export const systemCapability: Capability = {
       openAppAction,
       quitAppAction,
       hideoutCommand(),
+      turnOffHeyMighty(),
       setVolume(),
       sleepMac(),
       startVoiceChat(),

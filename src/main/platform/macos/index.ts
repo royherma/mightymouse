@@ -40,7 +40,7 @@ import {
   setQuickSwitchAnchor,
   afterQuickSwitchQueue
 } from './quick-switch'
-import { applyWindowLayout, hasRestoreStash, clearRestoreStash } from './window-layout'
+import { applyWindowLayout, hasRestoreStash, clearRestoreStash, swapScreens } from './window-layout'
 import {
   setSyntheticInputListener,
   runInput,
@@ -129,6 +129,7 @@ export const macos: PlatformImpl = {
     setQuickSwitchAnchor,
     afterQuickSwitchQueue,
     applyWindowLayout,
+    swapScreens,
     hasRestoreStash,
     clearRestoreStash
   },

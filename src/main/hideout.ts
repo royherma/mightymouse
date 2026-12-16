@@ -18,6 +18,7 @@ import {
   type HideoutControl,
   type HideoutHop,
   type HideoutPlace,
+  type HideoutScreen,
   type HideoutState,
   type HideoutWorld
 } from '../shared/hideout'
@@ -211,7 +212,7 @@ function label(c: HideoutCommand, w: HideoutWorld): string {
   return c.kind[0].toUpperCase() + c.kind.slice(1)
 }
 
-function run(c: HideoutCommand): string {
+function run(c: HideoutCommand, targetScreen?: HideoutScreen): string {
   const { w, list } = world()
   switch (c.kind) {
     case 'open':
@@ -220,7 +221,7 @@ function run(c: HideoutCommand): string {
       state.focus = null
       setReply('', '', [], false)
       rollDay()
-      setCompanionHideout(true)
+      setCompanionHideout(true, targetScreen)
       startVitals((v) => {
         state.vitals = v
         push()
@@ -399,6 +400,12 @@ async function speakHideoutReply(said: string, reply: string, commands: number, 
   }
 }
 
+function runCommands(commands: HideoutCommand[]): string[] {
+  const openScreen =
+    commands[0]?.kind === 'open' && commands[1]?.kind === 'screen' ? commands[1].which : undefined
+  return commands.map((c, i) => run(c, i === 0 ? openScreen : undefined))
+}
+
 export async function runHideoutTurn(said: string, addressed: boolean): Promise<HideoutTurn | null> {
   const startedAt = Date.now()
   const { w } = world()
@@ -406,7 +413,7 @@ export async function runHideoutTurn(said: string, addressed: boolean): Promise<
   if (!plan.complete || (plan.commands.length > 1 && plan.commands.some((c) => c.kind === 'noProject'))) return null
   if (!addressed && !plan.commands.every((c, i) => c.kind !== 'answer' || state.focus || plan.commands.slice(0, i).some((p) => SHOWS.has(p.kind)))) return null
   const labels = plan.commands.map((c) => label(c, w))
-  const lines = plan.commands.map(run)
+  const lines = runCommands(plan.commands)
   const reply = lines[lines.length - 1]
   return speakHideoutReply(said, reply, plan.commands.length, labels, Date.now() - startedAt)
 }
@@ -414,8 +421,9 @@ export async function runHideoutTurn(said: string, addressed: boolean): Promise<
 export function runHideoutPartsOf(said: string): string | null {
   const { w } = world()
   const plan = planHideout(said, w)
-  if (plan.commands.length === 0 || plan.commands.some((c) => c.kind === 'noProject')) return null
-  const lines = plan.commands.map(run)
+  const valid = plan.commands.filter((c) => c.kind !== 'noProject')
+  if (valid.length === 0) return null
+  const lines = runCommands(valid)
   return lines[lines.length - 1]
 }
 
@@ -423,7 +431,7 @@ export function runHideoutClause(clause: string): string | null {
   const { w } = world()
   const plan = planHideout(clause, w)
   if (!plan.complete || plan.commands.some((c) => c.kind === 'noProject')) return null
-  const lines = plan.commands.map(run)
+  const lines = runCommands(plan.commands)
   return lines[lines.length - 1]
 }
 

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactElement } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactElement } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ChevronLeft,
@@ -6,7 +6,10 @@ import {
   ExternalLink,
   FolderOpen,
   PenLine,
-  X
+  RotateCcw,
+  X,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react'
 import { Button } from './Button'
 import { CopyButton } from './CopyButton'
@@ -14,6 +17,15 @@ import { MarkupEditor } from './markup'
 import './local-path.css'
 
 const VIDEO = /\.(mp4|mov|webm)$/i
+const MIN_ZOOM = 1
+const MAX_ZOOM = 8
+const ZOOM_STEP = 1.35
+const DOUBLE_CLICK_ZOOM = 2.5
+const WHEEL_ZOOM_SENSITIVITY = 0.01
+const DRAG_THRESHOLD_PX = 3
+const ORIGIN = { x: 0, y: 0 }
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
 
 const ConversationMedia = createContext<string[]>([])
 export const ConversationMediaProvider = ConversationMedia.Provider
@@ -77,7 +89,18 @@ export function MediaBrowser(props: {
     props.start.includes('-markup-') && !props.list.includes(props.start) ? 'drawings' : 'chat'
   )
   const [marking, setMarking] = useState(false)
+  const [zoom, setZoom] = useState(MIN_ZOOM)
+  const [pan, setPan] = useState(ORIGIN)
+  const [dragging, setDragging] = useState(false)
+  const [smooth, setSmooth] = useState(false)
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
+  const [actualScale, setActualScale] = useState<number | null>(null)
   const stripRef = useRef<HTMLDivElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const imgRef = useRef<HTMLImageElement>(null)
+  const viewRef = useRef({ zoom: MIN_ZOOM, pan: ORIGIN })
+  const dragRef = useRef<{ x: number; y: number; pan: { x: number; y: number } } | null>(null)
+  const movedRef = useRef(false)
   const chat = props.list.includes(props.start) || tab === 'drawings' ? props.list : [props.start, ...props.list]
   const items = tab === 'chat' ? chat : drawings.includes(path) ? drawings : [path, ...drawings]
   const index = Math.max(0, items.indexOf(path))
@@ -87,12 +110,130 @@ export function MediaBrowser(props: {
   if (start !== props.start) {
     setStart(props.start)
     setPath(props.start)
+    setZoom(MIN_ZOOM)
+    setPan(ORIGIN)
+    setDragging(false)
+    setSmooth(false)
+    setNatural(null)
+    setActualScale(null)
   }
+
+  const clampPan = useCallback((nextPan: { x: number; y: number }, nextZoom: number): { x: number; y: number } => {
+    if (nextZoom <= MIN_ZOOM) return ORIGIN
+    const vp = viewportRef.current
+    const img = imgRef.current
+    if (!vp || !img) return ORIGIN
+    const maxX = Math.max(0, (img.offsetWidth * nextZoom - vp.clientWidth) / 2)
+    const maxY = Math.max(0, (img.offsetHeight * nextZoom - vp.clientHeight) / 2)
+    return { x: clamp(nextPan.x, -maxX, maxX), y: clamp(nextPan.y, -maxY, maxY) }
+  }, [])
+
+  const applyView = useCallback(
+    (nextZoom: number, nextPan: { x: number; y: number }, animate: boolean): void => {
+      const clampedZoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM)
+      const clampedPan = clampPan(nextPan, clampedZoom)
+      viewRef.current = { zoom: clampedZoom, pan: clampedPan }
+      setSmooth(animate)
+      setZoom(clampedZoom)
+      setPan(clampedPan)
+    },
+    [clampPan]
+  )
+
+  const zoomAt = useCallback(
+    (targetZoom: number, clientX?: number, clientY?: number, animate = false): void => {
+      const prev = viewRef.current
+      const nextZoom = clamp(targetZoom, MIN_ZOOM, MAX_ZOOM)
+      if (nextZoom <= MIN_ZOOM) {
+        applyView(MIN_ZOOM, ORIGIN, animate)
+        return
+      }
+      const vp = viewportRef.current
+      let nextPan = prev.pan
+      if (vp && clientX !== undefined && clientY !== undefined) {
+        const rect = vp.getBoundingClientRect()
+        const dx = clientX - (rect.left + rect.width / 2)
+        const dy = clientY - (rect.top + rect.height / 2)
+        const ratio = nextZoom / prev.zoom
+        nextPan = {
+          x: dx - (dx - prev.pan.x) * ratio,
+          y: dy - (dy - prev.pan.y) * ratio
+        }
+      } else {
+        const ratio = nextZoom / prev.zoom
+        nextPan = { x: prev.pan.x * ratio, y: prev.pan.y * ratio }
+      }
+      applyView(nextZoom, nextPan, animate)
+    },
+    [applyView]
+  )
+
+  const resetZoom = useCallback((): void => {
+    applyView(MIN_ZOOM, ORIGIN, true)
+  }, [applyView])
+
+  const measureActual = useCallback((): void => {
+    const img = imgRef.current
+    if (!img || !img.naturalWidth || !img.offsetWidth) {
+      setActualScale(null)
+      return
+    }
+    setActualScale(clamp(img.naturalWidth / img.offsetWidth, MIN_ZOOM, MAX_ZOOM))
+  }, [])
+
+  const toggleActualSize = useCallback((): void => {
+    if (!actualScale || actualScale <= MIN_ZOOM + 0.05) return
+    if (Math.abs(viewRef.current.zoom - actualScale) < 0.05) resetZoom()
+    else zoomAt(actualScale, undefined, undefined, true)
+  }, [actualScale, resetZoom, zoomAt])
+
+  useEffect(() => {
+    viewRef.current = { zoom: MIN_ZOOM, pan: ORIGIN }
+    dragRef.current = null
+  }, [path])
+
   useEffect(() => {
     stripRef.current?.querySelector('[data-on]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [path, tab])
 
+  useEffect(() => {
+    const vp = viewportRef.current
+    if (!vp || isVideo || marking) return
+    const onWheel = (e: WheelEvent): void => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        const factor = Math.exp(-e.deltaY * WHEEL_ZOOM_SENSITIVITY)
+        zoomAt(viewRef.current.zoom * factor, e.clientX, e.clientY, false)
+        return
+      }
+      if (viewRef.current.zoom > MIN_ZOOM) {
+        e.preventDefault()
+        const { zoom: z, pan: p } = viewRef.current
+        applyView(z, { x: p.x - e.deltaX, y: p.y - e.deltaY }, false)
+      }
+    }
+    vp.addEventListener('wheel', onWheel, { passive: false })
+    const ro = new ResizeObserver(() => {
+      measureActual()
+      const { zoom: z, pan: p } = viewRef.current
+      if (z > MIN_ZOOM) applyView(z, p, false)
+    })
+    ro.observe(vp)
+    return () => {
+      vp.removeEventListener('wheel', onWheel)
+      ro.disconnect()
+    }
+  }, [isVideo, marking, zoomAt, applyView, measureActual])
+
   const go = (next: string): void => {
+    viewRef.current = { zoom: MIN_ZOOM, pan: ORIGIN }
+    dragRef.current = null
+    setZoom(MIN_ZOOM)
+    setPan(ORIGIN)
+    setDragging(false)
+    setSmooth(false)
+    setNatural(null)
+    setActualScale(null)
     setPath(next)
     onPath?.(next)
   }
@@ -101,9 +242,16 @@ export function MediaBrowser(props: {
   }
   const onKey = (e: KeyboardEvent | React.KeyboardEvent): boolean => {
     if (marking) return false
-    if (e.key === 'Escape' && onClose) onClose()
-    else if (e.key === 'ArrowLeft') step(-1)
+    if (e.key === 'Escape') {
+      if (onClose) onClose()
+      else if (viewRef.current.zoom > MIN_ZOOM) resetZoom()
+      else return false
+    } else if (e.key === 'ArrowLeft') step(-1)
     else if (e.key === 'ArrowRight') step(1)
+    else if (!isVideo && (e.key === '+' || e.key === '=')) zoomAt(viewRef.current.zoom * ZOOM_STEP, undefined, undefined, true)
+    else if (!isVideo && (e.key === '-' || e.key === '_')) zoomAt(viewRef.current.zoom / ZOOM_STEP, undefined, undefined, true)
+    else if (!isVideo && e.key === '0') resetZoom()
+    else if (!isVideo && e.key === '1') toggleActualSize()
     else return false
     e.preventDefault()
     e.stopPropagation()
@@ -132,6 +280,10 @@ export function MediaBrowser(props: {
       </div>
     )
 
+  const zoomed = zoom > MIN_ZOOM
+  const canActual = actualScale !== null && actualScale > MIN_ZOOM + 0.05
+  const atActual = canActual && Math.abs(zoom - actualScale) < 0.05
+
   return (
     <div
       className="media-browser"
@@ -150,7 +302,66 @@ export function MediaBrowser(props: {
             {index + 1} of {items.length}
           </span>
         )}
+        {!isVideo && natural && (
+          <span className="media-viewer-count">
+            {natural.w} × {natural.h}
+          </span>
+        )}
         {!modal && <span className="media-viewer-name" />}
+        {!isVideo && (
+          <div className="media-zoom-controls">
+            <Button
+              variant="quiet"
+              className="media-zoom-btn"
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => zoomAt(zoom / ZOOM_STEP, undefined, undefined, true)}
+              title="Zoom out (-)"
+              aria-label="Zoom out"
+            >
+              <ZoomOut size={14} />
+            </Button>
+            <Button
+              variant="bare"
+              className="media-zoom-readout"
+              onClick={resetZoom}
+              title="Reset zoom to fit (0)"
+            >
+              {Math.round(zoom * 100)}%
+            </Button>
+            <Button
+              variant="quiet"
+              className="media-zoom-btn"
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => zoomAt(zoom * ZOOM_STEP, undefined, undefined, true)}
+              title="Zoom in (+)"
+              aria-label="Zoom in"
+            >
+              <ZoomIn size={14} />
+            </Button>
+            {canActual && (
+              <Button
+                variant="bare"
+                className="media-zoom-preset"
+                data-on={atActual ? '' : undefined}
+                onClick={toggleActualSize}
+                title={atActual ? 'Fit to view (0)' : 'Actual size 1:1 (1)'}
+              >
+                1:1
+              </Button>
+            )}
+            {zoomed && (
+              <Button
+                variant="quiet"
+                className="media-zoom-btn"
+                onClick={resetZoom}
+                title="Reset to fit (0)"
+                aria-label="Reset zoom"
+              >
+                <RotateCcw size={13} />
+              </Button>
+            )}
+          </div>
+        )}
         {!isVideo && (
           <Button variant="ghost" className="media-viewer-markup" onClick={() => setMarking(true)} title="Draw on it, then save it or send it back">
             <PenLine size={13} strokeWidth={2.5} />
@@ -179,24 +390,82 @@ export function MediaBrowser(props: {
           </Button>
         )}
         {isVideo ? (
-          <video
-            key={path}
-            className="media-viewer-media"
-            src={window.api.mediaUrl(path)}
-            controls
-            autoPlay={modal}
-            playsInline
-            onClick={(e) => e.stopPropagation()}
-          />
+          <div className="media-viewer-viewport">
+            <video
+              key={path}
+              className="media-viewer-media"
+              src={window.api.mediaUrl(path)}
+              controls
+              autoPlay={modal}
+              playsInline
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
         ) : (
-          <img
-            key={path}
-            className="media-viewer-media"
-            src={window.api.mediaUrl(path)}
-            alt={fileName(path)}
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={() => setMarking(true)}
-          />
+          <div
+            ref={viewportRef}
+            className="media-viewer-viewport"
+            data-zoomed={zoomed ? '' : undefined}
+            data-dragging={dragging ? '' : undefined}
+            onPointerDown={(e) => {
+              if (!zoomed || e.button !== 0) return
+              e.preventDefault()
+              e.currentTarget.setPointerCapture(e.pointerId)
+              dragRef.current = { x: e.clientX, y: e.clientY, pan: viewRef.current.pan }
+              movedRef.current = false
+              setDragging(true)
+            }}
+            onPointerMove={(e) => {
+              const drag = dragRef.current
+              if (!drag) return
+              const dx = e.clientX - drag.x
+              const dy = e.clientY - drag.y
+              if (Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) movedRef.current = true
+              applyView(viewRef.current.zoom, { x: drag.pan.x + dx, y: drag.pan.y + dy }, false)
+            }}
+            onPointerUp={(e) => {
+              if (!dragRef.current) return
+              dragRef.current = null
+              setDragging(false)
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+            }}
+            onPointerCancel={() => {
+              dragRef.current = null
+              setDragging(false)
+            }}
+            onClick={(e) => {
+              if (movedRef.current) {
+                movedRef.current = false
+                e.stopPropagation()
+              }
+            }}
+          >
+            <img
+              ref={imgRef}
+              key={path}
+              className="media-viewer-media"
+              data-smooth={smooth ? '' : undefined}
+              src={window.api.mediaUrl(path)}
+              alt={fileName(path)}
+              draggable={false}
+              style={
+                zoomed || pan.x !== 0 || pan.y !== 0
+                  ? { transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})` }
+                  : undefined
+              }
+              onLoad={(e) => {
+                const { naturalWidth: w, naturalHeight: h } = e.currentTarget
+                if (w && h) setNatural({ w, h })
+                measureActual()
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                if (zoomed) resetZoom()
+                else zoomAt(DOUBLE_CLICK_ZOOM, e.clientX, e.clientY, true)
+              }}
+            />
+          </div>
         )}
         {items.length > 1 && (
           <Button

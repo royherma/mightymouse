@@ -150,12 +150,14 @@ export function PairingPanel(props: PairingPanelProps): JSX.Element {
       <div className="flex flex-col items-center">
         {/* No URL text by design — the QR is the only pairing surface, so
             there's nothing to read aloud or screenshot. */}
-        <PairQr
-          qrDataUrl={pairing.showQr ? pairing.qrDataUrl : null}
-          size={qrSize}
-          error={lanError}
-          onRetry={onLanRetry}
-        />
+        <div data-broadcast-sensitive="">
+          <PairQr
+            qrDataUrl={pairing.showQr ? pairing.qrDataUrl : null}
+            size={qrSize}
+            error={lanError}
+            onRetry={onLanRetry}
+          />
+        </div>
         <div className={`${dense ? 'text-muted text-sm' : 'text-sm font-medium'} mt-2`}>
           {CONFIG.UI_LABELS.TOUR_PHONE_SCAN}
         </div>

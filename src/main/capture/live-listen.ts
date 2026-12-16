@@ -7,7 +7,8 @@ import {
   type CompanionAskResult
 } from '../companion-orchestrator'
 import { recordTalkTurn, runTalk } from '../talk/talk-turn'
-import { isAcknowledgement, isAskNotDictation, isComposeAsk, isCorrection, isStopUtterance, matchHeardWake, matchWakePhrase, splitCommands, stripEcho } from '../../shared/companion-barge-in'
+import { isAcknowledgement, isArmedFiller, isAskNotDictation, isComposeAsk, isCorrection, isDismissCompanionUtterance, isStopUtterance, matchHeardWake, matchWakePhrase, splitCommands, stripEcho } from '../../shared/companion-barge-in'
+import { takeAutoSendCue } from '../../shared/transcript-format'
 import { CONFIG } from '../../shared/config'
 import { WAKE_EVENT, type WakeEventKind } from '../../shared/companion-debug'
 import { transcribeSegment, transcribeDraftSegment } from './segmented-listen'
@@ -18,6 +19,7 @@ import { PLAN_AGENT, PLAN_ANSWER, PLAN_WEB, rememberVoiceTurn, type VoiceLane } 
 import { prefetchLink, runWebStep } from './voice-web-step'
 import { askProxy } from '../fast-rewrite'
 import { HIDEOUT_ACTION_ID, quickOpenApp, SCREEN_ACTION_ID } from '../actions/capabilities/system'
+import { abortVoiceApp, quickVoiceApp, splitVoiceAppHandoff } from '../actions/capabilities/voice-apps'
 import { resolvedTtsProvider, speak, warmVoice, type SpeakResult } from '../audio/tts'
 import { PREFS } from '../store/prefs'
 import { CHANNELS } from '../../shared/ipc'
@@ -207,7 +209,9 @@ async function handleLiveTurn(
   if (!wake.addressed && !armed && !(inHideout && !isHideoutPaused())) {
     return { ok: false, ignored: true, transcript: heard, reply: '', error: 'not addressed' }
   }
+  const fromWakeArm = armedFromWake && !wake.addressed
   wakeArmedUntil = 0
+  armedFromWake = false
   const request = stripTrailingWake(wake.addressed ? wake.request : heard.trim())
   if (isStopUtterance(request)) {
     stopLiveTurn()
@@ -215,12 +219,23 @@ async function handleLiveTurn(
     sendWakeEvent(WAKE_EVENT.stop)
     return { ok: false, transcript: heard, reply: '', error: 'stopped' }
   }
+  if (isDismissCompanionUtterance(request)) {
+    turnOffCompanion()
+    turnRoute = 'companion:off'
+    return { ok: true, transcript: heard, reply: 'Turned off Hey Mighty.' }
+  }
+  if (fromWakeArm && isArmedFiller(request)) {
+    wakeArmedUntil = Date.now() + CONFIG.COMPANION.WAKE_ARM_MS
+    armedFromWake = true
+    return { ok: false, ignored: true, transcript: heard, reply: '', error: WAKE_EVENT.armed }
+  }
   if (isAcknowledgement(request)) {
     if (turnsInFlight === 0) sendWakeEvent(WAKE_EVENT.stop)
     return { ok: false, ignored: true, transcript: heard, reply: '', error: 'acknowledged' }
   }
   if (!request) {
     wakeArmedUntil = Date.now() + CONFIG.COMPANION.WAKE_ARM_MS
+    armedFromWake = true
     sendWakeEvent(WAKE_EVENT.armed)
     return { ok: false, ignored: true, transcript: heard, reply: '', error: WAKE_EVENT.armed }
   }
@@ -307,9 +322,20 @@ export function stopLiveTurn(): void {
   stopCount++
   followUpWaiting = false
   wakeArmedUntil = 0
+  armedFromWake = false
   turnGen++
   workingGen = 0
+  abortVoiceApp()
   abortCompanionTurn()
+}
+
+export function turnOffCompanion(): void {
+  stopLiveTurn()
+  setLiveSession(undefined)
+  PREFS.setLiveMode?.(false)
+  playSound('record-stop')
+  void import('../companion-window').then((m) => m.setCompanionWindow?.(false)).catch(() => {})
+  void import('../index').then((m) => m.refreshTrayMenu?.()).catch(() => {})
 }
 
 function stoppedTurn(said: string, sessionId?: string): LiveTurnResult {
@@ -317,6 +343,7 @@ function stoppedTurn(said: string, sessionId?: string): LiveTurnResult {
 }
 
 let wakeArmedUntil = 0
+let armedFromWake = false
 
 function sendWakeEvent(kind: WakeEventKind, turnId?: number): void {
   sendCompanionStageEvent({ stage: 'wake', provider: 'wake-phrase', state: 'ok', detail: kind, ...(turnId !== undefined ? { turnId } : {}), ts: Date.now() })
@@ -339,6 +366,10 @@ export async function runLiveTurnFromText(text: string, presetGen?: number): Pro
     stopLiveTurn()
     return { ok: false, transcript: said, reply: '', error: 'stopped' }
   }
+  if (isDismissCompanionUtterance(said)) {
+    turnOffCompanion()
+    return { ok: true, transcript: said, reply: 'Turned off Hey Mighty.' }
+  }
 
   const gen = presetGen ?? ++turnGen
   workingGen = gen
@@ -350,12 +381,49 @@ export async function runLiveTurnFromText(text: string, presetGen?: number): Pro
   }
 }
 
+const AUTO_SEND_TARGET = '(?:auto[\\s-]?send|waterfall(?:\\s+mode)?)'
+const AUTO_SEND_ON = new RegExp(
+  `^(?:please\\s+)?(?:(?:turn|switch)\\s+on\\s+${AUTO_SEND_TARGET}|(?:turn|switch)\\s+${AUTO_SEND_TARGET}\\s+on|(?:enable|start)\\s+${AUTO_SEND_TARGET}|${AUTO_SEND_TARGET}\\s+on)[\\s.!?]*$`,
+  'i'
+)
+const AUTO_SEND_OFF = new RegExp(
+  `^(?:please\\s+)?(?:(?:turn|switch)\\s+off\\s+${AUTO_SEND_TARGET}|(?:turn|switch)\\s+${AUTO_SEND_TARGET}\\s+off|(?:disable|stop)\\s+${AUTO_SEND_TARGET}|${AUTO_SEND_TARGET}\\s+off)[\\s.!?]*$`,
+  'i'
+)
+
+function matchAutoSendToggle(said: string): boolean | null {
+  const s = said.trim()
+  if (AUTO_SEND_OFF.test(s)) return false
+  if (AUTO_SEND_ON.test(s)) return true
+  return null
+}
+
 async function answerOrHideout(said: string, gen: number): Promise<LiveTurnResult> {
   const hideout = await runHideoutTurn(said, true)
   if (hideout) {
     turnRoute = `hideout×${hideout.commands}`
     turnHops.push(...hideout.hops)
     return hideout.result
+  }
+
+  const toggle = matchAutoSendToggle(said)
+  if (toggle !== null) {
+    PREFS.setVoiceRoutingMode?.(toggle ? 'waterfall' : 'always')
+    turnRoute = toggle ? 'auto-send:on' : 'auto-send:off'
+    return actionDone(said, toggle ? 'Auto-send on.' : 'Auto-send off.')
+  }
+
+  const autoCue = takeAutoSendCue(said)
+  const waterfallOn = PREFS.getVoiceRoutingMode?.() === 'waterfall'
+  if (autoCue.autoSend || waterfallOn) {
+    const note = autoCue.autoSend ? autoCue.text : said
+    const { offerVoiceRoute } = await import('../voice-routing/offer')
+    sendStep('Auto-sending')
+    const routed = await offerVoiceRoute(randomUUID(), note, true, false, true)
+    if (routed) {
+      turnRoute = 'auto-send'
+      return actionDone(note, 'Auto-sending.')
+    }
   }
 
   const ack = startAck(said)
@@ -494,6 +562,12 @@ async function voicedReply(said: string, reply: string, sessionId?: string, sent
 }
 
 async function instantOpen(said: string): Promise<FastDone[] | null> {
+  const voiceApp = quickVoiceApp(said)
+  if (voiceApp) {
+    sendStep(voiceApp.label)
+    const ran = await voiceApp.run()
+    return ran.ok ? [{ line: ran.line, answer: false }] : null
+  }
   const quick = await quickOpenApp(said)
   if (!quick) return null
   sendStep(`Opening ${quick.app}`)
@@ -506,6 +580,38 @@ let plannedNote: { said: string; ask: string } | null = null
 async function runPlannedTurn(said: string, ack: Ack, gen: number): Promise<LiveTurnResult | null> {
   plannedNote = null
   const startedAt = Date.now()
+  const handoff = splitVoiceAppHandoff(said)
+  if (handoff) {
+    const done: FastDone[] = []
+    if (handoff.before) {
+      const beforeHideout = runHideoutClause(handoff.before) ?? runHideoutPartsOf(handoff.before)
+      if (beforeHideout) {
+        done.push({ line: beforeHideout, answer: false })
+      } else {
+        const beforeOpen = await instantOpen(handoff.before)
+        if (beforeOpen) done.push(...beforeOpen)
+        else {
+          const beforePlan = await planVoiceTurn(randomUUID(), handoff.before)
+          if (gen !== turnGen) return stoppedTurn(said)
+          if (beforePlan) {
+            for (const step of beforePlan.steps) {
+              if (gen !== turnGen) return stoppedTurn(said)
+              if (beforePlan.runsAlone(step)) {
+                sendStep(beforePlan.title(step))
+                const r = await beforePlan.run(step)
+                if (r.ok) done.push({ line: r.line, answer: false })
+              }
+            }
+          }
+        }
+      }
+    }
+    if (gen !== turnGen) return stoppedTurn(said)
+    sendStep(handoff.label)
+    const handed = await handoff.run()
+    done.push({ line: handed.line, answer: false })
+    return finishLocal(said, done, startedAt, 'handoff')
+  }
   const instant = await instantOpen(said)
   if (instant) return finishLocal(said, instant, startedAt, 'instant')
   const linkAhead = prefetchLink(said)
@@ -535,7 +641,12 @@ async function runPlannedTurn(said: string, ack: Ack, gen: number): Promise<Live
       else needsAgent = true
     } else if (step.kind === PLAN_AGENT) needsAgent = true
     else if (step.kind === PLAN_ANSWER) needsAnswer = true
-    else if (!plan.runsAlone(step) || (step.actionId === TYPE_ACTION_ID && isAskNotDictation(said))) needsAgent = true
+    else if (
+      !plan.runsAlone(step) ||
+      (step.actionId === TYPE_ACTION_ID &&
+        (plan.steps.length > 1 || isAskNotDictation(said) || isComposeAsk(said)))
+    )
+      needsAgent = true
     else {
       if (step.actionId === SCREEN_ACTION_ID) ack.now('look')
       sendStep(plan.title(step))
@@ -585,6 +696,12 @@ async function runFastAction(said: string, ack: Ack): Promise<FastDone | null> {
   clauseLane = null
   const inHideout = runHideoutClause(said)
   if (inHideout) return remembered(said, { line: inHideout, answer: false })
+  const voiceApp = quickVoiceApp(said)
+  if (voiceApp) {
+    sendStep(voiceApp.label)
+    const ran = await voiceApp.run()
+    if (ran.ok) return remembered(said, { line: ran.line, answer: false })
+  }
   if (ELSEWHERE.test(said)) return null
   const quick = await quickOpenApp(said)
   if (quick) {
@@ -654,20 +771,40 @@ const ACKS = { look: SOUL_LINES.ackLook, check: SOUL_LINES.ackCheck, wait: SOUL_
 type AckKey = keyof typeof ACKS
 type Ack = { now: (key: AckKey) => void; done: () => void }
 const ackClips = new Map<string, Promise<SpeakResult>>()
+const ackQueued: Partial<Record<AckKey, string>> = {}
+const ackRecent: Record<AckKey, string[]> = { look: [], check: [], wait: [] }
 let ackVoice = ''
+
+function pickFreshAck(key: AckKey): string {
+  const pool = ACKS[key]
+  const recent = ackRecent[key]
+  const fresh = pool.filter((line) => !recent.includes(line))
+  const chosen = pickLine(fresh.length ? fresh : pool, {})
+  recent.push(chosen)
+  const cap = Math.max(1, Math.min(pool.length - 1, 8))
+  while (recent.length > cap) recent.shift()
+  return chosen
+}
+
+function warmAckKey(key: AckKey): void {
+  const line = ackQueued[key] ?? pickFreshAck(key)
+  ackQueued[key] = line
+  if (ackClips.has(line)) return
+  const clip = speak(line)
+  ackClips.set(line, clip)
+  void clip.then((r) => (r.audio && r.provider === resolvedTtsProvider()) || ackClips.delete(line))
+}
 
 function warmAcks(): void {
   const voice = PREFS.getCompanionVoice()
   if (voice !== ackVoice) {
     ackClips.clear()
+    ackQueued.look = undefined
+    ackQueued.check = undefined
+    ackQueued.wait = undefined
     ackVoice = voice
   }
-  for (const line of Object.values(ACKS).flat()) {
-    if (ackClips.has(line)) continue
-    const clip = speak(line)
-    ackClips.set(line, clip)
-    void clip.then((r) => (r.audio && r.provider === resolvedTtsProvider()) || ackClips.delete(line))
-  }
+  for (const key of Object.keys(ACKS) as AckKey[]) warmAckKey(key)
 }
 
 function startAck(said: string): Ack {
@@ -678,13 +815,15 @@ function startAck(said: string): Ack {
     if (fired || over) return
     fired = true
     clearTimeout(timer)
-    const line = pickLine(ACKS[key], {})
+    const line = ackQueued[key] ?? pickFreshAck(key)
+    ackQueued[key] = undefined
     showHideoutTurn(said, line, [])
-    warmAcks()
-    void ackClips.get(line)?.then((clip) => {
-      if (over || !clip.audio) return
+    const clip = ackClips.get(line)
+    warmAckKey(key)
+    void clip?.then((c) => {
+      if (over || !c.audio) return
       markFirstSound()
-      sendToCompanion(CHANNELS.companionAck, { audio: clip.audio, mimeType: clip.mimeType, text: line })
+      sendToCompanion(CHANNELS.companionAck, { audio: c.audio, mimeType: c.mimeType, text: line })
     })
   }
   const timer = setTimeout(() => fire('wait'), CONFIG.COMPANION.ACK_AFTER_MS)

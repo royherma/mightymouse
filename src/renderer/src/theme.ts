@@ -12,23 +12,31 @@ import {
 const LIGHT_TOKENS = { ...CONFIG.THEME_TOKENS }
 const listeners = new Set<() => void>()
 const notify = (): void => listeners.forEach((fn) => fn())
-const root = document.documentElement
+const root = typeof document !== 'undefined' ? document.documentElement : null
+const safeLocalStorage = typeof localStorage !== 'undefined' ? localStorage : null
+const safeSessionStorage = typeof sessionStorage !== 'undefined' ? sessionStorage : null
+const onWindowStorage = (fn: (e: StorageEvent) => void): void => {
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', fn)
+  }
+}
 
 export function subscribeTheme(fn: () => void): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
 
-const fromUrl = new URLSearchParams(window.location.search).get(THEME_APPEARANCE_PARAM)
+const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get(THEME_APPEARANCE_PARAM) : null
 // The app rewrites its URL, so a reload loses the param; sessionStorage lives as long as the window.
-if (fromUrl) sessionStorage.setItem(THEME_APPEARANCE_PARAM, fromUrl)
-const stored = fromUrl ?? sessionStorage.getItem(THEME_APPEARANCE_PARAM)
+if (fromUrl) safeSessionStorage?.setItem(THEME_APPEARANCE_PARAM, fromUrl)
+const stored = fromUrl ?? safeSessionStorage?.getItem(THEME_APPEARANCE_PARAM) ?? null
 let appTheme: AppThemeId = isAppThemeId(stored) ? stored : 'light'
 let shownAppTheme = appTheme
 // Must run at import, before any window module copies a token into a module-level const.
 Object.assign(CONFIG.THEME_TOKENS, APP_THEMES[appTheme].tokens)
 
 export function injectTheme(): void {
+  if (!root) return
   for (const [key, val] of Object.entries(CONFIG.THEME_TOKENS)) {
     root.style.setProperty(`--${key.replace(/([A-Z])/g, '-$1').toLowerCase()}`, val)
   }
@@ -105,11 +113,21 @@ export const PANE_HEADERS = {
   terminal: { label: 'Same as terminal', swatch: ['rgb(24,24,24)', 'rgb(70,70,74)', 'rgb(13,188,121)'] }
 }
 
+export const HIGHLIGHT_STYLES = {
+  sharp: { label: 'Sharp', swatch: ['rgb(24,24,24)', 'rgb(95,212,240)', 'rgb(242,178,74)'] },
+  soft: { label: 'Soft', swatch: ['rgb(24,24,24)', 'rgb(180,150,255)', 'rgb(77,187,122)'] },
+  marker: { label: 'Marker', swatch: ['rgb(24,24,24)', 'rgb(242,178,74)', 'rgb(242,178,74)'] },
+  minimal: { label: 'Minimal', swatch: ['rgb(24,24,24)', 'rgb(148,163,184)', 'rgb(95,212,240)'] },
+  vivid: { label: 'Vivid', swatch: ['rgb(24,24,24)', 'rgb(255,120,110)', 'rgb(77,187,122)'] },
+  off: { label: 'Off', swatch: ['rgb(24,24,24)', 'rgb(90,90,94)', 'rgb(90,90,94)'] }
+}
+
 export type TerminalThemeId = keyof typeof TERMINAL_THEMES
 export type AppFontId = keyof typeof APP_FONTS
 export type TerminalFontId = keyof typeof TERMINAL_FONTS
 export type PaneFocusId = keyof typeof PANE_FOCUS_MODES
 export type PaneHeaderId = keyof typeof PANE_HEADERS
+export type HighlightStyleId = keyof typeof HIGHLIGHT_STYLES
 
 const BUNDLED: Record<string, () => Promise<{ default: string }>> = {
   inter: () => import('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url'),
@@ -125,6 +143,7 @@ const BUNDLED_FAMILY: Record<string, string> = {
 }
 
 function loadBundled(id: string): void {
+  if (typeof FontFace === 'undefined' || typeof document === 'undefined') return
   const load = BUNDLED[id]
   if (!load) return
   delete BUNDLED[id]
@@ -137,10 +156,10 @@ type Pref<T extends string> = { get: () => T; preview: (id: T) => void; set: (id
 
 function localPref<T extends string>(key: string, table: Record<T, unknown>, fallback: T, show: (id: T) => void): Pref<T> {
   const valid = (v: string | null): v is T => v !== null && Object.hasOwn(table, v)
-  const saved = localStorage.getItem(key)
+  const saved = safeLocalStorage?.getItem(key) ?? null
   let value: T = valid(saved) ? saved : fallback
   show(value)
-  window.addEventListener('storage', (e) => {
+  onWindowStorage((e) => {
     if (e.key !== key || !valid(e.newValue)) return
     value = e.newValue
     show(value)
@@ -152,36 +171,67 @@ function localPref<T extends string>(key: string, table: Record<T, unknown>, fal
     preview: show,
     set: (id) => {
       value = id
-      localStorage.setItem(key, id)
+      safeLocalStorage?.setItem(key, id)
       show(id)
       notify()
     }
   }
 }
 
-const legacyLight = localStorage.getItem('mm-terminal-light') === '1'
+const legacyLight = safeLocalStorage?.getItem('mm-terminal-light') === '1'
 
 export const terminalThemePref = localPref<TerminalThemeId>('mm-terminal-theme', TERMINAL_THEMES, legacyLight ? 'light' : 'dark', (id) => {
-  root.dataset.terminal = id
+  if (root) root.dataset.terminal = id
 })
 
 export const appFontPref = localPref<AppFontId>('mm-app-font', APP_FONTS, 'system', (id) => {
-  root.style.setProperty('--app-font', APP_FONTS[id].stack)
+  root?.style.setProperty('--app-font', APP_FONTS[id].stack)
   loadBundled(id)
 })
 
 export const terminalFontPref = localPref<TerminalFontId>('mm-terminal-font', TERMINAL_FONTS, 'sfmono', (id) => {
-  root.style.setProperty('--term-font', TERMINAL_FONTS[id].stack)
+  root?.style.setProperty('--term-font', TERMINAL_FONTS[id].stack)
   loadBundled(id)
 })
 
 export const paneFocusPref = localPref<PaneFocusId>('mm-pane-focus', PANE_FOCUS_MODES, 'classic', (id) => {
-  root.dataset.paneFocus = id
+  if (root) root.dataset.paneFocus = id
 })
 
 export const paneHeaderPref = localPref<PaneHeaderId>('mm-pane-header', PANE_HEADERS, 'light', (id) => {
-  root.dataset.paneHeader = id
+  if (root) root.dataset.paneHeader = id
 })
+
+const LAST_HIGHLIGHT_STYLE_KEY = 'mm-highlight-style-last'
+
+export const highlightStylePref = localPref<HighlightStyleId>('mm-highlight-style', HIGHLIGHT_STYLES, 'sharp', (id) => {
+  if (root) root.dataset.highlights = id
+  if (id !== 'off') {
+    try {
+      safeLocalStorage?.setItem(LAST_HIGHLIGHT_STYLE_KEY, id)
+    } catch {
+      return
+    }
+  }
+})
+
+export function setHighlightsEnabled(on: boolean): void {
+  if (!on) {
+    highlightStylePref.set('off')
+    return
+  }
+  let saved: string | null = null
+  try {
+    saved = localStorage.getItem(LAST_HIGHLIGHT_STYLE_KEY)
+  } catch {
+    saved = null
+  }
+  const next: HighlightStyleId =
+    saved && saved !== 'off' && Object.hasOwn(HIGHLIGHT_STYLES, saved)
+      ? (saved as HighlightStyleId)
+      : 'sharp'
+  highlightStylePref.set(next)
+}
 
 export const appThemePref: Pref<AppThemeId> = { get: getAppTheme, preview: previewAppTheme, set: setAppTheme, fallback: 'light' }
 
@@ -192,6 +242,7 @@ export type ThemeLook = {
   terminalFont: TerminalFontId
   paneFocus: PaneFocusId
   paneHeader: PaneHeaderId
+  highlights?: HighlightStyleId
 }
 
 export type ThemePreset = {
@@ -265,7 +316,8 @@ function parseCustomPresets(raw: string | null): ThemePreset[] {
           appFont: l.appFont,
           terminalFont: l.terminalFont,
           paneFocus: l.paneFocus,
-          paneHeader: l.paneHeader
+          paneHeader: l.paneHeader,
+          ...(hasKey(HIGHLIGHT_STYLES, l.highlights) ? { highlights: l.highlights } : {})
         },
         ...(streamer ? { streamer } : {})
       })
@@ -276,15 +328,15 @@ function parseCustomPresets(raw: string | null): ThemePreset[] {
   }
 }
 
-let customPresets: ThemePreset[] = parseCustomPresets(localStorage.getItem(PRESETS_KEY))
+let customPresets: ThemePreset[] = parseCustomPresets(safeLocalStorage?.getItem(PRESETS_KEY) ?? null)
 let allPresets: readonly ThemePreset[] = [...BUILTIN_PRESETS, ...customPresets]
-let selectedCustomPresetId: string | null = localStorage.getItem(SELECTED_PRESET_KEY)
+let selectedCustomPresetId: string | null = safeLocalStorage?.getItem(SELECTED_PRESET_KEY) ?? null
 if (selectedCustomPresetId && !customPresets.some((p) => p.id === selectedCustomPresetId)) selectedCustomPresetId = null
 
 function setSelectedCustomPresetId(id: string | null): void {
   selectedCustomPresetId = id
-  if (id) localStorage.setItem(SELECTED_PRESET_KEY, id)
-  else localStorage.removeItem(SELECTED_PRESET_KEY)
+  if (id) safeLocalStorage?.setItem(SELECTED_PRESET_KEY, id)
+  else safeLocalStorage?.removeItem(SELECTED_PRESET_KEY)
 }
 
 function persistCustomPresets(next: ThemePreset[]): void {
@@ -293,11 +345,11 @@ function persistCustomPresets(next: ThemePreset[]): void {
   if (selectedCustomPresetId && !customPresets.some((p) => p.id === selectedCustomPresetId)) {
     setSelectedCustomPresetId(null)
   }
-  localStorage.setItem(PRESETS_KEY, JSON.stringify(customPresets))
+  safeLocalStorage?.setItem(PRESETS_KEY, JSON.stringify(customPresets))
   notify()
 }
 
-window.addEventListener('storage', (e) => {
+onWindowStorage((e) => {
   if (e.key === PRESETS_KEY) {
     customPresets = parseCustomPresets(e.newValue)
     allPresets = [...BUILTIN_PRESETS, ...customPresets]
@@ -318,7 +370,8 @@ export function getCurrentLook(): ThemeLook {
     appFont: appFontPref.get(),
     terminalFont: terminalFontPref.get(),
     paneFocus: paneFocusPref.get(),
-    paneHeader: paneHeaderPref.get()
+    paneHeader: paneHeaderPref.get(),
+    highlights: highlightStylePref.get()
   }
 }
 
@@ -329,7 +382,8 @@ function looksEqual(a: ThemeLook, b: ThemeLook): boolean {
     a.appFont === b.appFont &&
     a.terminalFont === b.terminalFont &&
     a.paneFocus === b.paneFocus &&
-    a.paneHeader === b.paneHeader
+    a.paneHeader === b.paneHeader &&
+    (a.highlights ?? 'sharp') === (b.highlights ?? 'sharp')
   )
 }
 
@@ -358,6 +412,7 @@ export function previewThemeLook(look: ThemeLook): void {
   terminalFontPref.preview(look.terminalFont)
   paneFocusPref.preview(look.paneFocus)
   paneHeaderPref.preview(look.paneHeader)
+  highlightStylePref.preview(look.highlights ?? 'sharp')
 }
 
 export function applyThemeLook(look: ThemeLook): void {
@@ -367,6 +422,7 @@ export function applyThemeLook(look: ThemeLook): void {
   terminalFontPref.set(look.terminalFont)
   paneFocusPref.set(look.paneFocus)
   paneHeaderPref.set(look.paneHeader)
+  highlightStylePref.set(look.highlights ?? 'sharp')
 }
 
 export function applyThemePreset(preset: ThemePreset): void {
@@ -420,13 +476,13 @@ export function deleteThemePreset(id: string): void {
 const DEMO_MODE_KEY = 'mm-demo-mode'
 const SHARE_LOOK_ORIGIN = 'https://getmightymouse.com/looks/'
 
-let demoMode = localStorage.getItem(DEMO_MODE_KEY) === '1'
+let demoMode = safeLocalStorage?.getItem(DEMO_MODE_KEY) === '1'
 const applyDemoMode = (on: boolean): void => {
-  root.dataset.demoMode = on ? 'on' : 'off'
+  if (root) root.dataset.demoMode = on ? 'on' : 'off'
 }
 applyDemoMode(demoMode)
 
-window.addEventListener('storage', (e) => {
+onWindowStorage((e) => {
   if (e.key !== DEMO_MODE_KEY) return
   demoMode = e.newValue === '1'
   applyDemoMode(demoMode)

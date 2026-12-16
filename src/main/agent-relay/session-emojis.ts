@@ -115,7 +115,7 @@ function buildPrompt(batch: EmojiTarget[], usedCombos: string[]): string {
     'Assign exactly 3 bespoke, concrete emojis to each conversation below so a user can visually recognize and remember each one at a glance.',
     'Rules:',
     '- Return ONLY a valid JSON object mapping each number key ("1", "2", ...) to a string of exactly 3 emojis with no spaces (e.g. {"1":"🎨🔧📱","2":"🐛🔐⚡"}).',
-    "- Make each 3-emoji trio specific to that conversation's actual topic, feature, or bug — never generic filler like 💻🤖✨ on every row.",
+    "- Make each 3-emoji trio specific to that conversation's actual topic, feature, or bug - never generic filler like 💻🤖✨ on every row.",
     '- Put the single strongest, most recognizable emoji FIRST so it still reads clearly if only 1 emoji is shown.',
     '- Every conversation in this list must get a visually distinct trio.',
     avoid,
@@ -234,14 +234,20 @@ export function queueSessionEmojis(targets: EmojiTarget[], onUpdated: () => void
   if (added) scheduleDrain()
 }
 
-export function refreshSessionEmojis(target: EmojiTarget, onUpdated: () => void): void {
+export async function refreshSessionEmojis(
+  target: EmojiTarget,
+  onUpdated: () => void
+): Promise<boolean> {
   notifyUpdated = onUpdated
   const store = loadCache()
   store.delete(target.key)
   failedAt.delete(target.key)
+  pending.delete(target.key)
   saveCache()
   onUpdated()
-  if (!target.title.trim() || inFlight.has(target.key)) return
-  pending.set(target.key, target)
-  scheduleDrain()
+  const title = target.title.trim()
+  if (!title || PREFS.getConversationEmojis() === 0 || inFlight.has(target.key)) return false
+  inFlight.add(target.key)
+  await runBatch([{ ...target, title }])
+  return loadCache().has(target.key)
 }

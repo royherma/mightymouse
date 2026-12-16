@@ -1212,12 +1212,12 @@ export const PREFS = {
   },
 
   getConversationEmojis(): ConversationEmojiCount {
-    if (!existsSync(PATHS.CONVERSATION_EMOJIS_PREF)) return 0
+    if (!existsSync(PATHS.CONVERSATION_EMOJIS_PREF)) return 2
     try {
       const n = Number(readFileSync(PATHS.CONVERSATION_EMOJIS_PREF, 'utf-8').trim())
-      return n === 1 || n === 2 || n === 3 ? n : 0
+      return n === 0 || n === 1 || n === 2 || n === 3 ? n : 2
     } catch {
-      return 0
+      return 2
     }
   },
 
@@ -2210,6 +2210,23 @@ export const PREFS = {
       writeFileSync(PATHS.INCOGNITO_PREF, on ? '1' : '0', 'utf-8')
     } catch (err) {
       console.error('Failed to write incognito toggle:', err)
+    }
+  },
+
+  getBroadcastMode(): boolean {
+    if (!existsSync(PATHS.BROADCAST_MODE_PREF)) return false
+    try {
+      return readFileSync(PATHS.BROADCAST_MODE_PREF, 'utf-8').trim() === '1'
+    } catch {
+      return false
+    }
+  },
+
+  setBroadcastMode(on: boolean): void {
+    try {
+      writeFileSync(PATHS.BROADCAST_MODE_PREF, on ? '1' : '0', 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast mode toggle:', err)
     }
   },
 

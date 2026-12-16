@@ -301,6 +301,7 @@ export function sessionSpoke(entry: SessionEntry): boolean {
     entry.row.health === 'your-turn' ||
     entry.row.health === 'waiting' ||
     entry.row.health === 'working' ||
+    entry.session.lastTurnEndedAt !== undefined ||
     Boolean(entry.row.name) ||
     Boolean(entry.row.tldr) ||
     Boolean(entry.activity.derivedSubject)

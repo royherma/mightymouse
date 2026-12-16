@@ -139,6 +139,7 @@ import { homeChats, pickSendRoute, useOneApp } from '../mighty/one-app'
 import { ALL_SESSIONS_TABLE, AgentProjectList, groupByProject, type AgentGroup } from './AgentProjectList'
 import { isScriptedRun, mightyProjectForCwd } from '../../../shared/relay-sessions'
 import { AgentDraftPane, type AgentDraft } from './AgentDraftPane'
+import { useTerminalView } from './ViewModeMenu'
 import { ProjectScopePicker } from './ProjectScopePicker'
 import { AgentProjectTable } from './AgentProjectTable'
 import { useNavigatorContext } from '../hooks/useNavigatorContext'
@@ -1015,9 +1016,10 @@ export function CodePanel(props: {
     return place
   }
 
+  const [terminalView] = useTerminalView()
   const sendFromBox: ComponentProps<typeof AgentDraftPane>['onSend'] = async (message, paths, model, effort, count = 1, plan = false) => {
     let into = draft
-    if (one && draft && !draft.agentOnly && count === 1 && !plan && !message.startsWith('/')) {
+    if (one && draft && !draft.agentOnly && !terminalView && count === 1 && !plan && !message.startsWith('/')) {
       const route = await pickSendRoute(message, projects.find((p) => p.id === draft.projectId))
       if (route === 'chat') return one.askChat({ projectId: draft.projectId, message, paths })
       if (!draft.projectId) {
@@ -1223,9 +1225,17 @@ export function CodePanel(props: {
     })
     setTab('agents')
   }
+  const newSessionInGroup = (group: AgentGroup): void => {
+    if (draftFor(group)) prepareNewAgent(group)
+    else if (one) one.askChat({ projectId: group.id === 'unassigned' ? undefined : group.id })
+  }
   const startNewSession = (): void => {
     onShow?.()
     setTab('agents')
+    if (active && agentTable && agentTable.id !== ALL_SESSIONS_TABLE && (!agentFromTable || !projectsPick)) {
+      newSessionInGroup(agentTable)
+      return
+    }
     if (homeGroup) prepareNewAgent(homeGroup)
     else if (one && noProjectCwd) openNoProject()
     else if (openProjects.length === 0) void addFirstProject()
@@ -1303,13 +1313,15 @@ export function CodePanel(props: {
   const openCount = agentGroups.reduce((n, g) => n + g.entries.filter((e) => e.row.health !== 'ended').length, 0)
   useEffect(() => onOpenCount?.(openCount), [onOpenCount, openCount])
   const openFromCanvas = useRef<(ref: string) => void>(() => {})
-  openFromCanvas.current = (ref) => {
-    const key = senderMatchKey(ref)
-    const hit = agentGroups
-      .flatMap((g) => g.entries)
-      .find((e) => e.session.sessionId === ref || senderMatchKey(e.session.stated ?? e.session.label) === key)
-    if (hit) pickAgentSession(hit.session)
-  }
+  useEffect(() => {
+    openFromCanvas.current = (ref) => {
+      const key = senderMatchKey(ref)
+      const hit = agentGroups
+        .flatMap((g) => g.entries)
+        .find((e) => e.session.sessionId === ref || senderMatchKey(e.session.stated ?? e.session.label) === key)
+      if (hit) pickAgentSession(hit.session)
+    }
+  })
   useEffect(() => {
     const onOpen = (e: Event): void => openFromCanvas.current((e as CustomEvent<string>).detail)
     window.addEventListener(OPEN_CODE_EVENT, onOpen)
@@ -1334,6 +1346,11 @@ export function CodePanel(props: {
       keyFor={sessionRowKey}
       isOnScreen={agentsOnScreen && ((s) => [s.sessionId, s.stated, s.label].some((k) => k && agentsOnScreen.includes(k)))}
       onPick={pickAgentSession}
+      onNewSessionIn={(group) => {
+        onShow?.()
+        setTab('agents')
+        newSessionInGroup(group)
+      }}
       onPrepareNewAgent={(group) => {
         onShow?.()
         setTab('agents')
@@ -1638,7 +1655,7 @@ export function CodePanel(props: {
               />
             )}
             <div className="mighty-agent-workspace flex min-h-0 min-w-0 flex-1 overflow-hidden">
-              <div className="agent-projects-main min-w-0 flex-1">
+              <div className="agent-projects-main min-w-0 flex-1" data-rail-project={pickedRow ? activeAgentGroup?.id : undefined}>
                 {draft ? (
                   <AgentDraftPane
                     draft={draft}

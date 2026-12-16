@@ -36,6 +36,7 @@ let hideoutPlace: HideoutPlace = HIDEOUT_FULL
 let hideoutDisplay: Electron.Rectangle | null = null
 let hideoutPlaced: ((place: HideoutPlace) => void) | null = null
 let userMoveTimer: NodeJS.Timeout | null = null
+let reenterFullTimer: NodeJS.Timeout | null = null
 // Debounced so a drag or an animated setBounds commits once, at rest.
 const HIDEOUT_SETTLE_MS = 250
 
@@ -144,6 +145,7 @@ export function applyCompanionRenderer(): void {
 export function setCompanionInteractive(interactive: boolean): void {
   if (!companionWindow || companionWindow.isDestroyed()) return
   if (!isClickThrough()) return
+  companionWindow.setFocusable(interactive)
   companionWindow.setIgnoreMouseEvents(!interactive, { forward: true })
 }
 
@@ -219,6 +221,10 @@ export function startCompanionWindow(): void {
 }
 
 export function stopCompanionWindow(): void {
+  if (reenterFullTimer) {
+    clearTimeout(reenterFullTimer)
+    reenterFullTimer = null
+  }
   screen.removeListener('display-metrics-changed', applyCompanionRenderer)
   screen.removeListener('display-removed', applyCompanionRenderer)
   if (companionWindow && !companionWindow.isDestroyed()) {
@@ -239,26 +245,52 @@ export function placeCompanionHideout(place: HideoutPlace): void {
   if (!full) win.setBounds(hideoutBounds(), true)
 }
 
+function resolveHideoutDisplay(which: HideoutScreen, current?: Electron.Display): Electron.Display | null {
+  const all = screen.getAllDisplays()
+  const others = current ? all.filter((d) => d.id !== current.id) : all
+  if (which === 'laptop') return all.find((d) => d.internal) ?? null
+  if (which === 'external') return others.find((d) => !d.internal) ?? all.find((d) => !d.internal) ?? others[0] ?? null
+  return others[0] ?? null
+}
+
 export function moveCompanionHideoutToScreen(which: HideoutScreen): boolean {
   const win = companionWindow
   if (!hideoutOpen || !win || win.isDestroyed()) return false
   const here = screen.getDisplayMatching(win.getBounds())
   if ((which === 'laptop' && here.internal) || (which === 'external' && !here.internal)) return true
-  const others = screen.getAllDisplays().filter((d) => d.id !== here.id)
-  const target =
-    which === 'laptop' ? others.find((d) => d.internal) : which === 'external' ? others.find((d) => !d.internal) ?? others[0] : others[0]
-  if (!target) return false
+  const target = resolveHideoutDisplay(which, here)
+  if (!target || target.id === here.id) return false
+  if (reenterFullTimer) {
+    clearTimeout(reenterFullTimer)
+    reenterFullTimer = null
+  }
+  const wasSimpleFull = win.isSimpleFullScreen()
   const full = isHideoutFull(hideoutPlace)
-  if (full) setHideoutFull(win, false)
   hideoutDisplay = target.workArea
-  win.setBounds(hideoutBounds(), false)
-  if (full) setHideoutFull(win, true)
+  if (wasSimpleFull) {
+    setHideoutFull(win, false)
+    win.setBounds(hideoutBounds(), false)
+    reenterFullTimer = setTimeout(() => {
+      reenterFullTimer = null
+      if (!hideoutOpen || !companionWindow || companionWindow.isDestroyed()) return
+      companionWindow.setBounds(hideoutBounds(), false)
+      if (full && isHideoutFull(hideoutPlace)) setHideoutFull(companionWindow, true)
+    }, 80)
+  } else {
+    win.setBounds(hideoutBounds(), false)
+    if (full) setHideoutFull(win, true)
+  }
   return true
 }
 
-export function setCompanionHideout(open: boolean): void {
+export function setCompanionHideout(open: boolean, targetScreen?: HideoutScreen): void {
+  if (reenterFullTimer) {
+    clearTimeout(reenterFullTimer)
+    reenterFullTimer = null
+  }
   hideoutOpen = open
-  hideoutDisplay = null
+  const target = open && targetScreen ? resolveHideoutDisplay(targetScreen, screen.getDisplayNearestPoint(screen.getCursorScreenPoint())) : null
+  hideoutDisplay = target ? target.workArea : null
   if (open) startCompanionWindow()
   const win = companionWindow
   if (!win || win.isDestroyed()) return

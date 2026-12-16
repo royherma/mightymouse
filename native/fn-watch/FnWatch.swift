@@ -94,4 +94,13 @@ if let watchdog {
   CGEvent.tapEnable(tap: watchdog, enable: true)
 }
 
+let parentPid = getppid()
+let parentSource: DispatchSourceProcess? = parentPid > 1 ? {
+  let src = DispatchSource.makeProcessSource(identifier: parentPid, eventMask: .exit, queue: .global())
+  src.setEventHandler { exit(0) }
+  src.resume()
+  return src
+}() : nil
+_ = parentSource
+
 CFRunLoopRun()

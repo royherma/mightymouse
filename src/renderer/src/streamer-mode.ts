@@ -126,6 +126,7 @@ export const DEFAULT_STREAMER_CONFIG: StreamerConfig = {
 }
 
 const STREAMER_KEY = 'mm-streamer-mode'
+const BROADCAST_MODE_KEY = 'mm-broadcast-mode'
 const LOCKED_PANES_KEY = 'mm-streamer-locked-panes'
 const PLATFORM_IDS = new Set<string>(STREAMER_PLATFORMS.map((p) => p.id))
 const FRAME_IDS = new Set<string>(RECORDING_FRAMES.map((f) => f.id))
@@ -211,6 +212,7 @@ const safeSet = (store: 'local' | 'session', key: string, value: string): void =
 }
 
 let config: StreamerConfig = parseConfig(safeGet('local', STREAMER_KEY))
+let broadcastMode: boolean = safeGet('local', BROADCAST_MODE_KEY) === '1'
 let previewConfig: StreamerConfig | null = null
 let curtain = false
 let lockedPanes: ReadonlySet<string> = parseLockedPanes(safeGet('session', LOCKED_PANES_KEY))
@@ -235,26 +237,57 @@ function syncDom(): void {
   root.dataset.streamerSpotlight = on && c.spotlightPane ? 'on' : 'off'
   root.dataset.streamerFrame = on ? c.frame : 'off'
   root.dataset.streamerCurtain = curtain ? 'on' : 'off'
+  root.dataset.broadcastMode = broadcastMode || (on && c.redactSecrets) ? 'on' : 'off'
 }
 
 syncDom()
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('storage', (e) => {
-    if (e.key !== STREAMER_KEY) return
-    config = parseConfig(e.newValue)
-    syncDom()
-    notify()
+    if (e.key === STREAMER_KEY) {
+      config = parseConfig(e.newValue)
+      syncDom()
+      notify()
+    } else if (e.key === BROADCAST_MODE_KEY) {
+      broadcastMode = e.newValue === '1'
+      syncDom()
+      notify()
+    }
   })
+  const api = (window as {
+    api?: {
+      settingsGetBroadcastMode?: () => Promise<boolean>
+      onBroadcastModeChanged?: (cb: (on: boolean) => void) => () => void
+    }
+  }).api
+  if (typeof api?.settingsGetBroadcastMode === 'function') {
+    void api.settingsGetBroadcastMode().then((on) => {
+      if (typeof on !== 'boolean' || on === broadcastMode) return
+      broadcastMode = on
+      safeSet('local', BROADCAST_MODE_KEY, on ? '1' : '0')
+      syncDom()
+      notify()
+    })
+  }
+  if (typeof api?.onBroadcastModeChanged === 'function') {
+    api.onBroadcastModeChanged((on) => {
+      if (typeof on !== 'boolean' || on === broadcastMode) return
+      broadcastMode = on
+      safeSet('local', BROADCAST_MODE_KEY, on ? '1' : '0')
+      syncDom()
+      notify()
+    })
+  }
 }
 
 export const getStreamerConfig = (): StreamerConfig => activeConfig()
 export const getCommittedStreamerConfig = (): StreamerConfig => config
+export const getBroadcastMode = (): boolean => broadcastMode
 export const getStreamerCurtain = (): boolean => curtain
 export const getLockedPanes = (): ReadonlySet<string> => lockedPanes
 export const isPanePrivate = (key: string): boolean => lockedPanes.has(key)
 export const getStreamerHudEvent = (): StreamerHudEvent | null => hudEvent
-export const isSecretRedactionOn = (): boolean => activeConfig().enabled && activeConfig().redactSecrets
+export const isSecretRedactionOn = (): boolean => broadcastMode || (activeConfig().enabled && activeConfig().redactSecrets)
 export const getRedactedSecretCount = (): number => redactedSamples.size
 
 export function previewStreamerConfig(patch: Partial<StreamerConfig>): void {
@@ -300,6 +333,24 @@ export function patchStreamerConfig(patch: Partial<StreamerConfig>): void {
 
 export function setStreamerEnabled(on: boolean): void {
   patchStreamerConfig({ enabled: on })
+}
+
+export function setBroadcastMode(on: boolean): void {
+  const next = Boolean(on)
+  broadcastMode = next
+  safeSet('local', BROADCAST_MODE_KEY, next ? '1' : '0')
+  syncDom()
+  notify()
+  const api = (typeof window !== 'undefined'
+    ? (window as { api?: { settingsSetBroadcastMode?: (v: boolean) => Promise<boolean> } }).api
+    : undefined)
+  if (typeof api?.settingsSetBroadcastMode === 'function') {
+    void api.settingsSetBroadcastMode(next)
+  }
+}
+
+export function toggleBroadcastMode(): void {
+  setBroadcastMode(!broadcastMode)
 }
 
 export function toggleStreamerMode(): void {
@@ -391,17 +442,41 @@ export function resolveStreamerAvatars(config: Pick<StreamerConfig, 'avatarUrl' 
 }
 
 const HOME_PATH_RE = /\/(?:Users|home)\/[A-Za-z0-9._-]+/g
+const DEEP_HOME_PATH_RE = /(~\/)(?:[A-Za-z0-9._@%+~-]+\/)+([A-Za-z0-9._@%+~-]+\/[A-Za-z0-9._@%+~-]+)/g
+const DEEP_VOL_PATH_RE = /(\/(?:Volumes|private)\/)(?:[A-Za-z0-9._@%+~-]+\/)+([A-Za-z0-9._@%+~-]+\/[A-Za-z0-9._@%+~-]+)/g
+const ABS_LOCAL_PATH_RE =
+  /(?<![A-Za-z0-9._~-])(\/(?:Users|home|Volumes|private)\/)(?:[A-Za-z0-9._@%+~-]+\/)*[A-Za-z0-9._@%+~-]+(?=\/[A-Za-z0-9._@%+~-]+\/[A-Za-z0-9._@%+~-]+)/g
+const HOME_USER_RE = /(?<![A-Za-z0-9._~-])(\/(?:Users|home|Volumes)\/)[A-Za-z0-9._@%+~-]+/g
+const TILDE_LOCAL_PATH_RE =
+  /(?<![A-Za-z0-9._~-])(~\/)(?:[A-Za-z0-9._@%+~-]+\/)*[A-Za-z0-9._@%+~-]+(?=\/[A-Za-z0-9._@%+~-]+\/[A-Za-z0-9._@%+~-]+)/g
 const SECRET_TOKEN_RE = /\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[bpas]-[A-Za-z0-9-]{12,}|AIza[0-9A-Za-z_-]{20,}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{12,}|whsec_[A-Za-z0-9]{16,}|sb_(?:secret|publishable)_[A-Za-z0-9_-]{12,}|sbp_[A-Za-z0-9]{20,})\b/g
 const BEARER_RE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g
 const ENV_ASSIGN_RE = /\b((?:[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASS|DSN|AUTH|CREDENTIAL|PRIVATE)|PASSWORD|SECRET|TOKEN)[A-Z0-9_]*\s*[=:]\s*)(['"]?)([^\s'"`•]{4,})\2/g
 const JSON_SECRET_RE = /(["'][\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*["']\s*:\s*)(["'])([^"'\n•]{4,})\2/gi
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g
+const NAME_BEFORE_EMAIL_RE =
+  /(?<=^|[\s│|\u2014\u2013\-:,;])[A-Z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,3}(?=\s*[(<]\s*[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b)/g
+const HANDLE_AFTER_EMAIL_RE =
+  /(?<=[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\s*[/,|]\s*)@[A-Za-z0-9._-]{2,}\b/g
+const PERSON_FIELD_RE =
+  /(["']?(?:full[_-]?name|customer[_-]?name|user[_-]?name|contact[_-]?name|display[_-]?name|first[_-]?name|last[_-]?name|sender[_-]?name|recipient[_-]?name)["']?\s*[=:]\s*)(["']?)([A-Za-z][A-Za-z .'-]{1,40})\2/gi
+const IPV4_RE = /(?<![\d.vV])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])/g
+const SAFE_IPS = new Set(['127.0.0.1', '0.0.0.0'])
+const HOSTED_APP_URL_RE =
+  /\b(https?:\/\/[A-Za-z0-9-]+)\.(?:[A-Za-z0-9-]+\.)*(?:workers\.dev|pages\.dev|vercel\.app|netlify\.app|fly\.dev|railway\.app|onrender\.com)(?::\d+)?(?:\/[^\s'"`<>)]*)?/gi
+const TUNNEL_HOST_RE =
+  /\b(https?:\/\/)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*(?=\.(?:supabase\.co|trycloudflare\.com|ngrok(?:-free)?\.app|ngrok\.io|loca\.lt|ts\.net|r2\.dev)\b)/gi
+const URL_PATH_RE = /(\bhttps?:\/\/[A-Za-z0-9.-]+(?::\d+)?)(\/[^\s'"`<>)]+|[?#][^\s'"`<>)]+)/gi
+const URL_DEEP_PATH_RE = /(\bhttps?:\/\/[A-Za-z0-9.-]+(?::\d+)?)\/[^\s'"`<>)?#/]+\/[^\s'"`<>)]+/gi
+const URL_QUERY_RE = /(\bhttps?:\/\/[^\s'"`<>)?#]+)([?#][^\s'"`<>)]+)/gi
 
 export function redactForStream(text: string): string {
   if (!text) return text
   return text
     .replace(HOME_PATH_RE, '~')
+    .replace(DEEP_HOME_PATH_RE, '$1…/$2')
+    .replace(DEEP_VOL_PATH_RE, '$1…/$2')
     .replace(JWT_RE, (m) => {
       recordRedactedSecret(m)
       return '•••.•••.•••'
@@ -422,7 +497,43 @@ export function redactForStream(text: string): string {
       recordRedactedSecret(m)
       return `${prefix}${quote}••••••••${quote}`
     })
-    .replace(EMAIL_RE, '•••@•••')
+    .replace(PERSON_FIELD_RE, (m, prefix: string, quote: string) => {
+      recordRedactedSecret(m)
+      return `${prefix}${quote}••••••••${quote}`
+    })
+    .replace(HOSTED_APP_URL_RE, (m, app: string) => {
+      recordRedactedSecret(m)
+      return `${app}.••••••••`
+    })
+    .replace(TUNNEL_HOST_RE, (m, scheme: string) => {
+      recordRedactedSecret(m)
+      return `${scheme}••••`
+    })
+    .replace(URL_DEEP_PATH_RE, (m, origin: string) => {
+      recordRedactedSecret(m)
+      return `${origin}/••••••••`
+    })
+    .replace(URL_QUERY_RE, (m, base: string) => {
+      recordRedactedSecret(m)
+      return `${base}?••••••••`
+    })
+    .replace(NAME_BEFORE_EMAIL_RE, (m) => {
+      recordRedactedSecret(m)
+      return '••••••'
+    })
+    .replace(HANDLE_AFTER_EMAIL_RE, (m) => {
+      recordRedactedSecret(m)
+      return '@••••••'
+    })
+    .replace(EMAIL_RE, (m) => {
+      recordRedactedSecret(m)
+      return '•••@•••'
+    })
+    .replace(IPV4_RE, (m) => {
+      if (SAFE_IPS.has(m)) return m
+      recordRedactedSecret(m)
+      return '•••.•••.•••.•••'
+    })
 }
 
 export function useStreamText(text: string): string {
@@ -430,11 +541,27 @@ export function useStreamText(text: string): string {
 }
 
 function secretRanges(text: string): [number, number][] {
-  const whole = [JWT_RE, SECRET_TOKEN_RE].flatMap((re) => [...text.matchAll(re)].map((m): [number, number] => [m.index, m.index + m[0].length]))
-  const named = [BEARER_RE, ENV_ASSIGN_RE, JSON_SECRET_RE].flatMap((re) =>
+  const whole = [JWT_RE, SECRET_TOKEN_RE, NAME_BEFORE_EMAIL_RE, HANDLE_AFTER_EMAIL_RE, EMAIL_RE].flatMap((re) =>
+    [...text.matchAll(re)].map((m): [number, number] => [m.index, m.index + m[0].length])
+  )
+  const named = [
+    BEARER_RE,
+    ENV_ASSIGN_RE,
+    JSON_SECRET_RE,
+    PERSON_FIELD_RE,
+    HOSTED_APP_URL_RE,
+    TUNNEL_HOST_RE,
+    URL_PATH_RE,
+    ABS_LOCAL_PATH_RE,
+    HOME_USER_RE,
+    TILDE_LOCAL_PATH_RE
+  ].flatMap((re) =>
     [...text.matchAll(re)].map((m): [number, number] => [m.index + m[1].length, m.index + m[0].length])
   )
-  return [...whole, ...named]
+  const ips = [...text.matchAll(IPV4_RE)]
+    .filter((m) => !SAFE_IPS.has(m[0]))
+    .map((m): [number, number] => [m.index, m.index + m[0].length])
+  return [...whole, ...named, ...ips]
 }
 
 const WRAP_SLACK_COLS = 8
@@ -465,6 +592,98 @@ function maskLines(lines: readonly string[], joinWraps: (line: string, next: str
     }
   }
   return out
+}
+
+function collectRanges(
+  lines: readonly string[],
+  joinWraps: (line: string, next: string) => boolean
+): [number, number][][] {
+  const parts: { at: number; line: number; col: number; text: string }[] = []
+  let flat = ''
+  let indent = 0
+  lines.forEach((line, i) => {
+    const next = lines[i + 1] ?? ''
+    const joins = joinWraps(line, next)
+    const text = joins ? line.slice(indent).replace(/[\s│]+$/, '') : line.slice(indent)
+    parts.push({ at: flat.length, line: i, col: indent, text })
+    flat += joins ? text : `${text}\n`
+    indent = joins ? /^[\s│]*/.exec(next)![0].length : 0
+  })
+  const perLine: [number, number][][] = lines.map(() => [])
+  for (const [from, to] of secretRanges(flat)) {
+    recordRedactedSecret(flat.slice(from, to))
+    for (const p of parts) {
+      const a = Math.max(from, p.at)
+      const b = Math.min(to, p.at + p.text.length)
+      if (a >= b) continue
+      perLine[p.line].push([p.col + a - p.at, p.col + b - p.at])
+    }
+  }
+  return perLine
+}
+
+const CELL_NAME_RE = /^[A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,3}$/
+const CELL_HEADER_STOP = /^(?:user|name|person|contact|sender|recipient|from|to|status|who|email|company|lead|customer|editor|author)$/i
+
+function tableCellSpan(line: string, col: number): [number, number] | null {
+  let left = -1
+  for (let i = Math.min(col, line.length - 1); i >= 0; i--) {
+    if (line[i] === '|' || line[i] === '│') {
+      left = i
+      break
+    }
+  }
+  if (left < 0) return null
+  let right = line.length
+  for (let i = left + 1; i < line.length; i++) {
+    if (line[i] === '|' || line[i] === '│') {
+      right = i
+      break
+    }
+  }
+  return [left + 1, right]
+}
+
+function addWrappedTableNames(lines: readonly string[], ranges: [number, number][][]): void {
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i]
+    for (const m of line.matchAll(EMAIL_RE)) {
+      const cell = tableCellSpan(line, m.index)
+      if (!cell) continue
+      const prev = lines[i - 1]
+      const prevCell = tableCellSpan(prev, cell[0])
+      if (!prevCell) continue
+      const slice = prev.slice(prevCell[0], prevCell[1])
+      const trimmed = slice.trim()
+      if (!trimmed || CELL_HEADER_STOP.test(trimmed) || !CELL_NAME_RE.test(trimmed)) continue
+      const lead = slice.indexOf(trimmed)
+      const start = prevCell[0] + lead
+      const end = start + trimmed.length
+      recordRedactedSecret(trimmed)
+      ranges[i - 1].push([start, end])
+    }
+  }
+}
+
+export function screenSecretRanges(lines: readonly string[], cols: number): [number, number][][] {
+  const wraps = (line: string, next: string): boolean => {
+    const end = line.replace(/[\s│]+$/, '')
+    return end.length >= cols - WRAP_SLACK_COLS && KEY_CHAR.test(end.slice(-1)) && KEY_CHAR.test(next.replace(/^[\s│]*/, '').slice(0, 1))
+  }
+  const a = collectRanges(lines, wraps)
+  const b = collectRanges(lines, () => false)
+  const combined: [number, number][][] = lines.map((_, i) => [...a[i], ...b[i]])
+  addWrappedTableNames(lines, combined)
+  return combined.map((row) => {
+    const merged = row.sort((x, y) => x[0] - y[0])
+    const out: [number, number][] = []
+    for (const [s, e] of merged) {
+      const prev = out[out.length - 1]
+      if (prev && s <= prev[1]) prev[1] = Math.max(prev[1], e)
+      else out.push([s, e])
+    }
+    return out
+  })
 }
 
 /** Same length per line as given, so colours, links and the cursor still line up. */

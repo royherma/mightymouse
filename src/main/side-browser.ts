@@ -500,13 +500,19 @@ function showContextMenu(id: string, tab: Tab, p: Electron.ContextMenuParams): v
 }
 
 function tabShortcut(input: Electron.Input): SideBrowserShortcut | null {
-  if (input.alt || input.control) return null
+  if (input.control) return null
+  if (input.alt) {
+    if (input.shift) return null
+    if (input.code === 'Backslash') return 'toggleMiddle'
+    return input.code === 'KeyB' ? 'toggleRight' : null
+  }
   if (input.shift) {
     if (input.code === 'BracketLeft') return 'prevTab'
     if (input.code === 'BracketRight') return 'nextTab'
     if (input.code === 'Period') return 'annotate'
     return input.code === 'KeyT' ? 'reopenTab' : null
   }
+  if (input.code === 'Backslash') return 'toggleLeft'
   if (input.code === 'KeyT') return 'newTab'
   if (input.code === 'KeyW') return 'closeTab'
   if (input.code === 'KeyP') return 'files'

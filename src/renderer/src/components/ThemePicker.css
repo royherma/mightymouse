@@ -58,6 +58,25 @@
   overflow: hidden;
 }
 
+.theme-hl-preview {
+  margin-top: 8px;
+  padding: 6px;
+  font-family: var(--term-font, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  --line: 1.55em;
+  line-height: var(--line);
+  color: var(--agent-screen-fg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.theme-hl-preview .agent-screen-line {
+  padding: 0 5px;
+  white-space: nowrap;
+}
+
 .theme-swatch span {
   position: absolute;
   height: 3px;

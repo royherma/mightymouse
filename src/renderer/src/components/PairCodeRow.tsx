@@ -86,7 +86,7 @@ export function PairCodeRow({ divided = true }: { divided?: boolean }): JSX.Elem
           <div className="text-muted text-xs text-center">
             {CONFIG.UI_LABELS.PAIRING_CODE_ENTER}
           </div>
-          <div className="text-3xl font-semibold tracking-[0.3em] tabular-nums mt-2">{code}</div>
+          <div className="text-3xl font-semibold tracking-[0.3em] tabular-nums mt-2" data-broadcast-sensitive="">{code}</div>
           <div className="text-muted text-xs mt-1 tabular-nums">
             {remainingMs === null
               ? CONFIG.UI_LABELS.PAIRING_CODE_EXPIRES

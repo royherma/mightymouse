@@ -589,6 +589,7 @@ function isUtilitySession(cwd) {
   // A script's `claude -p` inherits its caller's TMUX_PANE; registering it put a second row on that pane.
   if (process.env.TMUX_PANE && /^sdk-/.test(process.env.CLAUDE_CODE_ENTRYPOINT || '')) return true
   if (isAgyPrintRun()) return true
+  if (ancestors().some((a) => /--bg-spare\b|--bg-pty-host\b/.test(a.line))) return true
   const home = process.env.HOME || homedir()
   if (cwd === home + '/.claude/.namer-scratch' || cwd === home + '/.claude') return true
   return /\/T\/tmp\./.test(cwd)

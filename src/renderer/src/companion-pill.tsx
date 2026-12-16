@@ -52,10 +52,10 @@ function useElapsedSeconds(since: number | null): number {
   useEffect(() => {
     if (since === null) return
     setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
+    const id = setInterval(() => setNow(Date.now()), 100)
     return () => clearInterval(id)
   }, [since])
-  return since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000))
+  return since === null ? 0 : Math.max(0, (now - since) / 1000)
 }
 
 export interface CompanionPillProps {
@@ -159,7 +159,11 @@ export function CompanionPill(p: CompanionPillProps): JSX.Element {
           <span key={word} className="companion-pill-word" role="status" title={word}>
             {word}
           </span>
-          {secs >= SHOW_ELAPSED_AFTER_S && <span className="companion-pill-time">{secs}s</span>}
+          {secs >= SHOW_ELAPSED_AFTER_S && (
+            <span className="companion-pill-time" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              {secs.toFixed(1)}s
+            </span>
+          )}
           <span className="companion-pill-avatar">
             <span className="companion-pill-ring" aria-hidden />
             <img src={MOUSE_FRAMES.front} alt="" draggable={false} />

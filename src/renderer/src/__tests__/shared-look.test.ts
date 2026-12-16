@@ -47,10 +47,10 @@ function openLooksPage(url: string): string {
 describe('a look that arrives from a link', () => {
   it('applies every part, and it is still there after a restart', async () => {
     sendLook(MATRIX)
-    expect(theme.getCurrentLook()).toEqual(MATRIX)
+    expect(theme.getCurrentLook()).toEqual({ ...MATRIX, highlights: 'sharp' })
     expect(window.api.settingsSave).toHaveBeenCalledWith({ appTheme: 'matrix' })
     await open()
-    expect(theme.getCurrentLook()).toEqual(MATRIX)
+    expect(theme.getCurrentLook()).toEqual({ ...MATRIX, highlights: 'sharp' })
   })
 
   it('keeps my setting for each part that is missing or made up', () => {

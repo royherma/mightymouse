@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import { devLog } from '../../shared/env'
 import type { StartupPrompt } from '../../shared/types'
 import { PATHS } from '../store/paths'
-import { liveAgentSessions } from './mcp/http-listener'
+import { forgetLaunchedPane, hasRegisteredShim } from './mcp/http-listener'
 import { answerStartup, peekStartup } from './picker-keys'
 import { sendRelayPush } from './relay-send'
 import { relayRequestStore } from './store'
@@ -31,7 +31,7 @@ export function noProjectFolder(): string {
 }
 
 function registered(pane: string): boolean {
-  return liveAgentSessions().some((s) => s.origin?.tmuxPane === pane)
+  return hasRegisteredShim(pane)
 }
 
 async function ask(prompt: StartupPrompt, from: string, cwd: string): Promise<Card> {
@@ -56,9 +56,12 @@ type Verdict = { kind: 'waiting' } | { kind: 'picked'; index: number } | { kind:
 function verdict(card: Card): Verdict {
   const request = relayRequestStore.get(card.id)
   if (!request) return { kind: 'left' }
-  if (request.status === 'pending' || relayRequestStore.undoPending(card.id)) return { kind: 'waiting' }
+  if (request.status === 'pending' || relayRequestStore.undoPending(card.id))
+    return { kind: 'waiting' }
   const index = card.options.indexOf(request.response?.answer ?? '')
-  return request.status === 'resolved' && index !== -1 ? { kind: 'picked', index } : { kind: 'left' }
+  return request.status === 'resolved' && index !== -1
+    ? { kind: 'picked', index }
+    : { kind: 'left' }
 }
 
 async function watch(pane: string, from: string, cwd: string, ownDirs: string[]): Promise<void> {
@@ -72,7 +75,10 @@ async function watch(pane: string, from: string, cwd: string, ownDirs: string[])
       relayRequestStore.resolve(card.id, {}, null, 'screen')
       card = null
     }
-    if (!peek.alive) return
+    if (!peek.alive) {
+      forgetLaunchedPane(pane)
+      return
+    }
     if (!prompt) {
       if (registered(pane) || Date.now() > quietBy) return
       continue
@@ -89,13 +95,20 @@ async function watch(pane: string, from: string, cwd: string, ownDirs: string[])
     const ownDir = ownDirs.some((dir) => asked.includes(dir))
     const trust = ownDir
       ? prompt.options.findIndex((option) => ADD_DIR_YES.test(option))
-      : cwd === PATHS.CODE_NO_PROJECT ? prompt.options.findIndex((option) => TRUST_YES.test(option)) : -1
+      : cwd === PATHS.CODE_NO_PROJECT
+        ? prompt.options.findIndex((option) => TRUST_YES.test(option))
+        : -1
     if (trust !== -1) await answerStartup(pane, trust)
     else card = await ask(prompt, from, cwd)
   }
 }
 
-export function watchStartup(input: { pane: string; from: string; cwd: string; readDirs?: string[] }): void {
+export function watchStartup(input: {
+  pane: string
+  from: string
+  cwd: string
+  readDirs?: string[]
+}): void {
   if (watched.has(input.pane)) return
   watched.add(input.pane)
   const squash = (path: string): string => path.replace(/\s+/g, '')

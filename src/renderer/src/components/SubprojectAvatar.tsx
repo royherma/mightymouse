@@ -29,21 +29,35 @@ type Tone = (typeof TONES)[number]
 
 const subprojectCache = new Map<string, SubprojectInfo[]>()
 const inflight = new Map<string, Promise<SubprojectInfo[]>>()
+const listeners = new Set<() => void>()
+let subscribed = false
 
+function ensureProjectsListener(): void {
+  if (subscribed) return
+  subscribed = true
+  window.api.mighty?.onProjectsChanged?.(() => {
+    subprojectCache.clear()
+    inflight.clear()
+    for (const fn of listeners) fn()
+  })
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
 export function useSubprojects(projectId: string | undefined, enabled: boolean): SubprojectInfo[] {
-  const [items, setItems] = useState<SubprojectInfo[]>(() =>
-    projectId && enabled ? (subprojectCache.get(projectId) ?? []) : []
-  )
+  const [rev, setRev] = useState(0)
+  const cached = projectId && enabled ? subprojectCache.get(projectId) : undefined
+  const [fetched, setFetched] = useState<{ id: string; items: SubprojectInfo[] } | null>(null)
   useEffect(() => {
-    if (!projectId || !enabled) {
-      setItems([])
-      return
+    if (!projectId || !enabled) return
+    ensureProjectsListener()
+    const bump = (): void => setRev((n) => n + 1)
+    listeners.add(bump)
+    return () => {
+      listeners.delete(bump)
     }
-    const cached = subprojectCache.get(projectId)
-    if (cached) {
-      setItems(cached)
-      return
-    }
+  }, [projectId, enabled])
+  useEffect(() => {
+    if (!projectId || !enabled || cached) return
     let live = true
     let pending = inflight.get(projectId)
     if (!pending) {
@@ -58,13 +72,14 @@ export function useSubprojects(projectId: string | undefined, enabled: boolean):
       inflight.set(projectId, pending)
     }
     void pending.then((res) => {
-      if (live) setItems(res)
+      if (live) setFetched({ id: projectId, items: res })
     })
     return () => {
       live = false
     }
-  }, [projectId, enabled])
-  return items
+  }, [projectId, enabled, cached, rev])
+  if (!projectId || !enabled) return []
+  return cached ?? (fetched?.id === projectId ? fetched.items : [])
 }
 
 function escapeRegExp(value: string): string {
@@ -97,6 +112,7 @@ function matchesFolderPath(text: string, sub: SubprojectInfo): boolean {
   return lower.includes(`/${name}/`)
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function matchSubproject(
   subprojects: SubprojectInfo[],
   session: AgentRelaySessionInfo,
@@ -165,16 +181,15 @@ export function SubprojectAvatar({
   size?: number
   title?: string
 }): React.JSX.Element {
-  const [failed, setFailed] = useState(false)
-  useEffect(() => setFailed(false), [subproject.imagePath])
-  const showImg = Boolean(subproject.imagePath) && !failed
+  const [failedPath, setFailedPath] = useState<string | null>(null)
+  const showImg = Boolean(subproject.imagePath) && failedPath !== subproject.imagePath
   if (showImg && subproject.imagePath) {
     return (
       <img
         src={window.api.mediaUrl(subproject.imagePath)}
         alt={subproject.name}
         title={title}
-        onError={() => setFailed(true)}
+        onError={() => setFailedPath(subproject.imagePath ?? null)}
         className="subproject-avatar subproject-avatar-img"
         style={{ width: size, height: size }}
       />

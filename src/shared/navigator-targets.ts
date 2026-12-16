@@ -67,7 +67,9 @@ const SHORTCUT_ICONS: Partial<Record<ShortcutId, NavigatorIcon>> = {
   suggest: 'Lightbulb',
   selectionBar: 'Type',
   navigator: 'Search',
-  stop: 'OctagonX'
+  stop: 'OctagonX',
+  swapScreens: 'ArrowLeftRight',
+  swapAllScreens: 'ArrowLeftRight'
 }
 
 // Words a user might type that aren't in the title. 'mic' finding Listen is the
@@ -79,7 +81,9 @@ const SHORTCUT_KEYWORDS: Partial<Record<ShortcutId, string>> = {
   suggest: 'idea next move what should i do help me',
   chat: 'conversation talk ask mighty message',
   main: 'panel open ask act do something',
-  stop: 'kill halt cancel panic abort quit end'
+  stop: 'kill halt cancel panic abort quit end',
+  swapScreens: 'swap switch flip displays monitors screens windows trade external',
+  swapAllScreens: 'swap switch flip all displays monitors screens windows trade external'
 }
 
 export function shortcutTargets(): NavigatorTarget[] {

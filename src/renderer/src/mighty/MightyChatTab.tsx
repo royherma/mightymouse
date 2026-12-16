@@ -94,7 +94,6 @@ export function ChatTab({
   handoff,
   onHandoffConsumed,
   showRail,
-  toggleSidebar,
   setShowList,
   projectsRevision = 0,
   actionsSlot,
@@ -119,7 +118,6 @@ export function ChatTab({
    *  (otherwise the same request would re-fire on the next render). */
   onHandoffConsumed: () => void
   showRail: boolean
-  toggleSidebar: () => void
   /** For the local "reveal the drawer on new chat" affordance (line ~418). */
   setShowList: (on: boolean) => void
   projectsRevision?: number
@@ -714,9 +712,6 @@ export function ChatTab({
       } else if (k === 'k' && !e.shiftKey) {
         e.preventDefault()
         setSessionShortcutsOpen((open) => !open)
-      } else if (k === '\\') {
-        e.preventDefault()
-        toggleSidebar()
       } else if (k === 'n' && e.shiftKey) {
         e.preventDefault()
         setEditingProject({ id: '', name: '', created: '', updated: '' })
@@ -740,7 +735,6 @@ export function ChatTab({
     filterOpen,
     sessionShortcutsOpen,
     openFilter,
-    toggleSidebar,
     newChatInActivePane,
     cycleSession,
     nerdMode,

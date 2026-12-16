@@ -151,42 +151,30 @@ async function tryCmux(origin: AgentOrigin): Promise<boolean> {
   return run(cli, ['select-workspace', '--workspace', origin.cmuxWorkspaceId])
 }
 
-/** `select-pane` ALONE moves focus only WITHIN the pane's own window: elsewhere
- *  it changes nothing AND STILL EXITS 0, which is what made the button claim
- *  success while the screen never moved. `select-window` first decides it. */
-async function tryTmux(origin: AgentOrigin, needTabMove = false): Promise<boolean> {
-  if (!origin.tmuxPane) return false
+const CMUX_BUNDLE_ID = 'com.cmuxterm.app'
+
+async function tryTmux(origin: AgentOrigin): Promise<'cmux-pane' | 'tmux-pane' | null> {
+  if (!origin.tmuxPane) return null
   const tmux = tmuxPath()
-  if (!tmux) return false
-  // A shim can name a socket whose server is gone, which errors rather than
-  // finding the pane — the same staleness `readTabName` retries around, and the
-  // pane is usually still alive on the default socket.
+  if (!tmux) return null
   let socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
-  // A pane id targets its window unambiguously, so one id drives both verbs.
   let focusedWindow = await run(tmux, [...socket, 'select-window', '-t', origin.tmuxPane])
   if (!focusedWindow && origin.tmuxSocket) {
     socket = []
     focusedWindow = await run(tmux, ['select-window', '-t', origin.tmuxPane])
   }
-  if (!focusedWindow) return false
+  if (!focusedWindow) return null
   await run(tmux, [...socket, 'select-pane', '-t', origin.tmuxPane])
 
-  // Raise the TAB holding this pane's tmux session. Best-effort on purpose: a
-  // plain-terminal or Ghostty user has no cmux, and the tmux focus above is
-  // still the right answer for them.
-  let tabMoved = true
+  let inCmux = false
   const cli = cmuxPath()
   if (cli) {
     const session = await tmuxSessionOf(tmux, socket, origin.tmuxPane)
-    tabMoved = session ? await focusCmuxSurfaceFor(cli, session, origin.cmuxWorkspaceId) : false
+    inCmux = session ? await focusCmuxSurfaceFor(cli, session, origin.cmuxWorkspaceId) : false
   }
 
-  await tryHostApp(origin)
-  // Only the cmux path cares: there, a tab that never moved means the pane got
-  // focus behind a tab nobody is looking at, and calling that 'cmux-pane' is
-  // what let a wrong-session landing read as success. On the standalone tmux
-  // path there is no working cmux to move, so tmux focus IS the answer.
-  return needTabMove ? tabMoved : true
+  await tryHostApp(origin, inCmux)
+  return inCmux && origin.cmuxWorkspaceId ? 'cmux-pane' : 'tmux-pane'
 }
 
 /**
@@ -303,8 +291,12 @@ export function clearTabNameCache(): void {
   tabNameInFlight.clear()
 }
 
-async function tryHostApp(origin: AgentOrigin): Promise<boolean> {
-  const bundleId = origin.cmuxBundleId || origin.hostBundleId
+async function tryHostApp(origin: AgentOrigin, allowCmux = true): Promise<boolean> {
+  const bundleId = allowCmux
+    ? origin.cmuxBundleId || origin.hostBundleId
+    : origin.hostBundleId !== CMUX_BUNDLE_ID
+      ? origin.hostBundleId
+      : undefined
   if (!bundleId) return false
   return run('open', ['-b', bundleId])
 }
@@ -601,6 +593,7 @@ function tiledGrid(count: number): { across: number; down: number } {
  *  so a caller can log/report without re-deriving the fallback logic. */
 export async function resolveOrigin(origin: AgentOrigin | undefined): Promise<OriginResolution> {
   if (!origin) return 'none'
+  if (origin.tmuxPane && (await livesInApp(origin))) return 'none'
   if (origin.tmuxPane) {
     const hostBundle = origin.cmuxBundleId || origin.hostBundleId
     if (hostBundle) await suspendWindowsForHostApp(hostBundle)
@@ -619,16 +612,11 @@ export async function resolveOrigin(origin: AgentOrigin | undefined): Promise<Or
     }
   }
 
-  if (origin.cmuxWorkspaceId && origin.tmuxPane) {
-    if (await tryCmux(origin)) {
-      // Agents in one workspace share its id, so this raised the WINDOW only;
-      // the pane, and the tab its tmux session sits in, are what tell them
-      // apart. Claim 'cmux-pane' only if that step actually landed.
-      return (await tryTmux(origin, true)) ? 'cmux-pane' : 'cmux-workspace'
-    }
+  if (origin.tmuxPane) {
+    const via = await tryTmux(origin)
+    if (via) return via
   }
   if (origin.cmuxWorkspaceId && (await tryCmux(origin))) return 'cmux-workspace'
-  if (origin.tmuxPane && (await tryTmux(origin))) return 'tmux-pane'
   if (await tryHostApp(origin)) return 'host-app'
   return 'none'
 }

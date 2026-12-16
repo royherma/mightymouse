@@ -19,6 +19,7 @@ import { isPhoneChatSession, countBubbles } from './chat-session-filter'
 import { RUN_EVENT } from '../../shared/types'
 import { agentMessageBody, basename, turnMedia } from '../../shared/attachments'
 import { runMighty } from '../mighty/run-mighty'
+import { showAgentInCodeTab } from '../mighty/mighty-window'
 import { MIGHTY } from '../store/mighty'
 import { EVENTS } from '../store/events'
 import { track } from '../analytics'
@@ -784,12 +785,17 @@ export function handleRelaySessionReveal(msg: Msg<'relaySessionReveal'>): void {
   if (typeof msg.label !== 'string' || msg.label.trim() === '') return
   const label = msg.label
   const session = resolveSessionRef(label)
-  if (!session?.origin) {
+  if (!session) {
     sendToPhone({ type: 'relaySessionRevealed', label, ok: false })
     return
   }
   void resolveOrigin(session.origin).then((via) => {
-    sendToPhone({ type: 'relaySessionRevealed', label, ok: via !== 'none' })
+    if (via !== 'none') {
+      sendToPhone({ type: 'relaySessionRevealed', label, ok: true })
+      return
+    }
+    showAgentInCodeTab({ ref: session.sessionId ?? session.label })
+    sendToPhone({ type: 'relaySessionRevealed', label, ok: true })
   })
 }
 

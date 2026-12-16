@@ -10,6 +10,7 @@ import { CONFIG } from '../../shared/config'
 import { SEND_PHRASES_DEFAULT, takeAutoSendCue, takeEndSubmit } from '../../shared/transcript-format'
 import { showSettingsWindow } from '../settings-window'
 import { startCaptureHotkey, stopCaptureHotkey, isCaptureHotkeyAvailable } from './capture-hotkey'
+import { context as platformContext } from '../platform'
 import { fireScreenshot } from './screenshot'
 import {
   ensureScreenPermission,
@@ -910,6 +911,12 @@ export function startCapture(handlers: {
       const next = PREFS.getVoiceRoutingMode() === 'waterfall' ? 'always' : 'waterfall'
       PREFS.setVoiceRoutingMode(next)
       setActivity('done', next === 'waterfall' ? 'Auto-send on' : 'Auto-send off')
+    },
+    onSwapScreens: () => {
+      platformContext.swapScreens('all')
+    },
+    onSwapAllScreens: () => {
+      platformContext.swapScreens('top')
     },
     onArmCancel: handleArmCancel,
     isCapturing

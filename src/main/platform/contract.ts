@@ -111,6 +111,7 @@ export interface ContextApi {
   afterQuickSwitchQueue: typeof import('./macos/quick-switch').afterQuickSwitchQueue
 
   applyWindowLayout: typeof import('./macos/window-layout').applyWindowLayout
+  swapScreens: typeof import('./macos/window-layout').swapScreens
   hasRestoreStash: typeof import('./macos/window-layout').hasRestoreStash
   clearRestoreStash: typeof import('./macos/window-layout').clearRestoreStash
 }

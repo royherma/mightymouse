@@ -35,6 +35,7 @@ import {
   setStreamerCurtain,
   setStreamerEnabled,
   subscribeStreamer,
+  toggleBroadcastMode,
   toggleStreamerCurtain,
   triggerShippedBurst,
   type StreamerPlatform
@@ -510,6 +511,11 @@ export function StreamerStage(): JSX.Element | null {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        toggleBroadcastMode()
+        return
+      }
       if (e.metaKey && e.shiftKey && e.key.toLowerCase() === 'p') {
         e.preventDefault()
         toggleStreamerCurtain()

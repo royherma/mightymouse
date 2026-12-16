@@ -487,6 +487,8 @@ export const CHANNELS = Object.freeze({
   settingsSetMightySourceFilter: 'settings-set-mighty-source-filter',
   settingsSetMightyShowEmpty: 'settings-set-mighty-show-empty',
   settingsSetIncognito: 'settings-set-incognito',
+  settingsGetBroadcastMode: 'settings-get-broadcast-mode',
+  settingsSetBroadcastMode: 'settings-set-broadcast-mode',
   settingsClearHistory: 'settings-clear-history',
   settingsTestBackend: 'settings-test-backend',
   settingsBackendProbes: 'settings-backend-probes',
@@ -956,6 +958,7 @@ export const CHANNELS = Object.freeze({
   // Main → renderer push when Incognito mode flips (tray or Settings), so the
   // panel's "not logging" badge updates live without a reseed/remount.
   incognitoChanged: 'incognito-changed',
+  broadcastModeChanged: 'broadcast-mode-changed',
   // Main → renderer push when "View as user" flips (tray or Settings), so every
   // open window hides/shows its admin surfaces together instead of drifting.
   viewAsUserChanged: 'view-as-user-changed',

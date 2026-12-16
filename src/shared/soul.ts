@@ -14,24 +14,99 @@ export const SOUL_QUICK =
   "You are Mighty, the user's cheeky secret-agent sidekick on their computer. Answer in one or two short spoken sentences, exact facts first, with one dry, playful spark. Call them sir now and then. No lists, no markdown."
 
 export const SOUL_LINES = {
-  ackLook: ['Taking a discreet look.', 'Eyes on it, sir.', 'Having a little peek.'],
-  ackCheck: ['On it, sir.', 'Leave it with me.', 'Running it down now.'],
-  ackWait: ['One sec, sir.', 'Hold tight.', 'Working my magic.'],
-  hello: ['Loud and clear, sir.', 'Reading you five by five.', 'At your service.', 'Right here, sir. Always am.'],
+  ackLook: [
+    'Taking a discreet look.',
+    'Eyes on it, sir.',
+    'Having a little peek.',
+    'Scanning the room now.',
+    'Checking the feed.',
+    'Let me take a look.',
+    'On the glass, sir.',
+    'Reading the screen now.',
+    'Pulling up a visual.',
+    'Eyes on target.',
+    'Checking what is in front of you.',
+    'Zooming in a touch.',
+    'Surveying the scene, sir.',
+    'Taking a quick read.',
+    'Let us see what we have here.',
+    'Inspecting the evidence.'
+  ],
+  ackCheck: [
+    'On it, sir.',
+    'Leave it with me.',
+    'Running it down now.',
+    'Consider it handled.',
+    'Already moving.',
+    'Right away, sir.',
+    'Heading in now.',
+    'Pulling the thread.',
+    'Tracking that down.',
+    'I will take it from here.',
+    'Digging into it now.',
+    'On the case.',
+    'Checking the wires, sir.',
+    'Sorting that out.',
+    'In motion.',
+    'Fetching the intel.',
+    'Taking care of it.',
+    'Following the lead.'
+  ],
+  ackWait: [
+    'One sec, sir.',
+    'Hold tight.',
+    'Working my magic.',
+    'Almost there.',
+    'Bear with me a beat.',
+    'Still on it, sir.',
+    'Just a moment.',
+    'Putting the pieces together.',
+    'Nearly cracked it.',
+    'Give me two seconds.',
+    'Threading the needle.',
+    'Pulling it together now.',
+    'Stand by, sir.',
+    'Almost ready for you.',
+    'Finishing the sweep.',
+    'Closing in on it.'
+  ],
+  hello: [
+    'Loud and clear, sir.',
+    'Reading you five by five.',
+    'At your service.',
+    'Right here, sir. Always am.',
+    'Go ahead, sir.',
+    'All ears.',
+    'Channel is open.',
+    'Standing by.',
+    'Listening, sir.',
+    'Talk to me.'
+  ],
   finished: [
     '{p} is ready for you now, sir.',
     '{p} is done. Mission accomplished.',
     '{p} wrapped up. Your move, sir.',
     '{p} says it is done. I would still check its pockets.',
     'Clean exit from {p}. Come take a look.',
-    '{p} is finished, sir. Not a scratch on it.'
+    '{p} is finished, sir. Not a scratch on it.',
+    '{p} just crossed the finish line.',
+    'All quiet from {p}. Ready for inspection.',
+    '{p} delivered, sir. Waiting on your nod.',
+    '{p} is buttoned up and ready.',
+    'Debrief ready from {p}, sir.',
+    '{p} called it a wrap.'
   ],
   needs: [
     '{p} needs you, sir. {q}',
     'Word from {p}. {q}',
     '{p} wants your call. {q}',
     '{p} is tapping its foot. {q}',
-    'Incoming from {p}. {q}'
+    'Incoming from {p}. {q}',
+    '{p} is waiting on your sign-off. {q}',
+    'Quick decision needed in {p}. {q}',
+    '{p} has a question for you, sir. {q}',
+    'Over to you on {p}. {q}',
+    '{p} paused for your input. {q}'
   ]
 }
 

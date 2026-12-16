@@ -16,7 +16,9 @@ const SOCKET = '/private/tmp/tmux-502/default'
 
 const PANE_OWNER: Record<string, string> = {
   '%13': 'aug-14-s-b',
-  '%20': 'aug-14-s-c'
+  '%20': 'aug-14-s-c',
+  '%39': 'mm-frontdoor-mxo62psk',
+  '%41': 'ghostty-work'
 }
 
 /** Measured live: each cmux TAB is its own tty attached to its own tmux
@@ -36,12 +38,16 @@ let deadSocket: boolean
 /** Which cmux tab is actually ON SCREEN -- the thing the user sees, and the
  *  thing no tmux verb can move. */
 let focusedSurface: string
+let cmuxWorkspacesSelected: string[]
+let detachedPanes: Set<string>
 
 function resetMachine(): void {
   currentSession = 'aug-14-s-c'
   // Each session remembers its own active pane, as a real tmux server does.
-  activePane = { 'aug-14-s-b': '%12', 'aug-14-s-c': '%20' }
+  activePane = { 'aug-14-s-b': '%12', 'aug-14-s-c': '%20', 'mm-frontdoor-mxo62psk': '%39', 'ghostty-work': '%41' }
   openedBundles = []
+  cmuxWorkspacesSelected = []
+  detachedPanes = new Set(['%39'])
   cmuxWillFail = false
   deadSocket = false
   tmuxInstalled = true
@@ -77,8 +83,9 @@ vi.mock('child_process', () => ({
           return cb(null, '{}')
         }
 
-        // select-workspace raises the WINDOW only: every agent reports the same
-        // workspace id, so it can never discriminate between tabs or panes.
+        if (args[0] === 'select-workspace') {
+          cmuxWorkspacesSelected.push(args[args.indexOf('--workspace') + 1] ?? '')
+        }
         return cb(null, '')
       }
 
@@ -90,6 +97,10 @@ vi.mock('child_process', () => ({
         const onDeadSocket = deadSocket && args[args.indexOf('-S') + 1] === SOCKET
         const owner = onDeadSocket ? undefined : PANE_OWNER[target]
         if (!owner) return cb(new Error('can\'t find pane'))
+
+        if (args.includes('list-clients')) {
+          return cb(null, detachedPanes.has(target) ? '' : 'attached\n')
+        }
 
         if (args.includes('display')) return cb(null, `${owner}\n`)
 
@@ -237,6 +248,33 @@ describe('resolveOrigin — cmux + tmux together', () => {
   it('falls back to raising the app when only a bundle id is known', async () => {
     const via = await resolveOrigin({ hostBundleId: 'com.cmuxterm.app' })
     expect(via).toBe('host-app')
+  })
+
+  it('never opens cmux for an in-app pane that inherited cmux env vars', async () => {
+    const via = await resolveOrigin({
+      cmuxWorkspaceId: 'F1442A99',
+      cmuxBundleId: 'com.cmuxterm.app',
+      hostBundleId: 'com.cmuxterm.app',
+      tmuxPane: '%39',
+      tmuxSocket: SOCKET
+    })
+    expect(via).toBe('none')
+    expect(cmuxWorkspacesSelected).toEqual([])
+    expect(openedBundles).toEqual([])
+  })
+
+  it('never opens cmux for an attached non-cmux pane that inherited cmux env vars', async () => {
+    const via = await resolveOrigin({
+      cmuxWorkspaceId: 'F1442A99',
+      cmuxBundleId: 'com.cmuxterm.app',
+      hostBundleId: 'com.cmuxterm.app',
+      tmuxPane: '%41',
+      tmuxSocket: SOCKET
+    })
+    expect(via).toBe('tmux-pane')
+    expect(focusedPane()).toBe('%41')
+    expect(cmuxWorkspacesSelected).toEqual([])
+    expect(openedBundles).toEqual([])
   })
 })
 

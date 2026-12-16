@@ -86,6 +86,7 @@ export const PATHS = {
   // write (history, events, analytics/cloud, feedback, captures side-logs, last-
   // instruction, run log, tmp dumps) early-returns at its store chokepoint.
   INCOGNITO_PREF: join(ROOT_DIR, 'incognito-toggle.txt'),
+  BROADCAST_MODE_PREF: join(ROOT_DIR, 'broadcast-mode-toggle.txt'),
   OUTCOMES: join(ROOT_DIR, 'rewrite-outcomes.jsonl'),
   // Explicit user feedback (👍/👎 + "what I expected" note) keyed by run_id.
   // Append-only, latest line per run_id wins. Honors the history-encryption toggle.

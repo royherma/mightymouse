@@ -19,13 +19,12 @@ import { openMightyCopyWindow, showMightyWindow } from '../mighty/mighty-window'
 import { hidePanelWindow } from '../panel-window'
 import {
   startCompanionWindow,
-  stopCompanionWindow,
   sendCompanionStageEvent,
   sendLiveTurnResult,
   moveCompanionWindow
 } from '../companion-window'
 import type { CompanionStageEvent } from '../../shared/companion-debug'
-import { runLiveDraft, runLiveTurn, runLiveTurnFromText, stopLiveTurn } from '../capture/live-listen'
+import { runLiveDraft, runLiveTurn, runLiveTurnFromText, stopLiveTurn, turnOffCompanion } from '../capture/live-listen'
 import { handleHandsFreeSegment, setHandsFreeHostState } from '../capture/hands-free'
 import type { HandsFreeHostState } from '../../shared/hands-free-state'
 import { screen } from 'electron'
@@ -104,7 +103,7 @@ export function registerWindowHandlers(): void {
   })
 
   ipcMain.handle(CHANNELS.closeCompanionWindow, () => {
-    stopCompanionWindow()
+    turnOffCompanion()
   })
 
   // Phase 0.5 debug/verify stream: Phase 0's mock state-cycle timer runs in the

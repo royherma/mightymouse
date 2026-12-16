@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -17,6 +17,7 @@ import {
   GitBranch,
   Gauge,
   Hash,
+  Highlighter,
   ListTodo,
   ListTree,
   Send,
@@ -57,6 +58,8 @@ import { useOneApp } from '../mighty/one-app'
 import { Button } from './Button'
 import { CopyButton } from './CopyButton'
 import { FileRow, fileFolder, findPaths, isFilePath, isMediaPath } from './local-path'
+import { extractThreadSignals } from './agent-screen-highlights'
+import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
 import { ProofSection } from './proof-timeline'
 import { proofMoments } from './proof-moments'
 import { McpConnectionsSection } from './mcp-connections'
@@ -320,6 +323,7 @@ export interface AgentContextRailProps {
   checklist?: AgentChecklist
   sessionRef: string
   steps?: { on: boolean; onChange: (next: boolean) => void }
+  highlightBlocks?: { on: boolean; onChange: (next: boolean) => void }
   head?: React.ReactNode
   focus?: boolean
   screen?: React.ReactNode
@@ -338,6 +342,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
   const { session, row, now, actions, shared, checklist, sessionRef } = props
   const [open, setOpen] = useState<Record<string, boolean>>({
     plan: false,
+    signals: true,
     affects: true,
     shared: true,
     where: true,
@@ -364,6 +369,11 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
         : 'Not in recent history'
   const hasShared = shared && (shared.work.length > 0 || shared.messages.length > 0)
   const files = threadFiles(props.turns ?? [], session.cwd)
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
+  const signals =
+    props.highlightBlocks?.on === false
+      ? []
+      : extractThreadSignals(props.turns ?? []).map((s) => (redact ? { ...s, text: redactForStream(s.text) } : s))
   const proof = proofMoments(props.turns ?? [], session.cwd)
 
   return (
@@ -431,12 +441,43 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
             <Switch on={props.steps.on} onChange={props.steps.onChange} />
           </label>
         )}
+        {props.highlightBlocks && (
+          <label className="agent-rail-fact" data-setting="">
+            <span className="agent-rail-fact-label">
+              <Highlighter size={13} strokeWidth={2} />
+              Highlight blocks
+            </span>
+            <Switch on={props.highlightBlocks.on} onChange={props.highlightBlocks.onChange} />
+          </label>
+        )}
       </div>
 
       {actions}
 
       <AgentKind />
       <RailIslands>
+        {signals.length > 0 && (
+          <RailSection
+            title="Signals"
+            icon={Highlighter}
+            open={open.signals}
+            onToggle={() => toggle('signals')}
+            badge={String(signals.length)}
+          >
+            <div className="agent-rail-signals">
+              {signals.map((s, i) => (
+                <div
+                  key={`${s.at}-${i}`}
+                  className="agent-rail-signal"
+                  data-hl-tone={s.tone}
+                  title={s.text}
+                >
+                  {s.text}
+                </div>
+              ))}
+            </div>
+          </RailSection>
+        )}
         <UsageSection
           sessionRef={sessionRef}
           refreshKey={`${props.turns?.length}:${props.turns?.at(-1)?.at}`}
@@ -512,7 +553,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
         <RailSection title="Location" icon={MapPin} open={open.where} onToggle={() => toggle('where')}>
           <Fact label="Repo" value={row.repo} icon={FolderGit2} />
           <Fact label="Branch" value={row.branch} icon={GitBranch} mono />
-          <Fact label="Folder" value={session.cwd} icon={Folder} mono />
+          <Fact label="Folder" value={redact && session.cwd ? redactForStream(session.cwd) : session.cwd} icon={Folder} mono />
           <Fact
             label="App"
             icon={SquareTerminal}
@@ -597,6 +638,7 @@ export function DraftRail(props: {
   head?: React.ReactNode
   focus?: boolean
 }): React.JSX.Element {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   return (
     <aside className="agent-rail" data-closes={RAIL_PANEL} data-focus={props.focus ? '' : undefined}>
       {props.head}
@@ -620,7 +662,7 @@ export function DraftRail(props: {
       <RailIslands>
         <RailSection title="Location" icon={MapPin} open pinned onToggle={() => {}}>
           <Fact label="Project" value={props.projectName} icon={FolderGit2} />
-          <Fact label="Folder" value={props.cwd} icon={Folder} mono />
+          <Fact label="Folder" value={redact && props.cwd ? redactForStream(props.cwd) : props.cwd} icon={Folder} mono />
         </RailSection>
 
         {props.cwd && agentVendor(props.harness) === 'claude' && <DraftApps cwd={props.cwd} />}

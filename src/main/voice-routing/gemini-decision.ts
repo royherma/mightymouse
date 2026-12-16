@@ -6,7 +6,7 @@ import { nativeImage, net } from 'electron'
 import { devLog } from '../../shared/env'
 
 const GEMINI_DECISIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/decisions'
-const GEMINI_DECISION_MODEL = 'gemini-decision-1'
+const GEMINI_DECISION_MODEL = 'gemini-decision-2'
 const MAX_IMAGE_WIDTH = 768
 const JPEG_QUALITY = 72
 const MAX_SCREENSHOTS = 2

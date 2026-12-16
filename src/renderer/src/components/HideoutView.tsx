@@ -1,8 +1,10 @@
 import type { CSSProperties, JSX } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MicOff, PanelRight, PanelRightClose } from 'lucide-react'
+import { Maximize2, MicOff, PanelRight, PanelRightClose } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { Button } from './Button'
+import { HideoutPlansFocus, HideoutTodayFocus, HideoutVitalsFocus, type HideoutExpandPanel } from './HideoutExpand'
+import { HideoutFlowCard, HideoutFlowFocus } from './HideoutFlow'
 import { HideoutVitalsCard } from './HideoutVitals'
 import { HideoutPlansSection } from './HideoutPlans'
 import { HideoutChain, HideoutReply, SpendRows, money, type PlaybackClock } from './HideoutReply'
@@ -21,6 +23,9 @@ const HOURS = 8
 const HOUR_MS = 3_600_000
 const STILL_MS = 2500
 const BOOT_MS = 1300
+const REPLY_SETTLE_MS = 9000
+const REPLY_FADE_MS = 15_000
+const HINT_ROTATE_MS = 18_000
 const RAIL_BELOW_PX = 900
 const RAIL = { W: 420, orbY: 150, orbK: 0.4, voiceTop: 236, colsTop: 450 }
 const LETTERS = 'ABCDEFGH'
@@ -171,16 +176,29 @@ function groupByProject(sessions: AgentRelaySessionInfo[], verdicts: Record<stri
 }
 
 function OptRows({ ask }: { ask: HideoutAsk }): JSX.Element {
+  const [picked, setPicked] = useState<number | null>(null)
+  useEffect(() => setPicked(null), [ask.id])
   return (
     <>
       {ask.options.map((o, k) => {
         const pct = ask.pcts[k]
+        const isPicked = picked === k
+        const isOther = picked !== null && picked !== k
         return (
-          <Button key={o} variant="bare" className={`opt ${k === ask.recommended ? 'top' : ''}`} onClick={() => void control({ kind: 'answer', askId: ask.id, option: k })}>
-            <span className="k">{LETTERS[k]}</span>
+          <Button
+            key={o}
+            variant="bare"
+            disabled={picked !== null}
+            className={`opt ${k === ask.recommended ? 'top' : ''} ${isPicked ? 'picked' : ''} ${isOther ? 'other' : ''}`}
+            onClick={() => {
+              setPicked(k)
+              void control({ kind: 'answer', askId: ask.id, option: k })
+            }}
+          >
+            <span className="k">{isPicked ? ICON_CHECK : LETTERS[k]}</span>
             <span className="l">
               {o}
-              {k === ask.recommended && !ask.approve ? <small>Recommended</small> : null}
+              {isPicked ? <small>Sent</small> : k === ask.recommended && !ask.approve ? <small>Recommended</small> : null}
             </span>
             <span className="p">{pct === undefined ? '' : `${Math.round(pct)}%`}</span>
             {pct === undefined ? null : (
@@ -368,8 +386,37 @@ export interface HideoutVoiceProps {
 export function HideoutVoice({ hideout, state, mode, mic, micState, wakeOn, onMicToggle, micLevel, speaking, position, hint }: HideoutVoiceProps): JSX.Element {
   const hearing = micState === 'on'
   const statusColor = `rgb(${ORB_STATES[mode].rgb.join(',')})`
+  const [fade, setFade] = useState<'fresh' | 'settling' | 'faded'>('fresh')
+  const [hovering, setHovering] = useState(false)
+  const turnKey = `${hideout.heard}|${hideout.reply}|${hideout.chain.length}`
+  const activeTurn = speaking || state === 'listening' || state === 'thinking'
+
+  useEffect(() => {
+    setFade('fresh')
+  }, [turnKey, activeTurn])
+
+  useEffect(() => {
+    if (activeTurn || hideout.paused || hovering || (!hideout.reply && !hideout.heard)) return
+    const t1 = setTimeout(() => setFade('settling'), REPLY_SETTLE_MS)
+    const t2 = setTimeout(() => setFade('faded'), REPLY_FADE_MS)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+  }, [activeTurn, hideout.paused, hovering, hideout.reply, hideout.heard, turnKey])
+
+  const showResponse = !hideout.paused && fade !== 'faded'
+  const phaseClass = hovering ? 'fresh' : fade
+
   return (
-    <>
+    <div
+      className={`voice-inner ${phaseClass}`}
+      onMouseEnter={() => {
+        setHovering(true)
+        if (fade === 'settling') setFade('fresh')
+      }}
+      onMouseLeave={() => setHovering(false)}
+    >
       <div className="status">
         <Button
           variant="bare"
@@ -394,23 +441,25 @@ export function HideoutVoice({ hideout, state, mode, mic, micState, wakeOn, onMi
           {STATUS_WORD[mode]}
         </span>
       </div>
-      <div className="heard">{hideout.heard ? `“${hideout.heard}”` : ''}</div>
-      {hideout.reply && !hideout.paused ? (
-        <HideoutReply
-          reply={hideout.reply}
-          voiced={hideout.voiced}
-          words={hideout.words}
-          waiting={state === 'thinking'}
-          speaking={speaking}
-          position={position}
-        />
+      <div className={`heard ${showResponse && hideout.heard ? '' : 'dim'}`}>{showResponse && hideout.heard ? `“${hideout.heard}”` : ''}</div>
+      {hideout.reply && showResponse ? (
+        <div className="reply-fade">
+          <HideoutReply
+            reply={hideout.reply}
+            voiced={hideout.voiced}
+            words={hideout.words}
+            waiting={state === 'thinking'}
+            speaking={speaking}
+            position={position}
+          />
+        </div>
       ) : hideout.heard && state === 'thinking' ? (
         <div className="reply">
           <span className="hint thinking">Thinking</span>
         </div>
       ) : (
         <div className="reply">
-          <span className="hint">
+          <span key={hint} className="hint hint-swap">
             {mic === 'off' ? (
               <>
                 {wakeOn ? <>Say <q>Hey Mighty</q> or press <kbd>M</kbd></> : <>Mic is off - press <kbd>M</kbd> to talk</>}
@@ -424,8 +473,8 @@ export function HideoutVoice({ hideout, state, mode, mic, micState, wakeOn, onMi
           </span>
         </div>
       )}
-      <div className="steps">
-        {hideout.steps.length > 1
+      <div className={`steps ${showResponse ? '' : 'faded'}`}>
+        {hideout.steps.length > 1 && showResponse
           ? hideout.steps.map((s, i) => (
               <span key={i} className="chip ok">
                 {ICON_CHECK}
@@ -433,9 +482,9 @@ export function HideoutVoice({ hideout, state, mode, mic, micState, wakeOn, onMi
               </span>
             ))
           : null}
-        {hideout.paused ? null : <HideoutChain hops={hideout.chain} firstSoundMs={hideout.firstSoundMs} />}
+        {hideout.paused || !showResponse ? null : <HideoutChain hops={hideout.chain} firstSoundMs={hideout.firstSoundMs} />}
       </div>
-    </>
+    </div>
   )
 }
 
@@ -483,9 +532,12 @@ export function HideoutView({
 }): JSX.Element {
   const relay = useAgentRelay()
   const layout = useStage()
-  const [now, setNow] = useState(Date.now())
+  const [now, setNow] = useState(() => Date.now())
   const [phase, setPhase] = useState<'booting' | 'entering' | 'ready'>('booting')
   const [still, setStill] = useState(false)
+  const [expanded, setExpanded] = useState<HideoutExpandPanel | null>(null)
+  const [hoverProject, setHoverProject] = useState<string | null>(null)
+  const [hintIdx, setHintIdx] = useState(0)
   const [skin, setSkin] = useState<HideoutSkin>(() => (localStorage.getItem(MONO_SKIN_KEY) === 'mono' ? 'mono' : 'classic'))
   const flipSkin = (): void =>
     setSkin((v) => {
@@ -497,9 +549,11 @@ export function HideoutView({
   useEffect(() => {
     const enter = setTimeout(() => setPhase('entering'), BOOT_MS)
     const ready = setTimeout(() => setPhase('ready'), BOOT_MS + 1200)
+    const rotate = setInterval(() => setHintIdx((n) => n + 1), HINT_ROTATE_MS)
     return () => {
       clearTimeout(enter)
       clearTimeout(ready)
+      clearInterval(rotate)
     }
   }, [])
 
@@ -518,7 +572,9 @@ export function HideoutView({
   }, [])
 
   const windowed = useRef(HIDEOUT_WINDOW)
-  if (!isHideoutFull(hideout.place) && !isHideoutSide(hideout.place)) windowed.current = hideout.place
+  useEffect(() => {
+    if (!isHideoutFull(hideout.place) && !isHideoutSide(hideout.place)) windowed.current = hideout.place
+  }, [hideout.place])
   const full = isHideoutFull(hideout.place)
   const side = isHideoutSide(hideout.place)
   const toggleFull = (): void => void control({ kind: 'place', place: full ? windowed.current : HIDEOUT_FULL })
@@ -532,7 +588,11 @@ export function HideoutView({
       if ((e.key === 's' || e.key === 'S') && !typing) toggleSide()
       if ((e.key === 'm' || e.key === 'M') && !typing) onMicToggle()
       if ((e.key === 'v' || e.key === 'V') && !typing) flipSkin()
-      if (e.key === 'Escape') void control({ kind: hideout.focus ? 'back' : 'close' })
+      if ((e.key === 'g' || e.key === 'G') && !typing) setExpanded((cur) => (cur === 'flow' ? null : 'flow'))
+      if (e.key === 'Escape') {
+        if (expanded) setExpanded(null)
+        else void control({ kind: hideout.focus ? 'back' : 'close' })
+      }
       if (e.key === ' ') {
         e.preventDefault()
         void control({ kind: hideout.paused ? 'resume' : 'pause' })
@@ -543,7 +603,7 @@ export function HideoutView({
       clearInterval(tick)
       window.removeEventListener('keydown', onKey)
     }
-  }, [hideout.focus, hideout.paused, hideout.place, onMicToggle])
+  }, [expanded, hideout.focus, hideout.paused, hideout.place, onMicToggle])
 
   const sessions = useMemo(() => (relay.status.agentSessions ?? []).filter((s) => !s.stale), [relay.status.agentSessions])
   const groups = useMemo(() => groupByProject(sessions, hideout.verdicts), [sessions, hideout.verdicts])
@@ -558,7 +618,16 @@ export function HideoutView({
   const focus = hideout.focus
   const focusAsk = focus?.kind === 'ask' ? asks.find((a) => a.id === focus.id) : undefined
   const focusGroup = focus?.kind === 'agent' ? groups.find((g) => g.project === focus.project) : undefined
-  const focused = !!(focusAsk || focusGroup)
+  const activeExpand = focusAsk || focusGroup ? null : expanded
+  const focused = !!(focusAsk || focusGroup || activeExpand)
+  const dismissFocus = (): void => {
+    if (activeExpand) setExpanded(null)
+    else void control({ kind: 'back' })
+  }
+  const openPanel = (panel: HideoutExpandPanel): void => {
+    if (hideout.focus) void control({ kind: 'back' })
+    setExpanded((cur) => (cur === panel ? null : panel))
+  }
   const hotProject = focusGroup?.project ?? focusAsk?.project
   const groupOf = (project: string | null): Group | undefined => groups.find((g) => g.project === project)
 
@@ -570,7 +639,10 @@ export function HideoutView({
     : focused
       ? { x: layout.W - 170, y: layout.H / 2, k: 56 / ORB_R } : { x: layout.W / 2, y: Math.round(layout.H * 0.435), k: 1 }
   const d = new Date(now)
-  const hint = hideout.paused ? 'resume' : groups.length ? 'what needs me' : 'help'
+  const hints = groups.length
+    ? ['what needs me', `show ${groups[0].project}`, 'status', 'recap']
+    : ['status', 'recap', 'help']
+  const hint = hideout.paused ? 'resume' : hints[hintIdx % hints.length]
   const voice: HideoutVoiceProps = { hideout, state, mode, mic, micState, wakeOn, onMicToggle, micLevel, speaking, position, hint }
 
   if (skin === 'mono')
@@ -618,18 +690,18 @@ export function HideoutView({
           </div>
           <div className="summary">
             <span>
-              <b>{working}</b>working
+              <b key={`w-${working}`} className="num-pop">{working}</b>working
             </span>
-            <span className="needs">
-              <b>{asks.length}</b>need you
+            <span className={`needs ${asks.length ? 'hot' : ''}`}>
+              <b key={`n-${asks.length}`} className="num-pop">{asks.length}</b>need you
             </span>
             {stuck ? (
               <span className="stuckn">
-                <b>{stuck}</b>stuck
+                <b key={`s-${stuck}`} className="num-pop">{stuck}</b>stuck
               </span>
             ) : null}
             <span>
-              <b>{answeredToday}</b>answered today
+              <b key={`a-${answeredToday}`} className="num-pop">{answeredToday}</b>answered today
             </span>
           </div>
           <div className="clock">
@@ -649,7 +721,9 @@ export function HideoutView({
                   <Button
                     key={g.project}
                     variant="bare"
-                    className={`agent ${g.tone} ${g.project === hotProject ? 'hot' : ''}`}
+                    className={`agent ${g.tone} ${g.project === hotProject || g.project === hoverProject ? 'hot' : ''}`}
+                    onMouseEnter={() => setHoverProject(g.project)}
+                    onMouseLeave={() => setHoverProject((cur) => (cur === g.project ? null : cur))}
                     onClick={() => void control({ kind: 'focus', focus: { kind: 'agent', project: g.project } })}
                   >
                     <Avatar name={g.project} session={g.lead} />
@@ -671,13 +745,14 @@ export function HideoutView({
                 <div className="empty">No agents running. Start one in your terminal and it shows up here.</div>
               )}
             </section>
-            <HideoutPlansSection
-              plans={hideout.plans}
-              refreshing={hideout.plansRefreshing}
-              now={now}
-              onRefresh={() => void control({ kind: 'refreshPlans' })}
+            <HideoutFlowCard
+              sessions={sessions}
+              hideout={hideout}
+              highlightedProject={hoverProject}
+              onHoverProject={setHoverProject}
+              onExpand={() => openPanel('flow')}
             />
-            <HideoutVitalsCard v={hideout.vitals} />
+            <HideoutVitalsCard v={hideout.vitals} onExpand={() => openPanel('vitals')} />
           </aside>
 
           <aside className="panel right">
@@ -688,12 +763,19 @@ export function HideoutView({
               {asks.length ? (
                 asks.slice(0, 3).map((a, i) => (
                   <div key={a.id} className={`ask ${i ? 'compact' : ''}`}>
-                    <div className="who">
-                      <Avatar name={a.project ?? 'Agent'} session={groupOf(a.project)?.lead} />
-                      {a.project ?? 'An agent'}
-                      <span className="age">{ago(a.createdAt, now)}</span>
-                    </div>
-                    <div className="q">{a.question}</div>
+                    <Button
+                      variant="bare"
+                      className="ask-head-tap"
+                      onClick={() => void control({ kind: 'focus', focus: { kind: 'ask', id: a.id } })}
+                      title="Expand decision"
+                    >
+                      <div className="who">
+                        <Avatar name={a.project ?? 'Agent'} session={groupOf(a.project)?.lead} />
+                        {a.project ?? 'An agent'}
+                        <span className="age">{ago(a.createdAt, now)}</span>
+                      </div>
+                      <div className="q">{a.question}</div>
+                    </Button>
                     <OptRows ask={a} />
                   </div>
                 ))
@@ -702,20 +784,50 @@ export function HideoutView({
               )}
               {asks.length > 3 ? <div className="empty">+{asks.length - 3} more - say next</div> : null}
             </section>
-            <section>
-              <div className="ph">Today</div>
-              <TodayChart answered={answered} arrived={arrived} hideout={hideout} now={now} />
+            <section className="expandable">
+              <Button variant="bare" className="panel-tap" onClick={() => openPanel('today')} title="Expand today's activity and spend">
+                <div className="ph">
+                  Today
+                  <span className="exp-ico" aria-hidden>
+                    <Maximize2 size={12} />
+                  </span>
+                </div>
+                <TodayChart answered={answered} arrived={arrived} hideout={hideout} now={now} />
+              </Button>
             </section>
             <section>
               <div className="ph">Just now</div>
-              {hideout.feed.slice(0, 3).map((f) => (
-                <div key={f.at + f.text} className="event">
-                  <i className="pip" />
-                  <span>{f.text}</span>
-                  <time>{ago(f.at, now)}</time>
-                </div>
-              ))}
+              {hideout.feed.slice(0, 3).map((f) => {
+                const match = groups.find((g) => f.text.toLowerCase().includes(g.project.toLowerCase()))
+                return match ? (
+                  <Button
+                    key={f.at + f.text}
+                    variant="bare"
+                    className="event event-tap"
+                    onMouseEnter={() => setHoverProject(match.project)}
+                    onMouseLeave={() => setHoverProject((cur) => (cur === match.project ? null : cur))}
+                    onClick={() => void control({ kind: 'focus', focus: { kind: 'agent', project: match.project } })}
+                  >
+                    <i className="pip" />
+                    <span>{f.text}</span>
+                    <time>{ago(f.at, now)}</time>
+                  </Button>
+                ) : (
+                  <div key={f.at + f.text} className="event">
+                    <i className="pip" />
+                    <span>{f.text}</span>
+                    <time>{ago(f.at, now)}</time>
+                  </div>
+                )
+              })}
             </section>
+            <HideoutPlansSection
+              plans={hideout.plans}
+              refreshing={hideout.plansRefreshing}
+              now={now}
+              onRefresh={() => void control({ kind: 'refreshPlans' })}
+              onExpand={() => openPanel('plans')}
+            />
           </aside>
         </div>
 
@@ -723,9 +835,36 @@ export function HideoutView({
           <HideoutVoice {...voice} />
         </div>
 
+        {focused ? <div className="focus-scrim" onClick={dismissFocus} aria-hidden /> : null}
+
         <div className="focus-layer" style={layout.rail ? { top: RAIL.colsTop } : undefined}>
           {focusAsk ? <AskFocus ask={focusAsk} session={groupOf(focusAsk.project)?.lead} now={now} /> : null}
           {focusGroup ? <AgentFocus group={focusGroup} hideout={hideout} now={now} /> : null}
+          {activeExpand === 'flow' ? (
+            <HideoutFlowFocus
+              sessions={sessions}
+              hideout={hideout}
+              onSelectProject={(project) => {
+                setExpanded(null)
+                void control({ kind: 'focus', focus: { kind: 'agent', project } })
+              }}
+              onClose={() => setExpanded(null)}
+            />
+          ) : null}
+          {activeExpand === 'plans' ? (
+            <HideoutPlansFocus
+              plans={hideout.plans}
+              sessions={sessions}
+              refreshing={hideout.plansRefreshing}
+              now={now}
+              onRefresh={() => void control({ kind: 'refreshPlans' })}
+              onClose={() => setExpanded(null)}
+            />
+          ) : null}
+          {activeExpand === 'today' ? (
+            <HideoutTodayFocus answered={answered} arrived={arrived} hideout={hideout} now={now} onClose={() => setExpanded(null)} />
+          ) : null}
+          {activeExpand === 'vitals' ? <HideoutVitalsFocus v={hideout.vitals} onClose={() => setExpanded(null)} /> : null}
         </div>
       </div>
 
@@ -742,10 +881,13 @@ export function HideoutView({
       </div>
       <nav className="controls" aria-label={`${HIDEOUT_NAME} controls`}>
         {focused ? (
-          <Button variant="bare" onClick={() => void control({ kind: 'back' })}>
+          <Button variant="bare" onClick={dismissFocus}>
             Back
           </Button>
         ) : null}
+        <Button variant="bare" className={activeExpand === 'flow' ? 'on' : ''} onClick={() => openPanel('flow')} title="Show agent resource flow diagram">
+          Flow <kbd>G</kbd>
+        </Button>
         <Button variant="bare" onClick={flipSkin} title="Switch to the black and white look">
           Look: Classic <kbd>V</kbd>
         </Button>

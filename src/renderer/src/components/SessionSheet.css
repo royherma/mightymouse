@@ -497,6 +497,36 @@
   min-height: 0;
   margin-top: var(--space2);
 }
+.session-detail-terminal-boot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space4);
+  padding: var(--space5);
+  background: var(--term-shell, var(--terminal-bg));
+  color: var(--term-head-fg, var(--term-fg, var(--terminal-fg)));
+  font-family: var(--term-font, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--font-sm);
+  overflow-y: auto;
+}
+:root:not([data-terminal='light'], [data-terminal='paper']) .session-detail-terminal-boot {
+  --surface1: var(--term-shell, var(--terminal-bg));
+  --surface2: color-mix(in srgb, var(--term-fg, var(--terminal-fg)) 9%, var(--term-shell, var(--terminal-bg)));
+  --surface3: color-mix(in srgb, var(--term-fg, var(--terminal-fg)) 16%, transparent);
+  --on-surface: var(--term-fg, var(--terminal-fg));
+  --muted: color-mix(in srgb, var(--term-fg, var(--terminal-fg)) 58%, transparent);
+  --text-muted-light: color-mix(in srgb, var(--term-fg, var(--terminal-fg)) 56%, transparent);
+  --border-subtle: color-mix(in srgb, var(--term-fg, var(--terminal-fg)) 14%, transparent);
+}
+.session-detail-terminal-said {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space2);
+  color: var(--on-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .session-step-in {
   position: absolute;

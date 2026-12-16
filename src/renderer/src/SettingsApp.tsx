@@ -118,10 +118,10 @@ export default function SettingsApp(props: {
               <p className="text-muted text-sm mb-5 font-mono">
                 Platform: {state.platform} · v{CONFIG.APP_VERSION}
                 {account && (
-                  <>
+                  <span data-broadcast-sensitive="">
                     {' '}
                     · {account.email} · {account.userId}
-                  </>
+                  </span>
                 )}
               </p>
             )}

@@ -10087,3 +10087,8 @@ textarea#i::placeholder {
 .chat-details .agent-rail-section-body > :last-child:nth-child(odd) {
   grid-column: 1 / -1;
 }
+:root[data-broadcast-mode='on'] [data-broadcast-sensitive] {
+  filter: blur(6px);
+  user-select: none;
+  transition: filter 140ms ease;
+}

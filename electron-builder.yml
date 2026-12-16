@@ -166,4 +166,4 @@ publish:
   provider: github
   owner: royherma
   repo: mightymouse-releases
-  releaseType: release
+  releaseType: draft

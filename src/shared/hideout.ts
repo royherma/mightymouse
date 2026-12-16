@@ -173,6 +173,16 @@ export interface HideoutVitals {
 
 export const projectOf = (s: AgentRelaySessionInfo): string => s.project?.name ?? s.label
 
+export function hideoutAgentProvider(s: AgentRelaySessionInfo): string {
+  const raw = `${s.agent ?? ''} ${s.model ?? ''} ${s.label}`.toLowerCase()
+  if (raw.includes('claude') || raw.includes('opus') || raw.includes('sonnet') || raw.includes('haiku')) return 'claude'
+  if (raw.includes('codex') || raw.includes('gpt') || raw.includes('openai') || raw.includes('o3') || raw.includes('o4')) return 'codex'
+  if (raw.includes('antigravity') || raw.includes('gemini')) return 'antigravity'
+  if (raw.includes('cursor')) return 'cursor'
+  if (raw.includes('opencode')) return 'opencode'
+  return 'other'
+}
+
 function sessionFor(r: RelayRequestWire, sessions: AgentRelaySessionInfo[]): AgentRelaySessionInfo | undefined {
   const p = r.params
   return (
@@ -207,6 +217,7 @@ export function hideoutStuck(sessions: AgentRelaySessionInfo[], verdicts: Record
 
 const NAMES = [HIDEOUT_NAME, ...HIDEOUT_WORDS].map((w) => w.toLowerCase().replace(/[^a-z0-9' ]/g, ' ').trim().replace(/\s+/g, '\\s*')).join('|')
 const OPEN = new RegExp(`\\b(?:open|start|launch|enter|go to|go back to|show|bring up|bring back|pull up|unhide|reopen)\\b.*\\b(?:${NAMES})\\b|^(?:${NAMES})(?: mode)?$`)
+const OPEN_MOVE = new RegExp(`\\b(?:put|move|place|send|throw|pop|stick|bring)\\b.*\\b(?:${NAMES})\\b`)
 const REOPEN = /^(?:please )?(?:open|reopen|bring|show|unhide|pull|put)(?: it| that| this)?(?: back)?(?: up)?(?: again)?(?: please)?$|^(?:bring|put) (?:it|that) back\b|^(?:show me|open) (?:it|that) again\b/
 const CLOSE = new RegExp(`\\b(?:close|exit|quit|shut|hide|dismiss|leave|minimi[sz]e|get rid of|put away|turn off)\\b.*\\b(?:${NAMES})\\b|^(?:please )?(?:close|exit|quit|shut|hide|dismiss|minimi[sz]e|get rid of|put away|turn off|make)(?: down| up)? (?:it|this|that)(?: down| up| off| away| go away)?(?: please| now| for now| for a bit)?$|^(?:put|tuck) (?:it|this|that) away$|^(?:exit|close|hide|dismiss|go away|that'?s all|i'?m done|close up|hide yourself|get out of the way)$`)
 const KEEP_OPEN = /\b(?:leave|keep)\b.*\bopen\b/
@@ -235,13 +246,15 @@ const PICK = [
   /^(?:option |answer |pick |choose |go with )?(?:c|see|sea)$|\b(?:the )?third(?: one)?\b/
 ]
 const FILLER = new Set(['the', 'a', 'to', 'it', 'and', 'on', 'for', 'my', 'me', 'with', 'of', 'please', 'just', 'tell', 'them', 'go', 'ahead', 'one', 'option'])
-const SCREEN = /\b(external|other|second|2nd|another|laptop|built ?in|main|primary)\s+(?:screen|monitor|display)\b|\b(external) (?:monitor|display)\b/
+const SCREEN = /\b(external|other|second|2nd|another|extra|side|outer|desktop|big|laptop|built ?in|macbook|main|primary|internal)\s+(?:screen|monitor|display)\b|\b(?:on|to)\s+(?:the\s+|my\s+)?(external)\b/
 
 function screenOf(s: string): HideoutCommand | null {
   const m = s.match(SCREEN)
   const word = m?.[1] ?? m?.[2]
   if (!word) return null
-  return { kind: 'screen', which: word === 'external' ? 'external' : /laptop|built|main|primary/.test(word) ? 'laptop' : 'other' }
+  if (/external|extra|side|outer|desktop|big/.test(word)) return { kind: 'screen', which: 'external' }
+  if (/laptop|built|macbook|main|primary|internal/.test(word)) return { kind: 'screen', which: 'laptop' }
+  return { kind: 'screen', which: 'other' }
 }
 
 const SPLIT = /\s*(?:,|\band then\b|\bthen\b|\band also\b|\balso\b|\band\b)\s*/
@@ -361,7 +374,7 @@ function matchClause(s: string, w: HideoutWorld, ctx: Ctx): HideoutCommand | nul
       return { kind: 'place', ...placed }
     }
   }
-  if (OPEN.test(s) || (!ctx.open && w.justClosed && REOPEN.test(s))) {
+  if (OPEN.test(s) || (!ctx.open && OPEN_MOVE.test(s) && !!screenOf(s)) || (!ctx.open && w.justClosed && REOPEN.test(s))) {
     ctx.open = true
     ctx.paused = false
     return { kind: 'open' }
@@ -461,9 +474,9 @@ export function planHideout(text: string, w: HideoutWorld): HideoutPlan {
       commands.push(m)
       const alsoMoved = m.kind === 'open' ? screenOf(parts[i]) : null
       if (alsoMoved) commands.push(alsoMoved)
-    } else if (commands.length) {
+    } else if (commands.length && commands[commands.length - 1].kind !== 'screen') {
       const merged = matchClause(`${parts[i - 1]} and ${parts[i]}`, w, { ...ctx })
-      if (merged && JSON.stringify(merged) !== JSON.stringify(commands[commands.length - 1])) commands[commands.length - 1] = merged
+      if (merged && !commands.some((c) => JSON.stringify(c) === JSON.stringify(merged))) commands[commands.length - 1] = merged
       else missed++
     } else missed++
   }

@@ -80,7 +80,6 @@ import { zoomLevelToPercent } from '../shared/zoom'
 import { startMightyScheduler, stopMightyScheduler } from './mighty/scheduler'
 import { setBugReportWindowOpener } from './crash'
 import { showBugReportWindow } from './bug-report-window'
-import { showSpecialistWindow } from './specialist'
 import { replyWindowFocused, toggleReplyWindow } from './reply-window'
 import { startReplyFocusTracking } from './reply-focus'
 import { registerMediaScheme, registerMediaProtocol } from './media-protocol'
@@ -740,6 +739,7 @@ function buildTrayMenu(): Menu {
       : []
 
   const incognito = PREFS.getIncognito()
+  const broadcastMode = PREFS.getBroadcastMode()
 
   const chosenMic = SETTINGS.get().audioDevice
   const pickMic = (audioDevice: string): void => {
@@ -855,6 +855,15 @@ function buildTrayMenu(): Menu {
         click: (): void => {
           PREFS.setIncognito(!incognito)
           broadcastIncognito(PREFS.getIncognito())
+        }
+      },
+      {
+        label: 'Broadcast mode',
+        type: 'checkbox' as const,
+        checked: broadcastMode,
+        click: (): void => {
+          PREFS.setBroadcastMode(!broadcastMode)
+          broadcastBroadcastMode(PREFS.getBroadcastMode())
         }
       },
       { type: 'separator' as const },
@@ -995,6 +1004,9 @@ function buildTrayMenu(): Menu {
     ...(incognito
       ? [{ label: '🕵️ Incognito ON · not logging', enabled: false as const }, { type: 'separator' as const }]
       : []),
+    ...(broadcastMode
+      ? [{ label: 'Broadcast mode ON · hiding sensitive info', enabled: false as const }, { type: 'separator' as const }]
+      : []),
     // The preview's own off switch. Loud, pinned to the top, and the ONLY admin
     // row that survives "View as user" — everything else is hidden by design, so
     // without this the way back would be a restart.
@@ -1094,7 +1106,6 @@ function buildTrayMenu(): Menu {
       : []),
     ...(advanced ? [] : phoneRemoteItems),
     { label: `${HIDEOUT_NAME}…`, click: () => openHideout() },
-    { label: 'Ask a Specialist…', click: () => showSpecialistWindow() },
     { label: 'Report a Bug…', click: () => showBugReportWindow() },
     { label: 'Follow us on X', click: () => void shell.openExternal(CONFIG.X_URL) },
     { type: 'separator' },
@@ -1126,6 +1137,13 @@ function buildTrayMenu(): Menu {
 export function broadcastIncognito(on: boolean): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(CHANNELS.incognitoChanged, on)
+  }
+  refreshTrayMenu()
+}
+
+export function broadcastBroadcastMode(on: boolean): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(CHANNELS.broadcastModeChanged, on)
   }
   refreshTrayMenu()
 }

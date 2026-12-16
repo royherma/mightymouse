@@ -195,7 +195,7 @@ export default function DeckApp(): React.JSX.Element {
 
   const onGoTo = useCallback((label: string, card: SwipeCard): void => {
     // Addressed by id, flagged by label: the failure set keys the CARD.
-    void window.api.agentRelayRevealSession(card.session.sessionId ?? label).then((r) => {
+    void window.api.agentRelayRevealSession(card.session.sessionId ?? label, true).then((r) => {
       // A reveal focuses the terminal, dropping this window behind it -- from
       // there the deck just looks broken, so leaving means actually leaving.
       if (r.ok) window.close()

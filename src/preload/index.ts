@@ -285,6 +285,11 @@ const api = {
     ipcRenderer.on(CHANNELS.incognitoChanged, handler)
     return () => ipcRenderer.removeListener(CHANNELS.incognitoChanged, handler)
   },
+  onBroadcastModeChanged: (callback: (on: boolean) => void) => {
+    const handler = (_: unknown, on: boolean): void => callback(on)
+    ipcRenderer.on(CHANNELS.broadcastModeChanged, handler)
+    return () => ipcRenderer.removeListener(CHANNELS.broadcastModeChanged, handler)
+  },
   // "View as user" flipped from any surface (tray or Settings) — keep every
   // window's admin surfaces in sync instead of only the one that toggled it.
   onViewAsUserChanged: (callback: (on: boolean) => void) => {
@@ -1292,8 +1297,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.agentRelayRespond, requestId, response),
   agentRelayUndismiss: (requestId: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelayUndismiss, requestId),
-  agentRelayRevealSession: (label: string) =>
-    ipcRenderer.invoke(CHANNELS.agentRelayRevealSession, label),
+  agentRelayRevealSession: (label: string, preferInApp?: boolean) =>
+    ipcRenderer.invoke(CHANNELS.agentRelayRevealSession, label, preferInApp),
   agentRelayRenameSession: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelayRenameSession, ref),
   agentRelayRefreshSessionEmojis: (ref: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelayRefreshSessionEmojis, ref),
@@ -1476,6 +1481,8 @@ const api = {
   settingsSetMightyShowEmpty: (show: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetMightyShowEmpty, show),
   settingsSetIncognito: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetIncognito, on),
+  settingsGetBroadcastMode: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastMode),
+  settingsSetBroadcastMode: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetBroadcastMode, on),
   settingsClearHistory: () => ipcRenderer.invoke(CHANNELS.settingsClearHistory),
   settingsTestBackend: (backend: string) =>
     ipcRenderer.invoke(CHANNELS.settingsTestBackend, backend),

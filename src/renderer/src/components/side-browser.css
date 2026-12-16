@@ -54,9 +54,6 @@
   width: auto;
   min-width: 0;
 }
-[data-focus] .side-browser-head > .side-rail-switch {
-  flex: 0 1 20rem;
-}
 .side-browser-head > .side-browser-nav {
   margin-left: auto;
 }

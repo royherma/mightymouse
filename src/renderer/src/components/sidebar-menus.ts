@@ -13,6 +13,8 @@ type MenuEntry<C> =
     }
   | typeof SEPARATOR
 
+export type SessionRefreshMode = 'name-and-emoji' | 'emoji'
+
 export type SessionMenuContext = {
   session: AgentRelaySessionInfo
   cwd?: string
@@ -22,6 +24,8 @@ export type SessionMenuContext = {
   open: () => void
   pin?: () => void
   archive?: () => void
+  onRefreshStart?: (mode: SessionRefreshMode) => void
+  onRefreshEnd?: () => void
 }
 
 export type ProjectMenuContext = {
@@ -47,14 +51,17 @@ export const SESSION_MENU: MenuEntry<SessionMenuContext>[] = [
   { label: 'Open', run: (c) => c.open() },
   { label: (c) => (c.pinned ? 'Unpin' : 'Pin to top'), when: (c) => Boolean(c.pin) && !c.archived, run: (c) => c.pin?.() },
   {
-    label: 'Rename automatically',
-    when: (c) => Boolean(c.session.sessionId) && Boolean(c.session.agent?.startsWith('claude')),
-    run: async (c) => void (await window.api.agentRelayRenameSession(sessionRef(c.session)))
-  },
-  {
-    label: 'Refresh emojis',
-    when: (c) => Boolean(c.session.emojis),
-    run: async (c) => void (await window.api.agentRelayRefreshSessionEmojis(sessionRef(c.session)))
+    label: 'Refresh title, emoji & project',
+    run: async (c) => {
+      const ref = sessionRef(c.session)
+      c.onRefreshStart?.('name-and-emoji')
+      try {
+        const renamed = await window.api.agentRelayRenameSession(ref)
+        if (!renamed.ok) await window.api.agentRelayRefreshSessionEmojis(ref)
+      } finally {
+        c.onRefreshEnd?.()
+      }
+    }
   },
   {
     label: 'Hide conversation emojis',

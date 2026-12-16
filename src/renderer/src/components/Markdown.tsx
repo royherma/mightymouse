@@ -10,7 +10,7 @@
 // see PanelApp call-sites). Styling lives in `.md` rules in index.css, keyed off
 // THEME_TOKENS vars so it matches the panel in every theme. Links open externally
 // via the preload bridge; never in-window (would nav the renderer away).
-import { useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { isValidElement, cloneElement, useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -20,6 +20,8 @@ import { splitThinkBlocks } from '../think-blocks'
 import { findPaths, hrefToPath, LocalPathLink, PathLabel } from './local-path'
 import { WebLink } from './link-card'
 import { CopyButton } from './CopyButton'
+import { classifyScreenLines, findInlineHighlights } from './agent-screen-highlights'
+import { highlightStylePref, subscribeTheme } from '../theme'
 
 const keepFileUrls = (url: string): string =>
   url.startsWith('file:///') ? url : defaultUrlTransform(url)
@@ -78,8 +80,41 @@ function linkPaths(node: MdNode, cwd?: string): void {
   })
 }
 
+function decorateInline(node: ReactNode, keyPrefix = ''): ReactNode {
+  if (typeof node === 'string') {
+    const hits = findInlineHighlights(node)
+    if (hits.length === 0) return node
+    const out: ReactNode[] = []
+    let at = 0
+    hits.forEach((h, i) => {
+      if (h.start > at) out.push(node.slice(at, h.start))
+      out.push(
+        <span
+          key={`${keyPrefix}hl-${i}`}
+          className="md-hl-inline"
+          data-hl-inline={h.kind}
+          data-hl-tone={h.tone}
+        >
+          {h.display ?? node.slice(h.start, h.end)}
+        </span>
+      )
+      at = h.end
+    })
+    if (at < node.length) out.push(node.slice(at))
+    return out
+  }
+  if (Array.isArray(node)) return node.map((child, i) => decorateInline(child, `${keyPrefix}${i}-`))
+  if (isValidElement<{ children?: ReactNode }>(node) && node.type !== 'code' && node.type !== 'pre') {
+    if (node.props.children === undefined) return node
+    return cloneElement(node, undefined, decorateInline(node.props.children, `${keyPrefix}e-`))
+  }
+  return node
+}
+
 export function Markdown({ children, cwd }: { children: string; cwd?: string }): ReactElement {
   const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
+  const highlightStyle = useSyncExternalStore(subscribeTheme, highlightStylePref.get, highlightStylePref.get)
+  const highlightBlocks = highlightStyle !== 'off'
   const source = redact ? redactForStream(children) : children
   // Local reasoning models (Qwen via Ollama/Rapid-MLX) inline their deliberation as
   // <think>…</think>. Render it as a collapsed disclosure instead of prose — it's real
@@ -132,9 +167,48 @@ export function Markdown({ children, cwd }: { children: string; cwd?: string }):
           </a>
         )
       },
-      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>
+      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+      p: ({ children }) => {
+        if (!highlightBlocks) return <p>{children}</p>
+        const first = codeText(children).split('\n')[0] ?? ''
+        const hl = classifyScreenLines([first])[0]
+        const body = decorateInline(children)
+        return hl && hl.kind !== 'diff' ? (
+          <p className="md-hl-block" data-hl-tone={hl.tone}>
+            {body}
+          </p>
+        ) : (
+          <p>{body}</p>
+        )
+      },
+      li: ({ children }) => {
+        if (!highlightBlocks) return <li>{children}</li>
+        const first = codeText(children).split('\n')[0] ?? ''
+        const hl = classifyScreenLines([first])[0]
+        const body = decorateInline(children)
+        return hl && hl.kind !== 'diff' ? (
+          <li className="md-hl-block" data-hl-tone={hl.tone}>
+            {body}
+          </li>
+        ) : (
+          <li>{body}</li>
+        )
+      },
+      blockquote: ({ children }) => {
+        if (!highlightBlocks) return <blockquote>{children}</blockquote>
+        const first = codeText(children).trim().split('\n')[0] ?? ''
+        const hl = classifyScreenLines([`│ ${first}`])[0] ?? classifyScreenLines([first])[0]
+        const body = decorateInline(children)
+        return hl && hl.kind !== 'diff' ? (
+          <blockquote className="md-hl-block" data-hl-tone={hl.tone}>
+            {body}
+          </blockquote>
+        ) : (
+          <blockquote>{body}</blockquote>
+        )
+      }
     }),
-    [cwd]
+    [cwd, highlightBlocks]
   )
   return (
     <div className="md">

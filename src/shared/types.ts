@@ -4110,7 +4110,19 @@ export interface FileReadResult {
 export type FileWriteResult = { ok: true; mtimeMs: number } | { ok: false; reason: 'conflict' | 'forbidden' | 'failed' }
 
 export type SideBrowserPageAction = { do: 'compose'; text: string } | { do: 'projectKind'; kind: string }
-export type SideBrowserShortcut = 'newTab' | 'closeTab' | 'reopenTab' | 'focusAddress' | 'prevTab' | 'nextTab' | 'files' | 'annotate' | 'task'
+export type SideBrowserShortcut =
+  | 'newTab'
+  | 'closeTab'
+  | 'reopenTab'
+  | 'focusAddress'
+  | 'prevTab'
+  | 'nextTab'
+  | 'files'
+  | 'annotate'
+  | 'task'
+  | 'toggleLeft'
+  | 'toggleMiddle'
+  | 'toggleRight'
 
 export interface SideBrowserAnnotation {
   path: string

@@ -50,6 +50,16 @@ const VC_CANVAS = getShortcut('canvas').key
 const VC_CLONE = getShortcut('clone').key
 const VC_WATERFALL = getShortcut('waterfall').key
 const VC_T = getShortcut('selectionBar').key
+const SWAP_SCREENS_SHORTCUT = getShortcut('swapScreens')
+const SWAP_ALL_SCREENS_SHORTCUT = getShortcut('swapAllScreens')
+const SWAP_SCREENS_COMBOS = [
+  { mods: SWAP_SCREENS_SHORTCUT.mods, key: SWAP_SCREENS_SHORTCUT.key },
+  ...(SWAP_SCREENS_SHORTCUT.comboAliases ?? [])
+]
+const SWAP_ALL_SCREENS_COMBO = {
+  mods: SWAP_ALL_SCREENS_SHORTCUT.mods,
+  key: SWAP_ALL_SCREENS_SHORTCUT.key
+}
 const VC_LISTEN_ALIASES = getShortcut('listen').aliases ?? [] // Space → listen
 // Combo aliases use a DIFFERENT modifier set than BASE_MODS (e.g. Ctrl+Space →
 // listen), so they're matched before the hasMods (Cmd+Opt+Shift) gate.
@@ -106,6 +116,8 @@ export interface Handlers {
   onCanvas: () => void
   onClone?: () => void
   onWaterfallToggle?: () => void
+  onSwapScreens?: () => void
+  onSwapAllScreens?: () => void
   onArmCancel: () => void
   isCapturing: () => boolean
 }
@@ -523,6 +535,16 @@ export function startCaptureHotkey(h: Handlers): boolean {
       if (LISTEN_COMBO_ALIASES.some((a) => matchesComboAlias(e, a))) {
         if (probeIntercept('listen')) return
         h.onListen()
+        return
+      }
+
+      if (SWAP_SCREENS_COMBOS.some((a) => matchesComboAlias(e, a))) {
+        h.onSwapScreens?.()
+        return
+      }
+
+      if (matchesComboAlias(e, SWAP_ALL_SCREENS_COMBO)) {
+        h.onSwapAllScreens?.()
         return
       }
 

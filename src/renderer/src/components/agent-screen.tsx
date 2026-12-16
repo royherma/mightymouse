@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ArrowDown, EyeOff, X } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
-import { isSecretRedactionOn, maskScreenSecrets, redactForStream, subscribeStreamer } from '../streamer-mode'
+import { isSecretRedactionOn, maskScreenSecrets, redactForStream, screenSecretRanges, subscribeStreamer } from '../streamer-mode'
 import { Button } from './Button'
 import { findPaths, isFilePath } from './local-path'
 import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
 import { PLACEHOLDER, pictureSpans, type Picture } from './agent-screen-pictures'
+import { classifyScreenLines, findInlineHighlights, type InlineHighlight } from './agent-screen-highlights'
 import { MediaPlayer } from './MediaPlayer'
 import { TERM_ZOOM_EVENT } from '../mighty/pane-zoom'
 import type { ZoomKey } from '../../../shared/types'
@@ -163,7 +164,13 @@ function findLinks(plain: string, cwd?: string): Link[] {
   return links
 }
 
-function lineSpans(runs: Run[], links: Link[], pictures: ReadonlyMap<number, Picture>): React.ReactNode[] {
+function lineSpans(
+  runs: Run[],
+  links: Link[],
+  pictures: ReadonlyMap<number, Picture>,
+  highlights: readonly InlineHighlight[],
+  blurRanges: readonly [number, number][]
+): React.ReactNode[] {
   const out: React.ReactNode[] = []
   let at = 0
   runs.forEach((run, j) => {
@@ -176,10 +183,25 @@ function lineSpans(runs: Run[], links: Link[], pictures: ReadonlyMap<number, Pic
     while (from < run.text.length) {
       const pos = at + from
       const link = links.find((l) => pos >= l.start && pos < l.end)
-      const stop = link ? link.end : Math.min(Infinity, ...links.filter((l) => l.start > pos).map((l) => l.start))
-      const to = Math.min(run.text.length, stop - at)
+      const hl = link ? undefined : highlights.find((h) => pos >= h.start && pos < h.end)
+      const blur = blurRanges.find(([s, e]) => pos >= s && pos < e)
+      const nextStop = Math.min(
+        Infinity,
+        ...(link ? [link.end] : links.filter((l) => l.start > pos).map((l) => l.start)),
+        ...(hl ? [hl.end] : highlights.filter((h) => h.start > pos).map((h) => h.start)),
+        ...(blur ? [blur[1]] : blurRanges.filter(([s]) => s > pos).map(([s]) => s))
+      )
+      const to = Math.min(run.text.length, nextStop - at)
       out.push(
-        <span key={`${j}.${from}`} style={runStyle(run.pen)} data-link={link?.kind} data-href={link?.href}>
+        <span
+          key={`${j}.${from}`}
+          style={runStyle(run.pen)}
+          data-link={link?.kind}
+          data-href={link?.href}
+          data-hl-inline={hl?.kind}
+          data-hl-tone={hl?.tone}
+          data-secret-blur={blur ? '' : undefined}
+        >
           {run.text.slice(from, to)}
         </span>
       )
@@ -291,9 +313,10 @@ const PICTURES = new Map<string, Picture | null>()
 const PICTURES_MAX = 64
 
 function usePictures(ref: string, versions: Record<number, number> | undefined): ReadonlyMap<number, Picture> {
-  const [, redraw] = useState(0)
-  const wanted = Object.entries(versions ?? {})
+  const [rev, redraw] = useState(0)
+  const versionsKey = JSON.stringify(versions)
   useEffect(() => {
+    const wanted = Object.entries(versions ?? {})
     let alive = true
     for (const [id, version] of wanted) {
       const key = `${ref}|${id}|${version}`
@@ -311,16 +334,18 @@ function usePictures(ref: string, versions: Record<number, number> | undefined):
     return () => {
       alive = false
     }
-  }, [ref, JSON.stringify(versions)])
-  const shown = new Map<number, Picture>()
-  for (const [id, version] of wanted) {
-    const picture = PICTURES.get(`${ref}|${id}|${version}`)
-    if (picture) shown.set(Number(id), picture)
-  }
-  return shown
+  }, [ref, versionsKey])
+  return useMemo(() => {
+    const shown = new Map<number, Picture>()
+    for (const [id, version] of Object.entries(versions ?? {})) {
+      const picture = PICTURES.get(`${ref}|${id}|${version}`)
+      if (picture) shown.set(Number(id), picture)
+    }
+    return shown
+  }, [ref, versionsKey, rev])
 }
 
-export function AgentScreen(props: {
+export const AgentScreen = memo(function AgentScreen(props: {
   sessionRef: string
   fill?: boolean
   cwd?: string
@@ -676,26 +701,48 @@ export function AgentScreen(props: {
   }
 
   const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
+  const screenText = screen?.text
+  const screenCols = screen?.cols ?? 0
+  const lines = useMemo(() => {
+    if (screenText === undefined) return null
+    let pen: Pen = {}
+    const plain = screenText.split('\n').map((line) => line.replace(ESCAPE, ''))
+    if (!props.fill) {
+      const masked = redact ? maskScreenSecrets(plain, screenCols) : null
+      return masked ? redactForStream(masked.join('\n')) : plain.join('\n')
+    }
+    const blurPerLine = redact ? screenSecretRanges(plain, screenCols) : null
+    const lineHighlights = classifyScreenLines(plain)
+    return screenText.split('\n').map((line, i) => {
+      const parsed = parseAnsi(line, pen)
+      pen = parsed.pen
+      const hl = lineHighlights[i]
+      let runs = parsed.runs
+      if (hl) {
+        runs = parsed.runs.slice()
+        while (runs.length > 0 && /^\s*$/.test(runs[runs.length - 1].text)) runs.pop()
+        if (runs.length > 0) {
+          const last = runs[runs.length - 1]
+          runs[runs.length - 1] = { ...last, text: last.text.replace(/\s+$/, '') }
+        }
+      }
+      const text = runs.map((run) => run.text).join('')
+      const links = findLinks(text, props.cwd)
+      const inlineHighlights = findInlineHighlights(text)
+      return (
+        <div
+          key={i}
+          className="agent-screen-line"
+          data-hl-kind={hl?.kind}
+          data-hl-tone={hl?.tone}
+          data-hl-edge={hl?.edge}
+        >
+          {lineSpans(runs, links, pictures, inlineHighlights, blurPerLine?.[i] ?? [])}
+        </div>
+      )
+    })
+  }, [screenText, screenCols, props.fill, props.cwd, redact, pictures])
   if (!screen) return null
-  let pen: Pen = {}
-  const plain = screen.text.split('\n').map((line) => line.replace(ESCAPE, ''))
-  const masked = redact ? maskScreenSecrets(plain, screen.cols) : null
-  const lines = !props.fill
-    ? (masked ? redactForStream(masked.join('\n')) : plain.join('\n'))
-    : screen.text.split('\n').map((line, i) => {
-        const parsed = parseAnsi(line, pen)
-        pen = parsed.pen
-        let at = 0
-        const runs = masked
-          ? parsed.runs.map((r) => ({ ...r, text: redactForStream(masked[i].slice(at, (at += r.text.length))) }))
-          : parsed.runs
-        const links = findLinks(runs.map((run) => run.text).join(''), props.cwd)
-        return (
-          <div key={i} className="agent-screen-line">
-            {lineSpans(runs, links, pictures)}
-          </div>
-        )
-      })
 
   return (
     <div className="agent-screen-wrap" data-fill={props.fill || undefined} data-scaled={(props.fill && fitted === false) || undefined}>
@@ -709,6 +756,7 @@ export function AgentScreen(props: {
         data-zoomed={view.scale > 1 || undefined}
         data-cmd={cmdHeld || undefined}
         data-term-zoom={props.fill || undefined}
+        data-hl-on={props.fill || undefined}
         data-dropping={dropping || undefined}
         title={
           controlling || props.fill
@@ -801,4 +849,4 @@ export function AgentScreen(props: {
       )}
     </div>
   )
-}
+})

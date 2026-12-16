@@ -120,6 +120,7 @@ export function SessionRow({
 
   return (
     <div
+      data-rail-project={s.projectId}
       className={`group relative flex items-center gap-1 mx-2 pr-2.5 rounded-md cursor-pointer ${slim && !snippet ? 'h-[27px]' : 'py-1.5'} ${!nested ? (slim ? 'pl-[13px]' : 'pl-2.5') : slim ? 'pl-[32px]' : 'pl-[49px]'} ${rowTone}`}
       onClick={onOpen}
       draggable

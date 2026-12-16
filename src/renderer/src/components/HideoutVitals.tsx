@@ -1,5 +1,7 @@
 import type { CSSProperties, JSX } from 'react'
+import { Maximize2 } from 'lucide-react'
 import type { HideoutVitals } from '../../../shared/hideout'
+import { Button } from './Button'
 
 const HISTORY = 90
 const CHART_W = 448
@@ -119,13 +121,18 @@ function Meter({ pct, color }: { pct: number; color: string }): JSX.Element {
   )
 }
 
-export function HideoutVitalsCard({ v }: { v: HideoutVitals | null }): JSX.Element {
+export function HideoutVitalsCard({ v, onExpand }: { v: HideoutVitals | null; onExpand?: () => void }): JSX.Element {
   const head = (
     <div className="ph">
       This Mac
       {v ? (
         <span className="vmeta">
           {v.chip} · {v.cores} cores · {onFor(v.uptimeS)}
+        </span>
+      ) : null}
+      {onExpand ? (
+        <span className="exp-ico" aria-hidden>
+          <Maximize2 size={12} />
         </span>
       ) : null}
     </div>
@@ -141,8 +148,8 @@ export function HideoutVitalsCard({ v }: { v: HideoutVitals | null }): JSX.Eleme
   const memPct = v.memTotalGb ? (v.memUsedGb / v.memTotalGb) * 100 : 0
   const wifi = v.wifi ? wifiWord(v.wifi.rssi) : null
   const busiest = Math.max(1, ...v.top.map((t) => t.pct))
-  return (
-    <section className="vitals">
+  const body = (
+    <>
       {head}
       <Heartbeat cpu={v.cpu} />
       <div className="stats">
@@ -193,6 +200,17 @@ export function HideoutVitalsCard({ v }: { v: HideoutVitals | null }): JSX.Eleme
           ))}
         </div>
       ) : null}
+    </>
+  )
+  return (
+    <section className={`vitals ${onExpand ? 'expandable' : ''}`}>
+      {onExpand ? (
+        <Button variant="bare" className="panel-tap" onClick={onExpand} title="Expand computer vitals">
+          {body}
+        </Button>
+      ) : (
+        body
+      )}
     </section>
   )
 }

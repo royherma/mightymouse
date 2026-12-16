@@ -5,6 +5,7 @@
  * because a session would outlive an app restart the agent never sees.
  */
 
+import { execFile } from 'child_process'
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CONFIG } from '../../../shared/config'
@@ -20,13 +21,14 @@ import { COORDINATION } from '../../../shared/coordination'
 import { PATHS } from '../../store/paths'
 import { handlePageReply } from '../page-reply'
 import { codexThreadIdForAgent } from '../codex-threads'
+import { resolveBinary } from '../../platform'
 
 export { TLDR_MAX }
 
 let httpServer: Server | null = null
 let coordination: CoordinationService | null = null
 export function getCoordinationService(): CoordinationService {
-  return coordination ??= new CoordinationService(PATHS.ROOT)
+  return (coordination ??= new CoordinationService(PATHS.ROOT))
 }
 let lastAgentSeen: { at: number; from?: string } | null = null
 
@@ -139,7 +141,9 @@ function parseFacts(raw: string | undefined): SessionFacts | undefined {
       branch: text(source.branch),
       pid: typeof source.pid === 'number' && Number.isInteger(source.pid) ? source.pid : undefined,
       agentPid:
-        typeof source.agentPid === 'number' && Number.isInteger(source.agentPid) && source.agentPid > 1
+        typeof source.agentPid === 'number' &&
+        Number.isInteger(source.agentPid) &&
+        source.agentPid > 1
           ? source.agentPid
           : undefined,
       agent: text(source.agent),
@@ -242,6 +246,98 @@ function agentProcessGone(session: AgentSession): boolean {
   }
 }
 
+const LAUNCHED_PREFIX = 'launched:'
+const isLaunchedKey = (key: unknown): key is string =>
+  typeof key === 'string' && key.startsWith(LAUNCHED_PREFIX)
+let reapingLaunched = false
+
+function reapDeadLaunchedPanes(): void {
+  if (reapingLaunched) return
+  const launched = [...sessions.entries()].filter(([k]) => isLaunchedKey(k))
+  if (launched.length === 0) return
+  const tmux = resolveBinary('tmux')
+  if (!tmux) return
+  reapingLaunched = true
+  execFile(
+    tmux,
+    ['list-panes', '-a', '-F', '#{pane_id}'],
+    { encoding: 'utf8', timeout: 2000 },
+    (err, stdout, stderr) => {
+      reapingLaunched = false
+      let alive: Set<string> | null = null
+      if (!err) {
+        alive = new Set(stdout.trim().split('\n').filter(Boolean))
+      } else if (/no server running|can't find/i.test(stderr ?? '')) {
+        alive = new Set()
+      }
+      if (!alive) return
+      let changed = false
+      for (const [key, session] of sessions) {
+        if (!isLaunchedKey(key)) continue
+        const pane = session.origin?.tmuxPane
+        if (!pane || !alive.has(pane)) {
+          sessions.delete(key)
+          changed = true
+        }
+      }
+      if (changed) onSessionsChanged?.()
+    }
+  )
+}
+
+export function registerLaunchedSession(input: {
+  sessionId: string
+  pane: string
+  cwd: string
+  project: string
+  agent: string
+  busy?: boolean
+}): void {
+  if (!input.sessionId || !input.pane) return
+  for (const [k, s] of sessions) {
+    if (
+      (isLaunchedKey(k) &&
+        (s.sessionId === input.sessionId || s.origin?.tmuxPane === input.pane)) ||
+      (s.staleSince !== undefined && s.sessionId === input.sessionId)
+    ) {
+      sessions.delete(k)
+    }
+  }
+  const now = Date.now()
+  const label = `${input.project} - ${input.sessionId.slice(0, 8)}`
+  const origin: AgentOrigin = { tmuxPane: input.pane, termProgram: 'tmux' }
+  const reclaimKey = reclaimKeyFor({
+    derived: label,
+    cwd: input.cwd,
+    sessionId: input.sessionId,
+    origin
+  })
+  const known = recallSessionStart(reclaimKey)
+  sessions.set(`${LAUNCHED_PREFIX}${input.pane}`, {
+    label,
+    since: known ?? now,
+    derived: label,
+    cwd: input.cwd,
+    sessionId: input.sessionId,
+    facts: { repo: input.project, agent: input.agent },
+    origin,
+    busySince: input.busy ? now : undefined,
+    lastActivityAt: input.busy ? now : undefined
+  })
+  onSessionsChanged?.()
+}
+
+export function forgetLaunchedPane(pane: string): void {
+  if (sessions.delete(`${LAUNCHED_PREFIX}${pane}`)) onSessionsChanged?.()
+}
+
+export function hasRegisteredShim(pane: string): boolean {
+  for (const [k, s] of sessions) {
+    if (!isLaunchedKey(k) && s.staleSince === undefined && s.origin?.tmuxPane === pane) return true
+  }
+  return false
+}
+
 function reapStale(): void {
   const cutoff = Date.now() - GRACE_MS
   let changed = false
@@ -258,6 +354,7 @@ function reapStale(): void {
     if (entry.at < cutoff) recentNames.delete(key)
   }
   if (changed) onSessionsChanged?.()
+  reapDeadLaunchedPanes()
 }
 
 export function isAgentRelayMcpRunning(): boolean {
@@ -332,6 +429,39 @@ function decodeHeader(raw: string | string[] | undefined): string | undefined {
   return Buffer.from(value, 'latin1').toString('utf8')
 }
 
+const CLAUDE_BG_DAEMON = /--bg-spare\b|--bg-pty-host\b/
+
+function psLine(pid: number): Promise<{ ppid: number; args: string } | null> {
+  return new Promise((resolve) => {
+    execFile(
+      'ps',
+      ['-o', 'ppid=,args=', '-p', String(pid)],
+      { encoding: 'utf8', timeout: 1500 },
+      (err, stdout) => {
+        if (err) return resolve(null)
+        const m = /^\s*(\d+)\s+(.*)$/.exec(stdout.trim())
+        resolve(m ? { ppid: Number.parseInt(m[1], 10), args: m[2] } : null)
+      }
+    )
+  })
+}
+
+async function dropIfClaudeBgDaemon(
+  key: IncomingMessage['socket'],
+  agentPid: number
+): Promise<void> {
+  let pid = agentPid
+  for (let depth = 0; depth < 3 && pid > 1; depth++) {
+    const info = await psLine(pid)
+    if (!info) return
+    if (CLAUDE_BG_DAEMON.test(info.args)) {
+      if (sessions.delete(key)) onSessionsChanged?.()
+      return
+    }
+    pid = info.ppid
+  }
+}
+
 const CODEX_ID_TRIES = 20
 const CODEX_ID_RETRY_MS = 1500
 
@@ -339,7 +469,12 @@ const CODEX_ID_RETRY_MS = 1500
 async function adoptCodexThreadId(key: IncomingMessage['socket'], agentPid: number): Promise<void> {
   if (!(agentPid > 1)) return
   for (let i = 0; i < CODEX_ID_TRIES; i++) {
-    if (!sessions.get(key) || sessions.get(key)?.staleSince !== undefined || sessions.get(key)?.sessionId) return
+    if (
+      !sessions.get(key) ||
+      sessions.get(key)?.staleSince !== undefined ||
+      sessions.get(key)?.sessionId
+    )
+      return
     const id = await codexThreadIdForAgent(agentPid)
     const now = sessions.get(key)
     if (id && now && !now.sessionId) {
@@ -363,10 +498,25 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   const origin = parseOrigin(decodeHeader(req.headers[CONFIG.AGENT_RELAY.ORIGIN_HEADER]))
   const attempts = parseAttempts(decodeHeader(req.headers[CONFIG.AGENT_RELAY.ATTEMPTS_HEADER]))
 
+  let launchedSessionId: string | undefined
+  let launchedSince: number | undefined
+  for (const [k, s] of sessions) {
+    if (
+      isLaunchedKey(k) &&
+      ((sessionId && s.sessionId === sessionId) ||
+        (origin?.tmuxPane && s.origin?.tmuxPane === origin.tmuxPane))
+    ) {
+      if (!sessionId && s.sessionId) launchedSessionId = s.sessionId
+      launchedSince = s.since
+      sessions.delete(k)
+    }
+  }
+  const resolvedSessionId = sessionId ?? launchedSessionId
+
   // A session that dropped moments ago and came straight back is the same
   // terminal: give it its name back rather than resetting it to the derived
   // label, which is what made a reconnect look like a brand-new agent.
-  const reclaimKey = reclaimKeyFor({ derived, cwd, sessionId, origin })
+  const reclaimKey = reclaimKeyFor({ derived, cwd, sessionId: resolvedSessionId, origin })
   const reclaimed = recentNames.get(reclaimKey)
   if (reclaimed) recentNames.delete(reclaimKey)
 
@@ -375,9 +525,13 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   const interimAgyId = facts?.agentPid ? `agy-${facts.agentPid}` : undefined
   let interimSince: number | undefined
   for (const [k, s] of sessions) {
-    const replacedInterim = !!interimAgyId && sessionId !== interimAgyId && s.sessionId === interimAgyId
+    const replacedInterim =
+      !!interimAgyId && resolvedSessionId !== interimAgyId && s.sessionId === interimAgyId
     if (replacedInterim) interimSince = s.since
-    if (replacedInterim || ((s.staleSince !== undefined || closing.has(k)) && reclaimKeyFor(s) === reclaimKey)) {
+    if (
+      replacedInterim ||
+      ((s.staleSince !== undefined || closing.has(k)) && reclaimKeyFor(s) === reclaimKey)
+    ) {
       sessions.delete(k)
     }
   }
@@ -385,7 +539,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   // The in-memory reclaim only spans GRACE_MS, which an app restart always
   // exceeds -- so the disk cache is what carries `since` across one. Ordered
   // after it because a live blip has the fresher answer of the two.
-  const known = reclaimed?.since ?? interimSince ?? recallSessionStart(reclaimKey)
+  const known = reclaimed?.since ?? interimSince ?? launchedSince ?? recallSessionStart(reclaimKey)
   if (known === undefined) AGENT_SESSIONS.started()
   const since = known ?? Date.now()
   rememberSessionStart(reclaimKey, since)
@@ -399,7 +553,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     since,
     derived,
     cwd,
-    sessionId,
+    sessionId: resolvedSessionId,
     facts,
     origin,
     attempts,
@@ -444,13 +598,23 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   req.socket.once('close', drop)
   req.socket.once('error', drop)
   onSessionsChanged?.()
-  if (!sessionId && facts?.agent === 'codex' && origin?.tmuxPane) void adoptCodexThreadId(key, Number(facts.agentPid))
+  if (!resolvedSessionId && facts?.agent === 'codex' && origin?.tmuxPane)
+    void adoptCodexThreadId(key, Number(facts.agentPid))
+  if (!origin?.tmuxPane && facts?.agentPid && facts.agent?.startsWith('claude'))
+    void dropIfClaudeBgDaemon(key, facts.agentPid)
 }
 
-function isCaller(session: AgentSession, caller: { origin?: AgentOrigin; sessionId?: string }): boolean {
+function isCaller(
+  session: AgentSession,
+  caller: { origin?: AgentOrigin; sessionId?: string }
+): boolean {
   if (caller.sessionId && session.sessionId === caller.sessionId) return true
   const pane = caller.origin?.tmuxPane
-  return !!pane && session.origin?.tmuxPane === pane && session.origin?.tmuxSocket === caller.origin?.tmuxSocket
+  return (
+    !!pane &&
+    session.origin?.tmuxPane === pane &&
+    session.origin?.tmuxSocket === caller.origin?.tmuxSocket
+  )
 }
 
 /**
@@ -508,6 +672,24 @@ export function resolveSessionId(id: string): string | undefined {
     }
   }
   return hits.size === 1 ? [...hits][0] : undefined
+}
+
+export function renameAgentSession(sessionId: string | undefined, name: string): boolean {
+  const id = sessionId?.trim()
+  const clean = name.trim()
+  if (!id || !clean) return false
+  const full = resolveSessionId(id) ?? id
+  let matched = false
+  let changed = false
+  for (const [key, session] of sessions) {
+    if (session.sessionId !== full) continue
+    matched = true
+    if (session.stated === clean) continue
+    sessions.set(key, { ...session, stated: clean })
+    changed = true
+  }
+  if (changed) onSessionsChanged?.()
+  return matched
 }
 
 /** OVERWRITES, unlike `nameAgentSession`: a name is defended, a subject
@@ -674,9 +856,19 @@ export function syncAgentSessionActivity(
     } else {
       const wasBusy = session.busySince !== undefined
       const lastTurnEndedAt =
-        patch.lastTurnEndedAt ?? (wasBusy ? (session.lastActivityAt ?? Date.now()) : session.lastTurnEndedAt)
-      if (wasBusy || session.lastActivityAt !== undefined || session.lastTurnEndedAt !== lastTurnEndedAt) {
-        sessions.set(key, { ...session, busySince: undefined, lastActivityAt: undefined, lastTurnEndedAt })
+        patch.lastTurnEndedAt ??
+        (wasBusy ? (session.lastActivityAt ?? Date.now()) : session.lastTurnEndedAt)
+      if (
+        wasBusy ||
+        session.lastActivityAt !== undefined ||
+        session.lastTurnEndedAt !== lastTurnEndedAt
+      ) {
+        sessions.set(key, {
+          ...session,
+          busySince: undefined,
+          lastActivityAt: undefined,
+          lastTurnEndedAt
+        })
         changed = true
         if (wasBusy) turnEnded = true
       }
@@ -804,7 +996,11 @@ export async function startAgentRelayMcp(
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(
           JSON.stringify({
-            sessions: rows.map((s) => ({ ...s, handedBackAt: idleFor?.(s), compactingSince: compacting.get(s.sessionId ?? '') }))
+            sessions: rows.map((s) => ({
+              ...s,
+              handedBackAt: idleFor?.(s),
+              compactingSince: compacting.get(s.sessionId ?? '')
+            }))
           })
         )
         return
@@ -822,7 +1018,12 @@ export async function startAgentRelayMcp(
       if (req.method === 'GET' && req.url?.startsWith(CONFIG.AGENT_RELAY.COMPACT_ROUTE)) {
         const params = new URL(req.url, 'http://x').searchParams
         const id = params.get('session') ?? ''
-        if (id) setAgentSessionCompacting(id, params.get('on') === '1', params.get('trigger') === 'manual')
+        if (id)
+          setAgentSessionCompacting(
+            id,
+            params.get('on') === '1',
+            params.get('trigger') === 'manual'
+          )
         res.writeHead(id ? 200 : 400, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ ok: Boolean(id) }))
         return
@@ -865,7 +1066,8 @@ export async function startAgentRelayMcp(
         lastAgentSeen = { at: Date.now(), from: derivedFrom }
         const mcpServer = buildAgentRelayMcpServer(
           derivedFrom,
-          (stated) => nameAgentSession(derivedFrom, stated, { origin, sessionId: requestSessionId }),
+          (stated) =>
+            nameAgentSession(derivedFrom, stated, { origin, sessionId: requestSessionId }),
           cwd,
           origin,
           requestSessionId

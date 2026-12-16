@@ -113,6 +113,7 @@ export const windows: PlatformImpl = {
     setQuickSwitchAnchor: () => unsupported('context.setQuickSwitchAnchor'),
     afterQuickSwitchQueue: () => unsupported('context.afterQuickSwitchQueue'),
     applyWindowLayout: () => unsupported('context.applyWindowLayout'),
+    swapScreens: () => undefined,
     hasRestoreStash: () => false,
     clearRestoreStash: () => {}
   },

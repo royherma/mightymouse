@@ -139,8 +139,15 @@ const AUTO_SEND_END = new RegExp(
 
 const TOLD_NOT_TO = /(?:\b(?:not|never|dont|without)|n['’]t)(?:\s+(?:want|need|you|to|ever))*\s*$/i
 
+const AUTO_SEND_START =
+  /^(?:please\s+)?auto[\s-]?send(?:\s+(?:this|that))?(?:[\s]*[,:-][\s]*|\s+(?!(?:is|was|are|were|has|have|had|does|do|did|can|could|will|would|should|may|might|doesn['’]t|don['’]t|didn['’]t|can['’]t|won['’]t|isn['’]t|wasn['’]t|aren['’]t|button|mode|feature|option|setting|toggle|cue|delay|timer|broke|broken|fails|failed|stopped|keeps)\b))/i
+
 export function takeAutoSendCue(text: string): { text: string; autoSend: boolean } {
   const trimmed = text.trim()
+  if (AUTO_SEND_START.test(trimmed)) {
+    const after = tidy(trimmed.replace(AUTO_SEND_START, ''))
+    if (after.length > 0) return { text: after, autoSend: true }
+  }
   if (!AUTO_SEND_END.test(trimmed)) return { text, autoSend: false }
   const before = trimmed.replace(AUTO_SEND_END, '')
   if (TOLD_NOT_TO.test(before)) return { text, autoSend: false }

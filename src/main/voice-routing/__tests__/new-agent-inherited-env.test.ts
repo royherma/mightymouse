@@ -34,7 +34,11 @@ const command = (): string[] => {
 const unsetNames = (cmd: string[]): string[] => cmd.flatMap((a, i) => (cmd[i - 1] === '-u' ? [a] : []))
 
 beforeEach(() => {
-  for (const name of Object.keys(process.env).filter(isAgentMarkerEnv)) vi.stubEnv(name, undefined)
+  for (const name of Object.keys(process.env)) {
+    if (isAgentMarkerEnv(name) || name.startsWith('CMUX_') || name === '__CFBundleIdentifier') {
+      vi.stubEnv(name, undefined)
+    }
+  }
   h.home = mkdtempSync(join(tmpdir(), 'mm-inherit-'))
   h.calls = []
   h.tmuxGlobalEnv = ''
@@ -71,6 +75,12 @@ describe('a resumed agent does not inherit another agent session from tmux', () 
     h.tmuxGlobalEnv = 'CLAUDECODE=1\n'
     await startNewAgent(sink, 'hi', 'claude', { reveal: false, env: { HOME: '/tmp/h' } })
     expect(command().slice(0, 5)).toEqual(['/usr/bin/env', '-u', 'CLAUDECODE', 'HOME=/tmp/h', '/bin/claude'])
+  })
+
+  it('unsets inherited CMUX_* and __CFBundleIdentifier vars from tmux global env', async () => {
+    h.tmuxGlobalEnv = 'PATH=/usr/bin\nCMUX_WORKSPACE_ID=ws-1\nCMUX_BUNDLE_ID=com.cmuxterm.app\n__CFBundleIdentifier=com.cmuxterm.app\n'
+    await startNewAgent(sink, 'hi', 'claude', { reveal: false })
+    expect(unsetNames(command()).sort()).toEqual(['CMUX_BUNDLE_ID', 'CMUX_WORKSPACE_ID', '__CFBundleIdentifier'])
   })
 
   it('adds no env launcher when nothing needs unsetting', async () => {

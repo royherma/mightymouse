@@ -1,12 +1,19 @@
 import { CSSProperties, JSX, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, Plus, RotateCcw, Save, Share2, Video, X } from 'lucide-react'
+import { Check, ChevronDown, Plus, RotateCcw, Save, Share2, Shield, Video, X } from 'lucide-react'
 import { Button } from './Button'
 import { StreamerPanel } from './StreamerPanel'
-import { getStreamerConfig, setStreamerEnabled, subscribeStreamer } from '../streamer-mode'
+import {
+  getBroadcastMode,
+  getStreamerConfig,
+  setStreamerEnabled,
+  subscribeStreamer,
+  toggleBroadcastMode
+} from '../streamer-mode'
 import { APP_THEMES } from '../../../shared/config/theme-tokens'
 import {
   APP_FONTS,
+  HIGHLIGHT_STYLES,
   PANE_FOCUS_MODES,
   PANE_HEADERS,
   TERMINAL_FONTS,
@@ -20,6 +27,7 @@ import {
   getCurrentLook,
   getModifiedPresetId,
   getThemePresets,
+  highlightStylePref,
   paneFocusPref,
   paneHeaderPref,
   previewThemeLook,
@@ -52,11 +60,12 @@ const APP_FONT: Group = { title: 'Font', options: fonts(APP_FONTS), pref: appFon
 const PANE_FOCUS: Group = { title: 'Pane focus', options: swatches(PANE_FOCUS_MODES), pref: paneFocusPref }
 const TERMINAL_COLOURS: Group = { title: 'Colours', options: swatches(TERMINAL_THEMES), pref: terminalThemePref }
 const PANE_HEADER: Group = { title: 'Pane header', options: swatches(PANE_HEADERS), pref: paneHeaderPref }
+const HIGHLIGHT_STYLE: Group = { title: 'Highlights', options: swatches(HIGHLIGHT_STYLES), pref: highlightStylePref }
 
 const COLUMNS: Record<Kind, Group[][]> = {
   app: [[APP_THEME], [APP_FONT], [PANE_FOCUS, PANE_HEADER]],
-  terminal: [[TERMINAL_COLOURS], [{ title: 'Font', options: fonts(TERMINAL_FONTS), pref: terminalFontPref }]],
-  look: [[{ ...APP_THEME, title: 'App theme' }], [{ ...TERMINAL_COLOURS, title: 'Terminals' }], [APP_FONT], [PANE_FOCUS, PANE_HEADER]]
+  terminal: [[TERMINAL_COLOURS], [{ title: 'Font', options: fonts(TERMINAL_FONTS), pref: terminalFontPref }], [HIGHLIGHT_STYLE]],
+  look: [[{ ...APP_THEME, title: 'App theme' }], [{ ...TERMINAL_COLOURS, title: 'Terminals' }], [APP_FONT], [PANE_FOCUS, PANE_HEADER], [HIGHLIGHT_STYLE]]
 }
 const GROUPS = Object.fromEntries(Object.entries(COLUMNS).map(([k, cols]) => [k, cols.flat()])) as Record<Kind, Group[]>
 const changed = (kind: Kind): boolean => GROUPS[kind].some((g) => g.pref.get() !== g.pref.fallback)
@@ -227,6 +236,23 @@ function PresetStrip(): JSX.Element {
   )
 }
 
+function HighlightPreview(): JSX.Element {
+  return (
+    <div className="theme-hl-preview agent-screen" data-hl-on="" aria-hidden>
+      <div className="agent-screen-line" data-hl-kind="callout" data-hl-tone="green" data-hl-edge="solo">
+        ✅ Shipped <span data-hl-inline="pill" data-hl-tone="blue">app.dev</span>
+      </div>
+      <div className="agent-screen-line" data-hl-kind="callout" data-hl-tone="amber" data-hl-edge="solo">
+        ⚠️ Action <span data-hl-inline="metric" data-hl-tone="amber">60%</span>
+      </div>
+      <div className="agent-screen-line">
+        • <span data-hl-inline="topic" data-hl-tone="purple">Topic</span>{' '}
+        <span data-hl-inline="pill" data-hl-tone="green">18efe57</span>
+      </div>
+    </div>
+  )
+}
+
 function GroupOptions({ group }: { group: Group }): JSX.Element {
   const current = useSyncExternalStore(subscribeTheme, group.pref.get)
   return (
@@ -248,6 +274,7 @@ function GroupOptions({ group }: { group: Group }): JSX.Element {
           {current === o.id && <Check size={14} className="theme-option-check" />}
         </Button>
       ))}
+      {group.pref === highlightStylePref && <HighlightPreview />}
     </div>
   )
 }
@@ -256,6 +283,7 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
   const columns = COLUMNS[kind]
   const isChanged = useSyncExternalStore(subscribeTheme, () => changed(kind))
   const streamer = useSyncExternalStore(subscribeStreamer, getStreamerConfig)
+  const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)
   const [studioOpen, setStudioOpen] = useState(streamer.enabled)
   const toggleStreamer = (): void => {
     const next = !streamer.enabled
@@ -278,6 +306,17 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
       )}
       <div className="theme-footer">
         <div className="theme-footer-left">
+          <Button
+            variant="bare"
+            className="theme-demo-btn"
+            data-active={broadcastMode}
+            aria-pressed={broadcastMode}
+            onClick={toggleBroadcastMode}
+            title="Hide emails, IPs, API keys, billing, and pairing codes on screen (⌘⇧B)"
+          >
+            <Shield size={12} />
+            Broadcast mode{broadcastMode ? ': On' : ''}
+          </Button>
           <Button
             variant="bare"
             className="theme-demo-btn"

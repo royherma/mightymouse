@@ -5,6 +5,7 @@ import {
   FileText,
   FileCode,
   PanelLeft,
+  Columns3,
   Check,
   Copy,
   ExternalLink,
@@ -503,21 +504,27 @@ export function ArtifactChip({ path }: { path: string }): JSX.Element {
 }
 
 // A grouped, joined pane-visibility control (the pattern in Notion / Linear / most
-// three-pane apps): one pill, two segments, each an independent toggle for its rail.
-// Active segment reads filled; inactive stays quiet. Sits top-right of the chat header.
+// three-pane apps): one pill, independent toggles for left, middle, and right panes.
+// Active segment reads filled; inactive stays quiet. Sits top-right of the header.
 export function PaneToggleGroup({
   leftOn,
+  middleOn = true,
   rightOn,
   onToggleLeft,
+  onToggleMiddle,
   onToggleRight,
-  leftLabel = 'chats (⌘\\)',
+  leftLabel = 'chats',
+  middleLabel = 'the middle pane',
   rightLabel = 'outputs & sources'
 }: {
   leftOn: boolean
+  middleOn?: boolean
   rightOn: boolean
   onToggleLeft: () => void
+  onToggleMiddle?: () => void
   onToggleRight: () => void
   leftLabel?: string
+  middleLabel?: string
   rightLabel?: string
 }): JSX.Element {
   const seg = (on: boolean): string =>
@@ -530,10 +537,20 @@ export function PaneToggleGroup({
         onClick={onToggleLeft}
         aria-pressed={leftOn}
         className={seg(leftOn)}
-        title={`${leftOn ? 'Hide' : 'Show'} ${leftLabel}`}
+        title={`${leftOn ? 'Hide' : 'Show'} ${leftLabel} (⌘\\)`}
       >
         <PanelLeft size={15} />
       </Button>
+      {onToggleMiddle && (
+        <Button variant="bare"
+          onClick={onToggleMiddle}
+          aria-pressed={middleOn}
+          className={seg(middleOn)}
+          title={`${middleOn ? 'Hide' : 'Show'} ${middleLabel} (⌘⌥\\)`}
+        >
+          <Columns3 size={15} />
+        </Button>
+      )}
       <Button variant="bare"
         onClick={onToggleRight}
         aria-pressed={rightOn}

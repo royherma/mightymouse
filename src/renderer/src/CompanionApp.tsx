@@ -35,6 +35,11 @@ import {
 import { Button } from './components/Button'
 import { VoiceChat, companionChatCss, useVoiceTurns, STOPPED_REPLY, type VoiceTurn } from './companion-chat'
 import { CompanionPill, companionPillCss, PILL_DONE_MS, PILL_FAILED_MS, type PillOutcome } from './companion-pill'
+import {
+  CompanionNotch,
+  type CompanionLook,
+  type NotchThemeId
+} from './companion-notch'
 
 // Live Voice Companion overlay (?window=companion) — Phase 2 of the design
 // Real mic
@@ -84,6 +89,8 @@ interface Caption {
 
 const CAPTION_IGNORED_MAX_WORDS = 12
 const HIDEOUT_MIC_OFF_KEY = 'mm.hideout.micOff'
+const COMPANION_LOOK_KEY = 'mm.companion.look'
+const NOTCH_THEME_KEY = 'mm.companion.notchTheme'
 const ECHO_LAG_S = 1
 // Measured: our own reply after echo cancelling is loud for 64-160ms of a clip, a voice for 1s+.
 const ECHO_GATE_RMS = 0.02
@@ -173,6 +180,21 @@ export default function CompanionApp(): JSX.Element {
   const { turns, steps, recent: chatRecent, addStep, clearSteps, finishTurn } = useVoiceTurns()
   const [chatSessionId, setChatSessionId] = useState<string | undefined>(undefined)
   const [chatHover, setChatHover] = useState(false)
+  const [look, setLook] = useState<CompanionLook>(() =>
+    localStorage.getItem(COMPANION_LOOK_KEY) === 'classic' ? 'classic' : 'notch'
+  )
+  const [notchTheme, setNotchTheme] = useState<NotchThemeId>(() => {
+    const saved = localStorage.getItem(NOTCH_THEME_KEY)
+    return saved === 'smoked-glass' || saved === 'daylight-stone' ? saved : 'obsidian-ember'
+  })
+  const setCompanionLook = useCallback((next: CompanionLook) => {
+    localStorage.setItem(COMPANION_LOOK_KEY, next)
+    setLook(next)
+  }, [])
+  const setNotchThemeId = useCallback((next: NotchThemeId) => {
+    localStorage.setItem(NOTCH_THEME_KEY, next)
+    setNotchTheme(next)
+  }, [])
   const captionTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const draftSeqRef = useRef(0)
   const draftBusyRef = useRef(false)
@@ -183,14 +205,16 @@ export default function CompanionApp(): JSX.Element {
   // flipped Live mode off mid-turn — the companion should stay idle, not pop
   // back to "talking" for a turn nobody's listening for anymore.
   const liveEnabledRef = useRef(liveEnabled)
-  liveEnabledRef.current = liveEnabled || hideoutListening
   // Current state readable from effects without making them depend on `state`
   // — a barge-in effect that re-ran on every state change would re-interrupt
   // itself as it transitions into `listening`.
   const stateRef = useRef(state)
-  stateRef.current = state
   const hideoutOpenRef = useRef(false)
-  hideoutOpenRef.current = hideoutListening
+  useEffect(() => {
+    liveEnabledRef.current = liveEnabled || hideoutListening
+    stateRef.current = state
+    hideoutOpenRef.current = hideoutListening
+  }, [liveEnabled, hideoutListening, state])
   const wakeReadyRef = useRef(false)
   const wakeHeardAtRef = useRef(0)
   const [hearing, setHearing] = useState(false)
@@ -282,20 +306,13 @@ export default function CompanionApp(): JSX.Element {
   // launch, matching the Settings toggle. setCompanionWindow(false) tears down
   // this window as a side effect, so no separate close call is needed.
   const handleClose = useCallback(() => {
-    if (quiet) {
-      window.api.companionAbortTurn()
-      handleWakeRef.current(WAKE_EVENT.stop)
-      wakeHeardAtRef.current = 0
-      setDismissed(true)
-      setCalled(false)
-      setOutcome(null)
-      setCaption(null)
-      return
-    }
+    window.api.companionAbortTurn()
+    handleWakeRef.current(WAKE_EVENT.stop)
+    wakeHeardAtRef.current = 0
     window.api
       .settingsSetCompanion(false)
       .catch((err) => devLog.warn('[companion] disable failed', err))
-  }, [quiet])
+  }, [])
 
   // Monotonic id for the turn currently in flight. liveTurnSubmit is
   // fire-and-forget over IPC with no correlation id on the way back, so when a
@@ -706,7 +723,7 @@ export default function CompanionApp(): JSX.Element {
         .catch((err) => devLog.warn('[companion] set interactive failed', err))
     }
     const onMove = (e: MouseEvent): void => {
-      setOver(e.target instanceof Element && e.target.closest('.companion-pill, .companion-chat') !== null)
+      setOver(e.target instanceof Element && e.target.closest('.companion-pill, .companion-chat, .companion-notch') !== null)
     }
     const onLeave = (): void => setOver(false)
     document.addEventListener('mousemove', onMove)
@@ -790,45 +807,101 @@ export default function CompanionApp(): JSX.Element {
             ? Math.sqrt(micLevel) * IDLE_BARS_SCALE
             : 0
           : null
+    const notchTurn: VoiceTurn | null =
+      liveTurn ??
+      (transcript || reply
+        ? {
+            id: -2,
+            heard: transcript,
+            steps: state === 'thinking' ? steps : [],
+            reply: reply || undefined,
+            live: working
+          }
+        : turns[turns.length - 1] ?? null)
+    const notchLevel = listening || (hearing && state === 'thinking')
+      ? Math.sqrt(micLevel)
+      : ttsPlaying
+        ? Math.sqrt(mouthOpen)
+        : speaking
+          ? Math.sqrt(micLevel) * IDLE_BARS_SCALE
+          : 0
     return (
       <>
         <style>{companionCss()}</style>
         <div className="companion-puck-host">
         <div className="companion-puck-col">
-        {!debugOpen && !tucked && (
-          <VoiceChat
-            turns={liveTurn ? [...turns, liveTurn] : turns}
-            hidden={!(chatHover || chatRecent || working || caption)}
-            onOpenChat={chatSessionId ? () => void window.api.mighty.open(false, chatSessionId) : undefined}
-          />
+        {look === 'notch' ? (
+          !tucked && (
+            <CompanionNotch
+              state={state}
+              outcome={outcome}
+              paused={paused}
+              userPaused={userPaused && !micPaused}
+              hearing={hearing && state === 'thinking'}
+              level={notchLevel}
+              workingSince={state === 'thinking' ? thinkingStartedAtRef.current : null}
+              turn={notchTurn}
+              active={chatRecent || working || listening || !!caption || !!outcome || typing}
+              themeId={notchTheme}
+              onThemeChange={setNotchThemeId}
+              onSwitchClassic={() => setCompanionLook('classic')}
+              onToggleDebug={() => handleSizeChange(debugOpen ? COMPANION_SIZE_MINI : COMPANION_SIZE_DEBUG)}
+              onTogglePause={() => {
+                setUserPaused((was) => !was)
+                if (stateRef.current === 'listening') setState('idle')
+              }}
+              onStop={handleStop}
+              onClose={handleClose}
+              closeHides={quiet}
+              onTurnOff={() =>
+                window.api
+                  .settingsSetCompanion(false)
+                  .catch((err) => devLog.warn('[companion] turn off failed', err))
+              }
+              onOpenChat={chatSessionId ? () => void window.api.mighty.open(false, chatSessionId) : undefined}
+              onSubmitText={handleSubmitText}
+              onTypingChange={setTyping}
+            />
+          )
+        ) : (
+          <>
+            {!debugOpen && !tucked && (
+              <VoiceChat
+                turns={liveTurn ? [...turns, liveTurn] : turns}
+                hidden={!(chatHover || chatRecent || working || caption)}
+                onOpenChat={chatSessionId ? () => void window.api.mighty.open(false, chatSessionId) : undefined}
+              />
+            )}
+            {!tucked && <CompanionPill
+              state={state}
+              outcome={outcome}
+              step={state === 'thinking' ? steps[steps.length - 1] : undefined}
+              paused={paused}
+              hearing={hearing && state === 'thinking'}
+              userPaused={userPaused && !micPaused}
+              onTogglePause={() => {
+                setUserPaused((was) => !was)
+                if (stateRef.current === 'listening') setState('idle')
+              }}
+              micLevel={micLevel}
+              barsLevel={barsLevel}
+              workingSince={state === 'thinking' ? thinkingStartedAtRef.current : null}
+              onStop={handleStop}
+              onClose={handleClose}
+              closeHides={quiet}
+              onTurnOff={() =>
+                window.api
+                  .settingsSetCompanion(false)
+                  .catch((err) => devLog.warn('[companion] turn off failed', err))
+              }
+              onContextMenu={(e) => {
+                e.preventDefault()
+                if (e.shiftKey) setCompanionLook('notch')
+                else handleSizeChange(debugOpen ? COMPANION_SIZE_MINI : COMPANION_SIZE_DEBUG)
+              }}
+            />}
+          </>
         )}
-        {!tucked && <CompanionPill
-          state={state}
-          outcome={outcome}
-          step={state === 'thinking' ? steps[steps.length - 1] : undefined}
-          paused={paused}
-          hearing={hearing && state === 'thinking'}
-          userPaused={userPaused && !micPaused}
-          onTogglePause={() => {
-            setUserPaused((was) => !was)
-            if (stateRef.current === 'listening') setState('idle')
-          }}
-          micLevel={micLevel}
-          barsLevel={barsLevel}
-          workingSince={state === 'thinking' ? thinkingStartedAtRef.current : null}
-          onStop={handleStop}
-          onClose={handleClose}
-          closeHides={quiet}
-          onTurnOff={() =>
-            window.api
-              .settingsSetCompanion(false)
-              .catch((err) => devLog.warn('[companion] turn off failed', err))
-          }
-          onContextMenu={(e) => {
-            e.preventDefault()
-            handleSizeChange(debugOpen ? COMPANION_SIZE_MINI : COMPANION_SIZE_DEBUG)
-          }}
-        />}
         </div>
 
         {debugOpen && (

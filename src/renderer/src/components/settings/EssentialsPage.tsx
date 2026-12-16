@@ -87,7 +87,9 @@ export function EssentialsPage({ s }: { s: SettingsCtx }): JSX.Element {
         collapse={collapse}
       >
         <div className={cardCls}>
-          <div className="font-semibold text-lg">{account ? account.email : 'Not signed in'}</div>
+          <div className="font-semibold text-lg" data-broadcast-sensitive={account ? '' : undefined}>
+            {account ? account.email : 'Not signed in'}
+          </div>
           <div className="text-muted text-sm mt-1">
             {account ? `Signed in to ${CONFIG.BRAND_NAME}` : 'Sign in to sync your usage'}
           </div>
@@ -447,13 +449,13 @@ export function EssentialsPage({ s }: { s: SettingsCtx }): JSX.Element {
       >
         <div className={cardCls}>
           {usage ? (
-            <div className="mb-2">
+            <div className="mb-2" data-broadcast-sensitive="">
               <UsageMeterView meter={usage} />
             </div>
           ) : (
             <div className="flex items-baseline justify-between mb-1">
               <span className="text-muted text-sm">Your balance</span>
-              <span className="font-bold text-2xl leading-none">
+              <span className="font-bold text-2xl leading-none" data-broadcast-sensitive="">
                 {balanceCents === null ? '—' : `$${(balanceCents / 100).toFixed(2)}`}
               </span>
             </div>

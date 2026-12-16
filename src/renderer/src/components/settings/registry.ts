@@ -135,6 +135,10 @@ export const SECTIONS = {
     title: CONFIG.UI_LABELS.RUN_DETAILS,
     keywords: 'run details transcript tools tokens usage debug inspector steps'
   },
+  broadcastMode: {
+    title: 'Broadcast mode',
+    keywords: 'broadcast mode stream screen share record privacy hide secrets redact api keys emails ip billing'
+  },
   incognito: { title: 'Incognito mode', keywords: 'incognito private privacy stop saving disable' },
   privacy: { title: 'Privacy', keywords: 'encrypt history clear delete privacy security backup' },
   binaries: {
@@ -216,7 +220,7 @@ export const BUCKETS = {
   // Everyday app behavior — how it looks and sounds, not what it captures.
   general: ['darkMode', 'conversationEmojis', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'autoPaste'],
   // What gets remembered, logged, or written to disk.
-  privacy: ['feedback', 'agentPhotos', 'decisionCards', 'incognito', 'privacy'],
+  privacy: ['broadcastMode', 'feedback', 'agentPhotos', 'decisionCards', 'incognito', 'privacy'],
   advanced: [
     'recording',
     'captureHud',

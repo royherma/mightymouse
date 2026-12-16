@@ -250,7 +250,7 @@ function RailFocusButton({ focus, onToggle }: { focus: boolean; onToggle: () => 
       className="side-browser-nav"
       aria-label={label}
       aria-pressed={focus}
-      title={label}
+      title={`${label} (⌘⌥\\)`}
       data-on={focus ? '' : undefined}
       onClick={onToggle}
     >

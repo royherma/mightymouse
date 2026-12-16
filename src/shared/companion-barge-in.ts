@@ -41,6 +41,31 @@ export function isStopUtterance(transcript: string): boolean {
   return cleaned !== '' && STOP_WORDS.has(cleaned)
 }
 
+const DISMISS_PREFIX = /^(?:(?:please|just|ok|okay|alright|all right|now)\s+|(?:can|could|would|will)\s+you\s+|you\s+can\s+|go\s+ahead\s+and\s+)*/
+const DISMISS_SUFFIX = /(?:\s+(?:now|please|for me|for now|already))*$/
+const DISMISS_SELF = '(?:yourself|itself|mighty|hey mighty|voice|voice mode|live mode|live companion|companion|the companion|the pill|the notch|this pill|this notch)'
+const DISMISS_CORE = new RegExp(
+  `^(?:` +
+    `close|turn off|shut off|shut down|power off|dismiss|go away|disappear|vanish|sign off|log off|` +
+    `(?:close|quit|exit|end|stop|hide|dismiss|disable|kill|turn off|shut off|shut down|power off)\\s+${DISMISS_SELF}|` +
+    `(?:turn|shut|switch|power)\\s+(?:${DISMISS_SELF}|the mic|the microphone|listening)\\s+(?:off|down)|` +
+    `(?:stop|quit|disable)\\s+listening(?:\\s+to\\s+me)?|` +
+    `(?:i am|im|we are|were)\\s+done(?:\\s+with)?\\s+(?:you|talking|voice|voice mode|hey mighty|mighty)` +
+  `)$`
+)
+
+export function isDismissCompanionUtterance(request: string): boolean {
+  const cleaned = request
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(DISMISS_PREFIX, '')
+    .replace(DISMISS_SUFFIX, '')
+    .trim()
+  return cleaned !== '' && DISMISS_CORE.test(cleaned)
+}
+
 const ACK_WORDS = new Set([
   'ok', 'okay', 'k', 'cool', 'thanks', 'thank', 'you', 'got', 'it', 'alright', 'all', 'right', 'nice',
   'perfect', 'great', 'awesome', 'sweet', 'good', 'fine', 'thats', 'sounds', 'oh', 'ah', 'mm', 'hmm'
@@ -51,6 +76,17 @@ const ACK_MAX_WORDS = 5
 export function isAcknowledgement(transcript: string): boolean {
   const words = transcript.toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean)
   return words.length > 0 && words.length <= ACK_MAX_WORDS && words.every((w) => ACK_WORDS.has(w))
+}
+
+const ARMED_FILLER_WORDS = new Set([
+  'yeah', 'yea', 'yep', 'yup', 'yes', 'uh', 'um', 'umm', 'uhh', 'er', 'erm',
+  'hmm', 'hm', 'mm', 'mhm', 'huh', 'ah', 'oh', 'so', 'well', 'like', 'hey', 'hi', 'yo', 'ok', 'okay'
+])
+const ARMED_FILLER_MAX_WORDS = 3
+
+export function isArmedFiller(transcript: string): boolean {
+  const words = transcript.toLowerCase().replace(/[^a-z\s]/g, '').trim().split(/\s+/).filter(Boolean)
+  return words.length > 0 && words.length <= ARMED_FILLER_MAX_WORDS && words.every((w) => ARMED_FILLER_WORDS.has(w))
 }
 
 // Said over a spoken reply: worth cutting the audio for at once, before the sentence is even finished.
@@ -99,7 +135,8 @@ const WAKE_M_SLURRED = new Set(['im', 'am'])
 const COMMAND_WORDS = new Set([
   'open', 'close', 'quit', 'launch', 'start', 'stop', 'play', 'pause', 'resume', 'go', 'show', 'find',
   'search', 'switch', 'turn', 'set', 'type', 'send', 'read', 'write', 'make', 'take', 'put', 'move',
-  'mute', 'unmute', 'skip', 'next', 'reply', 'call', 'text', 'email', 'check', 'look', 'bring', 'scroll', 'click', 'copy', 'paste', 'save', 'new'
+  'mute', 'unmute', 'skip', 'next', 'reply', 'call', 'text', 'email', 'check', 'look', 'bring', 'scroll', 'click', 'copy', 'paste', 'save', 'new',
+  'hide', 'dismiss', 'shut', 'exit', 'disable', 'enable', 'auto', 'autosend'
 ])
 const WAKE_SEARCH_WORDS = 3
 

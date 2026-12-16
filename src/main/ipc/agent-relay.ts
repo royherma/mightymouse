@@ -6,9 +6,13 @@
  * toggle shape one level down in complexity (no QR, no pairing).
  */
 import { runningDelegates } from '../agent-relay/mcp/delegate-tools'
-import { app, ipcMain } from 'electron'
-import { computeSessionPriority, claimSuggestedReply } from '../agent-relay/coordination/session-priority'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import {
+  computeSessionPriority,
+  claimSuggestedReply
+} from '../agent-relay/coordination/session-priority'
 import { priorityKey, type SuggestedReply } from '../../shared/session-priority'
+import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -27,12 +31,36 @@ import {
   transcriptPath,
   type ProjectIdeasMode
 } from '../agent-relay/project-ideas'
-import { continueConductorWorkspace, listConductorWorkspaces } from '../agent-relay/conductor-import'
-import { providerFacts, syncProviderStates, watchProviderStates } from '../agent-relay/provider-state'
+import {
+  continueConductorWorkspace,
+  listConductorWorkspaces
+} from '../agent-relay/conductor-import'
+import {
+  providerFacts,
+  syncProviderStates,
+  watchProviderStates
+} from '../agent-relay/provider-state'
 import { agentMessageBody, browserPageTag, cleanAttachmentPaths } from '../../shared/attachments'
-import type { AgentHarness, AgentRelayStatus, AgentRelaySessionInfo, ChangeScope, McpClientId, SessionMark } from '../../shared/types'
-import { importSessionArchive, markSession, rememberedSession, withRememberedSessions } from '../agent-relay/session-archive'
-import { cachedSessionEmojis, queueSessionEmojis, refreshSessionEmojis, type EmojiTarget } from '../agent-relay/session-emojis'
+import type {
+  AgentHarness,
+  AgentRelayStatus,
+  AgentRelaySessionInfo,
+  ChangeScope,
+  McpClientId,
+  SessionMark
+} from '../../shared/types'
+import {
+  importSessionArchive,
+  markSession,
+  rememberedSession,
+  withRememberedSessions
+} from '../agent-relay/session-archive'
+import {
+  cachedSessionEmojis,
+  queueSessionEmojis,
+  refreshSessionEmojis,
+  type EmojiTarget
+} from '../agent-relay/session-emojis'
 import type { RelayVerbWire } from '../../shared/phone-remote-protocol'
 import {
   RELAY_PUSH_VERBS,
@@ -64,28 +92,78 @@ import {
   addSessionTurnEndedListener,
   sessionCompactingSince,
   setAgentSessionBusy,
+  renameAgentSession,
+  setAgentSessionTldr,
+  registerLaunchedSession,
   type AgentSession
 } from '../agent-relay/mcp/http-listener'
-import { isGeneratedTag, isPlaceholderName, nameFromMessage, sessionActiveAt, splitIdentity } from '../../shared/relay-status'
-import { publishedNameFor } from '../agent-relay/mcp/published-names'
+import { persistSessionTldr } from '../agent-relay/mcp/session-tldr-file'
+import { runBackend } from '../backend/runner'
+import {
+  isGeneratedTag,
+  isPlaceholderName,
+  nameFromMessage,
+  sessionActiveAt,
+  splitIdentity
+} from '../../shared/relay-status'
+import { clearPublishedNameCache, publishedNameFor } from '../agent-relay/mcp/published-names'
 import { recordOpeningTurn, sendToSession, sentTurnsFor } from './phone-remote-chat'
 import { routeTask } from '../agent-relay/task-router'
 import type { TaskCandidate } from '../../shared/task-route'
 import { setPageReplyHost } from '../agent-relay/page-reply'
 import { computeAttention } from '../agent-relay/coordination/attention'
 import { MIGHTY } from '../store/mighty'
-import { modelEfforts, modelFavorites, projectImageBase64, setModelEffort, setModelFavorite } from './phone-remote-chat'
+import {
+  clearSubprojectCache,
+  copyProjectImage,
+  discoverProjectImage,
+  discoverSubprojects,
+  resolveProjectRepoFolder
+} from '../store/project-image'
+import {
+  modelEfforts,
+  modelFavorites,
+  projectImageBase64,
+  setModelEffort,
+  setModelFavorite
+} from './phone-remote-chat'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
-import { resolveOrigin, cachedWhereLabel, warmTabName, livesInApp, fitHiddenPane, growUserWindow, restoreUserWindow, restoreStrayWindows, suspendWindowsForHostApp, resumeSuspendedWindows } from '../agent-relay/origin-resolver'
+import {
+  resolveOrigin,
+  cachedWhereLabel,
+  warmTabName,
+  livesInApp,
+  fitHiddenPane,
+  growUserWindow,
+  restoreUserWindow,
+  restoreStrayWindows,
+  suspendWindowsForHostApp,
+  resumeSuspendedWindows
+} from '../agent-relay/origin-resolver'
 import { paneImage, watchPane } from '../agent-relay/pane-stream'
 import { sessionLoads } from '../agent-relay/session-load'
 import { cachedHostApp, warmHostApp } from '../agent-relay/host-app-icon'
 import { endAgentDriving } from '../side-browser'
-import { answerStartup, capturePaneScreen, peekStartup, sendPaneKeys, sendPickerAnswer, type PaneKey } from '../agent-relay/picker-keys'
+import {
+  answerStartup,
+  capturePaneScreen,
+  peekStartup,
+  sendPaneKeys,
+  sendPickerAnswer,
+  type PaneKey
+} from '../agent-relay/picker-keys'
 import { noProjectFolder, watchStartup } from '../agent-relay/startup-watch'
 import { homedir } from 'os'
 import { canWrapUp, resolveSessionRef, startSessionWrap } from '../agent-relay/session-control'
-import { makeConversationCopy, repoGitChanges, repoGitMerge, repoGitOpenPull, repoGitPull, repoGitPush, repoGitState } from '../agent-relay/repo-git'
+import {
+  makeConversationCopy,
+  repoGitChanges,
+  repoGitMerge,
+  repoGitOpenPull,
+  repoGitPull,
+  repoGitPush,
+  repoGitState
+} from '../agent-relay/repo-git'
 import { SETTINGS } from '../store/settings'
 import { saveCheckpoint, toggleTurnUndo, withUndoStates } from '../agent-relay/checkpoints'
 import {
@@ -120,15 +198,32 @@ import {
 } from '../agent-relay/session-transcript'
 import { affectsRecordAbove } from '../infra/scan'
 import { askSideQuestion } from '../agent-relay/side-question'
-import { pickedLoginEnv, planAccountFor, syncAllClaudeLogins, syncClaudeLogin } from '../backend/plan-logins'
+import {
+  pickedLoginEnv,
+  planAccountFor,
+  syncAllClaudeLogins,
+  syncClaudeLogin
+} from '../backend/plan-logins'
 import { planTierLabel } from '../../shared/plan-logins'
 import { NO_AFFECTS, sessionAffects, type SessionAffects } from '../../shared/surfaces'
-import { codexThreadFor, codexThreadLivesInApp, watchCodexThreads, withCodexThreads } from '../agent-relay/codex-threads'
+import {
+  codexThreadFor,
+  codexThreadLivesInApp,
+  watchCodexThreads,
+  withCodexThreads
+} from '../agent-relay/codex-threads'
 import { CONFIG } from '../../shared/config'
 import { hasOpenRouterKey } from '../backend/openrouter'
 import { isFullAccessProvider, isReasoningEffort } from '../../shared/model-sources'
 import { devLog } from '../../shared/env'
-import { relayRequestStore, onRelayStoreChanged, onRelayStalled, handoffResolver, type RelayResponse, type RelayResolvedVia } from '../agent-relay/store'
+import {
+  relayRequestStore,
+  onRelayStoreChanged,
+  onRelayStalled,
+  handoffResolver,
+  type RelayResponse,
+  type RelayResolvedVia
+} from '../agent-relay/store'
 import { relaySnapshot } from '../agent-relay/wire'
 import { senderMatchKey } from '../../shared/relay-cards'
 import { sendRelayPush, sendRelayClearPush } from '../agent-relay/relay-send'
@@ -141,7 +236,6 @@ import { sendToCompanion } from '../companion-window'
 import { startRelayHud, dismissRelayHud } from '../hud-window'
 import type { RelayResponseWire } from '../../shared/phone-remote-protocol'
 import { reasonText } from './voice-routing'
-
 
 /** The shim packs "repo/branch - tag" into one string, and when it had nothing
  *  better the tag is the head of the session id. That head is the only handle
@@ -163,12 +257,20 @@ export function rowName(s: AgentSession, providerTitle?: string): string | undef
 }
 
 function pastNamingWait(s: AgentSession): { cwd: string; sessionId: string } | undefined {
-  if (!s.cwd || !s.sessionId || Date.now() - s.since < CONFIG.AGENT_RELAY.NAMING_WAIT_MS) return undefined
+  if (!s.cwd || !s.sessionId || Date.now() - s.since < CONFIG.AGENT_RELAY.NAMING_WAIT_MS)
+    return undefined
   return { cwd: s.cwd, sessionId: s.sessionId }
 }
 
 function isAgentHarness(value: unknown): value is AgentHarness {
-  return value === 'claude' || value === 'codex' || value === 'opencode' || value === 'cursor' || value === 'antigravity' || value === 'tmux'
+  return (
+    value === 'claude' ||
+    value === 'codex' ||
+    value === 'opencode' ||
+    value === 'cursor' ||
+    value === 'antigravity' ||
+    value === 'tmux'
+  )
 }
 
 function isDirectory(cwd: string): boolean {
@@ -206,69 +308,80 @@ export function currentStatus(): AgentRelayStatus {
   const openProjects = MIGHTY.listProjects().filter((p) => !p.archived)
 
   const rows: AgentRelaySessionInfo[] = listed.map((s) => {
-      const waiting = waitingBySender.get(senderMatchKey(s.stated ?? s.label)) ?? 0
-      // Both resolvers spawn and this is synchronous, so warm here and read only
-      // the CACHE below -- the first pass has no origin rows, the next one does.
-      const hostBundleId = s.origin?.cmuxBundleId ?? s.origin?.hostBundleId
-      warmHostApp(hostBundleId, onOriginResolved)
-      warmTabName(s.origin, onOriginResolved)
-      const hostApp = cachedHostApp(hostBundleId)
-      const project = mightyProjectForCwd(s.cwd, openProjects)
-      const provider = providerFacts(s, homedir())
-      return {
-        label: s.label,
-        project: project
-          ? { name: project.name, icon: project.icon, imageBase64: projectImageBase64(project.imagePath) }
-          : undefined,
-        // A shim too old to send its own name still has one published on this
-        // Mac -- recovering it here is what turns a row of hex back into
-        // "mm-look-last-commits-repo" without waiting for the agent to restart.
-        stated: rowName(s, provider?.title),
-        aiTitle: (s.cwd && s.sessionId ? sessionAiTitle(s.cwd, s.sessionId) : undefined) ?? provider?.title,
-        stale: s.staleSince !== undefined,
-        // Both, not one: `stale` is what every surface branches on today, while
-        // the raw stamp is what lets a card age the word ("Ended 3m ago").
-        staleSince: s.staleSince,
-        cwd: s.cwd,
-        since: s.since,
-        pid: s.facts?.pid,
-        // The shim sends these on every call and they were parsed and dropped
-        // right here. Passing them through is the whole of "the card says which
-        // agent is running" -- no protocol change, no shim republish.
-        agent: s.facts?.agent,
-        effort: s.facts?.effort,
-        model: s.facts?.model ?? provider?.model,
-        entrypoint: s.facts?.entrypoint,
-        sessionId: s.sessionId,
-        origin: s.origin,
-        hostAppName: hostApp?.name,
-        hostAppIconPngBase64: hostApp?.iconPngBase64,
-        whereLabel: cachedWhereLabel(s.origin),
-        waiting,
-        idleSince: idleFor(s),
-        // Same value, second field: the phone spends `idleSince` once the row
-        // has been seen, and the "waiting 14m" caption has to outlive that.
-        handedBackAt: idleFor(s),
-        // Straight off the session, not joined by sender name like `idleSince`:
-        // the hooks address a row by session id, so this needs no matching and
-        // cannot land on the wrong pane in a checkout that shares a name.
-        busySince: s.busySince ?? provider?.busySince,
-        lastActivityAt: s.lastActivityAt ?? provider?.lastActivityAt,
-        lastTurnEndedAt: s.lastTurnEndedAt ?? provider?.lastTurnEndedAt,
-        compactingSince: sessionCompactingSince(s.sessionId) ?? provider?.compactingSince,
-        canWrapUp: canWrapUp(s),
-        tldr: s.tldr,
-        // Straight off the session like `busySince`: the agent declares how far
-        // along IT is, so this needs no sender-name join and cannot be blanked
-        // by a card the detail sheet fails to match.
-        progress: s.progress ?? checklistProgress(s.sessionId)
-      }
-    })
+    const waiting = waitingBySender.get(senderMatchKey(s.stated ?? s.label)) ?? 0
+    // Both resolvers spawn and this is synchronous, so warm here and read only
+    // the CACHE below -- the first pass has no origin rows, the next one does.
+    const hostBundleId = s.origin?.cmuxBundleId ?? s.origin?.hostBundleId
+    warmHostApp(hostBundleId, onOriginResolved)
+    warmTabName(s.origin, onOriginResolved)
+    const hostApp = cachedHostApp(hostBundleId)
+    const project = mightyProjectForCwd(s.cwd, openProjects)
+    const provider = providerFacts(s, homedir())
+    return {
+      label: s.label,
+      project: project
+        ? {
+            name: project.name,
+            icon: project.icon,
+            imageBase64: projectImageBase64(project.imagePath)
+          }
+        : undefined,
+      // A shim too old to send its own name still has one published on this
+      // Mac -- recovering it here is what turns a row of hex back into
+      // "mm-look-last-commits-repo" without waiting for the agent to restart.
+      stated: rowName(s, provider?.title),
+      aiTitle:
+        (s.cwd && s.sessionId ? sessionAiTitle(s.cwd, s.sessionId) : undefined) ?? provider?.title,
+      stale: s.staleSince !== undefined,
+      // Both, not one: `stale` is what every surface branches on today, while
+      // the raw stamp is what lets a card age the word ("Ended 3m ago").
+      staleSince: s.staleSince,
+      cwd: s.cwd,
+      since: s.since,
+      pid: s.facts?.pid,
+      // The shim sends these on every call and they were parsed and dropped
+      // right here. Passing them through is the whole of "the card says which
+      // agent is running" -- no protocol change, no shim republish.
+      agent: s.facts?.agent,
+      effort: s.facts?.effort,
+      model: s.facts?.model ?? provider?.model,
+      entrypoint: s.facts?.entrypoint,
+      sessionId: s.sessionId,
+      origin: s.origin,
+      hostAppName: hostApp?.name,
+      hostAppIconPngBase64: hostApp?.iconPngBase64,
+      whereLabel: cachedWhereLabel(s.origin),
+      waiting,
+      idleSince: idleFor(s),
+      // Same value, second field: the phone spends `idleSince` once the row
+      // has been seen, and the "waiting 14m" caption has to outlive that.
+      handedBackAt: idleFor(s),
+      // Straight off the session, not joined by sender name like `idleSince`:
+      // the hooks address a row by session id, so this needs no matching and
+      // cannot land on the wrong pane in a checkout that shares a name.
+      busySince: s.busySince ?? provider?.busySince,
+      lastActivityAt: s.lastActivityAt ?? provider?.lastActivityAt,
+      lastTurnEndedAt: s.lastTurnEndedAt ?? provider?.lastTurnEndedAt,
+      compactingSince: sessionCompactingSince(s.sessionId) ?? provider?.compactingSince,
+      canWrapUp: canWrapUp(s),
+      tldr: s.tldr,
+      // Straight off the session like `busySince`: the agent declares how far
+      // along IT is, so this needs no sender-name join and cannot be blanked
+      // by a card the detail sheet fails to match.
+      progress: s.progress ?? checklistProgress(s.sessionId)
+    }
+  })
   const remembered = withRememberedSessions(rows)
-  const projectRank = new Map(openProjects.filter((p) => p.repoFolder).map((p, i) => [p.name, i] as const))
-  const rankOf = (s: AgentRelaySessionInfo): number => projectRank.get(s.project?.name ?? '') ?? Infinity
+  const projectRank = new Map(
+    openProjects.filter((p) => p.repoFolder).map((p, i) => [p.name, i] as const)
+  )
+  const rankOf = (s: AgentRelaySessionInfo): number =>
+    projectRank.get(s.project?.name ?? '') ?? Infinity
   remembered.sessions.sort(
-    (a, b) => rankOf(a) - rankOf(b) || Number(!!a.stale) - Number(!!b.stale) || sessionActiveAt(b) - sessionActiveAt(a)
+    (a, b) =>
+      rankOf(a) - rankOf(b) ||
+      Number(!!a.stale) - Number(!!b.stale) ||
+      sessionActiveAt(b) - sessionActiveAt(a)
   )
   const emojiCount = PREFS.getConversationEmojis()
   if (emojiCount > 0) {
@@ -282,7 +395,8 @@ export function currentStatus(): AgentRelayStatus {
       }
       if (remembered.marks[emojiKey]?.archived) continue
       const title = session.aiTitle?.trim() || session.stated?.trim() || session.tldr?.trim() || ''
-      if (title) missing.push({ key: emojiKey, title, tldr: session.tldr, project: session.project?.name })
+      if (title)
+        missing.push({ key: emojiKey, title, tldr: session.tldr, project: session.project?.name })
     }
     if (missing.length > 0) queueSessionEmojis(missing, broadcastStatus)
   }
@@ -303,7 +417,14 @@ export function currentStatus(): AgentRelayStatus {
         : 'Your paired phone has not registered for pushes yet. Open MightyMouse on it once.'
     return { enabled, running, reason, cloudMcpEnabled, cloudMcpAgentsEnabled, ...agent }
   }
-  return { enabled, running, deviceLabel: device.label, cloudMcpEnabled, cloudMcpAgentsEnabled, ...agent }
+  return {
+    enabled,
+    running,
+    deviceLabel: device.label,
+    cloudMcpEnabled,
+    cloudMcpAgentsEnabled,
+    ...agent
+  }
 }
 
 /** All three Code surfaces (panel + Mighty tab + the phone's sheet) read one
@@ -428,7 +549,12 @@ function refreshCoordinationScript(): string {
   const directory = join(PATHS.ROOT, 'bin')
   mkdirSync(directory, { recursive: true })
   const script = join(directory, 'mm-coord')
-  copyFileSync(app.isPackaged ? join(process.resourcesPath, 'mm-coord') : join(app.getAppPath(), 'bin', 'mm-coord'), script)
+  copyFileSync(
+    app.isPackaged
+      ? join(process.resourcesPath, 'mm-coord')
+      : join(app.getAppPath(), 'bin', 'mm-coord'),
+    script
+  )
   return script
 }
 
@@ -438,22 +564,45 @@ async function installCoordinationHooks(onlyWhereInstalled: boolean): Promise<st
   const script = refreshCoordinationScript()
   const node = resolveBinary('node')
   const run = (harness: string, ...extra: string[]): Promise<{ stdout: string; stderr: string }> =>
-    promisify(execFile)(node ?? process.execPath, [script, 'install', '--harness', harness, '--scope', 'user', ...extra], {
-      timeout: 5_000, env: { ...process.env, MM_COORD_ROOT: PATHS.ROOT, ...(!node ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }
-    })
+    promisify(execFile)(
+      node ?? process.execPath,
+      [script, 'install', '--harness', harness, '--scope', 'user', ...extra],
+      {
+        timeout: 5_000,
+        env: {
+          ...process.env,
+          MM_COORD_ROOT: PATHS.ROOT,
+          ...(!node ? { ELECTRON_RUN_AS_NODE: '1' } : {})
+        }
+      }
+    )
   const lines: string[] = []
   for (const harness of HARNESS_NAMES) {
     if (harness === 'cli') continue
-    if (!resolveBinary(harness)) { lines.push(harness + ': not found on this Mac.'); continue }
+    if (!resolveBinary(harness)) {
+      lines.push(harness + ': not found on this Mac.')
+      continue
+    }
     try {
       if (onlyWhereInstalled) {
-        const check = await run(harness, '--check').then((r) => r.stdout, (e: { stdout?: string }) => e.stdout ?? '')
+        const check = await run(harness, '--check').then(
+          (r) => r.stdout,
+          (e: { stdout?: string }) => e.stdout ?? ''
+        )
         const { path, current } = JSON.parse(check) as { path: string; current: boolean }
-        if (current || !existsSync(path) || !readFileSync(path, 'utf8').includes(COORDINATION_HOOK_MARKER)) continue
+        if (
+          current ||
+          !existsSync(path) ||
+          !readFileSync(path, 'utf8').includes(COORDINATION_HOOK_MARKER)
+        )
+          continue
       }
       await run(harness)
-      lines.push(harness === 'codex' ? 'Codex: configured. Review the hooks in Codex, then start a new conversation.'
-        : harness + ': configured for new conversations. A handoff still needs to be tested.')
+      lines.push(
+        harness === 'codex'
+          ? 'Codex: configured. Review the hooks in Codex, then start a new conversation.'
+          : harness + ': configured for new conversations. A handoff still needs to be tested.'
+      )
     } catch (error) {
       lines.push(harness + ': ' + (error instanceof Error ? error.message : 'Setup failed.'))
     }
@@ -465,7 +614,8 @@ async function installCoordinationHooks(onlyWhereInstalled: boolean): Promise<st
 export async function adoptCoordinationHooks(): Promise<void> {
   if (!getCoordinationService().isEnabled()) return
   const lines = await installCoordinationHooks(true)
-  if (lines.some((l) => l.includes('configured'))) console.log('[coordination] hooks re-pointed to this copy', lines)
+  if (lines.some((l) => l.includes('configured')))
+    console.log('[coordination] hooks re-pointed to this copy', lines)
 }
 
 const codeSessionHarness = new Map<string, AgentHarness>()
@@ -504,7 +654,10 @@ export async function startCodeSession(
   }
   const resuming = typeof row?.resume === 'string' && row.resume.trim() !== ''
   if (!loose && !resuming && (row?.ownCopy === true || SETTINGS.get().codeOwnCopy === true)) {
-    const copy = await makeConversationCopy(cwd, typeof row?.message === 'string' ? row.message : '')
+    const copy = await makeConversationCopy(
+      cwd,
+      typeof row?.message === 'string' ? row.message : ''
+    )
     if ('error' in copy) return { ok: false as const, reason: copy.error }
     cwd = copy.cwd
   }
@@ -544,12 +697,23 @@ export async function startCodeSession(
     env = launch.env
   }
   const resume = typeof row?.resume === 'string' && /^[\w-]{8,}$/.test(row.resume) ? row.resume : ''
-  if (resume !== '' && harness !== 'claude' && harness !== 'codex' && harness !== 'cursor' && harness !== 'antigravity') {
+  if (
+    resume !== '' &&
+    harness !== 'claude' &&
+    harness !== 'codex' &&
+    harness !== 'cursor' &&
+    harness !== 'antigravity'
+  ) {
     return { ok: false as const, reason: 'This agent cannot pick up where it left off.' }
   }
   if (resume !== '' && harness === 'claude') {
     const saved = claudeTranscriptPaths(homedir(), cwd, resume).find((path) => existsSync(path))
-    if (!saved) return { ok: false as const, reason: 'This conversation is no longer saved on this Mac, so it cannot pick up where it left off.' }
+    if (!saved)
+      return {
+        ok: false as const,
+        reason:
+          'This conversation is no longer saved on this Mac, so it cannot pick up where it left off.'
+      }
     const configDir = dirname(dirname(dirname(saved)))
     if (configDir !== join(homedir(), '.claude')) env = { ...env, CLAUDE_CONFIG_DIR: configDir }
     syncClaudeLogin(configDir, cwd)
@@ -562,11 +726,22 @@ export async function startCodeSession(
     env = { ...env, ...OPENCODE_QUIET_ENV, ...opencodeRelayEnv(await opencodeModelConfig(model)) }
   }
   const knownEfforts = agentReasoningEfforts(local ? 'ollama' : harness, model)
-  if (row?.effort !== undefined && (!isReasoningEffort(row.effort) || (knownEfforts.length > 0 && !knownEfforts.includes(row.effort)))) {
-    devLog.warn(`[code] effort refused harness=${harness} model=${model} effort=${String(row.effort)} known=${knownEfforts.join(',')}`)
-    return { ok: false as const, reason: 'That reasoning level is not available for this model. Pick another level.' }
+  if (
+    row?.effort !== undefined &&
+    (!isReasoningEffort(row.effort) ||
+      (knownEfforts.length > 0 && !knownEfforts.includes(row.effort)))
+  ) {
+    devLog.warn(
+      `[code] effort refused harness=${harness} model=${model} effort=${String(row.effort)} known=${knownEfforts.join(',')}`
+    )
+    return {
+      ok: false as const,
+      reason: 'That reasoning level is not available for this model. Pick another level.'
+    }
   }
-  const readDirs = [...new Set(files.filter(isAbsolute).map(dirname))].filter((dir) => dir !== cwd && !dir.startsWith(`${cwd}/`))
+  const readDirs = [...new Set(files.filter(isAbsolute).map(dirname))].filter(
+    (dir) => dir !== cwd && !dir.startsWith(`${cwd}/`)
+  )
   const started = await startNewAgent(sink, message, harness, {
     reveal: !inApp,
     model,
@@ -580,12 +755,33 @@ export async function startCodeSession(
   })
   if (!started.ok) return { ok: false as const, reason: reasonText(started, harness) }
   codeSessionHarness.set(started.pane, harness)
-  if (inApp && started.pane !== '') watchStartup({ pane: started.pane, from: project, cwd, readDirs })
+  if (inApp && started.pane !== '')
+    watchStartup({ pane: started.pane, from: project, cwd, readDirs })
   track(ANALYTICS_EVENT.code_session_started, { harness })
   const forked = resume !== '' && harness === 'codex' && codexThreadLivesInApp(resume)
-  if (resume !== '' && !forked) return { ok: true as const, pane: started.pane }
+  if (resume !== '' && !forked) {
+    if (started.pane !== '') {
+      registerLaunchedSession({
+        sessionId: resume,
+        pane: started.pane,
+        cwd,
+        project,
+        agent: harness,
+        busy: message !== ''
+      })
+    }
+    return { ok: true as const, pane: started.pane }
+  }
   recordOpeningTurn({ pane: started.pane, cwd }, said, files)
-  if (forked) showAgentInCodeTab({ cwd, project, pane: started.pane, message: said, files, since: Date.now() })
+  if (forked)
+    showAgentInCodeTab({
+      cwd,
+      project,
+      pane: started.pane,
+      message: said,
+      files,
+      since: Date.now()
+    })
   return { ok: true as const, pane: started.pane }
 }
 
@@ -598,20 +794,31 @@ export function registerAgentRelayHandlers(): void {
   })
   // Hooks run this copy, not the bundled one, so a stale copy silently runs old code.
   if (getCoordinationService().isEnabled()) {
-    try { refreshCoordinationScript() } catch { /* A read-only data dir must not stop startup. */ }
+    try {
+      refreshCoordinationScript()
+    } catch {
+      /* A read-only data dir must not stop startup. */
+    }
   }
 
   startHandoffDelivery()
   ipcMain.handle(CHANNELS.coordinationGet, () => getCoordinationService().snapshot())
-  ipcMain.handle(CHANNELS.coordinationAttention, (_e, relaySessions: AgentRelaySessionInfo[] | { requestId: string; skip?: string[] }) => {
-    if (!Array.isArray(relaySessions) && typeof relaySessions?.requestId === 'string') {
-      const skip = new Set(Array.isArray(relaySessions.skip) ? relaySessions.skip : [])
-      const live = (currentStatus().agentSessions ?? []).filter((s) => !skip.has(priorityKey(s)))
-      return computeSessionPriority(live, relaySessions.requestId, getCoordinationService().snapshot())
+  ipcMain.handle(
+    CHANNELS.coordinationAttention,
+    (_e, relaySessions: AgentRelaySessionInfo[] | { requestId: string; skip?: string[] }) => {
+      if (!Array.isArray(relaySessions) && typeof relaySessions?.requestId === 'string') {
+        const skip = new Set(Array.isArray(relaySessions.skip) ? relaySessions.skip : [])
+        const live = (currentStatus().agentSessions ?? []).filter((s) => !skip.has(priorityKey(s)))
+        return computeSessionPriority(
+          live,
+          relaySessions.requestId,
+          getCoordinationService().snapshot()
+        )
+      }
+      if (!Array.isArray(relaySessions)) throw new Error('Missing the running agents to check.')
+      return computeAttention(relaySessions)
     }
-    if (!Array.isArray(relaySessions)) throw new Error('Missing the running agents to check.')
-    return computeAttention(relaySessions)
-  })
+  )
   ipcMain.handle(CHANNELS.coordinationSetEnabled, async (_e, enabled: boolean) => {
     if (typeof enabled !== 'boolean') throw new Error('Choose whether shared work is on.')
     if (enabled) {
@@ -630,7 +837,9 @@ export function registerAgentRelayHandlers(): void {
   ipcMain.on(CHANNELS.agentSessionMark, (_e, session: AgentRelaySessionInfo, change: SessionMark) =>
     markAgentSession(session, change, 'mac')
   )
-  ipcMain.on(CHANNELS.agentSessionImport, (_e, entries: unknown) => importAgentSessionArchive(entries))
+  ipcMain.on(CHANNELS.agentSessionImport, (_e, entries: unknown) =>
+    importAgentSessionArchive(entries)
+  )
   ipcMain.handle(CHANNELS.coordinationArchiveProject, (_e, project: string, archived: boolean) => {
     if (typeof project !== 'string' || typeof archived !== 'boolean')
       throw new Error('Choose whether this project is put away.')
@@ -640,7 +849,11 @@ export function registerAgentRelayHandlers(): void {
   ipcMain.handle(CHANNELS.coordinationSetup, async () => {
     if (!getCoordinationService().isEnabled()) throw new Error('Turn on shared work first.')
     if (!isAgentRelayMcpRunning())
-      throw new Error('Another MightyMouse is handling Claude Code. Pick this one in the menu bar under "' + CONFIG.UI_LABELS.ACTIVE_COPY_SUBMENU + '" first.')
+      throw new Error(
+        'Another MightyMouse is handling Claude Code. Pick this one in the menu bar under "' +
+          CONFIG.UI_LABELS.ACTIVE_COPY_SUBMENU +
+          '" first.'
+      )
     return installCoordinationHooks(false)
   })
   setAgentSessionsListener(broadcastStatus)
@@ -648,7 +861,8 @@ export function registerAgentRelayHandlers(): void {
     find: resolveSessionRef,
     send: (session, text, files, context) => sendToSession(session, text, files, { context }),
     start: (input) => startCodeSession({ ...input, inApp: true }),
-    byPane: (pane) => listedAgentSessions().find((s) => s.staleSince === undefined && s.origin?.tmuxPane === pane)
+    byPane: (pane) =>
+      listedAgentSessions().find((s) => s.staleSince === undefined && s.origin?.tmuxPane === pane)
   })
   watchCodexThreads(() => {
     syncProviderStates()
@@ -668,7 +882,10 @@ export function registerAgentRelayHandlers(): void {
   // resolution must never wait on, or fail because of, a push.
   setSessionTurnStartedListener((sessionId) => {
     const session = liveAgentSessions().find((s) => s.sessionId === sessionId)
-    if (session) void saveCheckpoint(session).catch((e: unknown) => devLog.warn('[checkpoints] save failed', e))
+    if (session)
+      void saveCheckpoint(session).catch((e: unknown) =>
+        devLog.warn('[checkpoints] save failed', e)
+      )
     const senderKey = session?.label ? senderMatchKey(session.label) : undefined
     const startedAt = Date.now()
     for (const request of relayRequestStore.idleNotifiesForSession(sessionId, senderKey)) {
@@ -791,45 +1008,182 @@ export function registerAgentRelayHandlers(): void {
   // "couldn't find it" instead of silently doing nothing.
   ipcMain.handle(CHANNELS.agentRelayRenameSession, async (_e, ref: string) => {
     const session = typeof ref === 'string' ? resolveSessionRef(ref) : undefined
-    const transcript = session?.cwd && session.sessionId ? transcriptPath(session.cwd, session.sessionId) : undefined
-    const namer = join(homedir(), '.claude', 'session-name-ai.sh')
-    if (!session?.sessionId || !transcript || !existsSync(namer)) return { ok: false as const }
-    const input = JSON.stringify({ session_id: session.sessionId, transcript_path: transcript, cwd: '/' })
-    await new Promise<void>((done) => {
-      const child = execFile('bash', [namer, '--now'], { timeout: 60_000 }, () => done())
-      child.stdin?.end(input)
-    })
-    let name = ''
-    try {
-      name = readFileSync(join(homedir(), '.claude', '.session-names', session.sessionId), 'utf8').trim()
-    } catch {
-      return { ok: false as const }
+    const statusRow = currentStatus().agentSessions?.find(
+      (s) =>
+        s.sessionId === ref || s.stated === ref || s.origin?.tmuxPane === ref || s.label === ref
+    )
+    const cwd = session?.cwd ?? statusRow?.cwd
+    const sessionId = session?.sessionId ?? statusRow?.sessionId
+    const key =
+      sessionId ?? statusRow?.stated ?? session?.stated ?? statusRow?.label ?? session?.label
+    if (!key) return { ok: false as const }
+
+    const openProjects = MIGHTY.listProjects().filter((p) => !p.archived)
+    const project = mightyProjectForCwd(cwd, openProjects)
+    let projectsChanged = false
+    if (project) {
+      const repo = resolveProjectRepoFolder(project)
+      if (repo && !project.imageRemoved && !(project.imagePath && existsSync(project.imagePath))) {
+        const found = discoverProjectImage(repo, project.name)
+        const imagePath = found ? copyProjectImage(project.id, found) : null
+        if (imagePath) {
+          MIGHTY.upsertProject({ ...project, imagePath, updated: new Date().toISOString() })
+          projectsChanged = true
+        }
+      }
+      if (repo && project.showSubprojectIcons) {
+        clearSubprojectCache(project.id)
+        discoverSubprojects(project.id, repo)
+        projectsChanged = true
+      }
     }
-    return name ? { ok: true as const, name } : { ok: false as const }
+    if (projectsChanged) {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send(CHANNELS.mightyProjectsChanged)
+      }
+    }
+
+    let name = ''
+    let nextTldr = session?.tldr ?? statusRow?.tldr
+    const transcript = cwd && sessionId ? transcriptPath(cwd, sessionId) : undefined
+    const namer = join(homedir(), '.claude', 'session-name-ai.sh')
+    const isClaude = Boolean((session?.facts?.agent ?? statusRow?.agent)?.startsWith('claude'))
+    if (isClaude && sessionId && transcript && existsSync(namer)) {
+      const input = JSON.stringify({ session_id: sessionId, transcript_path: transcript, cwd: '/' })
+      await new Promise<void>((done) => {
+        const child = execFile('bash', [namer, '--now'], { timeout: 60_000 }, () => done())
+        child.stdin?.end(input)
+      })
+      try {
+        name = readFileSync(join(homedir(), '.claude', '.session-names', sessionId), 'utf8').trim()
+      } catch {
+        name = ''
+      }
+      if (name) clearPublishedNameCache()
+    }
+
+    if (!name) {
+      const recentAsks = session
+        ? sentTurnsFor(session)
+            .slice(-4)
+            .map((t) => t.text.trim())
+            .filter(Boolean)
+        : []
+      const existingTitle =
+        statusRow?.aiTitle?.trim() || statusRow?.stated?.trim() || session?.stated?.trim() || ''
+      const contextLines = [
+        project?.name ? `Project: ${project.name}` : '',
+        cwd ? `Folder: ${cwd}` : '',
+        existingTitle ? `Current title: ${existingTitle}` : '',
+        nextTldr ? `Current summary: ${nextTldr}` : '',
+        recentAsks.length ? `Recent user messages:\n- ${recentAsks.join('\n- ')}` : ''
+      ].filter(Boolean)
+      if (contextLines.length > 0) {
+        const raw = await new Promise<string>((resolve) => {
+          void runBackend({
+            backend: PREFS.getBackend(),
+            runId: `session-refresh:${randomUUID()}`,
+            systemPrompt: '',
+            userPrompt: [
+              'Give this coding session a crisp updated title and 1-sentence summary of what it is working on.',
+              'Return ONLY valid JSON: {"title":"3-6 word concrete title","tldr":"one short sentence"}',
+              'Do not use generic filler. Keep the title plain text with no emojis.',
+              '',
+              ...contextLines
+            ].join('\n'),
+            runDir: PATHS.TMP,
+            workDir: PATHS.TMP,
+            timeoutMs: 30_000,
+            mode: 'ask',
+            fast: true,
+            lean: true,
+            unattended: true,
+            onPhase: () => {},
+            onDone: (text) => resolve(text ?? '')
+          }).catch(() => resolve(''))
+        })
+        const sIdx = raw.indexOf('{')
+        const eIdx = raw.lastIndexOf('}')
+        if (sIdx >= 0 && eIdx > sIdx) {
+          try {
+            const parsed = JSON.parse(raw.slice(sIdx, eIdx + 1)) as {
+              title?: unknown
+              tldr?: unknown
+            }
+            if (typeof parsed.title === 'string' && parsed.title.trim()) name = parsed.title.trim()
+            if (typeof parsed.tldr === 'string' && parsed.tldr.trim()) nextTldr = parsed.tldr.trim()
+          } catch {
+            // Keep existing title/tldr if model returned non-JSON.
+          }
+        }
+      }
+    }
+
+    if (sessionId && name) renameAgentSession(sessionId, name)
+    if (sessionId && nextTldr) {
+      setAgentSessionTldr(sessionId, nextTldr)
+      persistSessionTldr(sessionId, nextTldr)
+    }
+
+    const finalTitle =
+      name ||
+      statusRow?.aiTitle?.trim() ||
+      statusRow?.stated?.trim() ||
+      nextTldr?.trim() ||
+      statusRow?.label ||
+      key
+    if (PREFS.getConversationEmojis() === 0) broadcastStatus()
+    else
+      await refreshSessionEmojis(
+        { key, title: finalTitle, tldr: nextTldr, project: project?.name },
+        broadcastStatus
+      )
+    return { ok: true as const, name: finalTitle }
   })
 
   ipcMain.handle(CHANNELS.agentRelayRefreshSessionEmojis, async (_e, ref: string) => {
     if (typeof ref !== 'string') return { ok: false }
     const session = currentStatus().agentSessions?.find(
-      (s) => s.sessionId === ref || s.stated === ref || s.origin?.tmuxPane === ref || s.label === ref
+      (s) =>
+        s.sessionId === ref || s.stated === ref || s.origin?.tmuxPane === ref || s.label === ref
     )
     if (!session) return { ok: false }
     const key = session.sessionId ?? session.stated ?? session.label
-    const title = session.aiTitle?.trim() || session.stated?.trim() || session.tldr?.trim() || session.label
-    refreshSessionEmojis({ key, title, tldr: session.tldr, project: session.project?.name }, broadcastStatus)
-    return { ok: true }
+    const title =
+      session.aiTitle?.trim() || session.stated?.trim() || session.tldr?.trim() || session.label
+    const ok = await refreshSessionEmojis(
+      { key, title, tldr: session.tldr, project: session.project?.name },
+      broadcastStatus
+    )
+    return { ok }
   })
 
-  ipcMain.handle(CHANNELS.agentRelayRevealSession, async (_e, ref: string) => {
-    const session = resolveSessionRef(ref)
-    if (!session?.origin) return { ok: false as const }
-    if (session.origin.tmuxPane && (await livesInApp(session.origin))) {
-      const shown = await showHiddenSession(session.origin.tmuxPane, session.origin.tmuxSocket, session.cwd ?? homedir())
-      return shown ? { ok: true as const, via: 'attached' } : { ok: false as const }
+  ipcMain.handle(
+    CHANNELS.agentRelayRevealSession,
+    async (_e, ref: string, preferInApp?: boolean) => {
+      const session = resolveSessionRef(ref)
+      if (!session) return { ok: false as const }
+      if (session.origin?.tmuxPane && (await livesInApp(session.origin))) {
+        if (preferInApp) {
+          showAgentInCodeTab({ ref: session.sessionId ?? session.label })
+          return { ok: true as const, via: 'in-app' }
+        }
+        const shown = await showHiddenSession(
+          session.origin.tmuxPane,
+          session.origin.tmuxSocket,
+          session.cwd ?? homedir()
+        )
+        return shown ? { ok: true as const, via: 'attached' } : { ok: false as const }
+      }
+      const via = await resolveOrigin(session.origin)
+      if (via !== 'none') return { ok: true as const, via }
+      if (preferInApp) {
+        showAgentInCodeTab({ ref: session.sessionId ?? session.label })
+        return { ok: true as const, via: 'in-app' }
+      }
+      return { ok: false as const }
     }
-    const via = await resolveOrigin(session.origin)
-    return via === 'none' ? { ok: false as const } : { ok: true as const, via }
-  })
+  )
 
   // Same act as the phone's `relaySessionReply`, and gated the same way: the
   // session is looked up in the listener's own list so a renderer can never
@@ -838,7 +1192,14 @@ export function registerAgentRelayHandlers(): void {
   // so the composer can say it went nowhere instead of clearing the box.
   ipcMain.handle(
     CHANNELS.agentRelaySessionReply,
-    async (_e, ref: string, text: string, paths?: string[], expected?: SuggestedReply['evidence'], page?: { url?: unknown; title?: unknown }) => {
+    async (
+      _e,
+      ref: string,
+      text: string,
+      paths?: string[],
+      expected?: SuggestedReply['evidence'],
+      page?: { url?: unknown; title?: unknown }
+    ) => {
       if (typeof ref !== 'string' || typeof text !== 'string') return { ok: false as const }
       const said = text.trim().slice(0, CONFIG.AGENT_RELAY.REPLY_MAX_CHARS)
       const files = cleanAttachmentPaths(paths)
@@ -848,12 +1209,23 @@ export function registerAgentRelayHandlers(): void {
       const session = resolveSessionRef(ref)
       if (!session || session.staleSince !== undefined) return { ok: false as const }
       if (expected) {
-        const facts = currentStatus().agentSessions?.find((item) => item.sessionId === session.sessionId)
-        if (!facts || facts.busySince || (facts.waiting ?? 0) > 0 || !claimSuggestedReply(session, expected, sentTurnsFor(ref))) return { ok: false as const }
+        const facts = currentStatus().agentSessions?.find(
+          (item) => item.sessionId === session.sessionId
+        )
+        if (
+          !facts ||
+          facts.busySince ||
+          (facts.waiting ?? 0) > 0 ||
+          !claimSuggestedReply(session, expected, sentTurnsFor(ref))
+        )
+          return { ok: false as const }
       }
       const context =
         typeof page?.url === 'string' && /^https?:/.test(page.url)
-          ? browserPageTag({ url: page.url, title: typeof page.title === 'string' ? page.title : '' })
+          ? browserPageTag({
+              url: page.url,
+              title: typeof page.title === 'string' ? page.title : ''
+            })
           : undefined
       const via = await sendToSession(session, said, files, { context })
       if (via === 'skipped') return { ok: false as const }
@@ -863,17 +1235,21 @@ export function registerAgentRelayHandlers(): void {
 
   ipcMain.handle(CHANNELS.agentRelaySessionBtw, (_e, ref: string, question: string) => {
     const session = typeof ref === 'string' ? resolveSessionRef(ref) : undefined
-    if (!session || typeof question !== 'string') return { ok: false, reason: 'This session is gone.' }
+    if (!session || typeof question !== 'string')
+      return { ok: false, reason: 'This session is gone.' }
     return askSideQuestion(session, question)
   })
   ipcMain.handle(CHANNELS.repoGitState, (_e, ref: string) => repoGitState(ref))
   ipcMain.handle(CHANNELS.repoGitPush, (_e, ref: string) => repoGitPush(ref))
-  ipcMain.handle(CHANNELS.repoGitChanges, (_e, ref: string, scope?: ChangeScope) => repoGitChanges(ref, scope))
+  ipcMain.handle(CHANNELS.repoGitChanges, (_e, ref: string, scope?: ChangeScope) =>
+    repoGitChanges(ref, scope)
+  )
   ipcMain.handle(CHANNELS.repoGitPull, (_e, ref: string) => repoGitPull(ref))
   ipcMain.handle(CHANNELS.repoGitOpenPull, (_e, ref: string) => repoGitOpenPull(ref))
   ipcMain.handle(CHANNELS.repoGitMerge, (_e, ref: string) => repoGitMerge(ref))
   ipcMain.handle(CHANNELS.repoTurnUndo, (_e, ref: string, turnAt: number) => {
-    const session = typeof ref === 'string' ? resolveSessionRef(ref) ?? rememberedSession(ref) : undefined
+    const session =
+      typeof ref === 'string' ? (resolveSessionRef(ref) ?? rememberedSession(ref)) : undefined
     if (!session || !Number.isFinite(turnAt)) return { ok: false, error: 'This session is gone.' }
     return toggleTurnUndo(session, turnAt, Object.keys(readSessionTouched(session).edits))
   })
@@ -895,13 +1271,21 @@ export function registerAgentRelayHandlers(): void {
     if (typeof ref !== 'string' || ref === '') return null
     const session = resolveSessionRef(ref)
     const lines = Number.isFinite(back) ? Number(back) : 0
-    return session && session.staleSince === undefined ? capturePaneScreen(session.origin, lines) : null
+    return session && session.staleSince === undefined
+      ? capturePaneScreen(session.origin, lines)
+      : null
   })
 
   ipcMain.handle(CHANNELS.agentRelaySessionImage, (_e, ref: string, id: number) => {
     if (typeof ref !== 'string' || !Number.isInteger(id)) return null
     const image = paneImage(resolveSessionRef(ref)?.origin?.tmuxPane, id)
-    return image ? { src: `data:image/png;base64,${image.png.toString('base64')}`, cols: image.cols, rows: image.rows } : null
+    return image
+      ? {
+          src: `data:image/png;base64,${image.png.toString('base64')}`,
+          cols: image.cols,
+          rows: image.rows
+        }
+      : null
   })
 
   ipcMain.handle(CHANNELS.agentRelaySessionKeys, async (_e, ref: string, keys: PaneKey[]) => {
@@ -915,13 +1299,18 @@ export function registerAgentRelayHandlers(): void {
     return sent
   })
 
-  ipcMain.handle(CHANNELS.agentRelaySessionFit, async (_e, ref: string, cols: number, rows: number, grow?: boolean) => {
-    if (typeof ref !== 'string' || !Number.isFinite(cols) || !Number.isFinite(rows)) return false
-    const session = resolveSessionRef(ref)
-    if (!session || session.staleSince !== undefined) return false
-    if (await fitHiddenPane(session.origin, cols, rows)) return true
-    return grow === true && growUserWindow(session.origin, cols, rows, context.frontmostBundleId())
-  })
+  ipcMain.handle(
+    CHANNELS.agentRelaySessionFit,
+    async (_e, ref: string, cols: number, rows: number, grow?: boolean) => {
+      if (typeof ref !== 'string' || !Number.isFinite(cols) || !Number.isFinite(rows)) return false
+      const session = resolveSessionRef(ref)
+      if (!session || session.staleSince !== undefined) return false
+      if (await fitHiddenPane(session.origin, cols, rows)) return true
+      return (
+        grow === true && growUserWindow(session.origin, cols, rows, context.frontmostBundleId())
+      )
+    }
+  )
 
   ipcMain.handle(CHANNELS.agentRelaySessionReturn, async (_e, ref: string) => {
     if (typeof ref !== 'string') return false
@@ -993,17 +1382,27 @@ export function registerAgentRelayHandlers(): void {
     const usage = session ? readSessionUsage(session) : null
     const home = session && usage ? sessionAccountHome(session) : null
     const account = home ? await planAccountFor(home.backend, home.dir) : null
-    return usage && account ? { ...usage, account: account.plan ? `${planTierLabel(account.plan)} · ${account.email}` : account.email } : usage
+    return usage && account
+      ? {
+          ...usage,
+          account: account.plan
+            ? `${planTierLabel(account.plan)} · ${account.email}`
+            : account.email
+        }
+      : usage
   })
 
-  ipcMain.handle(CHANNELS.agentRelaySessionAffects, async (_e, ref: string): Promise<SessionAffects> => {
-    if (typeof ref !== 'string' || ref === '') return NO_AFFECTS
-    const session = resolveSessionRef(ref) ?? codexThreadFor(ref) ?? rememberedSession(ref)
-    const found = session?.cwd ? await affectsRecordAbove(session.cwd) : null
-    if (!session?.cwd || !found) return NO_AFFECTS
-    const where = { root: found.root, cwd: session.cwd }
-    return sessionAffects(readSessionTouched(session), where, found.record, session.affects)
-  })
+  ipcMain.handle(
+    CHANNELS.agentRelaySessionAffects,
+    async (_e, ref: string): Promise<SessionAffects> => {
+      if (typeof ref !== 'string' || ref === '') return NO_AFFECTS
+      const session = resolveSessionRef(ref) ?? codexThreadFor(ref) ?? rememberedSession(ref)
+      const found = session?.cwd ? await affectsRecordAbove(session.cwd) : null
+      if (!session?.cwd || !found) return NO_AFFECTS
+      const where = { root: found.root, cwd: session.cwd }
+      return sessionAffects(readSessionTouched(session), where, found.record, session.affects)
+    }
+  )
 
   // Ends the session. Same lookup-by-name discipline as the reply above -- the
   // renderer names a row, main resolves it -- and it answers as soon as the
@@ -1021,13 +1420,21 @@ export function registerAgentRelayHandlers(): void {
     const row = (input ?? {}) as { cwd?: unknown; name?: unknown; titles?: unknown; mode?: unknown }
     const cwd = typeof row.cwd === 'string' ? row.cwd : ''
     if (!isAbsolute(cwd) || !isDirectory(cwd)) return null
-    const titles = Array.isArray(row.titles) ? row.titles.filter((t): t is string => typeof t === 'string') : []
-    const mode: ProjectIdeasMode = row.mode === 'generate' || row.mode === 'refresh' ? row.mode : 'cached'
+    const titles = Array.isArray(row.titles)
+      ? row.titles.filter((t): t is string => typeof t === 'string')
+      : []
+    const mode: ProjectIdeasMode =
+      row.mode === 'generate' || row.mode === 'refresh' ? row.mode : 'cached'
     return projectIdeas(cwd, typeof row.name === 'string' ? row.name : '', titles, mode)
   })
 
   ipcMain.handle(CHANNELS.codeProjectIdeaFeedback, (_e, input: unknown) => {
-    const row = (input ?? {}) as { cwd?: unknown; label?: unknown; why?: unknown; verdict?: unknown }
+    const row = (input ?? {}) as {
+      cwd?: unknown
+      label?: unknown
+      why?: unknown
+      verdict?: unknown
+    }
     const cwd = typeof row.cwd === 'string' ? row.cwd : ''
     const label = typeof row.label === 'string' ? row.label.trim() : ''
     if (!isAbsolute(cwd) || !label) return { done: true }
@@ -1038,7 +1445,9 @@ export function registerAgentRelayHandlers(): void {
 
   ipcMain.handle(CHANNELS.codeStartAgent, (_e, input: unknown) => startCodeSession(input))
   ipcMain.handle(CHANNELS.codeRouteTask, (_e, task: unknown, sessions: unknown) =>
-    typeof task === 'string' && Array.isArray(sessions) ? routeTask(task, sessions as TaskCandidate[]) : null
+    typeof task === 'string' && Array.isArray(sessions)
+      ? routeTask(task, sessions as TaskCandidate[])
+      : null
   )
   ipcMain.handle(CHANNELS.codeConductorWorkspaces, () => listConductorWorkspaces())
   ipcMain.handle(CHANNELS.codeContinueConductor, (_e, id: unknown) =>
@@ -1055,7 +1464,9 @@ export function registerAgentRelayHandlers(): void {
   )
 
   ipcMain.handle(CHANNELS.codeStartupReveal, (_e, pane: unknown) =>
-    typeof pane === 'string' && codeSessionHarness.has(pane) ? showHiddenSession(pane, undefined, homedir()) : false
+    typeof pane === 'string' && codeSessionHarness.has(pane)
+      ? showHiddenSession(pane, undefined, homedir())
+      : false
   )
 
   ipcMain.handle(CHANNELS.codeAgentModels, () => agentModelsState())
@@ -1066,12 +1477,16 @@ export function registerAgentRelayHandlers(): void {
   })
 
   ipcMain.handle(CHANNELS.codeSetAgentModel, (_e, choice: unknown) => {
-    const c = choice !== null && typeof choice === 'object' ? (choice as Record<string, unknown>) : {}
+    const c =
+      choice !== null && typeof choice === 'object' ? (choice as Record<string, unknown>) : {}
     if (!isModelHarness(c.harness) || typeof c.model !== 'string') return false
     return setAgentModel({ harness: c.harness, model: c.model })
   })
 
-  ipcMain.handle(CHANNELS.codeModelPrefs, () => ({ favorites: modelFavorites('code'), efforts: modelEfforts() }))
+  ipcMain.handle(CHANNELS.codeModelPrefs, () => ({
+    favorites: modelFavorites('code'),
+    efforts: modelEfforts()
+  }))
 
   ipcMain.handle(CHANNELS.codeSetModelPref, (_e, pref: unknown) => {
     const p = pref !== null && typeof pref === 'object' ? (pref as Record<string, unknown>) : {}
@@ -1089,14 +1504,22 @@ export function registerAgentRelayHandlers(): void {
   }))
 
   ipcMain.handle(CHANNELS.chatSetModelPick, (_e, backend: unknown, model: unknown) => {
-    if ((backend === 'opencode' || backend === 'openrouter' || backend === 'claude' || backend === 'codex' || backend === 'antigravity') && typeof model === 'string') {
+    if (
+      (backend === 'opencode' ||
+        backend === 'openrouter' ||
+        backend === 'claude' ||
+        backend === 'codex' ||
+        backend === 'antigravity') &&
+      typeof model === 'string'
+    ) {
       PREFS.setChatModel(backend, model)
     }
   })
 
   ipcMain.handle(CHANNELS.chatSourceModels, () => listChatSourceModels())
   ipcMain.handle(CHANNELS.chatModelInfo, (_e, ids: unknown) =>
-    chatModelInfo(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : []))
+    chatModelInfo(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [])
+  )
 
   ipcMain.handle(CHANNELS.agentRelayListClients, () => detectMcpClients())
 

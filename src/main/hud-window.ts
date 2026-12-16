@@ -21,9 +21,10 @@ import { PREFS } from './store/prefs'
 import { HISTORY } from './store/history'
 import { playSound } from './sound-window'
 import { isPhoneRun, sendToPhone } from './phone-remote/server'
-import { showMightyWindow } from './mighty/mighty-window'
+import { showAgentInCodeTab, showMightyWindow } from './mighty/mighty-window'
 import { relayRequestStore, type RelayRequest } from './agent-relay/store'
 import { resolveOrigin, isOriginResolvable } from './agent-relay/origin-resolver'
+import { resolveSessionRef } from './agent-relay/session-control'
 import { liveAgentSessions } from './agent-relay/mcp/http-listener'
 import { senderFaceId } from '../shared/agent-face'
 import { yieldIfLastRestorable, yieldToForeignApp } from './panel-window'
@@ -1020,15 +1021,24 @@ export function dismissRelayHud(requestId: string): void {
  * (and its origin) already lives in relayRequestStore, keyed by the same id
  * the card renders.
  */
+function hudRequestSessionRef(request: RelayRequest): string | undefined {
+  if (request.params.sessionId) return request.params.sessionId
+  const pane = request.params.origin?.tmuxPane
+  const live = (pane ? resolveSessionRef(pane) : undefined) ?? (request.params.from ? resolveSessionRef(request.params.from) : undefined)
+  return live ? (live.sessionId ?? live.label) : request.params.from
+}
+
 export async function goToOriginFromHud(requestId: string): Promise<void> {
   const request = relayRequestStore.get(requestId)
   if (!request) return
-  await resolveOrigin(request.params.origin)
+  const via = await resolveOrigin(request.params.origin)
+  if (via !== 'none') return
+  const ref = hudRequestSessionRef(request)
+  if (ref) showAgentInCodeTab({ ref })
+  else showMightyWindow(false, undefined, undefined, true, 'agents')
 }
 
-/** Pure/synchronous companion to goToOriginFromHud — lets the renderer ask
- *  "would this button do anything" without a shell-out on every card render. */
 export function hasResolvableOriginFromHud(requestId: string): boolean {
   const request = relayRequestStore.get(requestId)
-  return isOriginResolvable(request?.params.origin)
+  return isOriginResolvable(request?.params.origin) || Boolean(request?.params.sessionId)
 }

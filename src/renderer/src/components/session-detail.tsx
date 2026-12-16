@@ -18,7 +18,7 @@ import { Button } from './Button'
  * at once, which is the point.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Archive, ArchiveRestore, ChevronLeft, ExternalLink, Paintbrush, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
 import { ThemePicker } from './ThemePicker'
 import { CONFIG } from '../../../shared/config'
@@ -40,14 +40,16 @@ import { GitActions } from './git-actions'
 import { CopyButton } from './CopyButton'
 import { AgentScreen } from './agent-screen'
 import { cmuxCommand, usePanePrefixKeys } from '../mighty/pane-prefix-keys'
+import { isTypingTarget } from '../mighty/mighty-shared'
 import { SessionThread } from './session-thread'
 import { ProjectAvatar } from './ProjectIcon'
 import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectAvatar'
 import { ConversationMediaProvider } from './media-viewer'
 import { mediaIn } from './local-path'
 import { SHOW_STEPS_KEY, useSharedFlag, useTerminalView } from './ViewModeMenu'
+import { highlightStylePref, setHighlightsEnabled, subscribeTheme } from '../theme'
 import './SessionSheet.css'
-import type { StartingInfo } from './starting-agent'
+import { StartingAgent, type StartingInfo } from './starting-agent'
 
 const NO_ROOT: React.RefObject<HTMLElement | null> = { current: null }
 
@@ -66,8 +68,9 @@ function useZoomOutKeys(
   useEffect(() => {
     if (!on) return
     const onKey = (e: KeyboardEvent): void => {
+      if (e.isComposing || !root.current?.offsetParent) return
       const cmd = cmuxCommand(e)
-      if (!cmd || !root.current?.offsetParent) return
+      if (!cmd || (cmd.kind === 'zoom' && cmd.preferHover && isTypingTarget(e.target))) return
       if (cmd.kind === 'zoom') latest.current.onZoomOut?.()
       else if (cmd.kind !== 'jump' || !latest.current.onZoomTo?.(cmd.index)) return
       e.preventDefault()
@@ -204,6 +207,8 @@ export function SessionDetail(props: {
   }
 
   const [showSteps, setShowSteps] = useSharedFlag(SHOW_STEPS_KEY, true)
+  const highlightStyle = useSyncExternalStore(subscribeTheme, highlightStylePref.get, highlightStylePref.get)
+  const highlightBlocks = highlightStyle !== 'off'
   const [terminalView, setTerminalView] = useTerminalView()
   // Drives the copy under the actions. `stale` is set both by a real reaped
   // session and by the synthesized sheet a finished agent's cards open.
@@ -212,7 +217,8 @@ export function SessionDetail(props: {
     row.repo.trim() || session.cwd?.split(/[/\\]/).filter(Boolean).pop() || 'folder'
   const canJump = isOriginResolvable(session.origin)
   const canStepIn = Boolean(session.origin?.tmuxPane) && !ended
-  const terminal = terminalView && canStepIn
+  const startingTerminal = terminalView && Boolean(starting) && !canStepIn
+  const terminal = (terminalView && canStepIn) || startingTerminal
   const vendor = agentVendor(session.agent)
   const resumeHarness =
     vendor === 'claude' || vendor === 'codex'
@@ -354,20 +360,36 @@ export function SessionDetail(props: {
         showSteps={showSteps}
         onRespond={onRespond}
         onResume={canResume ? continueSession : undefined}
-        fillTerminal={terminal ? fillTerminal : undefined}
-        pasteTerminal={terminal ? pasteTerminal : undefined}
+        fillTerminal={terminal && canStepIn ? fillTerminal : undefined}
+        pasteTerminal={terminal && canStepIn ? pasteTerminal : undefined}
       />
     </ConversationMediaProvider>
   )
 
-  const railSwitch = <RailModeSwitch mode={railMode} onMode={setRailMode} />
+  const railSwitch = (
+    <RailModeSwitch
+      mode={railMode}
+      onMode={setRailMode}
+      focus={railResize.focus}
+      onToggleFocus={railResize.toggleFocus}
+    />
+  )
   const rail = browsing ? (
-    <SideBrowser conversationKey={sessionRef} head={railSwitch} cwd={session.cwd} chatAim={sessionRef} />
+    <SideBrowser
+      conversationKey={sessionRef}
+      head={railSwitch}
+      focus={railResize.focus}
+      onToggleFocus={railResize.toggleFocus}
+      cwd={session.cwd}
+      chatAim={sessionRef}
+    />
   ) : (
     <AgentContextRail
       head={railSwitch}
+      focus={railResize.focus}
       screen={terminal ? <div className="agent-rail-chat">{thread}</div> : undefined}
       steps={{ on: showSteps, onChange: setShowSteps }}
+      highlightBlocks={{ on: highlightBlocks, onChange: setHighlightsEnabled }}
       session={session}
       row={row}
       now={now}
@@ -408,6 +430,11 @@ export function SessionDetail(props: {
             </Button>
           )}
           {subproject && <SubprojectAvatar subproject={subproject} size={16} />}
+          {session.emojis && (
+            <span className="session-detail-emojis" aria-hidden>
+              {session.emojis}
+            </span>
+          )}
           <h3 className="session-detail-title">
             {row.unnamed ? <span className="session-title-skeleton skeleton" aria-label="Naming this session" /> : title}
           </h3>
@@ -423,7 +450,7 @@ export function SessionDetail(props: {
           <span className="code-detail-pos" data-health={row.health} title={row.state_text}>
             {row.state_text}
           </span>
-          {canStepIn && !props.hideViewToggle && (
+          {(canStepIn || startingTerminal) && !props.hideViewToggle && (
             <Button
               variant="icon"
               onClick={() => setTerminalView(!terminal)}
@@ -431,7 +458,7 @@ export function SessionDetail(props: {
               aria-label={terminal ? 'Chat view for all agents' : 'Terminal view for all agents'}
               aria-pressed={terminal}
             >
-              {terminal ? <MessageSquare size={15} strokeWidth={2} /> : <SquareTerminal size={15} strokeWidth={2} />}
+              {terminal ? <MessageSquare size={15} /> : <SquareTerminal size={15} />}
             </Button>
           )}
           {terminal && (
@@ -444,7 +471,19 @@ export function SessionDetail(props: {
 
         {terminal ? (
           <div ref={terminalRef} className="session-detail-terminal">
-            <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} fill />
+            {canStepIn ? (
+              <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} fill />
+            ) : (
+              <div className="session-detail-terminal-boot">
+                {opening?.text && (
+                  <div className="session-detail-terminal-said">
+                    <span className="agent-draft-term-gt" aria-hidden>&gt;</span>
+                    <span>{opening.text}</span>
+                  </div>
+                )}
+                {starting && <StartingAgent {...starting} now={now} />}
+              </div>
+            )}
           </div>
         ) : (
           thread

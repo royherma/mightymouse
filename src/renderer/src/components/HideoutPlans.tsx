@@ -1,5 +1,5 @@
 import type { CSSProperties, JSX } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Maximize2, RefreshCw } from 'lucide-react'
 import { PLAN_LOGINS } from '../../../shared/plan-logins'
 import type { HideoutPlanProvider, HideoutPlanUsage, HideoutPlanWindow } from '../../../shared/hideout'
 import { Button } from './Button'
@@ -195,21 +195,34 @@ export function HideoutPlansSection({
   plans,
   refreshing,
   now,
-  onRefresh
+  onRefresh,
+  onExpand
 }: {
   plans: HideoutPlanUsage[]
   refreshing: boolean
   now: number
   onRefresh: () => void
+  onExpand?: () => void
 }): JSX.Element | null {
   if (!plans.length) return null
   const counts = new Map<HideoutPlanProvider, number>()
   for (const p of plans) counts.set(p.provider, (counts.get(p.provider) ?? 0) + 1)
 
   return (
-    <section className="plans">
+    <section className={`plans ${onExpand ? 'expandable' : ''}`}>
       <div className="ph">
-        Plans <b>{plans.length}</b>
+        {onExpand ? (
+          <Button variant="bare" className="ph-tap" onClick={onExpand} title="Expand plans">
+            <span>Plans</span> <b>{plans.length}</b>
+            <span className="exp-ico" aria-hidden>
+              <Maximize2 size={12} />
+            </span>
+          </Button>
+        ) : (
+          <>
+            Plans <b>{plans.length}</b>
+          </>
+        )}
         <span className="plegend" title="The white tick marks where your usage should be to use the plan up right at reset">
           <i />
           pace
@@ -218,16 +231,27 @@ export function HideoutPlansSection({
           variant="bare"
           className={`prefresh ${refreshing ? 'spin' : ''}`}
           disabled={refreshing}
-          onClick={onRefresh}
+          onClick={(e) => {
+            e.stopPropagation()
+            onRefresh()
+          }}
           aria-label="Refresh plan usage"
           title="Refresh plan usage"
         >
           <RefreshCw size={12} />
         </Button>
       </div>
-      {plans.map((p) => (
-        <PlanRow key={p.id} plan={p} showEmail={(counts.get(p.provider) ?? 0) > 1} refreshing={refreshing} now={now} />
-      ))}
+      {onExpand ? (
+        <Button variant="bare" className="panel-tap-body" onClick={onExpand} title="Expand plans">
+          {plans.map((p) => (
+            <PlanRow key={p.id} plan={p} showEmail={(counts.get(p.provider) ?? 0) > 1} refreshing={refreshing} now={now} />
+          ))}
+        </Button>
+      ) : (
+        plans.map((p) => (
+          <PlanRow key={p.id} plan={p} showEmail={(counts.get(p.provider) ?? 0) > 1} refreshing={refreshing} now={now} />
+        ))
+      )}
     </section>
   )
 }

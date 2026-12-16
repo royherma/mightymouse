@@ -1,6 +1,6 @@
 import { JSX, ReactNode, RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BarChart3, Check, ChevronDown, ChevronRight, Ellipsis, Orbit, Factory, Headset, Inbox, KeyRound, Laptop, Layers, Mic, LayoutGrid, Palette, Rows3, Search, Server, type LucideIcon } from 'lucide-react'
+import { BarChart3, Check, ChevronDown, ChevronRight, Ellipsis, Orbit, Factory, Inbox, KeyRound, Laptop, Layers, Mic, LayoutGrid, Palette, Rows3, Search, Server, type LucideIcon } from 'lucide-react'
 import { Button } from '../components/Button'
 import { ThemePicker } from '../components/ThemePicker'
 import { usePostUpdateNotice } from '../components/UpdateNudge'
@@ -506,15 +506,6 @@ export function MightySidebar({
               <span className="min-w-0 flex-1 truncate">{SETTINGS.label}</span>
             </>
           )}
-        </Button>
-        <Button
-          variant="bare"
-          onClick={() => window.api.specialistOpen()}
-          title="Ask a Specialist"
-          aria-label="Ask a Specialist"
-          className="absolute right-[64px] top-1/2 grid h-[26px] w-[26px] -translate-y-1/2 place-items-center rounded-full text-muted opacity-0 transition-opacity hover:bg-[var(--bg-hover)] hover:text-on-surface focus-visible:opacity-100 group-hover:opacity-100"
-        >
-          <Headset size={15} />
         </Button>
         <ThemePicker
           kind="look"

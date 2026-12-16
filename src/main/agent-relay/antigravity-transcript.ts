@@ -137,21 +137,26 @@ function holds(path: string, prompt: string): boolean {
 }
 
 function conversationFromLog(pid: number, key: string, dir: string): string {
-  const hit = convByPid.get(key)
-  if (hit) return hit
   try {
     const open = execFileSync('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000 })
     const held = OPEN_CONV.exec(open)?.[1]
+    if (held && holds(join(dir, `${held}.db`), promptByPid.get(key) ?? '')) {
+      convByPid.set(key, held)
+      return held
+    }
+    const hit = convByPid.get(key)
+    if (hit) return hit
     const log = open.split('\n').find((l) => /^n.*\/antigravity-cli\/log\/cli-.*\.log$/.test(l))?.slice(1)
     const text = log ? readFileSync(log, 'utf8') : ''
     // agy names its log by the second it started, so agents started together overwrite one log.
     const ours = text.includes(`process with pid ${pid}\n`)
-    const found = held ?? (ours ? CREATED.exec(text)?.[1] : undefined)
+    const matches = ours ? [...text.matchAll(new RegExp(CREATED.source, 'g'))] : []
+    const found = held ?? matches.at(-1)?.[1]
     const id = found && holds(join(dir, `${found}.db`), promptByPid.get(key) ?? '') ? found : undefined
     if (id) convByPid.set(key, id)
     return id ?? ''
   } catch {
-    return ''
+    return convByPid.get(key) ?? ''
   }
 }
 
@@ -256,7 +261,7 @@ function lastModel(log: string): string | undefined {
 function parseSqlTime(raw: unknown): number | undefined {
   if (typeof raw !== 'string' || !raw.trim()) return undefined
   const ms = Date.parse(raw.includes('T') ? raw : raw.replace(' ', 'T'))
-  return Number.isFinite(ms) ? ms : undefined
+  return Number.isFinite(ms) && ms > 0 ? ms : undefined
 }
 
 function summaryStamp(home: string): string {
@@ -321,7 +326,12 @@ export function antigravityFacts(session: TranscriptSession, home: string): Anti
   if (cached && cached.stamp === stamp && Date.now() - cached.at < FACTS_TTL_MS) return cached.facts
   const dir = join(home, '.gemini', 'antigravity-cli', 'conversations')
   const own = session.sessionId && CONVERSATION_ID.test(session.sessionId) ? session.sessionId : ''
-  const conversation = own || argConversation(pid) || (existsSync(dir) ? conversationFromLog(pid, key, dir) : '')
+  const fromLog = existsSync(dir) ? conversationFromLog(pid, key, dir) : ''
+  const fromCwd =
+    !own && !argConversation(pid) && !fromLog && session.cwd && existsSync(dir)
+      ? basename(newestDbForCwd(dir, session.cwd, session.since ?? 0, promptByPid.get(key) ?? ''), '.db')
+      : ''
+  const conversation = own || argConversation(pid) || fromLog || fromCwd
   const summary = conversation ? summaryOf(home, conversation) : {}
   const facts: AntigravityFacts = {
     title: summary.title,

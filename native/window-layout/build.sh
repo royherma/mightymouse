@@ -24,6 +24,8 @@ swiftc \
   -target arm64-apple-macos12 \
   -framework AppKit \
   -framework Foundation \
+  -framework QuartzCore \
+  -framework ScreenCaptureKit \
   WindowLayout.swift \
   -o window-layout
 

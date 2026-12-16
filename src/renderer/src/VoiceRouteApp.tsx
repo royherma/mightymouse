@@ -610,7 +610,7 @@ export default function VoiceRouteApp({
 
   if (!route) return null
 
-  if (route.autoSend && !expandedAll && !searching && !enhance) {
+  if (route.autoSend && (route.autoSendEligible || result) && !expandedAll && !searching && !enhance) {
     return (
       <div ref={cardRef} className="hud-shell vroute-shell">
         <WaterfallHeroCard

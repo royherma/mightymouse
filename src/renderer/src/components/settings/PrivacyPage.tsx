@@ -1,10 +1,11 @@
-import { JSX } from 'react'
+import { JSX, useSyncExternalStore } from 'react'
 import { CONFIG } from '../../../../shared/config'
 import { Switch } from '../Switch'
 import { Button } from '../Button'
 import { SECTIONS, BUCKETS } from './registry'
 import { Section, SettingRow } from './sections'
-import { EyeOff } from 'lucide-react'
+import { EyeOff, Shield } from 'lucide-react'
+import { getBroadcastMode, setBroadcastMode, subscribeStreamer } from '../../streamer-mode'
 import { cardCls, bucketCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
 
@@ -25,9 +26,64 @@ export function PrivacyPage({ s }: { s: SettingsCtx }): JSX.Element {
     toggleHistoryEncryption,
     clearHistory
   } = s
+  const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)
   return (
     <>
       {showBucketHeader(BUCKETS.privacy) && <div className={bucketCls}>Privacy & data</div>}
+
+      <Section
+        sectionKey="broadcastMode"
+        title={SECTIONS.broadcastMode.title}
+        keywords={SECTIONS.broadcastMode.keywords}
+        query={query}
+        collapse={collapse}
+      >
+        <div
+          className={cardCls}
+          style={
+            broadcastMode
+              ? {
+                  borderColor: 'var(--blue-border-subtle)',
+                  background: 'var(--blue-bg-subtle)'
+                }
+              : undefined
+          }
+        >
+          <SettingRow
+            title={
+              <div className="flex items-center gap-2">
+                <div className="font-semibold text-lg">Broadcast mode</div>
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide"
+                  style={
+                    broadcastMode
+                      ? {
+                          color: 'var(--blue)',
+                          background: 'var(--blue-bg-subtle)',
+                          border: '1px solid var(--blue-border-subtle)'
+                        }
+                      : {
+                          color: 'var(--muted)',
+                          background: 'var(--surface2)',
+                          border: '1px solid var(--surface3)'
+                        }
+                  }
+                >
+                  {broadcastMode ? <Shield size={11} /> : null}
+                  {broadcastMode ? 'On · hiding secrets' : 'Off'}
+                </span>
+              </div>
+            }
+            control={<Switch on={broadcastMode} onChange={setBroadcastMode} />}
+          >
+            <div className="text-muted text-sm">
+              Hide email addresses, IP addresses, API keys, billing details, and pairing codes on
+              screen without changing how the app looks. This may not catch everything. Press ⌘⇧B
+              any time to toggle.
+            </div>
+          </SettingRow>
+        </div>
+      </Section>
 
       {/* Feedback & learning */}
       <Section

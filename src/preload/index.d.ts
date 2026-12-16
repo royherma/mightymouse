@@ -285,6 +285,7 @@ interface CustomAPI {
   codeStartupAnswer: (pane: string, index: number) => Promise<boolean>
   codeStartupReveal: (pane: string) => Promise<boolean>
   onIncognitoChanged: (callback: (on: boolean) => void) => () => void
+  onBroadcastModeChanged: (callback: (on: boolean) => void) => () => void
   onViewAsUserChanged: (callback: (on: boolean) => void) => () => void
   onBackendChanged: (callback: (backend: BackendId) => void) => () => void
   getModelCatalog: () => Promise<ModelCatalogEntry[]>
@@ -896,7 +897,7 @@ interface CustomAPI {
   /** Bring this session's terminal to the front. `ok:false` means the shim
    *  reported no address we can act on, which the sheet must say out loud
    *  rather than leaving a button that appears to do nothing. */
-  agentRelayRevealSession: (label: string) => Promise<{ ok: true; via: string } | { ok: false }>
+  agentRelayRevealSession: (label: string, preferInApp?: boolean) => Promise<{ ok: true; via: string } | { ok: false }>
   agentRelayRenameSession: (ref: string) => Promise<{ ok: true; name: string } | { ok: false }>
   agentRelayRefreshSessionEmojis: (ref: string) => Promise<{ ok: boolean }>
   /** Suggested chips for an idle card. Empty array is a real answer ("keep the
@@ -1097,6 +1098,8 @@ interface CustomAPI {
   settingsSetMightySourceFilter: (hidden: string[]) => Promise<string[]>
   settingsSetMightyShowEmpty: (show: boolean) => Promise<boolean>
   settingsSetIncognito: (on: boolean) => Promise<boolean>
+  settingsGetBroadcastMode: () => Promise<boolean>
+  settingsSetBroadcastMode: (on: boolean) => Promise<boolean>
   settingsClearHistory: () => Promise<string | null>
   settingsTestBackend: (backend: string) => Promise<BackendTestResult>
   settingsBackendProbes: () => Promise<Partial<Record<BackendId, BackendProbeRecord>>>

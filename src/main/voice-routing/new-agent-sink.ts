@@ -457,11 +457,19 @@ tell application "Terminal" to activate`
   return run('osascript', ['-e', osa], cwd)
 }
 
+function isInheritedHostEnv(name: string): boolean {
+  return name.startsWith('CMUX_') || name === '__CFBundleIdentifier'
+}
+
 // A tmux server started from inside another agent hands every new pane that agent's session id.
 async function inheritedAgentVars(tmux: string, cwd: string): Promise<string[]> {
   const global = (await capture(tmux, ['show-environment', '-g'], cwd)) ?? ''
   const names = [...Object.keys(process.env), ...global.split('\n').map((line) => line.split('=')[0])]
-  return [...new Set(names.filter((name) => isAgentMarkerEnv(name) && name !== 'CLAUDE_CODE_OAUTH_TOKEN'))]
+  return [
+    ...new Set(
+      names.filter((name) => (isAgentMarkerEnv(name) || isInheritedHostEnv(name)) && name !== 'CLAUDE_CODE_OAUTH_TOKEN')
+    )
+  ]
 }
 
 function resumeArgs(harness: AgentHarness, sessionId: string): string[] {

@@ -77,6 +77,8 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
     toggleCaptureHud,
     toggleSmallPanel,
     toggleAgentRelay,
+    toggleCloudMcp,
+    toggleCloudMcpAgents,
     toggleRelayPush,
     setRelayNotifyLevel,
     setRelayTurnEndPing,
@@ -570,7 +572,7 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
                       {mcpClients.some((c) => c.configured) && (
                         <div className="text-sm text-muted mb-2">
                           Quit and reopen{' '}
-                          {listNames(mcpClients.filter((c) => c.configured).map((c) => c.label))} —
+                          {listNames(mcpClients.filter((c) => c.configured).map((c) => c.label))} -
                           it reads this setting when it starts.
                         </div>
                       )}
@@ -652,10 +654,50 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
                       {agentRelayTestState === 'sending' ? 'Sending…' : 'Send test notification'}
                     </Button>
                     {agentRelayTestState === 'sent' && (
-                      <span className="text-sm text-green-light">Sent — check your phone.</span>
+                      <span className="text-sm text-green-light">Sent - check your phone.</span>
                     )}
                     {typeof agentRelayTestState === 'object' && (
                       <span className="text-sm text-red-light">{agentRelayTestState.error}</span>
+                    )}
+                  </div>
+
+                  <div className="pt-3 border-t border-surface3 flex flex-col gap-3">
+                    <SettingRow
+                      title="Let cloud bots use this computer"
+                      control={
+                        <Switch
+                          on={agentRelay.cloudMcpEnabled !== false}
+                          onChange={toggleCloudMcp}
+                        />
+                      }
+                    >
+                      <div className="text-muted text-sm">
+                        Grok Bot and other cloud bots can use your signed-in Browser tab and
+                        passkeys here, with your approval.
+                      </div>
+                    </SettingRow>
+
+                    {agentRelay.cloudMcpEnabled !== false && (
+                      <>
+                        <SettingRow
+                          title="Also let cloud bots run local coding agents"
+                          control={
+                            <Switch
+                              on={agentRelay.cloudMcpAgentsEnabled === true}
+                              onChange={toggleCloudMcpAgents}
+                            />
+                          }
+                        >
+                          <div className="text-muted text-sm">
+                            Hand repo tasks from Grok Bot straight to Claude Code, Codex, or Cursor
+                            on this computer.
+                          </div>
+                        </SettingRow>
+                        <div className="flex flex-col gap-1">
+                          <div className="text-xs text-muted">Cloud connector URL</div>
+                          <CopySnippet text="https://getmightymouse.com/api/mcp" />
+                        </div>
+                      </>
                     )}
                   </div>
                 </div>

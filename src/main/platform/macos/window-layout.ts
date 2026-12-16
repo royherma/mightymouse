@@ -15,7 +15,7 @@
 // frontmost app, which is the approach quick-switch.ts abandoned after three
 // rounds of timing tuning.
 
-import { spawnSync } from 'child_process'
+import { execFile, spawnSync } from 'child_process'
 import { existsSync } from 'fs'
 import { screen } from 'electron'
 import { devLog } from '../../../shared/env'
@@ -251,4 +251,41 @@ function restoreWindows(): WindowLayoutResult {
     applied: applied.map((a) => a.bundleId),
     failed: res.failed ?? []
   }
+}
+
+export type SwapScreensMode = 'top' | 'all'
+
+let swapInFlight = false
+let lastSwapAt = 0
+
+export function swapScreens(mode: SwapScreensMode): void {
+  const now = Date.now()
+  if (swapInFlight || now - lastSwapAt < 250) return
+  const bin = resolveBinaryPath()
+  if (!existsSync(bin)) {
+    devLog.warn(`[window-layout] binary not found at ${bin}`)
+    return
+  }
+  swapInFlight = true
+  lastSwapAt = now
+  execFile(
+    bin,
+    [JSON.stringify({ swapScreens: { mode, animate: true } })],
+    { encoding: 'utf8', timeout: WINDOW_LAYOUT_TIMEOUT_MS },
+    (err, stdout) => {
+      swapInFlight = false
+      if (err) {
+        devLog.warn('[window-layout] swapScreens failed', err)
+        return
+      }
+      const line = stdout?.trim()
+      if (!line) return
+      try {
+        const res = JSON.parse(line) as NativeResponse
+        if (!res.ok) devLog.warn('[window-layout] swapScreens error', res.error, res.failed)
+      } catch {
+        devLog.warn('[window-layout] swapScreens invalid json')
+      }
+    }
+  )
 }

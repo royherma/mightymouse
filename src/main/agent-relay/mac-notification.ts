@@ -113,19 +113,39 @@ function bodyFor(request: RelayRequest): string {
   return suffix ? `${body}\n${suffix}` : body
 }
 
-/** The one destination a card can send you to, shared by the body click and the
- *  "Go to agent" button. Always lands somewhere: an unresolvable origin (or a
- *  resolve where every strategy missed) opens the deck rather than no-opping,
- *  which is what reads as a broken notification. */
-function goToOrigin(requestId: string, origin: RelayRequest['params']['origin']): void {
-  if (!isOriginResolvable(origin)) {
-    devLog.log('[agent-relay] mac notification -> deck (origin unresolvable)', { requestId })
+function notificationSessionRef(request: RelayRequest | undefined): string | undefined {
+  if (!request) return undefined
+  if (request.params.sessionId) return request.params.sessionId
+  const sessions = listedAgentSessions()
+  const pane = request.params.origin?.tmuxPane
+  const hit =
+    (pane ? sessions.find((s) => !s.staleSince && s.origin?.tmuxPane === pane) : undefined) ??
+    (request.params.from ? sessions.find((s) => s.label === request.params.from || s.stated === request.params.from) : undefined)
+  return hit ? (hit.sessionId ?? hit.label) : undefined
+}
+
+function openSessionOrDeck(requestId: string, request: RelayRequest | undefined): void {
+  const ref = notificationSessionRef(request)
+  if (!ref) {
     openDeck(requestId)
+    return
+  }
+  void import('../mighty/mighty-window').then(({ showAgentInCodeTab }) => {
+    devLog.log('[agent-relay] mac notification -> mighty session', { requestId, ref })
+    showAgentInCodeTab({ ref })
+  })
+}
+
+function goToOrigin(requestId: string, request: RelayRequest): void {
+  const origin = request.params.origin
+  if (!isOriginResolvable(origin)) {
+    devLog.log('[agent-relay] mac notification -> fallback (origin unresolvable)', { requestId })
+    openSessionOrDeck(requestId, request)
     return
   }
   void resolveOrigin(origin).then((via) => {
     devLog.log('[agent-relay] mac notification -> origin', { requestId, via })
-    if (via === 'none') openDeck(requestId)
+    if (via === 'none') openSessionOrDeck(requestId, request)
   })
 }
 
@@ -246,7 +266,7 @@ export function showMacRelayNotification(request: RelayRequest): boolean {
     // would settle the request with the literal string "Go to agent".
     if (chosen === GO_TO_AGENT) {
       devLog.log('[agent-relay] mac notification action -> origin', { requestId: request.id })
-      goToOrigin(request.id, request.params.origin)
+      goToOrigin(request.id, relayRequestStore.get(request.id) ?? request)
       return
     }
     const outcome =
@@ -278,12 +298,11 @@ export function showMacRelayNotification(request: RelayRequest): boolean {
   // while the card sits in Notification Center.
   notification.on('click', () => {
     const live = relayRequestStore.get(request.id)
-    const origin = live?.params.origin ?? request.params.origin
     devLog.log('[agent-relay] mac notification clicked', {
       requestId: request.id,
       status: live?.status ?? 'gone'
     })
-    goToOrigin(request.id, origin)
+    goToOrigin(request.id, live ?? request)
   })
 
   notification.on('failed', (_event, error) => {

@@ -219,6 +219,7 @@ export function AgentProjectList({
   onEditProject,
   onToggleSubprojectIcons,
   onOpenTable,
+  onNewSessionIn,
   onPrepareNewAgent,
   archived,
   archivedCount,
@@ -255,12 +256,14 @@ export function AgentProjectList({
   onEditProject?: (projectId: string) => void
   onToggleSubprojectIcons?: (projectId: string) => void
   onOpenTable: (projectId: string) => void
+  onNewSessionIn: (group: AgentGroup) => void
   onPrepareNewAgent?: (group: AgentGroup) => void
 }): JSX.Element {
   const [folded, fold] = useFolded('agents')
   const projectDrag = useProjectReorder((dragged, target, after) => onMoveProject?.(dragged, target, after))
   const sectionShut = folded[FOLD_SECTION] === true
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [refreshing, setRefreshing] = useState<Record<string, 'name-and-emoji' | 'emoji'>>({})
   const [onlyAlerts, setOnlyAlerts] = useState(false)
   const [onlyRunning, setOnlyRunning] = useState(false)
   const only = onlyAlerts || onlyRunning
@@ -357,7 +360,10 @@ export function AgentProjectList({
     const ended = folding ? group.entries.filter((e) => e.row.health === 'ended') : []
     const endedShown =
       endedOpen[group.id] ?? ended.some(isSelected)
-    const shown = showAll ? live : live.slice(0, CAP)
+    const top = showAll ? live : live.slice(0, CAP)
+    const selectedLive = !showAll ? live.find(isSelected) : undefined
+    const shown =
+      selectedLive && !top.includes(selectedLive) ? [...top, selectedLive] : top
     return { shut, showAll, live, ended, endedShown, shown }
   }
   const hotkeyOrder = [
@@ -369,25 +375,34 @@ export function AgentProjectList({
           return v.shut ? [] : [...v.shown, ...(v.endedShown ? v.ended : [])]
         }))
   ].slice(0, HOTKEY_DIGITS.length)
-  const hotkeyOrderRef = useRef(hotkeyOrder)
+  const shortcuts = useRef({ hotkeyOrder, onPick, groups, onOpenTable, onNewSessionIn })
   useEffect(() => {
-    hotkeyOrderRef.current = hotkeyOrder
-  })
-  const onPickRef = useRef(onPick)
-  useEffect(() => {
-    onPickRef.current = onPick
+    shortcuts.current = { hotkeyOrder, onPick, groups, onOpenTable, onNewSessionIn }
   })
   useEffect(() => {
-    if (!showSelected) return
     const onKey = (e: KeyboardEvent): void => {
       if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return
+      const key = e.key.toLowerCase()
+      const actions = shortcuts.current
+      if (key === 'h' || key === 'n') {
+        const id = [...document.querySelectorAll<HTMLElement>('[data-rail-project]:hover')].pop()?.dataset.railProject
+        const group = id && actions.groups.find((g) => g.id === id)
+        if (!group) return
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.repeat) return
+        if (key === 'h') actions.onOpenTable(group.id)
+        else actions.onNewSessionIn(group)
+        return
+      }
+      if (!showSelected) return
       const slot = HOTKEY_DIGITS.indexOf(e.key)
       if (slot < 0) return
-      const entry = hotkeyOrderRef.current[slot]
+      const entry = actions.hotkeyOrder[slot]
       if (!entry) return
       e.preventDefault()
       e.stopPropagation()
-      onPickRef.current(entry.session)
+      actions.onPick(entry.session)
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -406,6 +421,7 @@ export function AgentProjectList({
       <div
         key={session.sessionId ?? key}
         className="agent-session-row-wrap"
+        data-rail-project={pinnedHere(entry) ? groups.find((g) => g.entries.includes(entry))?.id : undefined}
         data-pin={onPin && !archived ? '' : undefined}
         draggable
         onDragStart={(e) =>
@@ -424,7 +440,15 @@ export function AgentProjectList({
             pinned: pinnedHere(entry),
             open: () => onPick(session),
             pin: onPin && (() => onPin(session)),
-            archive: onArchive && (() => onArchive(session))
+            archive: onArchive && (() => onArchive(session)),
+            onRefreshStart: (mode) => setRefreshing((prev) => ({ ...prev, [key]: mode })),
+            onRefreshEnd: () =>
+              setRefreshing((prev) => {
+                if (!(key in prev)) return prev
+                const next = { ...prev }
+                delete next[key]
+                return next
+              })
           })
         }
       >
@@ -434,19 +458,28 @@ export function AgentProjectList({
         aria-selected={showSelected && isSelected(entry)}
         data-active={(showSelected && isSelected(entry)) || (!(row.health === 'ended' && liveKeys.has(key)) && isOnScreen?.(session)) || undefined}
         className="agent-projects-row"
-        aria-label={responding ? `${name}, Responding…` : undefined}
-        title={responding ? 'Responding…' : undefined}
+        aria-label={refreshing[key] ? `${name}, Refreshing…` : responding ? `${name}, Responding…` : undefined}
+        title={refreshing[key] ? 'Refreshing…' : responding ? 'Responding…' : undefined}
         onClick={() => onPick(session)}
       >
         {iconsFrom && <RowSubproject projectId={iconsFrom.id} session={session} />}
-        {(pinnedHere(entry) || one) && (
+        {refreshing[key] ? (
+          <span
+            className="skeleton inline-block h-3.5 w-6 shrink-0 rounded"
+            aria-label="Refreshing emoji"
+          />
+        ) : session.emojis ? (
+          <span className="agent-projects-row-emojis" aria-hidden>
+            {session.emojis}
+          </span>
+        ) : (pinnedHere(entry) || one) ? (
           <span className="agent-projects-row-icon" aria-hidden>
             <Terminal size={14} />
           </span>
-        )}
+        ) : null}
         <span className="agent-projects-row-text min-w-0 flex-1">
-          {row.unnamed ? (
-            <span className="session-title-skeleton skeleton" aria-label="Naming this session" />
+          {row.unnamed || refreshing[key] === 'name-and-emoji' ? (
+            <span className="session-title-skeleton skeleton" aria-label={refreshing[key] ? 'Refreshing name' : 'Naming this session'} />
           ) : (
             <HoverScroll
               text={name}
@@ -496,16 +529,20 @@ export function AgentProjectList({
   return (
     <div className="agent-projects-list flex min-h-0 flex-1 flex-col" role="tree">
       {(pinnedEntries.length > 0 || chatsIn(PINNED_CHATS) > 0) && (
-        <div className="agent-projects-group shrink-0 max-h-[40%] overflow-y-auto">
-          <div className="flex items-center gap-1.5 px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
-            <Pin size={11} />
-            Pinned
+        <div className="mb-2 max-h-[40%] shrink-0 overflow-y-auto overflow-x-hidden">
+          <div className="agent-projects-group">
+            <div className="flex items-center gap-1.5 px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
+              <Pin size={11} />
+              Pinned
+            </div>
+            {pinnedEntries.map(renderEntry)}
+            {one && !only && <div ref={one.slotRef(PINNED_CHATS)} className="-mx-2" />}
           </div>
-          {pinnedEntries.map(renderEntry)}
-          {one && !only && <div ref={one.slotRef(PINNED_CHATS)} className="-mx-2" />}
         </div>
       )}
-      <div className="group/head flex shrink-0 items-center px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+      {one && !only && <div ref={one.slotRef(LOOSE_CHATS)} className="-ml-3 -mr-2.5" />}
+      <div className="group/head flex items-center px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
         {archived ? (
           <span>Archived sessions</span>
         ) : (
@@ -613,11 +650,9 @@ export function AgentProjectList({
           </div>
         </div>
       )}
-      <div className={`flex-1 min-h-0 overflow-y-auto ${sectionShut && !one ? 'hidden' : ''}`}>
-        {!sectionShut && emptyBody && shownGroups.length === 0 && pinnedEntries.length === 0 && chatsIn(LOOSE_CHATS) + chatsIn(PINNED_CHATS) === 0 && (
-          <div className="px-3 text-sm text-muted text-center py-8">{emptyBody}</div>
-        )}
-      {one && !only && <div ref={one.slotRef(LOOSE_CHATS)} className="-ml-3 -mr-2.5" />}
+      {!sectionShut && emptyBody && shownGroups.length === 0 && pinnedEntries.length === 0 && chatsIn(LOOSE_CHATS) + chatsIn(PINNED_CHATS) === 0 && (
+        <div className="px-3 text-sm text-muted text-center py-8">{emptyBody}</div>
+      )}
       {!sectionShut && shownGroups.map((group) => {
         const { shut, showAll, live, ended, endedShown, shown } = groupView(group)
         const full = groups.find((g) => g.id === group.id) ?? group
@@ -628,6 +663,7 @@ export function AgentProjectList({
             key={group.id}
             className="agent-projects-group mb-1"
             data-project=""
+            data-rail-project={group.id}
             {...(movable ? projectDrag.dropProps(group.id) : {})}
           >
             <div
@@ -669,6 +705,7 @@ export function AgentProjectList({
                   variant="bare"
                   className="agent-projects-action"
                   aria-label={`${CONFIG.UI_LABELS.CODE_PROJECT_HOME}: ${group.name}`}
+                  aria-keyshortcuts="Meta+H"
                   title={CONFIG.UI_LABELS.CODE_PROJECT_HOME}
                   onClick={() => onOpenTable(group.id)}
                 >
