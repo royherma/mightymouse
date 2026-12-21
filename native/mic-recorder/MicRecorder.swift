@@ -292,17 +292,42 @@ func endSession(finalize: Bool) -> Bool {
 // DispatchSource signal watchers on their own queue.
 signal(SIGINT, SIG_IGN)
 signal(SIGTERM, SIG_IGN)
+signal(SIGPIPE, SIG_IGN)
 let sigQueue = DispatchQueue(label: "mic-recorder.signals")
 let sigintSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: sigQueue)
 let sigtermSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: sigQueue)
+let isStreamMode = CommandLine.arguments.contains("--stream")
 let signalHandler = {
-    ctl.sync { _ = endSession(finalize: true) }
+    if isStreamMode {
+        engine.stop()
+    } else {
+        ctl.sync { _ = endSession(finalize: true) }
+    }
     exit(0)
 }
 sigintSource.setEventHandler(handler: signalHandler)
 sigtermSource.setEventHandler(handler: signalHandler)
 sigintSource.resume()
 sigtermSource.resume()
+
+if isStreamMode {
+    if let idx = CommandLine.arguments.firstIndex(of: "--stream"),
+       idx + 1 < CommandLine.arguments.count {
+        preferredDeviceName = CommandLine.arguments[idx + 1]
+    }
+    ensureEngineForWantedDevice()
+    writeLock.lock()
+    fileHandle = FileHandle.standardOutput
+    totalBytesWritten = 0
+    writeLock.unlock()
+    do {
+        try engine.start()
+    } catch {
+        fputs("mic-recorder: stream start failed: \(error)\n", stderr)
+        exit(1)
+    }
+    dispatchMain()
+}
 
 // Command loop. readLine() returns nil on EOF — the parent is gone, so stop.
 func handle(_ line: String) {

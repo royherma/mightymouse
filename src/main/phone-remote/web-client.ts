@@ -10,7 +10,7 @@ import { PREFS } from '../store/prefs'
 import { SETTINGS } from '../store/settings'
 import { recordJournal } from './connection-journal'
 import { recordFailedAttempt, type AttemptEntry } from './rate-limit'
-import { paramFromRequestUrl, type PhoneRemoteCallbacks } from './server-runtime'
+import { paramFromRequestUrl, replyOnSocket, type PhoneRemoteCallbacks } from './server-runtime'
 
 const AUTH_TIMEOUT_MS = 8_000
 const KEEPALIVE_MS = 30_000
@@ -32,6 +32,7 @@ const WEB_ALLOWED_MESSAGES = new Set<PhoneRemoteMessage['type']>([
   'modelsSet',
   'modelsFavorite',
   'modelsEffort',
+  'modelsAccount',
   'modelsThink',
   'relayGetPushFilter',
   'relaySetPushFilter',
@@ -181,7 +182,7 @@ export function admitWebClient(
       devLog.warn('[phone-remote] web tab sent a disallowed message, dropped', { type: typed.type })
       return
     }
-    callbacks.onMessage?.(typed, WEB_LABEL)
+    callbacks.onMessage?.(typed, WEB_LABEL, replyOnSocket(ws))
   })
 
   const drop = (): void => {

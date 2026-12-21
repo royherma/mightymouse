@@ -1,4 +1,5 @@
 import { CHANNELS } from '../../shared/ipc'
+import { CONFIG } from '../../shared/config'
 import { PREFS } from '../store/prefs'
 import { PERMISSIONS, input } from '../platform'
 import { sendToSettingsRenderer } from '../settings-window'
@@ -90,6 +91,13 @@ let lastPermissionGranted: boolean | null = null
 // on disconnect -- the listener would otherwise leak across reconnects and
 // push to a socket that's already gone.
 let unsubscribeRelayStore: (() => void) | null = null
+let deferredConnectTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearDeferredConnect(): void {
+  if (deferredConnectTimer === null) return
+  clearTimeout(deferredConnectTimer)
+  deferredConnectTimer = null
+}
 
 /** Never prompts: the dialog lands on a Mac nobody is looking at, and `move`
  *  alone would fire it dozens of times a second. */
@@ -181,7 +189,11 @@ const CHANGES_THE_SCREEN: ReadonlySet<PhoneRemoteMessage['type']> = new Set([
   'relaySessionWrap'
 ])
 
-function handlePhoneMessage(msg: PhoneRemoteMessage, senderLabel: string): void {
+function handlePhoneMessage(
+  msg: PhoneRemoteMessage,
+  senderLabel: string,
+  reply?: (event: PhoneRemoteEvent) => void
+): void {
   countPhoneMessage(msg.type)
   // 'move' is its own source so bare cursor moves skip the motion downscale,
   // matching the physical mouse (which has no herald at all). Everything else
@@ -198,7 +210,7 @@ function handlePhoneMessage(msg: PhoneRemoteMessage, senderLabel: string): void 
   // phone) each attributed to their own line instead of whichever connected last.
   connectedLabel = senderLabel
   // Every message type resolves in the dispatch table (phone-remote-dispatch.ts).
-  dispatchPhoneMessage(msg)
+  dispatchPhoneMessage(msg, reply)
 }
 
 let unsubscribeWebRelay: (() => void) | null = null
@@ -309,47 +321,36 @@ export function phoneRemoteCallbacks(): Parameters<typeof startPhoneRemoteServer
             sendToPhone({ type: 'awayCovered' })
           }
         }).then((res) => {
-          if (!res.ok) devLog.warn('Phone Remote: Away Mode not acquired —', res.reason)
+          if (!res.ok) devLog.warn('Phone Remote: Away Mode not acquired -', res.reason)
           sendToSettingsRenderer(CHANNELS.phoneRemoteAwayState, isAwayModeHeld())
         })
       }
+      clearDeferredConnect()
       broadcastPhoneStatus(true)
-      sendSensitivityToPhone()
       sendLayoutPrefsToPhone()
-      void warmHostKeyboardType()
-      void warmHostDevice()
-      // Pointer style is read once per connect, not streamed — it only changes
-      // when the user edits System Settings, and a stale style is a cosmetic
-      // mismatch rather than a broken cursor.
-      sendCursorAppearanceToPhone()
-      // Seed the history sheet up front so opening it is instant, and so a
-      // reconnected phone doesn't show an empty list for dictations it made
-      // before the drop.
-      sendDictationHistory()
-      // Cheap to hold open (one resident helper, no polling) and it must already
-      // be listening before the user's first app switch, not after it.
-      watchFrontmostForPhone()
-      // Unconditional: a freshly (re)connected phone has never seen a value,
-      // so this bypasses the background-change throttle on purpose.
-      sendHostStatusToPhone()
       sendPasswordScreenStateToPhone()
-      startHostStatusWatch()
+      watchFrontmostForPhone()
       sendRelayPending()
-      // Who is connected, seeded once here. Every later change arrives from
-      // broadcastStatus() in ipc/agent-relay.ts -- but that only fires when a
-      // session opens or closes, so a phone connecting into a steady state
-      // would otherwise show "no agents" until one happened to move.
       sendToPhone({ type: 'relayStatus', status: currentStatus() })
       unsubscribeRelayStore?.()
-      // Status rides along with the cards: a session's `waiting` count is
-      // derived from the pending list, so answering a card moves the strip's
-      // per-session dot without any session opening or closing.
       unsubscribeRelayStore = onRelayStoreChanged(() => {
         sendRelayPending()
-        sendToPhone({ type: 'relayStatus', status: currentStatus() })
       })
+      deferredConnectTimer = setTimeout(() => {
+        deferredConnectTimer = null
+        if (!isPhoneConnected()) return
+        sendSensitivityToPhone()
+        sendCursorAppearanceToPhone()
+        sendDictationHistory()
+        sendHostStatusToPhone()
+        startHostStatusWatch()
+        void warmHostKeyboardType()
+        void warmHostDevice()
+      }, CONFIG.PHONE_REMOTE.CONNECT_DEFER_MS)
+      deferredConnectTimer.unref?.()
     },
     onDisconnect: () => {
+      clearDeferredConnect()
       unsubscribeRelayStore?.()
       unsubscribeRelayStore = null
       flushPhoneSession()

@@ -1,4 +1,4 @@
-import { JSX, type ComponentProps, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { JSX, memo, type ComponentProps, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, FolderPlus, Folders, LayoutGrid, Loader2, MessageSquare, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, SquarePen } from 'lucide-react'
 import { Button } from '../components/Button'
@@ -29,7 +29,7 @@ import { sessionColorMap } from './pane-colors'
 import { MAX_PANES_PER_TAB } from './pane-layout'
 import { tabDisplayViewMode } from './tab-view-mode'
 import { NerdWorkspace, useWorkspaceActions, type GridRequest } from './NerdWorkspace'
-import { CodeAgentPane, type CodeAgentRelay } from './CodeAgentPane'
+import { CodeAgentPane } from './CodeAgentPane'
 import { CONFIG } from '../../../shared/config'
 import { buildSnippet, fuzzyMatch, MATCH_SCORE } from '../../../shared/fuzzy'
 import type {
@@ -70,6 +70,12 @@ import {
 // ── Chat tab ───────────────────────────────────────────────────────────────────
 
 const EMPTY_PANE_LAYOUT: PaneLayoutState = {}
+const SINGLE_PANE_CLOSE_ACTION = (
+  <>
+    <PaneZoomIndicator />
+    <ZoomIndicator />
+  </>
+)
 
 /** One fresh tab: a single pane, no bound session yet (lazy-created on first send —
  *  mirrors the pre-multi-pane app's "New chat" behavior exactly). `format` is the
@@ -88,7 +94,7 @@ function makeWorkspaceTab(
   }
 }
 
-export function ChatTab({
+export const ChatTab = memo(function ChatTab({
   name,
   nameFormat,
   handoff,
@@ -103,7 +109,6 @@ export function ChatTab({
   chatMode,
   nerdMode,
   onNerdMode,
-  relay,
   gridRequest,
   onAgentsOnScreen,
   onProjectInView,
@@ -128,7 +133,6 @@ export function ChatTab({
   chatMode: boolean
   nerdMode: boolean
   onNerdMode: (on: boolean) => void
-  relay: CodeAgentRelay
   gridRequest: GridRequest | null
   onAgentsOnScreen: (labels: string[]) => void
   onProjectInView?: (project: MightyProject | undefined) => void
@@ -977,7 +981,25 @@ export function ChatTab({
     </>
   )
 
-  const chatGroups = unified ? groupChats(sessions, projects, matchesFilter) : {}
+  const openChatFromSlot = useCallback(
+    (id: string) => {
+      openSessionInActivePane(id)
+      onShowChat()
+    },
+    [openSessionInActivePane, onShowChat]
+  )
+  const handleNewProject = useCallback(
+    () => setEditingProject({ id: '', name: '', created: '', updated: '' }),
+    []
+  )
+  const handleSessionsChanged = useCallback(() => {
+    void loadSessions()
+  }, [loadSessions])
+
+  const chatGroups = useMemo(
+    () => (unified ? groupChats(sessions, projects, matchesFilter) : {}),
+    [unified, sessions, projects, matchesFilter]
+  )
   const setCounts = one?.setCounts
   useEffect(() => {
     if (!setCounts) return
@@ -988,7 +1010,7 @@ export function ChatTab({
       counts[homeChats(s.projectId)] = (counts[homeChats(s.projectId)] ?? 0) + 1
     }
     setCounts(counts)
-  })
+  }, [setCounts, sessions, chatGroups])
   const renderChatSlot = (id: string): JSX.Element | null => {
     const chats = rankForSearch(chatGroups[id] ?? [])
     const loose = id === LOOSE_CHATS
@@ -1123,7 +1145,6 @@ export function ChatTab({
             })
           }
           onAgent={(label) => workspace.setPaneAgent(t.id, pane.id, label)}
-          relay={relay}
           projects={projects}
           slotColor={chrome.slotColor ?? null}
           headerAddAction={chrome.headerAddAction}
@@ -1154,9 +1175,9 @@ export function ChatTab({
               return next
             })
           }
-          onNewProject={() => setEditingProject({ id: '', name: '', created: '', updated: '' })}
+          onNewProject={handleNewProject}
           onEditProject={setEditingProject}
-          onSessionsChanged={() => void loadSessions()}
+          onSessionsChanged={handleSessionsChanged}
           onRegisterAttach={focused ? registerFocusedAttach : undefined}
           onPendingSourcesChange={focused ? setFocusedPendingSources : undefined}
           onSessionCreated={(sessionId) => {
@@ -1190,10 +1211,7 @@ export function ChatTab({
         <HomeChats
           one={one}
           sessions={sessions}
-          onOpen={(id) => {
-            openSessionInActivePane(id)
-            onShowChat()
-          }}
+          onOpen={openChatFromSlot}
         />
       )}
       {actionsSlot &&
@@ -1365,7 +1383,7 @@ export function ChatTab({
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           {activeTab && activePane && (
             <div className="h-full w-full overflow-hidden">
-              {renderPane(activeTab, activePane, true, { headerCloseAction: <><PaneZoomIndicator /><ZoomIndicator /></> })}
+              {renderPane(activeTab, activePane, true, { headerCloseAction: SINGLE_PANE_CLOSE_ACTION })}
             </div>
           )}
         </div>
@@ -1414,7 +1432,7 @@ export function ChatTab({
       )}
     </div>
   )
-}
+})
 
 // A single conversation row in the drawer, used both inside a project's group and
 // in the Unassigned bucket. The "…" menu offers New project / Move to project /

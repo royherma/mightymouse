@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ExternalLink, Play, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, ExternalLink, Play, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { agentName, skillName } from './voice-route-labels'
 import { Button } from './components/Button'
@@ -235,6 +235,34 @@ export function WaterfallHeroCard({
                 Open
               </Button>
             )}
+            <Button variant="quiet" aria-label="Close" onClick={onCancel}>
+              <X size={14} />
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (result && !result.ok) {
+    return (
+      <div className="hud-container !rounded-[18px] !px-4 !py-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-red/15 text-red">
+              <AlertTriangle size={14} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-text">
+                {result.reason || `Couldn't send to ${result.appName || 'that destination'}`}
+              </div>
+              <div className="truncate text-xs text-muted">{route.preview}</div>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button variant="outline" size="sm" onClick={onExpand}>
+              Pick another
+            </Button>
             <Button variant="quiet" aria-label="Close" onClick={onCancel}>
               <X size={14} />
             </Button>

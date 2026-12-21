@@ -96,15 +96,17 @@ export const windows: PlatformImpl = {
       ...EMPTY_READING
     }),
     readFrontmostScreen: async () => null,
-    activateAppItem: () => unsupported('context.activateAppItem'),
-    activateAppPane: () => unsupported('context.activateAppPane'),
-    activateAppGroup: () => unsupported('context.activateAppGroup'),
+    activateAppItem: async () => unsupported('context.activateAppItem'),
+    activateAppPane: async () => unsupported('context.activateAppPane'),
+    activateAppGroup: async () => unsupported('context.activateAppGroup'),
     onFrontmostAppChange: () => () => {},
     onRunningAppsChange: () => () => {},
     pinFrontmostWatch: () => {},
     stopFrontmostWatch: () => {},
+    currentForeignFrontmostBundleId: () => '',
     listSwitchableApps: () => [],
-    activateApp: () => unsupported('context.activateApp'),
+    listSwitchableAppsAsync: async () => [],
+    activateApp: async () => unsupported('context.activateApp'),
     axPress: () => unsupported('context.axPress'),
     frontPageUrl: async (_bundleId: string) => '',
     quickSwitchApps: () => unsupported('context.quickSwitchApps'),
@@ -112,20 +114,20 @@ export const windows: PlatformImpl = {
     getQuickSwitchAnchor: () => null,
     setQuickSwitchAnchor: () => unsupported('context.setQuickSwitchAnchor'),
     afterQuickSwitchQueue: () => unsupported('context.afterQuickSwitchQueue'),
-    applyWindowLayout: () => unsupported('context.applyWindowLayout'),
+    applyWindowLayout: async () => unsupported('context.applyWindowLayout'),
     swapScreens: () => undefined,
     hasRestoreStash: () => false,
     clearRestoreStash: () => {}
   },
   input: windowsInput,
   system: {
-    getSystemVolume: () => unsupported('system.getSystemVolume'),
+    getSystemVolume: async () => unsupported('system.getSystemVolume'),
     setSystemVolume: () => unsupported('system.setSystemVolume'),
     // `percent: null` is the existing "no battery" shape (a Mac desktop reports
     // the same), and the phone protocol already types it nullable. Reading the
     // real Win32 level needs a PowerShell round trip per poll — not worth it
     // until the phone remote itself works on Windows.
-    getBatteryStatus: () => ({ percent: null, charging: true }),
+    getBatteryStatus: async () => ({ percent: null, charging: true }),
     getComputerName: () => hostname(),
     getHostDevice: async () => null,
     // There is no notch. Not a gap — `capabilities.notch` is false, and the one

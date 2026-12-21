@@ -1,4 +1,5 @@
-import { JSX, useEffect, useMemo, useState } from 'react'
+import { JSX, useEffect, useMemo, useRef, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import * as Select from '@radix-ui/react-select'
 import { ArrowDown, ArrowUp, ChevronDown, ExternalLink, Globe, LayoutGrid, List, MessageSquare, Monitor, Search, Server, Star, X } from 'lucide-react'
 import { Button } from './Button'
@@ -275,19 +276,34 @@ function Detail({
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState<'start' | 'stop' | null>(null)
   const [outcome, setOutcome] = useState<{ what: 'start' | 'stop'; result: BuiltRunResult } | null>(null)
+  const tabActive = useTabActive()
   const [elapsed, setElapsed] = useState(0)
+  const startedAtRef = useRef<number | null>(null)
   useEffect(() => {
     setCopied(false)
     setBusy(null)
     setOutcome(null)
+    startedAtRef.current = null
+    setElapsed(0)
   }, [item.id])
   useEffect(() => {
-    if (!busy) return
-    setElapsed(0)
-    const started = Date.now()
-    const tick = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 500)
-    return () => clearInterval(tick)
-  }, [busy])
+    if (!busy) {
+      startedAtRef.current = null
+      setElapsed(0)
+      return
+    }
+    if (startedAtRef.current === null) startedAtRef.current = Date.now()
+    if (!tabActive) return
+    const sync = (): void => {
+      if (startedAtRef.current !== null) setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000))
+    }
+    const kick = setTimeout(sync, 0)
+    const tick = setInterval(sync, 500)
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+    }
+  }, [busy, tabActive])
   const act = (what: 'start' | 'stop'): void => {
     setBusy(what)
     setOutcome(null)
@@ -635,20 +651,23 @@ export function BuiltPanel({
     }
   }
 
+  const tabActive = useTabActive()
   useEffect(() => {
     void window.api.mighty
       .listProjects()
       .then((list) => setProjects(list.filter((p) => !p.archived)))
       .catch(() => setProjects([]))
+    const off = window.api.built.onChanged(setItems)
+    return () => off()
+  }, [])
+
+  useEffect(() => {
+    if (!tabActive) return
     const load = (): void => void window.api.built.list().then((next) => next && setItems(next))
     load()
-    const timer = setInterval(load, REFRESH_MS)
-    const off = window.api.built.onChanged(setItems)
-    return () => {
-      clearInterval(timer)
-      off()
-    }
-  }, [])
+    const timer = setInterval(() => { if (!document.hidden) load() }, REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [tabActive])
 
   const inProject = useMemo(
     () => (items ?? []).filter((i) => project === ALL || i.projectId === project),

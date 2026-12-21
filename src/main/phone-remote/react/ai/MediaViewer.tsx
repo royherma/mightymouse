@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Grid3x3, ImageOff, Play, Share, X } from 'lucide-react'
 import type { MediaRef } from './use-ai-session'
 import { Button } from '@shared/ui/Button'
@@ -337,8 +337,9 @@ export function useMediaViewer(media: MediaRef[]): {
 } {
   const [key, setKey] = useState<string | null>(null)
   const index = key === null ? -1 : media.findIndex((m) => m.key === key)
+  const open = useCallback((ref: MediaRef) => setKey(ref.key), [])
   return {
-    open: (ref) => setKey(ref.key),
+    open,
     isOpen: index >= 0,
     viewer: index >= 0 ? <MediaViewer media={media} index={index} onClose={() => setKey(null)} /> : null
   }

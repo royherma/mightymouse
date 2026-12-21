@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, MessageSquare, Plus } from 'lucide-react'
 import type { PopoverMenuItem, PopoverMenuRequest } from '../../shared/types'
 import { Button } from './components/Button'
-import { ProjectPicture } from './ReplyApp'
+import { ProjectPicture } from './components/ProjectIcon'
 
 type Pickable = Extract<PopoverMenuItem, { id: string }>
 

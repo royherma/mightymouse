@@ -19,6 +19,7 @@
 import Foundation
 import Vision
 import AppKit
+import NaturalLanguage
 
 let args = CommandLine.arguments
 guard args.count > 1 else {
@@ -29,6 +30,7 @@ guard args.count > 1 else {
 let path = args[1]
 let fast = args.contains("--fast")
 let json = args.contains("--json")
+let detectNames = args.contains("--names")
 
 func emptyResult() -> Never {
   print(json ? "[]" : "")
@@ -63,6 +65,7 @@ if !json {
 // --json: Vision boundingBox is normalized 0..1 with origin at BOTTOM-left.
 // Convert to image PIXELS with origin at TOP-left (what a screenshot coordinate
 // system / our cursor overlay expects): scale by image size, flip Y.
+let tagger = detectNames ? NLTagger(tagSchemes: [.nameType]) : nil
 let imgW = CGFloat(cg.width)
 let imgH = CGFloat(cg.height)
 var items: [[String: Any]] = []
@@ -74,14 +77,29 @@ for obs in observations {
   let hPx = bb.size.height * imgH
   // Flip Y: top of the box in top-left space = (1 - (origin.y + height)) * H.
   let yPx = (1 - (bb.origin.y + bb.size.height)) * imgH
-  items.append([
+  var item: [String: Any] = [
     "text": candidate.string,
     "x": Int(xPx.rounded()),
     "y": Int(yPx.rounded()),
     "w": Int(wPx.rounded()),
     "h": Int(hPx.rounded()),
     "conf": candidate.confidence
-  ])
+  ]
+  if let t = tagger {
+    let str = candidate.string
+    t.string = str
+    var nameSpans: [[Int]] = []
+    t.enumerateTags(in: str.startIndex..<str.endIndex, unit: .word, scheme: .nameType, options: [.omitWhitespace, .omitPunctuation, .joinNames]) { tag, range in
+      if tag == .personalName {
+        let s = str.distance(from: str.startIndex, to: range.lowerBound)
+        let e = str.distance(from: str.startIndex, to: range.upperBound)
+        if e - s >= 3 { nameSpans.append([s, e]) }
+      }
+      return true
+    }
+    if !nameSpans.isEmpty { item["names"] = nameSpans }
+  }
+  items.append(item)
 }
 
 if let data = try? JSONSerialization.data(withJSONObject: items),

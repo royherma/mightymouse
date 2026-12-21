@@ -1,4 +1,6 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
+import { rename, writeFile } from 'node:fs/promises'
+import { CONFIG } from '../../shared/config'
 import type { AgentRelaySessionInfo, SessionMark, SessionMarks } from '../../shared/types'
 import type { AgentSession } from './mcp/http-listener'
 import {
@@ -62,12 +64,50 @@ function listable(all: ArchiveEntries): ArchiveEntries {
   return Object.fromEntries(Object.entries(all).filter(([, e]) => worth.has(e.session)))
 }
 
+let pendingWrite: ArchiveEntries | null = null
+let writeTimer: ReturnType<typeof setTimeout> | null = null
+let writeInFlight: Promise<void> | null = null
+
+function drainArchiveWrite(): Promise<void> {
+  if (writeInFlight) return writeInFlight
+  writeInFlight = (async () => {
+    try {
+      while (pendingWrite) {
+        const snapshot = pendingWrite
+        pendingWrite = null
+        const tmp = `${PATHS.AGENT_RELAY_SESSION_ARCHIVE}.tmp`
+        try {
+          await writeFile(tmp, JSON.stringify(snapshot))
+          await rename(tmp, PATHS.AGENT_RELAY_SESSION_ARCHIVE)
+        } catch (err) {
+          void err
+        }
+      }
+    } finally {
+      writeInFlight = null
+    }
+  })()
+  return writeInFlight
+}
+
 function save(all: ArchiveEntries): void {
   const next = keepNewest(listable(all), ENDED_KEPT)
   cache = next
-  const tmp = `${PATHS.AGENT_RELAY_SESSION_ARCHIVE}.tmp`
-  writeFileSync(tmp, JSON.stringify(next))
-  renameSync(tmp, PATHS.AGENT_RELAY_SESSION_ARCHIVE)
+  pendingWrite = next
+  if (writeTimer) clearTimeout(writeTimer)
+  writeTimer = setTimeout(() => {
+    writeTimer = null
+    void drainArchiveWrite()
+  }, CONFIG.AGENT_RELAY.SESSION_ARCHIVE_WRITE_DEBOUNCE_MS)
+  writeTimer.unref?.()
+}
+
+export function flushSessionArchive(): Promise<void> {
+  if (writeTimer) {
+    clearTimeout(writeTimer)
+    writeTimer = null
+  }
+  return drainArchiveWrite()
 }
 
 export function withRememberedSessions(listed: AgentRelaySessionInfo[]): {

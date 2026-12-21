@@ -59,7 +59,12 @@ export function registerAuthBillingHandlers(): void {
 
   ipcMain.handle(CHANNELS.authDeleteAccount, async () => {
     const result = await deleteAccount()
-    if (result.ok) await refreshTrayMenu()
+    if (result.ok) {
+      PREFS.setOnboardingComplete(false)
+      PREFS.clearOnboardingStep()
+      PREFS.setTourSeen(false)
+      await refreshTrayMenu()
+    }
     return result
   })
 

@@ -87,6 +87,15 @@ export const PATHS = {
   // instruction, run log, tmp dumps) early-returns at its store chokepoint.
   INCOGNITO_PREF: join(ROOT_DIR, 'incognito-toggle.txt'),
   BROADCAST_MODE_PREF: join(ROOT_DIR, 'broadcast-mode-toggle.txt'),
+  BROADCAST_DISPLAY_SHIELD_PREF: join(ROOT_DIR, 'broadcast-display-shield.txt'),
+  BROADCAST_AUTO_DETECT_PREF: join(ROOT_DIR, 'broadcast-auto-detect.txt'),
+  BROADCAST_BLUR_STYLE_PREF: join(ROOT_DIR, 'broadcast-blur-style.txt'),
+  BROADCAST_WHITELIST_PREF: join(ROOT_DIR, 'broadcast-whitelist.txt'),
+  BROADCAST_OBS_FEED_PREF: join(ROOT_DIR, 'broadcast-obs-feed.txt'),
+  BROADCAST_SCOPE_PREF: join(ROOT_DIR, 'broadcast-scope.txt'),
+  BROADCAST_PROTECTED_SITES_PREF: join(ROOT_DIR, 'broadcast-protected-sites.txt'),
+  BROADCAST_SCREEN_MODE_PREF: join(ROOT_DIR, 'broadcast-screen-mode.txt'),
+  BROADCAST_SCREEN_CONFIGS_PREF: join(ROOT_DIR, 'broadcast-screen-configs.json'),
   OUTCOMES: join(ROOT_DIR, 'rewrite-outcomes.jsonl'),
   // Explicit user feedback (👍/👎 + "what I expected" note) keyed by run_id.
   // Append-only, latest line per run_id wins. Honors the history-encryption toggle.
@@ -136,6 +145,7 @@ export const PATHS = {
   MODEL_CATALOG_FILE: join(ROOT_DIR, 'model-catalog.json'),
   CODE_AGENT_MODEL_FILE: join(ROOT_DIR, 'code-agent-model.txt'),
   CODEX_CATALOG_FILE: join(ROOT_DIR, 'codex-model-catalog.json'),
+  AGENT_MODEL_LISTS_FILE: join(ROOT_DIR, 'agent-model-lists.json'),
   BROWSER_TASK_MODEL_FILE: join(ROOT_DIR, 'browser-task-model.txt'),
   CURSOR_PREF: join(ROOT_DIR, 'cursor-companion-toggle.txt'),
   // Email handed off from the landing-page download (mightymouse://onboard?email=)
@@ -302,6 +312,7 @@ export const PATHS = {
   // manual Cmd+Q recovers exactly like our own relaunch does. Absent = no wizard
   // in progress; cleared when onboarding completes.
   ONBOARDING_STEP: join(ROOT_DIR, 'onboarding-step.txt'),
+  SOUND_TRIGGER_SAMPLES: join(ROOT_DIR, 'sound-trigger-samples.json'),
   FTUE_MOCK: join(ROOT_DIR, 'ftue-mock.txt'),
   // Set just before WE relaunch to clear a stale TCC cache mid-setup, so the next
   // boot knows the restart was ours and reopens what the user was in. Absent on
@@ -484,13 +495,32 @@ export const PATHS = {
   // Act-mode highlight-box overlay toggle. Absent/1 = on (default), 0 = off —
   // flashes a dashed box around each on-screen click/type/drag target so the
   // user sees where an act run is about to act before it lands.
-  ACT_HIGHLIGHT_PREF: join(ROOT_DIR, 'act-highlight-toggle.txt')
+  ACT_HIGHLIGHT_PREF: join(ROOT_DIR, 'act-highlight-toggle.txt'),
+  LOGIN_PATH_CACHE: join(ROOT_DIR, 'login-path.txt')
 }
 
 export function initializePaths(): void {
   // Must precede the mkdir loop — see seedStagingRootOnce().
   seedStagingRootOnce()
-  const dirs = [PATHS.ROOT, PATHS.TMP, PATHS.RUNS, PATHS.ACTS, PATHS.ACTS_AUDITS, PATHS.CAPTURES, PATHS.APP_ICONS, PATHS.FAVICONS, PATHS.LINK_PREVIEWS, PATHS.OS_CACHE, PATHS.CONTEXT_LOG_DIR, PATHS.BACKUPS, PATHS.MIGHTY_DIR, PATHS.MIGHTY_WORKSPACE, PATHS.MIGHTY_RUNS, PATHS.BIN, PATHS.ACTION_PLUGINS_DIR]
+  const dirs = [
+    PATHS.ROOT,
+    PATHS.TMP,
+    PATHS.RUNS,
+    PATHS.ACTS,
+    PATHS.ACTS_AUDITS,
+    PATHS.CAPTURES,
+    PATHS.APP_ICONS,
+    PATHS.FAVICONS,
+    PATHS.LINK_PREVIEWS,
+    PATHS.OS_CACHE,
+    PATHS.CONTEXT_LOG_DIR,
+    PATHS.BACKUPS,
+    PATHS.MIGHTY_DIR,
+    PATHS.MIGHTY_WORKSPACE,
+    PATHS.MIGHTY_RUNS,
+    PATHS.BIN,
+    PATHS.ACTION_PLUGINS_DIR
+  ]
   for (const dir of dirs) {
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true })

@@ -1,4 +1,26 @@
-import { useEffect, useRef } from 'react'
+import { createContext, createElement, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+
+const TabActiveContext = createContext(true)
+
+function subscribeVisibility(onChange: () => void): () => void {
+  if (typeof document === 'undefined') return () => {}
+  document.addEventListener('visibilitychange', onChange)
+  return () => document.removeEventListener('visibilitychange', onChange)
+}
+
+function isDocumentVisible(): boolean {
+  return typeof document === 'undefined' ? true : !document.hidden
+}
+
+export function TabActiveProvider({ active, children }: { active: boolean; children: ReactNode }): ReactNode {
+  return createElement(TabActiveContext.Provider, { value: active }, children)
+}
+
+export function useTabActive(): boolean {
+  const tabActive = useContext(TabActiveContext)
+  const visible = useSyncExternalStore(subscribeVisibility, isDocumentVisible, () => true)
+  return tabActive && visible
+}
 
 /**
  * Declarative setInterval. Calls `callback` every `delayMs`, or pauses when

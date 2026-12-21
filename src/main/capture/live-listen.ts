@@ -391,6 +391,8 @@ const AUTO_SEND_OFF = new RegExp(
   'i'
 )
 
+let modeBeforeAutoSend: 'off' | 'hover' | 'always' = 'hover'
+
 function matchAutoSendToggle(said: string): boolean | null {
   const s = said.trim()
   if (AUTO_SEND_OFF.test(s)) return false
@@ -408,7 +410,13 @@ async function answerOrHideout(said: string, gen: number): Promise<LiveTurnResul
 
   const toggle = matchAutoSendToggle(said)
   if (toggle !== null) {
-    PREFS.setVoiceRoutingMode?.(toggle ? 'waterfall' : 'always')
+    if (toggle) {
+      const cur = PREFS.getVoiceRoutingMode?.()
+      if (cur && cur !== 'waterfall') modeBeforeAutoSend = cur
+      PREFS.setVoiceRoutingMode?.('waterfall')
+    } else {
+      PREFS.setVoiceRoutingMode?.(modeBeforeAutoSend)
+    }
     turnRoute = toggle ? 'auto-send:on' : 'auto-send:off'
     return actionDone(said, toggle ? 'Auto-send on.' : 'Auto-send off.')
   }

@@ -1,9 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useInterval } from '../../hooks/useInterval'
+import { DEFAULT_HUD_POSITION } from '../../../../shared/types'
 import type {
   SettingsState,
   BackendTestResult,
   BackendId,
+  HudPosition,
   LocalModel,
   LocalSetupState,
   LocalSetupProgress,
@@ -137,6 +139,7 @@ export function useSettingsState({
   const [smallPanel, setSmallPanel] = useState(false)
   const [holdForSmart, setHoldForSmart] = useState(false)
   const [listenMaxMin, setListenMaxMin] = useState(0)
+  const [hudPosition, setHudPosition] = useState<HudPosition>(DEFAULT_HUD_POSITION)
   const [advancedMode, setAdvancedMode] = useState(false)
   const [webAccess, setWebAccess] = useState(true)
   const [codeOwnCopy, setCodeOwnCopy] = useState(false)
@@ -192,6 +195,15 @@ export function useSettingsState({
   const [listenScreenshot, setListenScreenshot] = useState(false)
   const [transcriptFormats, setTranscriptFormats] = useState<Record<string, boolean>>({})
   const [sendPhrases, setSendPhrases] = useState('')
+  const [sendPhraseAutoStop, setSendPhraseAutoStop] = useState(false)
+  const [startPhraseEnabled, setStartPhraseEnabled] = useState(false)
+  const [startPhrases, setStartPhrases] = useState('')
+  const [pastePhrases, setPastePhrases] = useState('')
+  const [soundTriggerEnabled, setSoundTriggerEnabled] = useState(false)
+  const [soundTriggerThreshold, setSoundTriggerThreshold] = useState(0.46)
+  const [soundTriggerCount, setSoundTriggerCount] = useState(0)
+  const [soundTriggerBusy, setSoundTriggerBusy] = useState(false)
+  const [soundTriggerMsg, setSoundTriggerMsg] = useState<string | null>(null)
   const [contextLog, setContextLog] = useState(false)
   const [agentPhotos, setAgentPhotos] = useState(false)
   const [decisionCards, setDecisionCards] = useState(false)
@@ -357,12 +369,20 @@ export function useSettingsState({
     setSmallPanel(s.smallPanel)
     setHoldForSmart(s.holdForSmartDictation)
     setListenMaxMin(s.listenMaxMin)
+    setHudPosition(s.hudPosition)
     setAdvancedMode(s.advancedMode)
     setWebAccess(s.webAccess)
     setCodeOwnCopy(s.codeOwnCopy)
     setCodeFullAccess(s.codeFullAccess)
     setTranscriptFormats(s.transcriptFormats)
     setSendPhrases(s.sendPhrases)
+    setSendPhraseAutoStop(s.sendPhraseAutoStop)
+    setStartPhraseEnabled(s.startPhraseEnabled)
+    setStartPhrases(s.startPhrases)
+    setPastePhrases(s.pastePhrases)
+    setSoundTriggerEnabled(s.soundTriggerEnabled)
+    setSoundTriggerThreshold(s.soundTriggerThreshold)
+    setSoundTriggerCount(s.soundTriggerCount)
   }, [])
 
   const apply = useCallback(
@@ -1014,6 +1034,59 @@ export function useSettingsState({
     setSendPhrases(s.sendPhrases)
   }
 
+  const toggleSendPhraseAutoStop = async (next: boolean): Promise<void> => {
+    const s = await window.api.settingsSave({ sendPhraseAutoStop: next })
+    setSendPhraseAutoStop(s.sendPhraseAutoStop)
+  }
+
+  const toggleStartPhraseEnabled = async (next: boolean): Promise<void> => {
+    const s = await window.api.settingsSave({ startPhraseEnabled: next })
+    setStartPhraseEnabled(s.startPhraseEnabled)
+  }
+
+  const saveStartPhrases = async (): Promise<void> => {
+    const s = await window.api.settingsSave({ startPhrases })
+    setStartPhrases(s.startPhrases)
+  }
+
+  const savePastePhrases = async (): Promise<void> => {
+    const s = await window.api.settingsSave({ pastePhrases })
+    setPastePhrases(s.pastePhrases)
+  }
+
+  const toggleSoundTriggerEnabled = async (next: boolean): Promise<void> => {
+    const s = await window.api.settingsSave({ soundTriggerEnabled: next })
+    setSoundTriggerEnabled(s.soundTriggerEnabled)
+  }
+
+  const pickSoundTriggerThreshold = async (next: number): Promise<void> => {
+    const s = await window.api.settingsSave({ soundTriggerThreshold: next })
+    setSoundTriggerThreshold(s.soundTriggerThreshold)
+  }
+
+  const recordSoundTrigger = async (): Promise<void> => {
+    if (soundTriggerBusy) return
+    setSoundTriggerBusy(true)
+    setSoundTriggerMsg('Listening for 1.8s — make your sound now…')
+    try {
+      const res = await window.api.soundTriggerRecord()
+      if (res.ok) {
+        setSoundTriggerCount(res.count)
+        setSoundTriggerMsg(`Saved sample #${res.count} (${res.durationMs}ms).`)
+      } else {
+        setSoundTriggerMsg(res.error)
+      }
+    } finally {
+      setSoundTriggerBusy(false)
+    }
+  }
+
+  const clearSoundTrigger = async (): Promise<void> => {
+    const res = await window.api.soundTriggerClear()
+    setSoundTriggerCount(res.count)
+    setSoundTriggerMsg('Cleared saved sounds.')
+  }
+
   const toggleSmallPanel = async (next: boolean): Promise<void> => {
     const s = await window.api.settingsSave({ smallPanel: next })
     setSmallPanel(s.smallPanel)
@@ -1022,6 +1095,11 @@ export function useSettingsState({
   const pickListenMaxMin = async (next: number): Promise<void> => {
     const s = await window.api.settingsSave({ listenMaxMin: next })
     setListenMaxMin(s.listenMaxMin)
+  }
+
+  const pickHudPosition = async (next: HudPosition): Promise<void> => {
+    const s = await window.api.settingsSave({ hudPosition: next })
+    setHudPosition(s.hudPosition)
   }
 
   const toggleHoldForSmart = async (next: boolean): Promise<void> => {
@@ -1499,6 +1577,7 @@ export function useSettingsState({
     holdForSmart,
     setHoldForSmart,
     listenMaxMin,
+    hudPosition,
     advancedMode,
     setAdvancedMode,
     webAccess,
@@ -1728,9 +1807,29 @@ export function useSettingsState({
     sendPhrases,
     setSendPhrases,
     saveSendPhrases,
+    sendPhraseAutoStop,
+    toggleSendPhraseAutoStop,
+    startPhraseEnabled,
+    toggleStartPhraseEnabled,
+    startPhrases,
+    setStartPhrases,
+    saveStartPhrases,
+    pastePhrases,
+    setPastePhrases,
+    savePastePhrases,
+    soundTriggerEnabled,
+    toggleSoundTriggerEnabled,
+    soundTriggerThreshold,
+    pickSoundTriggerThreshold,
+    soundTriggerCount,
+    soundTriggerBusy,
+    soundTriggerMsg,
+    recordSoundTrigger,
+    clearSoundTrigger,
     toggleSmallPanel,
     toggleHoldForSmart,
     pickListenMaxMin,
+    pickHudPosition,
     toggleCodeOwnCopy,
     toggleCodeFullAccess,
     toggleWebAccess,

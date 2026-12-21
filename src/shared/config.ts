@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.63.0',
+  APP_VERSION: '0.63.4',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -341,6 +341,12 @@ export const CONFIG = {
     TYPE_SHOWN_CHARS: 34
   },
 
+  CURSOR_COMPANION: {
+    ACTIVE_POLL_MS: 16,
+    IDLE_POLL_MS: 100,
+    IDLE_AFTER_MS: 500
+  },
+
   CANVAS: {
     MODEL: 'groq/openai/gpt-oss-20b',
     TIMEOUT_MS: 15_000,
@@ -518,6 +524,9 @@ export const CONFIG = {
   LINK_PREVIEW_HTML_BYTES: 512 * 1024,
   LINK_PREVIEW_IMAGE_BYTES: 8 * 1024 * 1024,
   OSASCRIPT_TIMEOUT_MS: 3_000,
+  LOGIN_PATH_TIMEOUT_MS: 5_000,
+  CONTEXT_LOG_BROWSER_POLL_MS: 2_000,
+  CONTEXT_LOG_FALLBACK_POLL_MS: 15_000,
   // Waveform peak extraction (ffmpeg → raw PCM). Cap the decoded bytes so a long
   // recording can't balloon memory: 8kHz × 2 bytes × ~600s ≈ 9.6MB.
   WAVEFORM_MAX_BYTES: 10_000_000,
@@ -1639,6 +1648,9 @@ export const CONFIG = {
     PANE_SCREEN_POLL_MS: 300,
     PANE_SCREEN_CONTROL_POLL_MS: 80,
     PANE_SCREEN_STREAM_FRAME_MS: 16,
+    PANE_SCREEN_WATCH_FRAME_MS: 66,
+    REPO_ROOT_CACHE_MS: 60_000,
+    SESSION_CLOCK_MS: 15_000,
     PANE_SCREEN_STREAM_FALLBACK_MS: 3000,
     PANE_SCREEN_ZOOM_BADGE_MS: 900,
     // How often the open thread re-reads the agent's transcript. A normal turn
@@ -1652,6 +1664,12 @@ export const CONFIG = {
     // While the agent is mid-turn its reply is the one thing being waited on,
     // so the thread reads at this rate instead and backs off once it lands.
     THREAD_POLL_BUSY_MS: 600,
+    THREAD_POLL_HIDDEN_MS: 5_000,
+    TRANSCRIPT_TALLY_CHUNK_BYTES: 512 * 1024,
+    TRANSCRIPT_HEADER_BYTES: 256 * 1024,
+    TRANSCRIPT_HEADER_TURNS: 24,
+    STATUS_BROADCAST_DEBOUNCE_MS: 400,
+    SESSION_ARCHIVE_WRITE_DEBOUNCE_MS: 1_000,
     // Ceiling on the refresh spinner when the Mac answers with nothing -- an
     // unchanged pane tail sends no `changedAt`, so the spin needs its own floor.
     PANE_PEEK_SPIN_MAX_MS: 4_000,
@@ -1891,6 +1909,8 @@ export const CONFIG = {
     DEFAULT_TAB_NAME_FORMAT: 'pretty' as const,
     LINK_TARGETS: ['app', 'browser'] as const,
     DEFAULT_LINK_TARGET: 'app' as const,
+    HOVER_OPEN_LINK_MS: 650,
+    HOVER_PRELOAD_DELAY_MS: 120,
     // Separator between the date and the per-day counter in the 'pretty' format. A
     // middle dot rather than a hyphen so the name doesn't read as one hyphenated
     // token — "Jul 24 · 2" scans as "second tab on Jul 24", "Jul 24 - 2" doesn't.
@@ -1930,7 +1950,8 @@ export const CONFIG = {
       DEFAULT_LEVEL: 0
     },
     RAIL_AUTO_COLLAPSE_OVER: 8,
-    WORKSPACES_SAVE_DEBOUNCE_MS: 300
+    WORKSPACES_SAVE_DEBOUNCE_MS: 300,
+    HIDDEN_TEARDOWN_MS: 30 * 60_000
   } as const,
 
   SYSTEM_PROMPT_MIGHTY: `You are {{NAME}}, the user's personal AI agent living inside ${APP_NAME_BASE} on their Mac. You are NOT a one-shot tool - you are a standing assistant that knows this person's work and helps them do more of it.

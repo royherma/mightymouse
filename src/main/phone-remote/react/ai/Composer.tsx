@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { ArrowUp, Camera, Loader2, Mic, Paperclip, Square, X } from 'lucide-react'
+import { ArrowUp, Camera, ChevronRight, Loader2, Mic, Paperclip, Square, X } from 'lucide-react'
 import { CONFIG } from '@shared/config'
 import { hapticTick } from '../haptics'
 import { MicWaveform } from '../MicWaveform'
@@ -32,6 +32,7 @@ export function Composer(props: {
   fill?: ComposerFill | null
   error?: string
   bare?: boolean
+  terminal?: boolean
 }): React.JSX.Element {
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
@@ -131,6 +132,7 @@ export function Composer(props: {
         </div>
       )}
       <div className="aiComposerRow">
+        {props.terminal && <ChevronRight size={15} className="aiTermCaret" aria-hidden="true" />}
         <textarea
           ref={inputRef}
           rows={1}

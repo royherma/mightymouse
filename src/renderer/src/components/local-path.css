@@ -515,3 +515,111 @@
 .media-viewer .media-strip-empty {
   color: rgba(var(--white-rgb), 0.6);
 }
+.hover-open-pill {
+  --hover-accent: var(--accent);
+  --hover-bg: var(--surface-solid);
+  --hover-fg: var(--on-surface);
+  --hover-track: var(--surface3);
+  position: fixed;
+  z-index: 1100;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 7px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--hover-accent) 42%, var(--hover-track));
+  border-radius: var(--radius-full);
+  background: var(--hover-bg);
+  color: var(--hover-fg);
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 1px color-mix(in srgb, var(--hover-accent) 14%, transparent);
+  font-size: var(--font-micro);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  transform-origin: center bottom;
+  animation: hover-open-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.hover-open-pill::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--hover-accent) 14%, transparent),
+    color-mix(in srgb, var(--hover-accent) 30%, transparent)
+  );
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: hover-open-sweep var(--hover-open-ms) cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+.hover-open-pill[data-kind='path'] {
+  --hover-accent: var(--blue);
+}
+.hover-open-pill[data-variant='terminal'] {
+  --hover-bg: var(--term-bg, var(--terminal-bg));
+  --hover-fg: var(--term-fg, var(--terminal-fg));
+  --hover-track: color-mix(in srgb, var(--hover-fg) 22%, transparent);
+  --hover-accent: var(--hideout-cyan);
+  font-family: var(--term-font, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+.hover-open-pill[data-variant='terminal'][data-kind='path'] {
+  --hover-accent: var(--accent);
+}
+:root:is([data-terminal='light'], [data-terminal='paper']) .hover-open-pill[data-variant='terminal'] {
+  --hover-bg: var(--term-shell);
+  --hover-fg: var(--term-head-fg);
+  --hover-track: color-mix(in srgb, var(--term-head-fg) 18%, transparent);
+}
+:root[data-terminal='green'] .hover-open-pill[data-variant='terminal'] {
+  --hover-accent: var(--hideout-green);
+}
+:root[data-terminal='amber'] .hover-open-pill[data-variant='terminal'] {
+  --hover-accent: var(--hideout-amber);
+}
+.hover-open-ring,
+.hover-open-label {
+  position: relative;
+  z-index: 1;
+}
+.hover-open-ring {
+  flex: none;
+  transform: rotate(-90deg);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--hover-accent) 55%, transparent));
+}
+.hover-open-ring-track,
+.hover-open-ring-fill {
+  fill: none;
+  stroke-width: 2.2;
+}
+.hover-open-ring-track {
+  stroke: var(--hover-track);
+}
+.hover-open-ring-fill {
+  stroke: var(--hover-accent);
+  stroke-linecap: round;
+  stroke-dashoffset: var(--hover-ring-len);
+  animation: hover-open-ring-fill var(--hover-open-ms) cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+@keyframes hover-open-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes hover-open-sweep {
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes hover-open-ring-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}

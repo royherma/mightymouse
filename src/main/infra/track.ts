@@ -1,5 +1,6 @@
-import { spawnSync } from 'child_process'
+import { execFile } from 'child_process'
 import { watch, type FSWatcher } from 'fs'
+import { devLog } from '../../shared/env'
 import { listedAgentSessions } from '../agent-relay/mcp/http-listener'
 import { resolveBinary } from '../platform'
 import type { InfraRecord, ProjectInfra, SetupState } from '../../shared/infra'
@@ -28,6 +29,7 @@ interface Watched {
 
 const watched = new Map<string, Watched>()
 let tick: NodeJS.Timeout | null = null
+let tickInFlight = false
 const quietSince = new Map<string, number>()
 let publish: (infra: ProjectInfra) => void = () => {}
 
@@ -35,15 +37,27 @@ export function onInfraTracked(fn: (infra: ProjectInfra) => void): void {
   publish = fn
 }
 
-function livePanes(): Set<string> | null {
+function livePanes(): Promise<Set<string> | null> {
   const tmux = resolveBinary('tmux')
-  if (!tmux) return null
-  const r = spawnSync(tmux, ['list-panes', '-a', '-F', '#{pane_id}'], {
-    encoding: 'utf8',
-    timeout: 2_000
+  if (!tmux) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    execFile(
+      tmux,
+      ['list-panes', '-a', '-F', '#{pane_id}'],
+      { encoding: 'utf8', timeout: 2_000 },
+      (err, stdout) => {
+        if (err) {
+          if (typeof err.code === 'number' && !err.killed) {
+            resolve(new Set())
+            return
+          }
+          resolve(null)
+          return
+        }
+        resolve(new Set((stdout ?? '').split('\n').filter(Boolean)))
+      }
+    )
   })
-  if (r.error) return null
-  return new Set(r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [])
 }
 
 function quietState(key: string, working: boolean, now: number): SetupState {
@@ -56,10 +70,15 @@ function quietState(key: string, working: boolean, now: number): SetupState {
   return now - since >= WAITING_AFTER_QUIET_MS ? 'waiting' : 'working'
 }
 
-function setupStates(projectId: string, record: InfraRecord | null): Record<string, SetupState> {
+async function setupStates(
+  projectId: string,
+  record: InfraRecord | null,
+  cachedPanes?: Set<string> | null
+): Promise<Record<string, SetupState>> {
   const setups = Object.entries(record?.setups ?? {})
   if (setups.length === 0) return {}
-  const panes = setups.some(([, s]) => s.pane) ? livePanes() : null
+  const panes =
+    cachedPanes !== undefined ? cachedPanes : setups.some(([, s]) => s.pane) ? await livePanes() : null
   const sessions = listedAgentSessions()
   const now = Date.now()
   const out: Record<string, SetupState> = {}
@@ -111,7 +130,7 @@ async function rescan(projectId: string): Promise<void> {
   w.scanning = true
   const started = Date.now()
   try {
-    publish(withLive(await checkInfra(projectId)))
+    publish(await withLive(await checkInfra(projectId)))
   } catch {
     // next file change or tick retries
   } finally {
@@ -148,12 +167,15 @@ function start(infra: ProjectInfra): Watched {
       w.watcher = null
     }
   }
-  tick ??= setInterval(onTick, TICK_MS)
+  tick ??= setInterval(
+    () => void onTick().catch((err) => devLog.warn('[infra-track] tick failed:', err)),
+    TICK_MS
+  )
   return w
 }
 
-export function withLive(infra: ProjectInfra): ProjectInfra {
-  const live = setupStates(infra.projectId, infra.record)
+export async function withLive(infra: ProjectInfra): Promise<ProjectInfra> {
+  const live = await setupStates(infra.projectId, infra.record)
   if (Object.keys(live).length === 0) {
     stop(infra.projectId)
     return infra
@@ -165,16 +187,28 @@ export function withLive(infra: ProjectInfra): ProjectInfra {
   return { ...infra, live }
 }
 
-function onTick(): void {
-  for (const [projectId, w] of watched) {
-    const live = setupStates(projectId, w.record)
-    const turnEnded = Object.entries(live).some(
-      ([kindId, state]) => (state === 'waiting' || state === 'stopped') && w.live[kindId] !== state
+async function onTick(): Promise<void> {
+  if (tickInFlight) return
+  tickInFlight = true
+  try {
+    const entries = [...watched.entries()]
+    const needsPanes = entries.some(([, w]) =>
+      Object.values(w.record?.setups ?? {}).some((s) => s.pane)
     )
-    if (JSON.stringify(live) !== JSON.stringify(w.live)) {
-      w.live = live
-      publish({ projectId, repoFolder: w.repoFolder, record: w.record, live })
+    const panes = needsPanes ? await livePanes() : null
+    for (const [projectId, w] of entries) {
+      if (!watched.has(projectId)) continue
+      const live = await setupStates(projectId, w.record, panes)
+      const turnEnded = Object.entries(live).some(
+        ([kindId, state]) => (state === 'waiting' || state === 'stopped') && w.live[kindId] !== state
+      )
+      if (JSON.stringify(live) !== JSON.stringify(w.live)) {
+        w.live = live
+        publish({ projectId, repoFolder: w.repoFolder, record: w.record, live })
+      }
+      if (turnEnded || (!w.watcher && Date.now() >= w.nextScanAt)) void rescan(projectId)
     }
-    if (turnEnded || (!w.watcher && Date.now() >= w.nextScanAt)) void rescan(projectId)
+  } finally {
+    tickInFlight = false
   }
 }

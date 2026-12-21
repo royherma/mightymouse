@@ -12,7 +12,7 @@ import {
 } from '../shared/analytics-events'
 import type { ContextData, PanelOpenTo, WelcomeVariant } from '../shared/types'
 import { captureContext, chrome } from './platform'
-import { activateApp } from './platform/macos/activate-app'
+import { activateAppSync } from './platform/macos/activate-app'
 import { currentForeignFrontmostBundleId } from './platform/macos/frontmost-watch'
 import { getPanelState, buildCtxLabel, buildCtxIdentity, actionVisible } from './ipc/panel-state'
 import { ACTIONS } from './store/actions'
@@ -407,7 +407,7 @@ export function wasJustYielded(): boolean {
 
 export function yieldToForeignApp(): boolean {
   const previous = currentForeignFrontmostBundleId()
-  if (previous === '' || !activateApp(previous)) return false
+  if (previous === '' || !activateAppSync(previous)) return false
   lastYieldAt = Date.now()
   return true
 }
@@ -440,7 +440,7 @@ export function yieldIfLastRestorable(except?: BrowserWindow | null): void {
   lastYieldAt = Date.now()
   if (overlays.length > 0) {
     const previous = currentForeignFrontmostBundleId()
-    if (previous !== '' && activateApp(previous)) {
+    if (previous !== '' && activateAppSync(previous)) {
       lastYieldAt = Date.now() // re-stamp: activateApp blocked ~90ms of the guard
       return
     }

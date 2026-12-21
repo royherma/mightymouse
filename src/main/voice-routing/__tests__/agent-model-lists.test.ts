@@ -78,7 +78,8 @@ describe('model lists: one shared 5-minute expiring cache', () => {
     expect(await models('cursor')).toEqual(['gpt-6=GPT-6', 'sonnet-5=Claude Sonnet 5'])
     vi.setSystemTime(NOW + 5 * 60_000 + 1)
     expect(await models('cursor')).toEqual(['gpt-7=GPT-7'])
-    expect(h.calls.filter((c) => c === '/bin/cursor-agent')).toHaveLength(2)
+    // the shorter second list is read once more before it is believed
+    expect(h.calls.filter((c) => c === '/bin/cursor-agent')).toHaveLength(3)
   })
 
   it('an empty answer is not kept, so the next look asks again', async () => {

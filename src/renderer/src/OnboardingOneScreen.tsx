@@ -12,7 +12,7 @@ import { WindowFrame, LoadingBody } from './WindowFrame'
 import { Button } from './components/Button'
 import { ProviderIcon } from './components/ProviderIcon'
 import { PermissionRow, rowState, type OnboardingRowKey } from './components/PermissionRow'
-import { MODELS } from './SettingsApp'
+import { MODELS } from './components/settings/settings-consts'
 import { Check, Sparkles, ShieldCheck, Zap, Lock, ChevronDown } from 'lucide-react'
 
 // One-screen setup — the real first run since 2026-08-05.

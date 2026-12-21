@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { ChevronRight, MessageCircle, X } from 'lucide-react'
 import type { AgentRelaySessionInfo, AgentRelayStatus } from '@shared/types'
 import type {
-  PhoneRemoteMessage,
   RelayProjectWire,
   RelayRequestWire,
   RelayResponseWire,
@@ -10,6 +10,8 @@ import type {
   RelayTapOutcome,
   RelayVerbWire
 } from '@shared/phone-remote-protocol'
+import type { SocketBus } from '../socket-bus'
+import type { UseConnectionResult } from '../hooks/use-connection'
 import type { ProjectIdea } from '@shared/project-ideas'
 import { isIdleNotify, previousList, refusalMessage, sessionActivity, type RelayRefusal } from '@shared/relay-cards'
 import { relayStatusLine, sessionCanReply, sessionMatchesFrom, sessionRow } from '@shared/relay-status'
@@ -21,7 +23,7 @@ import {
 import { cardSuggestKey, suggestContext, type Suggestion } from '@shared/swipe-suggest'
 import { buildDeck, mergeDeck, removeCard, type SwipeAffirm, type SwipeCard } from '@shared/swipe-triage'
 import { useSessionArchive, type SessionArchiveSink } from '@shared/use-session-archive'
-import { sessionsWorthListing } from '@shared/relay-sessions'
+import { sessionsWorthListing, startedSessionTokens } from '@shared/relay-sessions'
 import { CONFIG } from '@shared/config'
 import { pulseDot, type PulseState } from '@shared/session-pulse'
 import { PulsePanel } from '../../../../renderer/src/components/session-pulse'
@@ -33,7 +35,18 @@ import type { SessionMicProps, SessionPeekOutcome } from '../SessionList'
 import SwipeDeckSheet from '../SwipeDeckSheet'
 import { nativeBridge } from '../native-bridge'
 import { Welcome, type FirstStepsState } from '../FirstSteps'
-import { AiHome, Avatar, ModelPicker, ProjectPicker, SHOW_IDEAS, type AiMode, type HomeMemory } from './AiHome'
+import {
+  AiHome,
+  Avatar,
+  ModelPicker,
+  ProjectPicker,
+  SHOW_IDEAS,
+  setConversationTerminalMode,
+  useConversationTerminalMode,
+  useShowConversationEmojis,
+  type AiMode,
+  type HomeMemory
+} from './AiHome'
 import { AiOneHome } from './AiOneHome'
 import type { ComposerFill, ComposerMic } from './Composer'
 import { useOneAppPhone } from '../one-app-phone'
@@ -46,8 +59,8 @@ import {
   chatThreadItems,
   codeThreadItems,
   matchStartedSession,
+  useAiSession,
   usePushStatus,
-  type AiSession,
   type ThreadItem
 } from './use-ai-session'
 import './ai.css'
@@ -57,6 +70,7 @@ import { Button } from '@shared/ui/Button'
 const NOTICE_MS = 2600
 const OUTBOX_MS = 120_000
 const NO_PULSE: PulseState = { enabled: false, scoring: false, rows: [] }
+type OutboxItem = { label: string; text: string; at: number; photo?: string }
 
 export type CodeProps = {
   open: boolean
@@ -186,13 +200,19 @@ export type CodeProps = {
    *  change these while the phone sits idle on the deck. */
   onRequestPushFilter?: () => void
 }
-// sessionId, not label: a new session's label changes once Claude names it
-type Route = { name: 'home' } | { name: 'code'; label: string; sessionId?: string } | { name: 'chat' } | { name: 'starting' }
+type Route =
+  | { name: 'home' }
+  | { name: 'code'; label: string; sessionId?: string; tmuxPane?: string; pid?: number }
+  | { name: 'chat' }
+  | { name: 'starting' }
 type Overlay = 'info' | 'chatInfo' | 'raw' | 'alerts' | 'deck' | 'picker' | 'chatPicker' | 'modelPicker' | 'answered' | 'pulse' | null
 type Place = { route: Route; overlay: Overlay }
 
 const sameRoute = (a: Route, b: Route): boolean =>
-  a.name === b.name && (a.name !== 'code' || b.name !== 'code' || a.label === b.label)
+  a.name === b.name &&
+  (a.name !== 'code' ||
+    b.name !== 'code' ||
+    (a.label === b.label && a.sessionId === b.sessionId && a.tmuxPane === b.tmuxPane))
 
 const REFUSAL_VISIBLE_MS = 6000
 const STEPS_KEY = 'mm-remote-ai-steps'
@@ -203,7 +223,6 @@ export interface AiChat {
   thread: OpenChatThread | null
   busy: boolean
   steps: ChatStep[]
-  streamed: string
   onEnter: () => void
   onExit: () => void
   onOpenSession: (id: string) => void
@@ -236,7 +255,9 @@ function useRefusal(refusal: RelayRefusal | null | undefined): RelayRefusal | nu
 export default function AiRoot(props: {
   code: CodeProps
   chat: AiChat
-  ai: AiSession
+  bus: SocketBus
+  sendBinary: UseConnectionResult['sendBinary']
+  chatSessionIdRef: RefObject<string | undefined>
   onOpenCode: () => void
   alertsAsk?: number
   onOpenNotes?: () => void
@@ -244,9 +265,10 @@ export default function AiRoot(props: {
   onOpenSettings: () => void
   macName: string | null
   firstSteps: FirstStepsState | null
-  send: (msg: PhoneRemoteMessage) => void
+  send: UseConnectionResult['send']
 }): React.JSX.Element | null {
-  const { code, chat, ai } = props
+  const { code, chat, bus, send, sendBinary, chatSessionIdRef } = props
+  const ai = useAiSession({ bus, send, sendBinary })
   const open = code.open || chat.open
   const oneAppPhone = useOneAppPhone()
   const { pending, resolved, onRespond, imageSrc } = code
@@ -281,9 +303,19 @@ export default function AiRoot(props: {
     setRoute({ name: 'home' })
   }, [])
   const [showSteps, setShowSteps] = useState(readSteps)
+  const showEmojis = useShowConversationEmojis()
   const [sendError, setSendError] = useState<string | undefined>()
   const [watching, setWatching] = useState(false)
-  const [outbox, setOutbox] = useState<{ label: string; text: string; at: number; photo?: string }[]>([])
+  const [outbox, setOutbox] = useState<OutboxItem[]>([])
+  const outboxRef = useRef(outbox)
+  const refreshedOutboxRef = useRef(new WeakSet<OutboxItem>())
+  const pushOutbox = useCallback((items: OutboxItem[], now: number): void => {
+    const next = [...outboxRef.current.filter((o) => now - o.at < OUTBOX_MS), ...items]
+    outboxRef.current = next
+    setOutbox(next)
+  }, [])
+  const [sendingTo, setSendingTo] = useState<{ label: string; at: number } | null>(null)
+  const [chatStreamed, setChatStreamed] = useState('')
   const [deciding, setDeciding] = useState(false)
   const decidingRef = useRef(false)
   const [homeFill, setHomeFill] = useState<ComposerFill | null>(null)
@@ -318,6 +350,22 @@ export default function AiRoot(props: {
   useEffect(() => {
     if (openingChat !== null && chatThreadId === openingChat) setOpeningChat(null)
   }, [openingChat, chatThreadId])
+  useEffect(() => {
+    const offs = [
+      bus.subscribe('chatSession', () => setChatStreamed('')),
+      bus.subscribe('chatTurnStart', (msg) => {
+        if (msg.sessionId === chatSessionIdRef.current || chatSessionIdRef.current === undefined) setChatStreamed('')
+      }),
+      bus.subscribe('chatChunk', (msg) => {
+        if (msg.sessionId !== chatSessionIdRef.current) return
+        if (msg.chunk !== undefined) setChatStreamed((prev) => prev + msg.chunk)
+      }),
+      bus.subscribe('chatTurnDone', (msg) => {
+        if (msg.sessionId === chatSessionIdRef.current) setChatStreamed('')
+      })
+    ]
+    return () => offs.forEach((off) => off())
+  }, [bus, chatSessionIdRef])
   const close = useCallback((): void => {
     setOverlay(null)
     homeMemory.current = {}
@@ -383,7 +431,8 @@ export default function AiRoot(props: {
 
   const startInProject = (target: RelayProjectWire | null, text: string, file: File | null, withBanner = false): void => {
     if (!text.trim() && !file) return
-    void ai.startSession({ project: target, text: text.trim(), file: file ?? undefined })
+    const before = (code.status?.agentSessions ?? []).flatMap(startedSessionTokens)
+    void ai.startSession({ project: target, text: text.trim(), file: file ?? undefined, before })
     setStartedBanner(withBanner ? { projectName: target?.name ?? '' } : null)
     goTo({ name: 'starting' })
   }
@@ -392,6 +441,7 @@ export default function AiRoot(props: {
 
   const openOneChat = (text: string, file: File | null, projectId?: string): boolean => {
     setOpeningChat(null)
+    setChatStreamed('')
     chat.onNewSession()
     if (!chat.onSend(text, projectId, file)) {
       setHomeFill({ text, file, n: Date.now() })
@@ -427,7 +477,7 @@ export default function AiRoot(props: {
   }
 
   const [startQueue, setStartQueue] = useState<string[]>([])
-  const started = matchStartedSession(ai.start, live)
+  const started = matchStartedSession(ai.start, code.status?.agentSessions ?? live)
   const { clearStart } = ai
   const startText = ai.start?.text
   const { onSessionReply } = code
@@ -436,15 +486,22 @@ export default function AiRoot(props: {
     const at = Date.now()
     startQueue.forEach((text) => onSessionReply?.(started.label, text))
     const sent = [startText ?? '', ...startQueue].filter(Boolean)
-    setOutbox((prev) => [
-      ...prev.filter((o) => at - o.at < OUTBOX_MS),
-      ...sent.map((text, i) => ({ label: started.label, text, at: at + i }))
-    ])
+    pushOutbox(
+      sent.map((text, i) => ({ label: started.label, text, at: at + i })),
+      at
+    )
+    if (sent.length > 0) setSendingTo({ label: started.label, at })
     setStartQueue([])
     setStartedBanner((prev) => (prev && !prev.label ? { ...prev, label: started.label } : prev))
-    setRoute({ name: 'code', label: started.label, sessionId: started.sessionId })
+    setRoute({
+      name: 'code',
+      label: started.label,
+      sessionId: started.sessionId,
+      tmuxPane: started.origin?.tmuxPane,
+      pid: started.pid
+    })
     clearStart()
-  }, [route.name, started, clearStart, startQueue, startText, onSessionReply])
+  }, [route.name, started, clearStart, startQueue, startText, onSessionReply, pushOutbox])
 
   const decisionsFor = useCallback(
     (session: AgentRelaySessionInfo): RelayRequestWire[] =>
@@ -490,9 +547,18 @@ export default function AiRoot(props: {
 
   const openSession = useCallback(
     (label: string): void => {
-      const session = archive.all.find((s) => s.label === label || s.stated === label || s.sessionId === label)
+      const session =
+        archive.all.find((s) => s.sessionId === label) ??
+        archive.all.find((s) => s.label === label) ??
+        archive.all.find((s) => s.stated === label)
       setMode('code')
-      goTo({ name: 'code', label: session?.label ?? label, sessionId: session?.sessionId })
+      goTo({
+        name: 'code',
+        label: session?.label ?? label,
+        sessionId: session?.sessionId,
+        tmuxPane: session?.origin?.tmuxPane,
+        pid: session?.pid
+      })
     },
     [archive.all, goTo]
   )
@@ -550,16 +616,121 @@ export default function AiRoot(props: {
 
   const current =
     route.name === 'code'
-      ? archive.all.find((s) => s.label === route.label) ??
-        (route.sessionId ? archive.all.find((s) => s.sessionId === route.sessionId) : undefined) ??
+      ? (route.sessionId ? archive.all.find((s) => s.sessionId === route.sessionId) : undefined) ??
+        (route.tmuxPane
+          ? archive.all.find((s) => !s.stale && s.origin?.tmuxPane === route.tmuxPane) ??
+            archive.all.find((s) => s.origin?.tmuxPane === route.tmuxPane)
+          : undefined) ??
+        archive.all.find((s) => s.label === route.label) ??
+        (route.pid !== undefined ? archive.all.find((s) => !s.stale && s.pid === route.pid) : undefined) ??
         null
       : null
-  const currentLabel = current?.label
-  const { watchTranscript } = ai
   useEffect(() => {
-    if (!open || !currentLabel) return
-    return watchTranscript(currentLabel)
-  }, [open, currentLabel, watchTranscript])
+    if (route.name !== 'code' || !current) return
+    const nextPane = current.origin?.tmuxPane ?? route.tmuxPane
+    const nextPid = current.pid ?? route.pid
+    if (
+      current.label !== route.label ||
+      (current.sessionId && current.sessionId !== route.sessionId) ||
+      nextPane !== route.tmuxPane ||
+      nextPid !== route.pid
+    ) {
+      setRoute({
+        name: 'code',
+        label: current.label,
+        sessionId: current.sessionId ?? route.sessionId,
+        tmuxPane: nextPane,
+        pid: nextPid
+      })
+    }
+  }, [route, current])
+  const currentLabel = current ? `${current.label}` : undefined
+  const currentEnded = Boolean(current?.stale)
+  const terminalKey =
+    route.name === 'code' && current
+      ? (current.sessionId ?? current.origin?.tmuxPane ?? current.label)
+      : route.name === 'chat'
+        ? `chat:${openingChat ?? chat.thread?.id ?? 'new'}`
+        : null
+  const terminalMode = useConversationTerminalMode(terminalKey)
+  const toggleTerminalMode = (): void => {
+    if (terminalKey) setConversationTerminalMode(terminalKey, !terminalMode)
+  }
+  const { watchTranscript, refreshTranscript } = ai
+  useEffect(() => {
+    if (!open || !currentLabel || !linkOk) return
+    return watchTranscript(currentLabel, !currentEnded)
+  }, [open, currentLabel, currentEnded, linkOk, watchTranscript])
+
+  useEffect(() => {
+    const matchesSent = (
+      o: OutboxItem,
+      msg: { label: string; turns: { text: string; at: number }[] }
+    ): boolean => {
+      if (o.label !== msg.label || refreshedOutboxRef.current.has(o)) return false
+      const minAt = o.at - CONFIG.PHONE_REMOTE.OUTBOX_CLOCK_SLACK_MS
+      return msg.turns.some(
+        (t) => t.at >= minAt && (!o.text || t.text === o.text || t.text.includes(o.text))
+      )
+    }
+
+    return bus.subscribe('relaySessionSent', (msg) => {
+      const hits = outboxRef.current.filter((o) => matchesSent(o, msg))
+      if (hits.length === 0) return
+      hits.forEach((o) => refreshedOutboxRef.current.add(o))
+      refreshTranscript(msg.label)
+    })
+  }, [bus, refreshTranscript])
+
+  const currentTranscript = currentLabel ? ai.transcripts[currentLabel] : undefined
+  const codeSaid = useMemo(
+    () => (currentLabel ? codeThreadItems(currentLabel, currentTranscript ?? [], showSteps) : []),
+    [currentLabel, currentTranscript, showSteps]
+  )
+  const currentHeard = useMemo(
+    () => codeSaid.flatMap((i) => (i.kind === 'you' ? [i] : [])),
+    [codeSaid]
+  )
+  useEffect(() => {
+    if (outbox.length === 0) return
+    const oldest = outbox.reduce((min, o) => Math.min(min, o.at), outbox[0].at)
+    const delay = Math.max(0, oldest + OUTBOX_MS - Date.now())
+    const timer = window.setTimeout(() => {
+      const now = Date.now()
+      const next = outboxRef.current.filter((o) => now - o.at < OUTBOX_MS)
+      outboxRef.current = next
+      setOutbox(next)
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [outbox])
+
+  const currentWaiting = useMemo(() => {
+    if (!currentLabel) return []
+    return outbox.filter((o) => {
+      if (o.label !== currentLabel) return false
+      const minAt = o.at - CONFIG.PHONE_REMOTE.OUTBOX_CLOCK_SLACK_MS
+      return !currentHeard.some(
+        (i) => (i.at === 0 || i.at >= minAt) && (o.text ? i.text.includes(o.text) : i.media.length > 0)
+      )
+    })
+  }, [currentLabel, outbox, currentHeard])
+  const currentBusy = current?.busySince !== undefined || current?.compactingSince !== undefined
+  const sendingHere = sendingTo !== null && sendingTo.label === currentLabel
+  const sendingHeard = sendingHere && currentWaiting.length === 0
+  useEffect(() => {
+    if (sendingTo === null) return
+    const delay =
+      sendingTo.label === currentLabel && (currentBusy || sendingHeard)
+        ? 0
+        : Math.max(0, CONFIG.PHONE_REMOTE.SESSION_SENDING_MAX_MS - (Date.now() - sendingTo.at))
+    const timer = window.setTimeout(() => setSendingTo(null), delay)
+    return () => window.clearTimeout(timer)
+  }, [sendingTo, currentLabel, currentBusy, sendingHeard])
+  const activeChatThread = openingChat === null ? chat.thread : null
+  const chatItems = useMemo(
+    () => (activeChatThread ? chatThreadItems(activeChatThread, showSteps) : []),
+    [activeChatThread, showSteps]
+  )
 
   const { requestPulse } = ai
   useEffect(() => {
@@ -657,26 +828,27 @@ export default function AiRoot(props: {
   if (route.name === 'code' && current) {
     const row = sessionRow(current, Date.now())
     const busy = row.health === 'working'
-    const said = codeThreadItems(current.label, ai.transcripts[current.label] ?? [], showSteps)
-    const heard = said.flatMap((i) => (i.kind === 'you' ? [i] : []))
-    const waiting = outbox.filter(
-      (o) => o.label === current.label && Date.now() - o.at < OUTBOX_MS &&
-        !heard.some((i) => (o.text ? i.text.includes(o.text) : i.media.length > 0 && i.at >= o.at - OUTBOX_MS))
-    )
+    const waiting = currentWaiting
+    const sending = sendingHere && !busy && waiting.length > 0
     const label = current.label
     const pulse: PulseState = ai.pulse[label] ?? NO_PULSE
     const openPulse = (): void => {
       setOverlay('pulse')
       if (pulse.rows.length === 0 && !pulse.scoring) ai.scorePulse(label, false)
     }
-    const items: ThreadItem[] = [
-      ...said,
-      ...waiting.map((o): ThreadItem => ({ kind: 'you', key: `out${o.at}`, at: o.at, text: o.text, media: o.photo ? [{ key: `out${o.at}`, src: o.photo, name: 'Photo you sent' }] : [] }))
-    ]
+    const items: ThreadItem[] =
+      waiting.length === 0
+        ? codeSaid
+        : [
+            ...codeSaid,
+            ...waiting.map((o): ThreadItem => ({ kind: 'you', key: `out${o.at}`, at: o.at, text: o.text, media: o.photo ? [{ key: `out${o.at}`, src: o.photo, name: 'Photo you sent' }] : [] }))
+          ]
     screen = (
       <Conversation
-        title={row.name ?? row.repo ?? current.label}
+        title={`${showEmojis && current.emojis ? `${current.emojis} ` : ''}${row.name ?? row.repo ?? current.label}`}
         spotKey={`code:${current.label}`}
+        terminal={terminalMode}
+        onToggleTerminal={toggleTerminalMode}
         subtitle={[current.project?.name ?? row.repo, row.state_text].filter(Boolean).join(' · ')}
         project={current.project}
         health={row.health}
@@ -688,16 +860,16 @@ export default function AiRoot(props: {
           ) : undefined
         }
         items={items}
-        statusText={busy ? row.state_text : waiting.length ? 'Sending to Claude…' : null}
+        statusText={busy ? row.state_text : sending ? 'Sending to Claude…' : null}
         decisions={decisionNodes(currentDecisions.filter((r) => !isIdleNotify(r)))}
         suggestions={suggestions}
         onBack={goBack}
         onWatch={onWatch}
         onMore={() => setOverlay('info')}
-        onPulse={openPulse}
-        pulseDot={pulse.rows.length ? pulseDot(pulse.rows[pulse.rows.length - 1]) : undefined}
+        onPulse={pulse.enabled ? openPulse : undefined}
+        pulseDot={pulse.enabled && pulse.rows.length ? pulseDot(pulse.rows[pulse.rows.length - 1]) : undefined}
         placeholder={`Reply to ${row.name ?? 'Claude'}`}
-        busy={busy || waiting.length > 0}
+        busy={busy || sending}
         canReply={sessionCanReply(current) && !current.stale}
         allowPhoto={Boolean(code.onSessionAttach)}
         mic={mic}
@@ -711,8 +883,10 @@ export default function AiRoot(props: {
           setSendError(undefined)
           const reply = (photo?: string): void => {
             if (!text.trim() && !photo) return
+            const at = Date.now()
+            pushOutbox([{ label: current.label, text: text.trim(), at, photo }], at)
+            setSendingTo({ label: current.label, at })
             code.onSessionReply?.(current.label, text.trim())
-            setOutbox((prev) => [...prev.filter((o) => Date.now() - o.at < OUTBOX_MS), { label: current.label, text: text.trim(), at: Date.now(), photo }])
           }
           if (!file || !code.onSessionAttach) return reply()
           void code.onSessionAttach(current.label, file).then((ok) => {
@@ -779,10 +953,12 @@ export default function AiRoot(props: {
       <Conversation
         title={thread?.title || chat.sessions.find((c) => c.id === openingChat)?.title || 'New chat'}
         spotKey={`chat:${openingChat ?? chat.thread?.id ?? 'new'}`}
+        terminal={terminalMode}
+        onToggleTerminal={toggleTerminalMode}
         loading={openingChat !== null}
         project={null}
-        items={thread ? chatThreadItems(thread, showSteps) : []}
-        streamed={chat.streamed}
+        items={chatItems}
+        streamed={chat.busy ? chatStreamed : ''}
         statusText={chat.busy ? (last ? [last.phase, last.detail].filter(Boolean).join(' ') : 'Thinking…') : null}
         actionBar={
           oneAppPhone && thread && thread.turns.length > 0 ? (
@@ -818,6 +994,7 @@ export default function AiRoot(props: {
         chatSessions={chat.sessions}
         onOpenChat={(id) => {
           setOpeningChat(chat.thread?.id === id ? null : id)
+          setChatStreamed('')
           chat.onOpenSession(id)
           goTo({ name: 'chat' })
         }}
@@ -861,6 +1038,7 @@ export default function AiRoot(props: {
         startError={ai.start?.error}
         onChatAsk={(text) => {
           setOpeningChat(null)
+          setChatStreamed('')
           chat.onNewSession()
           if (!chat.onSend(text, chatProject?.id)) return false
           goTo({ name: 'chat' })
@@ -869,6 +1047,7 @@ export default function AiRoot(props: {
         chatSessions={chat.sessions}
         onOpenChat={(id) => {
           setOpeningChat(chat.thread?.id === id ? null : id)
+          setChatStreamed('')
           chat.onOpenSession(id)
           goTo({ name: 'chat' })
         }}
@@ -1015,6 +1194,8 @@ export default function AiRoot(props: {
             onZoom: code.onSessionZoom,
             zoomed: code.sessionZoomed?.[current.label],
             onRaw: () => setOverlay('raw'),
+            terminalMode,
+            onTerminalMode: toggleTerminalMode,
             showSteps,
             onSteps: toggleSteps,
             pinned: archive.isPinned(current),
@@ -1033,11 +1214,14 @@ export default function AiRoot(props: {
           title={chat.thread?.title || 'New chat'}
           messages={chat.sessions.find((c) => c.id === chat.thread?.id)?.messageCount ?? 0}
           busy={chat.busy}
+          terminalMode={terminalMode}
+          onTerminalMode={toggleTerminalMode}
           showSteps={showSteps}
           onSteps={toggleSteps}
           onNewChat={() => {
             setOverlay(null)
             setOpeningChat(null)
+            setChatStreamed('')
             chat.onNewSession()
           }}
           onClose={() => setOverlay(null)}
@@ -1118,6 +1302,7 @@ export default function AiRoot(props: {
             onClose={() => setOverlay(null)}
             onFavorite={(id, on) => ai.favoriteModel(activeScope, id, on)}
             onEffort={ai.setModelEffort}
+            onAccount={ai.setModelAccount}
             onThink={ai.setChatThink}
             onPick={(id) => {
               ai.chooseModel(activeScope, id)
@@ -1205,8 +1390,10 @@ export default function AiRoot(props: {
               onScore={(force) => ai.scorePulse(current.label, force)}
               onScope={(scope) => ai.setPulseScope(current.label, scope)}
               onChip={(prompt) => {
+                const at = Date.now()
+                pushOutbox([{ label: current.label, text: prompt, at }], at)
+                setSendingTo({ label: current.label, at })
                 code.onSessionReply?.(current.label, prompt)
-                setOutbox((prev) => [...prev.filter((o) => Date.now() - o.at < OUTBOX_MS), { label: current.label, text: prompt, at: Date.now() }])
                 return Promise.resolve()
               }}
               onAnswer={currentDecisions.some((r) => !isIdleNotify(r)) ? answerFromPulse : undefined}

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, type ReactElement } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactElement } from 'react'
 import { basicSetup } from 'codemirror'
-import { EditorView, keymap } from '@codemirror/view'
-import { EditorState, type Extension } from '@codemirror/state'
+import { Decoration, EditorView, ViewPlugin, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import { EditorState, RangeSetBuilder, type Extension } from '@codemirror/state'
 import { indentWithTab } from '@codemirror/commands'
 import { json } from '@codemirror/lang-json'
 import { markdown } from '@codemirror/lang-markdown'
@@ -9,6 +9,40 @@ import { javascript } from '@codemirror/lang-javascript'
 import { html } from '@codemirror/lang-html'
 import { css } from '@codemirror/lang-css'
 import { python } from '@codemirror/lang-python'
+import { isSecretRedactionOn, screenSecretRanges, subscribeStreamer } from '../streamer-mode'
+
+const blurMark = Decoration.mark({ attributes: { 'data-broadcast-sensitive': '' } })
+
+function buildSensitiveDecorations(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>()
+  for (const { from, to } of view.visibleRanges) {
+    let pos = from
+    while (pos <= to) {
+      const line = view.state.doc.lineAt(pos)
+      const [ranges] = screenSecretRanges([line.text], Math.max(line.text.length, 160))
+      for (const [s, e] of ranges) {
+        if (e > s) builder.add(line.from + s, line.from + e, blurMark)
+      }
+      pos = line.to + 1
+    }
+  }
+  return builder.finish()
+}
+
+const broadcastBlurPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = buildSensitiveDecorations(view)
+    }
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = buildSensitiveDecorations(update.view)
+      }
+    }
+  },
+  { decorations: (v) => v.decorations }
+)
 
 function language(path: string): Extension[] {
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
@@ -49,6 +83,7 @@ export default function FileEditor(props: {
   onChange: (text: string) => void
   onSave: () => void
 }): ReactElement {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const latest = useRef(props)
@@ -78,6 +113,7 @@ export default function FileEditor(props: {
           EditorView.lineWrapping,
           theme,
           ...language(props.path),
+          ...(redact ? [broadcastBlurPlugin] : []),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) latest.current.onChange(u.state.doc.toString())
           })
@@ -89,7 +125,7 @@ export default function FileEditor(props: {
       created.destroy()
       view.current = null
     }
-  }, [props.path])
+  }, [props.path, redact])
 
   useEffect(() => {
     const v = view.current

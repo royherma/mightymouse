@@ -341,7 +341,11 @@ export const updaterIpc = {
   download: async () => {
     if (app.isPackaged) await autoUpdater.downloadUpdate()
   },
-  install: () => autoUpdater.quitAndInstall(),
+  install: () =>
+    void import('./mighty/mighty-window').then((m) => {
+      m.markMightyQuitting()
+      autoUpdater.quitAndInstall()
+    }),
   getState: () => getUpdateState(),
   /** Open the public release page in the system browser (manual fallback). */
   openReleasePage: () => shell.openExternal(RELEASE_PAGE_URL)

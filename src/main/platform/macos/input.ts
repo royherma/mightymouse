@@ -68,16 +68,17 @@ export function clickSpaceWidth(): number {
   return screen.getPrimaryDisplay().size.width
 }
 
-export function captureScreenWithoutUs(outPath: string, maxWidth: number): Promise<boolean> {
+export function captureScreenWithoutUs(
+  outPath: string,
+  maxWidth: number,
+  displayId?: number
+): Promise<boolean> {
   const bin = resolveHelper(SHOT_BIN)
   if (!existsSync(bin)) return Promise.resolve(false)
+  const args = [outPath, '--exclude-pid', String(process.pid), '--max-width', String(maxWidth)]
+  if (displayId !== undefined) args.push('--display-id', String(displayId))
   return new Promise((resolve) => {
-    execFile(
-      bin,
-      [outPath, '--exclude-pid', String(process.pid), '--max-width', String(maxWidth)],
-      { timeout: INPUT_TIMEOUT_MS },
-      (err) => resolve(!err)
-    )
+    execFile(bin, args, { timeout: INPUT_TIMEOUT_MS }, (err) => resolve(!err))
   })
 }
 

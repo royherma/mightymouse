@@ -339,7 +339,7 @@ export default function SelectionBarApp(): JSX.Element | null {
                 onClick={() => (a.instruction ? fire(a.key) : setAsking((v) => !v))}
                 // The instruction, not the label — the label is already on the chip,
                 // so repeating it tells the user nothing they can't see.
-                title={a.instruction ?? `${a.label} — type your own instruction`}
+                title={a.instruction ?? `${a.label} - type your own instruction`}
                 style={{ color: !a.instruction && asking ? T.accent : undefined }}
               >
                 {/* The pencil says "you write this one" — the other chips run
@@ -455,7 +455,7 @@ export default function SelectionBarApp(): JSX.Element | null {
                 variant="ghost"
                 className="selection-bar-menu-item"
                 onClick={() => setEditing(a.key)}
-                title={a.instruction ?? `${a.label} — type your own instruction`}
+                title={a.instruction ?? `${a.label} - type your own instruction`}
                 style={{ color: T.onSurface, flex: 1, minWidth: 0 }}
               >
                 <span

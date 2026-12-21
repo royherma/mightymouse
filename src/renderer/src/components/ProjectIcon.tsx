@@ -1,7 +1,7 @@
 import React, { useEffect, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { ProjectIcon } from '../../../shared/project-icons'
-import type { MightyProject } from '../../../shared/types'
+import type { AgentRelaySessionInfo, MightyProject } from '../../../shared/types'
 import { Button } from './Button'
 
 export { PROJECT_ICONS, ProjectIcon } from '../../../shared/project-icons'
@@ -39,6 +39,19 @@ export function ProjectAvatar({
     >
       <ProjectIcon id={icon} size={size} />
     </span>
+  )
+}
+
+export function ProjectPicture({ project, size }: { project: AgentRelaySessionInfo['project']; size: number }): React.JSX.Element {
+  if (!project?.imageBase64) return <ProjectAvatar icon={project?.icon} size={size} />
+  return (
+    <img
+      src={`data:image/png;base64,${project.imageBase64}`}
+      alt=""
+      aria-hidden
+      className="shrink-0 rounded object-cover"
+      style={{ width: size, height: size }}
+    />
   )
 }
 

@@ -6,7 +6,7 @@
  * change" cache, both small pieces of state that only these handlers touch.
  */
 import { randomUUID } from 'crypto'
-import { execFileSync } from 'child_process'
+import { execFile } from 'child_process'
 import { readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -80,29 +80,93 @@ export function sendRelayPending(): void {
 }
 
 const projectImageCache = new Map<string, string | undefined>()
+const svgInFlight = new Map<string, Promise<string | undefined>>()
+const svgWaiters = new Map<string, Set<() => void>>()
 
-function svgToPng(path: string): Electron.NativeImage {
-  const out = join(tmpdir(), `mm-project-${randomUUID()}.png`)
-  try {
-    execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-z', '80', '80', path, '--out', out], { stdio: 'ignore', timeout: 5000 })
-    return nativeImage.createFromPath(out)
-  } catch {
-    return nativeImage.createEmpty()
-  } finally {
-    rmSync(out, { force: true })
-  }
+function svgToPngAsync(path: string): Promise<string | undefined> {
+  const existing = svgInFlight.get(path)
+  if (existing) return existing
+  let settled = false
+  const job = new Promise<string | undefined>((resolve) => {
+    const out = join(tmpdir(), `mm-project-${randomUUID()}.png`)
+    const finish = (encoded: string | undefined): void => {
+      if (settled) return
+      settled = true
+      try {
+        rmSync(out, { force: true })
+      } catch (rmErr) {
+        devLog.warn('[phone-remote] svg temp cleanup failed:', rmErr)
+      }
+      projectImageCache.set(path, encoded)
+      svgInFlight.delete(path)
+      const waiters = svgWaiters.get(path)
+      svgWaiters.delete(path)
+      waiters?.forEach((fn) => {
+        try {
+          fn()
+        } catch (waiterErr) {
+          devLog.warn('[phone-remote] svg waiter failed:', waiterErr)
+        }
+      })
+      resolve(encoded)
+    }
+    try {
+      execFile(
+        '/usr/bin/sips',
+        ['-s', 'format', 'png', '-z', '80', '80', path, '--out', out],
+        { timeout: 5000 },
+        (err) => {
+          let encoded: string | undefined
+          try {
+            if (!err) {
+              const img = nativeImage.createFromPath(out)
+              encoded = img.isEmpty()
+                ? undefined
+                : img.resize({ width: 80, height: 80 }).toPNG().toString('base64')
+            }
+          } catch (encodeErr) {
+            devLog.warn('[phone-remote] svg decode failed:', encodeErr)
+          } finally {
+            finish(encoded)
+          }
+        }
+      )
+    } catch (spawnErr) {
+      devLog.warn('[phone-remote] sips spawn failed:', spawnErr)
+      finish(undefined)
+    }
+  })
+  if (!settled) svgInFlight.set(path, job)
+  return job
 }
 
-export function projectImageBase64(path: string | undefined): string | undefined {
-  if (!path) return undefined
-  if (!projectImageCache.has(path)) {
-    const img = path.toLowerCase().endsWith('.svg') ? svgToPng(path) : nativeImage.createFromPath(path)
-    projectImageCache.set(
-      path,
-      img.isEmpty() ? undefined : img.resize({ width: 80, height: 80 }).toPNG().toString('base64')
-    )
+export async function warmProjectImages(paths: Iterable<string | undefined>): Promise<void> {
+  const pending = new Set<string>()
+  for (const p of paths) {
+    if (p && p.toLowerCase().endsWith('.svg') && !projectImageCache.has(p)) pending.add(p)
   }
-  return projectImageCache.get(path)
+  if (pending.size > 0) await Promise.all([...pending].map(svgToPngAsync))
+}
+
+export function projectImageBase64(path: string | undefined, onWarm?: () => void): string | undefined {
+  if (!path) return undefined
+  if (projectImageCache.has(path)) return projectImageCache.get(path)
+  if (path.toLowerCase().endsWith('.svg')) {
+    if (onWarm) {
+      let set = svgWaiters.get(path)
+      if (!set) {
+        set = new Set()
+        svgWaiters.set(path, set)
+      }
+      set.add(onWarm)
+    }
+    void svgToPngAsync(path).catch((err) => devLog.warn('[phone-remote] svg warm failed:', err))
+    return undefined
+  }
+  const img = nativeImage.createFromPath(path)
+  const encoded = img.isEmpty() ? undefined : img.resize({ width: 80, height: 80 }).toPNG().toString('base64')
+  projectImageCache.set(path, encoded)
+  return encoded
 }
 
 function chatProject(projectId: string | undefined): ChatProjectWire | undefined {
@@ -115,7 +179,16 @@ function chatProject(projectId: string | undefined): ChatProjectWire | undefined
   }
 }
 
-function sidebarGroups(): (s: MightySession) => number {
+function uncachedSvgPaths(sessions: ReadonlyArray<Readonly<MightySession>>): string[] {
+  const out: string[] = []
+  for (const s of sessions) {
+    const p = s.projectId ? MIGHTY.getProject(s.projectId)?.imagePath : undefined
+    if (p && p.toLowerCase().endsWith('.svg') && !projectImageCache.has(p)) out.push(p)
+  }
+  return [...new Set(out)]
+}
+
+function sidebarGroups(): (s: Readonly<MightySession>) => number {
   const live = MIGHTY.listProjects().filter((p) => !p.archived)
   const pinned = live.filter((p) => p.pinned)
   const rank = new Map(pinned.map((p, i) => [p.id, i]))
@@ -125,33 +198,39 @@ function sidebarGroups(): (s: MightySession) => number {
 
 export function sendChatSessions(offset: number): void {
   const groupOf = sidebarGroups()
-  const all = MIGHTY.listSessions().filter((s) => !s.archived && isPhoneChatSession(s) && groupOf(s) >= 0)
+  const all = MIGHTY.readSessions()
+    .filter((s) => !s.archived && isPhoneChatSession(s) && groupOf(s) >= 0)
+    .sort((a, b) => (a.updated < b.updated ? 1 : -1))
   const size = CONFIG.PHONE_REMOTE.CHAT_SESSION_PAGE_SIZE
   const page = all.slice(offset, offset + size)
-  sendToPhone({
-    type: 'chatSessions',
-    sessions: page.map((s) => {
-      const last = s.turns[s.turns.length - 1]
-      return {
-        id: s.id,
-        title: s.title,
-        updated: s.updated,
-        messageCount: countBubbles(s),
-        // Prefer the reply; fall back to the question for a turn still in flight
-        // (a: '' until it resolves), so a resumed-mid-run thread still previews.
-        preview: chatPreview(last ? (last.a.trim() !== '' ? last.a : last.q) : ''),
-        // The session's live-run mark. Needed precisely BECAUSE of the preview
-        // fallback above: previewing the question makes a running thread look
-        // like a settled one whose answer happened to be short.
-        running: s.runId !== undefined,
-        project: chatProject(s.projectId),
-        group: groupOf(s),
-        pinned: s.pinned || undefined
-      }
-    }),
-    offset,
-    hasMore: offset + page.length < all.length
-  })
+  const emit = (): void =>
+    sendToPhone({
+      type: 'chatSessions',
+      sessions: page.map((s) => {
+        const last = s.turns[s.turns.length - 1]
+        return {
+          id: s.id,
+          title: s.title,
+          updated: s.updated,
+          messageCount: countBubbles(s),
+          preview: chatPreview(last ? (last.a.trim() !== '' ? last.a : last.q) : ''),
+          running: s.runId !== undefined,
+          project: chatProject(s.projectId),
+          group: groupOf(s),
+          pinned: s.pinned || undefined
+        }
+      }),
+      offset,
+      hasMore: offset + page.length < all.length
+    })
+  const pendingSvgs = uncachedSvgPaths(page)
+  if (pendingSvgs.length > 0) {
+    void Promise.all(pendingSvgs.map(svgToPngAsync))
+      .then(emit)
+      .catch((err) => devLog.warn('[phone-remote] chatSessions send failed:', err))
+    return
+  }
+  emit()
 }
 
 /** One opened thread. Sends the NEWEST turns when a session exceeds the backstop
@@ -224,38 +303,51 @@ export async function handleChatSend(
   const target = session ?? MIGHTY.newSession(text || 'Photo', project?.id)
   sendToPhone({ type: 'chatTurnStart', sessionId: target.id, title: target.title })
 
+  let chunkBuf = ''
+  let chunkTimer: ReturnType<typeof setTimeout> | null = null
+  const flushChunks = (): void => {
+    if (chunkTimer !== null) {
+      clearTimeout(chunkTimer)
+      chunkTimer = null
+    }
+    if (chunkBuf === '') return
+    const chunk = chunkBuf
+    chunkBuf = ''
+    sendToPhone({ type: 'chatChunk', sessionId: target.id, chunk })
+  }
+
   try {
     const result = await runMighty({
       message: text,
       sessionId: target.id,
       attachments: imagePath ? [{ path: imagePath, kind: 'image' }] : undefined,
       source: 'phone',
-      // Phase fires on every backend; chunks are claude-only (adapter-gated).
-      // Both ride the same event so the phone renders from whichever it gets —
-      // a non-streaming backend shows phases and must never look stalled.
-      onPhase: (phase, detail) =>
-        sendToPhone({ type: 'chatChunk', sessionId: target.id, phase, detail }),
+      onPhase: (phase, detail) => {
+        flushChunks()
+        sendToPhone({ type: 'chatChunk', sessionId: target.id, phase, detail })
+      },
       onEvent: (event) => {
         if (event.kind === RUN_EVENT.text && event.text !== '') {
-          sendToPhone({ type: 'chatChunk', sessionId: target.id, chunk: event.text })
+          chunkBuf += event.text
+          if (chunkTimer === null) {
+            chunkTimer = setTimeout(flushChunks, CONFIG.PHONE_REMOTE.CHAT_CHUNK_COALESCE_MS)
+            chunkTimer.unref?.()
+          }
         }
       }
     })
+    flushChunks()
     sendToPhone({
       type: 'chatTurnDone',
       sessionId: result.sessionId,
       ok: result.error === undefined,
-      // On failure runMighty still logs the turn, so send the error as the reply
-      // text — the thread shows what went wrong in place, not a vanishing toast.
       reply:
         result.error === undefined || result.error === 'stopped'
           ? result.answer
           : CONFIG.UI_LABELS.RUN_FAIL_REASON[result.error] ?? CONFIG.UI_LABELS.RUN_FAIL_UNKNOWN
     })
   } catch (err) {
-    // runMighty documents that it never throws, but this is the outermost frame
-    // of a fire-and-forget path over a network transport — swallowing here costs
-    // nothing and guarantees the phone never hangs on a spinner.
+    flushChunks()
     devLog.error('Phone Remote: chat run error', err)
     sendToPhone({ type: 'chatTurnDone', sessionId: target.id, ok: false, reply: 'Run failed.' })
   }

@@ -66,14 +66,48 @@ async function installedAppOptions(): Promise<ActionSlotOption[]> {
   return options
 }
 
-const QUICK_OPEN = /^(?:(?:hey|hi|ok|okay)[\s,]+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:open|launch|start|switch to|bring up)\s+(?:up\s+)?(?:the\s+)?(.+?)(?:\s+app)?[\s.!?]*$/i
+const QUICK_OPEN = /^(?:(?:hey|hi|ok|okay)[\s,]+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:open|launch|start|switch to|bring up|turn on|enable)\s+(?:up\s+)?(?:the\s+)?(.+?)(?:\s+app)?[\s.!?]*$/i
+const LIVE_DIRECTOR_ALIASES = new Set([
+  'livedirector',
+  'directormode',
+  'director',
+  'livecoding',
+  'golive',
+  'live',
+  'livemode',
+  'watchmyscreen',
+  'watchscreen',
+  'screenlive'
+])
+const LIVE_DIRECTOR_PHRASE = /^(?:(?:hey|hi|ok|okay)[\s,]+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:(?:open|launch|start|switch to|bring up|turn on|enable)\s+(?:up\s+)?(?:the\s+)?)?(?:live\s+director|director\s+mode|go\s+live|live\s+coding|watch\s+my\s+screen)(?:\s+(?:mode|window|now|please|for me))*[\s.!?]*$/i
 const squash = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+async function openLiveDirector(): Promise<void> {
+  const { showLiveDirectorWindow } = await import('../../live-director-window')
+  const { liveDirector } = await import('../../live-director/director')
+  showLiveDirectorWindow()
+  liveDirector.start()
+}
+
+function makeLiveDirectorQuick(): { app: string; run: () => Promise<ActionRunResult> } {
+  return {
+    app: 'Live Director',
+    run: async () => {
+      await openLiveDirector()
+      return verbResult('Live Director is on.', true, 'Opened Live Director.')
+    }
+  }
+}
 
 // "open <installed app>" runs with no model call; anything else returns null for decide.
 export async function quickOpenApp(said: string): Promise<{ app: string; run: () => Promise<ActionRunResult> } | null> {
+  if (LIVE_DIRECTOR_PHRASE.test(said)) return makeLiveDirectorQuick()
+  const flat = squash(said)
+  if (LIVE_DIRECTOR_ALIASES.has(flat)) return makeLiveDirectorQuick()
   const named = said.trim().match(QUICK_OPEN)?.[1]
-  if (!named || named.split(/\s+/).length > 3) return null
+  if (!named || named.split(/\s+/).length > 4) return null
   const want = squash(named)
+  if (LIVE_DIRECTOR_ALIASES.has(want)) return makeLiveDirectorQuick()
   const app = (await installedAppOptions()).find((o) => squash(o.value) === want)?.value
   return app ? { app, run: () => runVerb('openApp', app) } : null
 }
@@ -303,6 +337,24 @@ function turnOffHeyMighty(): ActionDefinition {
   }
 }
 
+function startLiveDirectorAction(): ActionDefinition {
+  return {
+    id: 'system.liveDirector',
+    capabilityId: 'system',
+    title: 'Open Live Director',
+    when: 'The user wants to open, start, or turn on Live Director / live mode / live coding / director mode, or wants MightyMouse to watch their screen continuously while they talk and give live feedback to a thread.',
+    icon: 'zap',
+    runKind: 'builtin',
+    safety: 'safe',
+    triggers: ['voice', 'idle', 'phone'],
+    slots: [],
+    async run(): Promise<ActionRunResult> {
+      await openLiveDirector()
+      return { ok: true, line: 'Live Director is on.' }
+    }
+  }
+}
+
 export const systemCapability: Capability = {
   id: 'system',
   title: 'System',
@@ -321,6 +373,7 @@ export const systemCapability: Capability = {
       openAppAction,
       quitAppAction,
       hideoutCommand(),
+      startLiveDirectorAction(),
       turnOffHeyMighty(),
       setVolume(),
       sleepMac(),

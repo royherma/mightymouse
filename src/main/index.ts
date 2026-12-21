@@ -12,6 +12,7 @@ import {
   nativeImage,
   nativeTheme,
   BrowserWindow,
+  globalShortcut,
   screen,
   session,
   shell,
@@ -46,6 +47,7 @@ import {
 import { setCursorCompanion, startCursorCompanion } from './cursor-window'
 import { startActControlServer, stopActControlServer } from './act-control'
 import { showDeckWindow } from './deck-window'
+import { showLiveDirectorWindow } from './live-director-window'
 import { canvasWindowShown, showCanvasWindow, toggleCanvasWindow } from './canvas-window'
 import {
   setIslandWindow,
@@ -75,7 +77,13 @@ import { showActionsWindow } from './actions-window'
 // The Library is a composer tab now (see the tray's 'Media Library…' entry). The
 // standalone window still exists behind ?window=media if it ever wants to come back.
 // import { showMediaLibraryWindow } from './media-library-window'
-import { showMightyWindow, getMightyWindow, getMightyZoomLevel, setMightyZoomLevel } from './mighty/mighty-window'
+import {
+  showMightyWindow,
+  getMightyWindow,
+  getMightyZoomLevel,
+  setMightyZoomLevel,
+  markMightyQuitting
+} from './mighty/mighty-window'
 import { zoomLevelToPercent } from '../shared/zoom'
 import { startMightyScheduler, stopMightyScheduler } from './mighty/scheduler'
 import { setBugReportWindowOpener } from './crash'
@@ -87,6 +95,7 @@ import { installDevServerGuard } from './dev-server-guard'
 import { showAuthWindow, closeAuthWindow, getAuthWindow } from './auth-window'
 import { getSupabase } from './supabase'
 import { startWebMacPresence, stopWebMacPresence } from './web-mac-presence'
+import { flushSessionArchive } from './agent-relay/session-archive'
 import { startWebProjectsSync, stopWebProjectsSync } from './web-projects-sync'
 import { startWebChatSync, stopWebChatSync } from './web-chat-sync'
 import { disposeSpares } from './backend/spare-pool'
@@ -99,6 +108,21 @@ import type { WelcomeVariant } from '../shared/types'
 import { SETTINGS_SECTION } from '../shared/types'
 import { needsOnboarding, applyLoginShellPath, context } from './platform'
 import { restoreAllUserWindows } from './agent-relay/origin-resolver'
+import { syncSideBrowserBroadcastBlur } from './side-browser'
+import {
+  getBroadcastScreenConfigsSnapshot,
+  isBroadcastUrlProtected,
+  setBroadcastBlurStyle,
+  setBroadcastPillHandler,
+  setBroadcastProtectedSites,
+  setBroadcastScope,
+  setBroadcastScreenConfigs,
+  setBroadcastScreenMode,
+  setBroadcastWhitelist,
+  stopBroadcastShield,
+  syncBroadcastAutoDetect,
+  syncBroadcastShield
+} from './broadcast-shield'
 import {
   startCapture,
   stopCapture,
@@ -107,9 +131,17 @@ import {
 } from './capture'
 import { runClonePredict } from './capture/clone-predict'
 import { recoverInterruptedRecordings } from './capture/recording-recovery'
-import { ensureScreenPermission, getMirrorSources, SCREEN_ACTION } from './capture/screen-permission'
+import {
+  ensureScreenPermission,
+  getMirrorSources,
+  SCREEN_ACTION
+} from './capture/screen-permission'
 import { startContextLogging, stopContextLogging } from './capture/context-logger'
-import { applySelectionWatcher, stopSelectionWatcher, summonSelectionBar } from './selection-watcher'
+import {
+  applySelectionWatcher,
+  stopSelectionWatcher,
+  summonSelectionBar
+} from './selection-watcher'
 import { bindInAppNavigatorKey, toggleNavigatorWindow } from './navigator-window'
 import { registerNavigatorIpc } from './navigator-run'
 import {
@@ -150,7 +182,13 @@ import { ANALYTICS_EVENT } from '../shared/analytics-events'
 import { PREFS } from './store/prefs'
 import { SETTINGS } from './store/settings'
 import { installCrashHandlers } from './crash'
-import { setupAutoUpdater, getUpdateState, onUpdateStateChange, updaterIpc, UPDATE_STALLED_MESSAGE } from './updater'
+import {
+  setupAutoUpdater,
+  getUpdateState,
+  onUpdateStateChange,
+  updaterIpc,
+  UPDATE_STALLED_MESSAGE
+} from './updater'
 import { handleDeepLink } from './deeplink'
 import { CONFIG } from '../shared/config'
 import { startPhoneRemoteServerDefault, applyEnvSwitch } from './ipc/phone-remote'
@@ -158,16 +196,29 @@ import { startIdleTrigger, stopIdleTrigger } from './actions/idle-trigger'
 import { logComputerUseQuit } from './actions/computer-use/loop'
 import { offerIdleActions } from './voice-routing/offer'
 import { stopPhoneRemoteServer } from './phone-remote/server'
-import { liveAgentSessions, startAgentRelayMcp, stopAgentRelayMcp } from './agent-relay/mcp/http-listener'
+import {
+  liveAgentSessions,
+  startAgentRelayMcp,
+  stopAgentRelayMcp
+} from './agent-relay/mcp/http-listener'
 import { adoptCoordinationHooks } from './ipc/agent-relay'
 import { startActiveCopy, stopActiveCopy, activeCopyMenuItems } from './active-copy'
 import { startFactoryCoordinator } from './agent-relay/factory/scheduler'
 import { startCloudAnswerPolling, stopCloudAnswerPolling } from './agent-relay/cloud-answers'
 import { stopTunnelSync } from './phone-remote/cloudflare-tunnel'
 import { stopStayAwake } from './phone-remote/stay-awake'
-import { revertClamshellOnLaunch, disableClamshell, setClamshellAgentProbe } from './phone-remote/clamshell'
+import {
+  revertClamshellOnLaunch,
+  disableClamshell,
+  setClamshellAgentProbe
+} from './phone-remote/clamshell'
 import { clearIdleLockSuppressionOnLaunch } from './phone-remote/idle-lock-suppressor'
-import { handback, beginAwayMode, isAwayModeHeld, startAwayModeLockWatch } from './phone-remote/away-mode'
+import {
+  handback,
+  beginAwayMode,
+  isAwayModeHeld,
+  startAwayModeLockWatch
+} from './phone-remote/away-mode'
 import { releaseDefaultInput } from './capture/phone-mic-device'
 import { IS_DEV, IS_DEVTEST, envVar, devLog } from '../shared/env'
 import { CHANNELS } from '../shared/ipc'
@@ -195,7 +246,10 @@ if (IS_DEV) app.commandLine.appendSwitch('remote-debugging-port', envVar('MM_CDP
 // it let target follow estimate in good phases but on a bad-link
 // phase the sender kept pushing into the choked pipe -- loss went 1% -> 29%
 // (#7Q3M). The loss brake is what keeps bad-link loss at ~1%.
-app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-Video-MinVideoBitrate/Enabled,br:200kbps/')
+app.commandLine.appendSwitch(
+  'force-fieldtrials',
+  'WebRTC-Video-MinVideoBitrate/Enabled,br:200kbps/'
+)
 // Force IPv4-first DNS resolution for the main process. Node 20+ defaults to
 // 'verbatim' order, which returns IPv6 (incl. IPv4-mapped ::ffff: addresses)
 // first. Supabase (Cloudflare-fronted) resolves to an IPv4-mapped IPv6 address;
@@ -409,7 +463,9 @@ function startAppTail(welcome?: WelcomeVariant): void {
     claim: async () => {
       if (!PREFS.getAgentRelayEnabled()) return true
       if (!(await startAgentRelayMcp()).ok) return false
-      void adoptCoordinationHooks().catch((e) => console.error('[coordination] re-pointing hooks failed', e))
+      void adoptCoordinationHooks().catch((e) =>
+        console.error('[coordination] re-pointing hooks failed', e)
+      )
       return true
     },
     release: stopAgentRelayMcp
@@ -451,7 +507,8 @@ function startAppTail(welcome?: WelcomeVariant): void {
   // Exactly ONE thing takes the screen after the tail goes live. Which one is
   // routing's call (TourSeen decides); the delay is this path's, so the window
   // doesn't race the tail's own startup work.
-  if (!consumeLoginLaunch()) setTimeout(() => route('postOnboarding', { welcome }), CONFIG.POST_ONBOARDING_MS)
+  if (!consumeLoginLaunch())
+    setTimeout(() => route('postOnboarding', { welcome }), CONFIG.POST_ONBOARDING_MS)
 }
 
 function stopAppTail(): void {
@@ -668,7 +725,8 @@ function restartApp(): void {
     quitForReal()
     return
   }
-  spawn('make', ['restart'], { cwd: app.getAppPath(), detached: true, stdio: 'ignore' }).unref()
+  const env = { ...process.env, MM_RESTART_ASKED: '1' }
+  spawn('make', ['restart'], { cwd: app.getAppPath(), env, detached: true, stdio: 'ignore' }).unref()
 }
 
 function buildTrayMenu(): Menu {
@@ -803,7 +861,10 @@ function buildTrayMenu(): Menu {
           ]
         : upd.state === 'error' && upd.message === UPDATE_STALLED_MESSAGE
           ? [
-              { label: '⬇ Download update manually…', click: () => void updaterIpc.openReleasePage() },
+              {
+                label: '⬇ Download update manually…',
+                click: () => void updaterIpc.openReleasePage()
+              },
               { type: 'separator' as const }
             ]
           : []
@@ -1002,10 +1063,16 @@ function buildTrayMenu(): Menu {
     // Loud, disabled status line — only when ON — so the user can see at a glance
     // that nothing is being logged this session.
     ...(incognito
-      ? [{ label: '🕵️ Incognito ON · not logging', enabled: false as const }, { type: 'separator' as const }]
+      ? [
+          { label: '🕵️ Incognito ON · not logging', enabled: false as const },
+          { type: 'separator' as const }
+        ]
       : []),
     ...(broadcastMode
-      ? [{ label: 'Broadcast mode ON · hiding sensitive info', enabled: false as const }, { type: 'separator' as const }]
+      ? [
+          { label: 'Broadcast mode ON · hiding sensitive info', enabled: false as const },
+          { type: 'separator' as const }
+        ]
       : []),
     // The preview's own off switch. Loud, pinned to the top, and the ONLY admin
     // row that survives "View as user" — everything else is hidden by design, so
@@ -1029,80 +1096,85 @@ function buildTrayMenu(): Menu {
       pictures: (rows, dark) => usageRowPictures(rows, dark, refreshTrayMenu)
     }),
     ...(advanced
-      ? [    {
-      label: 'Open Panel',
-      click: () => route('panel', { panelSource: 'tray' })
-    },
-    // Admin-only for the same reason as 'Agents waiting…' below: the roster is
-    // empty until the code relay is set up, and a row that opens nothing is
-    // worse than no row.
-    ...(isAdmin
       ? [
           {
-            label: 'Shared work…',
-            click: (): void => showMightyWindow(false, undefined, undefined, true, 'work')
+            label: 'Open Panel',
+            click: () => route('panel', { panelSource: 'tray' })
           },
+          // Admin-only for the same reason as 'Agents waiting…' below: the roster is
+          // empty until the code relay is set up, and a row that opens nothing is
+          // worse than no row.
+          ...(isAdmin
+            ? [
+                {
+                  label: 'Shared work…',
+                  click: (): void => showMightyWindow(false, undefined, undefined, true, 'work')
+                },
+                {
+                  label: 'Agents…',
+                  click: (): void => showMightyWindow(false, undefined, undefined, true, 'agents')
+                }
+              ]
+            : []),
+          // Voice mode is STARTED and ENDED, never toggled on/off — a conversation is
+          // an event, not a setting, so this is a plain row whose label says which of
+          // the two it will do. Top-level (not under Advanced ▸) because the tray is
+          // the only place you can start one.
+          // Admin-only while voice mode is still being dogfooded. The `|| getLiveMode()`
+          // is an escape hatch, not a leak: if a conversation is somehow already
+          // running for a non-admin, hiding the row would make it unkillable from the
+          // tray — so the row survives, and it can only say "End".
+          ...(isAdmin || PREFS.getLiveMode()
+            ? [
+                {
+                  // Label and click BOTH read the pref. They used to disagree — the label
+                  // asked the window, the click flipped the pref — so any path that closed
+                  // the window without clearing the pref left the row reading "End" while
+                  // clicking it started a second conversation. Unkillable from the tray.
+                  label: 'Hey Mighty',
+                  submenu: [
+                    {
+                      label: 'On',
+                      type: 'radio' as const,
+                      checked: PREFS.getLiveMode(),
+                      click: () => PREFS.getLiveMode() || toggleVoiceMode()
+                    },
+                    {
+                      label: 'Off',
+                      type: 'radio' as const,
+                      checked: !PREFS.getLiveMode(),
+                      click: () => PREFS.getLiveMode() && toggleVoiceMode()
+                    },
+                    { type: 'separator' as const },
+                    { label: 'Setup…', click: () => showSettingsWindow(SETTINGS_SECTION.voice) }
+                  ]
+                }
+              ]
+            : []),
+          micItem,
           {
-            label: 'Agents…',
-            click: (): void => showMightyWindow(false, undefined, undefined, true, 'agents')
-          }
+            label: 'Tutorial…',
+            click: () => {
+              track(TOUR.EVENT.reopened)
+              route('tour', { tourSource: TOUR.SOURCE.tray })
+            }
+          },
+          // Admin-only: Actions is experimental; the Settings section is the supported way in.
+          ...(isAdmin ? [{ label: 'Actions…', click: () => showActionsWindow() }] : []),
+          { label: CONFIG.UI_LABELS.HISTORY_MENU, click: () => openHistory() },
+          // The same deck the phone shows, on the Mac: agents waiting on you, one card
+          // at a time. Named for the queue rather than the gesture — the tray is where
+          // you learn there is something to clear.
+          // Admin-only: the deck is empty for anyone who has not set up the code relay,
+          // and a row that always opens nothing is worse than no row. The paths that
+          // matter to a real relay user still work — a notification tap and the phone's
+          // own Code button both call showDeckWindow() without going through the tray.
+          ...(isAdmin ? [{ label: 'Agents waiting…', click: () => showDeckWindow() }] : []),
+          ...(isAdmin
+            ? [{ label: 'Live Director (Experimental)…', click: () => showLiveDirectorWindow() }]
+            : []),
+          ...(isAdmin ? [{ label: 'Canvas…', click: () => showCanvasWindow() }] : [])
         ]
-      : []),
-    // Voice mode is STARTED and ENDED, never toggled on/off — a conversation is
-    // an event, not a setting, so this is a plain row whose label says which of
-    // the two it will do. Top-level (not under Advanced ▸) because the tray is
-    // the only place you can start one.
-    // Admin-only while voice mode is still being dogfooded. The `|| getLiveMode()`
-    // is an escape hatch, not a leak: if a conversation is somehow already
-    // running for a non-admin, hiding the row would make it unkillable from the
-    // tray — so the row survives, and it can only say "End".
-    ...(isAdmin || PREFS.getLiveMode()
-      ? [
-          {
-            // Label and click BOTH read the pref. They used to disagree — the label
-            // asked the window, the click flipped the pref — so any path that closed
-            // the window without clearing the pref left the row reading "End" while
-            // clicking it started a second conversation. Unkillable from the tray.
-            label: 'Hey Mighty',
-            submenu: [
-              {
-                label: 'On',
-                type: 'radio' as const,
-                checked: PREFS.getLiveMode(),
-                click: () => PREFS.getLiveMode() || toggleVoiceMode()
-              },
-              {
-                label: 'Off',
-                type: 'radio' as const,
-                checked: !PREFS.getLiveMode(),
-                click: () => PREFS.getLiveMode() && toggleVoiceMode()
-              },
-              { type: 'separator' as const },
-              { label: 'Setup…', click: () => showSettingsWindow(SETTINGS_SECTION.voice) }
-            ]
-          }
-        ]
-      : []),
-    micItem,
-    {
-      label: 'Tutorial…',
-      click: () => {
-        track(TOUR.EVENT.reopened)
-        route('tour', { tourSource: TOUR.SOURCE.tray })
-      }
-    },
-    // Admin-only: Actions is experimental; the Settings section is the supported way in.
-    ...(isAdmin ? [{ label: 'Actions…', click: () => showActionsWindow() }] : []),
-    { label: CONFIG.UI_LABELS.HISTORY_MENU, click: () => openHistory() },
-    // The same deck the phone shows, on the Mac: agents waiting on you, one card
-    // at a time. Named for the queue rather than the gesture — the tray is where
-    // you learn there is something to clear.
-    // Admin-only: the deck is empty for anyone who has not set up the code relay,
-    // and a row that always opens nothing is worse than no row. The paths that
-    // matter to a real relay user still work — a notification tap and the phone's
-    // own Code button both call showDeckWindow() without going through the tray.
-    ...(isAdmin ? [{ label: 'Agents waiting…', click: () => showDeckWindow() }] : []),
-    ...(isAdmin ? [{ label: 'Canvas…', click: () => showCanvasWindow() }] : [])]
       : []),
     ...(advanced ? [] : phoneRemoteItems),
     { label: `${HIDEOUT_NAME}…`, click: () => openHideout() },
@@ -1145,6 +1217,10 @@ export function broadcastBroadcastMode(on: boolean): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(CHANNELS.broadcastModeChanged, on)
   }
+  const blurStyle = PREFS.getBroadcastBlurStyle()
+  setBroadcastBlurStyle(blurStyle)
+  syncSideBrowserBroadcastBlur(on, blurStyle)
+  syncBroadcastShield(on, PREFS.getBroadcastDisplayShield(), PREFS.getBroadcastObsFeed())
   refreshTrayMenu()
 }
 
@@ -1195,7 +1271,12 @@ export function refreshTrayMenu(): void {
   const updateReady = getUpdateState().state === 'downloaded'
   const zoomPct = zoomLevelToPercent(getMightyZoomLevel())
   const zoomBadge = zoomPct === 100 ? '' : ` ${zoomPct}%`
-  if (isMac) tray.setTitle((IS_DEVTEST ? 'DEV TEST' : '') + (updateReady ? ' ↑' : unread > 0 ? ` ${unread}` : '') + zoomBadge)
+  if (isMac)
+    tray.setTitle(
+      (IS_DEVTEST ? 'DEV TEST' : '') +
+        (updateReady ? ' ↑' : unread > 0 ? ` ${unread}` : '') +
+        zoomBadge
+    )
   tray.setContextMenu(trackTrayMenu(buildTrayMenu()))
 }
 
@@ -1254,7 +1335,10 @@ if (!gotTheLock) {
     void revertClamshellOnLaunch()
     setClamshellAgentProbe(() =>
       liveAgentSessions().some(
-        (s) => s.busySince !== undefined && Date.now() - (s.lastActivityAt ?? s.busySince) < CONFIG.PHONE_REMOTE.CLAMSHELL_AGENT_QUIET_MS
+        (s) =>
+          s.busySince !== undefined &&
+          Date.now() - (s.lastActivityAt ?? s.busySince) <
+            CONFIG.PHONE_REMOTE.CLAMSHELL_AGENT_QUIET_MS
       )
     )
     // Lock-hold crash guard (layer 2), same contract, worse failure: a run that
@@ -1533,6 +1617,123 @@ if (!gotTheLock) {
     // this to have landed before the user gets there.
     void ensureFfmpegInBackground()
 
+    const BROADCAST_SHORTCUT = 'CommandOrControl+Alt+Shift+B'
+    globalShortcut.register(BROADCAST_SHORTCUT, () => {
+      const next = !PREFS.getBroadcastMode()
+      PREFS.setBroadcastMode(next)
+      broadcastBroadcastMode(next)
+    })
+
+    setBroadcastPillHandler((action, payload) => {
+      if (action === 'off') {
+        PREFS.setBroadcastMode(false)
+        broadcastBroadcastMode(false)
+      } else if (action === 'settings') {
+        showSettingsWindow(SETTINGS_SECTION.broadcastMode)
+      } else if (action === 'scope-sensitive' || action === 'scope-everywhere') {
+        const next = action === 'scope-everywhere' ? 'everywhere' : 'sensitive'
+        PREFS.setBroadcastScope(next)
+        setBroadcastScope(next)
+      } else if (action === 'screen-mode-shared' || action === 'screen-mode-per-screen') {
+        const next = action === 'screen-mode-per-screen' ? 'per-screen' : 'shared'
+        if (next === 'per-screen') {
+          const seeded = getBroadcastScreenConfigsSnapshot()
+          PREFS.setBroadcastScreenConfigs(seeded)
+          setBroadcastScreenConfigs(seeded)
+        }
+        PREFS.setBroadcastScreenMode(next)
+        setBroadcastScreenMode(next)
+      } else if (action === 'screen-off-only') {
+        if (typeof payload?.displayId !== 'number') return
+        const seeded = getBroadcastScreenConfigsSnapshot()
+        const key = String(payload.displayId)
+        seeded[key] = {
+          scope: 'off',
+          blurStyle: seeded[key]?.blurStyle ?? PREFS.getBroadcastBlurStyle()
+        }
+        PREFS.setBroadcastScreenConfigs(seeded)
+        setBroadcastScreenConfigs(seeded)
+        PREFS.setBroadcastScreenMode('per-screen')
+        setBroadcastScreenMode('per-screen')
+      } else if (action === 'screen-scope') {
+        if (typeof payload?.displayId !== 'number' || !payload.scope) return
+        const nextConfigs = getBroadcastScreenConfigsSnapshot()
+        const key = String(payload.displayId)
+        nextConfigs[key] = {
+          scope: payload.scope,
+          blurStyle: nextConfigs[key]?.blurStyle ?? PREFS.getBroadcastBlurStyle()
+        }
+        PREFS.setBroadcastScreenConfigs(nextConfigs)
+        setBroadcastScreenConfigs(nextConfigs)
+      } else if (action === 'screen-style') {
+        if (typeof payload?.displayId !== 'number' || !payload.blurStyle) return
+        const nextConfigs = getBroadcastScreenConfigsSnapshot()
+        const key = String(payload.displayId)
+        nextConfigs[key] = {
+          scope: nextConfigs[key]?.scope ?? PREFS.getBroadcastScope(),
+          blurStyle: payload.blurStyle
+        }
+        PREFS.setBroadcastScreenConfigs(nextConfigs)
+        setBroadcastScreenConfigs(nextConfigs)
+      } else if (action === 'toggle-site') {
+        const siteHost = payload?.siteHost
+        if (!siteHost) return
+        const without = (raw: string): string[] =>
+          raw
+            .split(/[,\n]+/)
+            .map((entry) => entry.trim())
+            .filter((entry) => {
+              const site = entry.toLowerCase()
+              const host = siteHost.toLowerCase()
+              const pathOfHost = payload.siteAction === 'unprotect' && site.startsWith(`${host}/`)
+              return site !== '' && site !== host && !pathOfHost
+            })
+        const protectedSites = without(PREFS.getBroadcastProtectedSites())
+        if (payload.siteAction === 'protect') protectedSites.push(siteHost)
+        PREFS.setBroadcastProtectedSites(protectedSites.join(', '))
+        setBroadcastProtectedSites(protectedSites.join(', '))
+        const neverBlur = without(PREFS.getBroadcastWhitelist())
+        if (
+          payload.siteAction === 'skip' ||
+          (payload.siteAction === 'unprotect' && isBroadcastUrlProtected(payload.siteUrl ?? siteHost))
+        ) {
+          neverBlur.push(siteHost)
+        }
+        PREFS.setBroadcastWhitelist(neverBlur.join(', '))
+        setBroadcastWhitelist(neverBlur.join(', '))
+      } else if (action === 'toggle-local') {
+        const next = !PREFS.getBroadcastDisplayShield()
+        PREFS.setBroadcastDisplayShield(next)
+        syncBroadcastShield(PREFS.getBroadcastMode(), next, PREFS.getBroadcastObsFeed())
+      } else if (action === 'toggle-obs') {
+        const next = !PREFS.getBroadcastObsFeed()
+        PREFS.setBroadcastObsFeed(next)
+        syncBroadcastShield(PREFS.getBroadcastMode(), PREFS.getBroadcastDisplayShield(), next)
+      } else {
+        PREFS.setBroadcastBlurStyle(action)
+        setBroadcastBlurStyle(action)
+        syncSideBrowserBroadcastBlur(PREFS.getBroadcastMode(), action)
+      }
+    })
+    const initialBroadcast = PREFS.getBroadcastMode()
+    const initialBlurStyle = PREFS.getBroadcastBlurStyle()
+    setBroadcastBlurStyle(initialBlurStyle)
+    setBroadcastScope(PREFS.getBroadcastScope())
+    setBroadcastScreenConfigs(PREFS.getBroadcastScreenConfigs())
+    setBroadcastScreenMode(PREFS.getBroadcastScreenMode())
+    setBroadcastProtectedSites(PREFS.getBroadcastProtectedSites())
+    setBroadcastWhitelist(PREFS.getBroadcastWhitelist())
+    syncSideBrowserBroadcastBlur(initialBroadcast, initialBlurStyle)
+    syncBroadcastShield(
+      initialBroadcast,
+      PREFS.getBroadcastDisplayShield(),
+      PREFS.getBroadcastObsFeed()
+    )
+    syncBroadcastAutoDetect(PREFS.getBroadcastAutoDetect(), (next) => {
+      PREFS.setBroadcastMode(next)
+      broadcastBroadcastMode(next)
+    })
+
     devLog.log(`${CONFIG.APP_NAME} is active in background.`)
   })
 
@@ -1540,6 +1741,8 @@ if (!gotTheLock) {
     devLog.log('[quit] will-quit')
     logComputerUseQuit()
     stopCapture()
+    globalShortcut.unregister('CommandOrControl+Alt+Shift+B')
+    stopBroadcastShield()
     stopContextLogging()
     stopActiveCopy()
     stopAgentRelayMcp()
@@ -1585,6 +1788,7 @@ if (!gotTheLock) {
     return Promise.all([...all].map((s) => (s.flushStorageData(), s.cookies.flushStore())))
   }
   app.on('before-quit', (e) => {
+    markMightyQuitting()
     if (analyticsFlushed) return
     devLog.log('[quit] before-quit')
     e.preventDefault()
@@ -1611,6 +1815,7 @@ if (!gotTheLock) {
       // relock:false — quit is local; SACLockScreenImmediate here locked the desk.
       Promise.all([
         flushAnalyticsNow(),
+        flushSessionArchive(),
         disableClamshell(),
         handback('disconnect', { relock: false }),
         releaseDefaultInput(),

@@ -49,6 +49,10 @@ export const buildPhoneRemote = (supabaseUrl: string) => ({
   // A postpone ceiling and a deadline factor used to live here. Both deleted:
   // `make why Q="postpone ceiling"`.
   WS_PING_MS: 30 * 1000,
+  WS_DEFLATE_THRESHOLD_BYTES: 1024,
+  WS_DEFLATE_LEVEL: 6,
+  CHAT_CHUNK_COALESCE_MS: 50,
+  CONNECT_DEFER_MS: 50,
   ICON_PORT: 17871,
   // Extended-display mode: fallback size for the virtual display if the Mac's
   // own primary-display size reads back unusable. Normally it copies that
@@ -293,6 +297,7 @@ export const buildPhoneRemote = (supabaseUrl: string) => ({
   // stamp comes from the shim's next report and a cold CLI can take tens of
   // seconds to answer; anything shorter gives up while the agent is waking.
   SESSION_SENDING_MAX_MS: 30_000,
+  OUTBOX_CLOCK_SLACK_MS: 5_000,
   // Two taps on one swipe-deck chip inside this window send it. 350ms: past a
   // deliberate double-tap, under the pause between picking a chip and
   // changing your mind about it.

@@ -128,7 +128,16 @@ export function rememberSessions(
     if (!session.sessionId || session.stale || INTERIM_AGY_ID.test(session.sessionId)) continue
     const key = sessionArchiveKey(session)
     const previous = next[key]
-    const snapshot = stored(session)
+    const rawSnapshot = stored(session)
+    const snapshot =
+      !rawSnapshot.parentSessionId && previous?.session.parentSessionId
+        ? {
+            ...rawSnapshot,
+            parentSessionId: previous.session.parentSessionId,
+            parentPane: rawSnapshot.parentPane ?? previous.session.parentPane,
+            delegateTaskId: rawSnapshot.delegateTaskId ?? previous.session.delegateTaskId
+          }
+        : rawSnapshot
     const unarchived = previous ? resumedAfterArchive(previous, snapshot) : false
     const same = !unarchived && previous && sameSnapshot(previous.session, snapshot)
     if (same && previous.seenAt !== undefined && now - previous.seenAt < SEEN_REFRESH_MS) continue
@@ -152,7 +161,24 @@ export function mergeSessionArchive(
 ): AgentRelaySessionInfo[] {
   const isCopy = (s: AgentRelaySessionInfo): boolean =>
     !!s.sessionId && live.some((o) => o.sessionId === s.sessionId && !o.stale && (o.since ?? 0) < (s.since ?? 0))
-  const known = new Map(live.filter((s) => !isCopy(s)).map((session) => [sessionArchiveKey(session), session]))
+  const known = new Map(
+    live
+      .filter((s) => !isCopy(s))
+      .map((session) => {
+        const key = sessionArchiveKey(session)
+        const prev = entries[key]?.session
+        const hydrated =
+          !session.parentSessionId && prev?.parentSessionId
+            ? {
+                ...session,
+                parentSessionId: prev.parentSessionId,
+                parentPane: session.parentPane ?? prev.parentPane,
+                delegateTaskId: session.delegateTaskId ?? prev.delegateTaskId
+              }
+            : session
+        return [key, hydrated] as const
+      })
+  )
   const ids = new Set(live.flatMap((session) => (session.sessionId ? [session.sessionId] : [])))
   const newestFirst = Object.entries(entries).sort(([, a], [, b]) => (b.session.since ?? 0) - (a.session.since ?? 0))
   for (const [key, entry] of newestFirst) {

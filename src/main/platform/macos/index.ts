@@ -29,8 +29,14 @@ import {
   activateAppPane,
   activateAppGroup
 } from './app-context'
-import { onFrontmostAppChange, onRunningAppsChange, pinFrontmostWatch, stopFrontmostWatch } from './frontmost-watch'
-import { listSwitchableApps } from './app-switcher-list'
+import {
+  currentForeignFrontmostBundleId,
+  onFrontmostAppChange,
+  onRunningAppsChange,
+  pinFrontmostWatch,
+  stopFrontmostWatch
+} from './frontmost-watch'
+import { listSwitchableApps, listSwitchableAppsAsync } from './app-switcher-list'
 import { activateApp } from './activate-app'
 import { axPress, frontPageUrl } from './ax-control'
 import {
@@ -119,7 +125,9 @@ export const macos: PlatformImpl = {
     onRunningAppsChange,
     pinFrontmostWatch,
     stopFrontmostWatch,
+    currentForeignFrontmostBundleId,
     listSwitchableApps,
+    listSwitchableAppsAsync,
     activateApp,
     axPress,
     frontPageUrl,

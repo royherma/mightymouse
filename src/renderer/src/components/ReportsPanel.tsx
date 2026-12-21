@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import type { CSSProperties, JSX, ReactNode } from 'react'
 import {
   AlertCircle,
@@ -940,12 +941,19 @@ export function ReportsPanel({
       })
       .catch(() => setProjects([]))
     const off = window.api.reports.onChanged(accept)
+    return () => off()
+  }, [])
+
+  const tabActive = useTabActive()
+  useEffect(() => {
+    if (!tabActive) return
+    const kick = setTimeout(() => setMinute((m) => m + 1), 0)
     const tick = setInterval(() => setMinute((m) => m + 1), 60_000)
     return () => {
-      off()
+      clearTimeout(kick)
       clearInterval(tick)
     }
-  }, [])
+  }, [tabActive])
 
   useEffect(() => {
     if (selected === HOME)
@@ -958,13 +966,12 @@ export function ReportsPanel({
   const setupAgent = agents[setupKey]
 
   useEffect(() => {
-    if (!selected || !setupAgent || !('pane' in setupAgent) || report?.state === 'ready') return
-    const poll = setInterval(
-      () => void window.api.reports.get(selected, range, true, env).then(accept),
-      SETUP_POLL_MS
-    )
+    if (!tabActive || !selected || !setupAgent || !('pane' in setupAgent) || report?.state === 'ready') return
+    const pollNow = (): void => void window.api.reports.get(selected, range, true, env).then(accept)
+    pollNow()
+    const poll = setInterval(() => { if (!document.hidden) pollNow() }, SETUP_POLL_MS)
     return () => clearInterval(poll)
-  }, [selected, setupAgent, report?.state, range, env])
+  }, [tabActive, selected, setupAgent, report?.state, range, env])
 
   const project = projects.find((p) => p.id === selected) ?? null
   const hero = useMemo(() => (report ? heroCard(report.cards) : undefined), [report])

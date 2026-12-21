@@ -92,6 +92,16 @@
   filter: blur(5px);
   user-select: none;
 }
+.agent-screen-line [data-find-match='hit'] {
+  background: color-mix(in srgb, var(--hideout-amber) 36%, var(--agent-screen-bg)) !important;
+  color: var(--agent-screen-fg) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hideout-amber) 60%, transparent);
+}
+.agent-screen-line [data-find-match='active'] {
+  background: var(--hideout-amber) !important;
+  color: var(--agent-screen-bg) !important;
+  font-weight: 700;
+}
 .agent-screen-line[data-hl-tone='green'],
 .agent-screen-line [data-hl-tone='green'] {
   --hl-color: var(--hideout-green);
@@ -152,7 +162,7 @@
 .agent-screen-line [data-hl-inline='pill'] {
   border-radius: 0;
   background: color-mix(in srgb, var(--hl-color) 20%, var(--agent-screen-bg));
-  color: var(--hl-color);
+  color: var(--hl-color) !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hl-color) 48%, transparent);
   font-weight: 600;
 }
@@ -164,13 +174,13 @@
 .agent-screen-line [data-hl-inline='metric'] {
   border-radius: 0;
   background: color-mix(in srgb, var(--hl-color) 16%, var(--agent-screen-bg));
-  color: var(--hl-color);
+  color: var(--hl-color) !important;
   font-weight: 600;
 }
 .agent-screen-line [data-hl-inline='topic'] {
   border-radius: 0;
   background: color-mix(in srgb, var(--hl-color) 14%, var(--agent-screen-bg));
-  color: var(--hl-color);
+  color: var(--hl-color) !important;
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--hl-color) 55%, transparent);
   font-weight: 600;
 }
@@ -390,10 +400,12 @@
   -webkit-user-select: text;
   cursor: text;
 }
-.agent-screen[data-cmd] [data-href] {
+.agent-screen[data-cmd] [data-href],
+.agent-screen[data-hover-open] [data-href] {
   cursor: pointer;
 }
-.agent-screen[data-cmd] [data-href]:hover {
+.agent-screen[data-cmd] [data-href]:hover,
+.agent-screen[data-hover-open] [data-href]:hover {
   text-decoration: underline;
   color: var(--accent-text);
 }
@@ -518,8 +530,12 @@
 :root[data-terminal='espresso'] { --term-bg: rgb(30, 24, 20); --term-fg: rgb(236, 224, 206); --term-shell: rgb(30, 24, 20); }
 :root[data-terminal='light'] { --term-shell: rgb(244, 244, 242); --term-head-fg: rgb(28, 26, 24); --term-filter: invert(1) hue-rotate(180deg); }
 :root[data-terminal='paper'] { --term-shell: rgb(246, 239, 226); --term-head-fg: rgb(52, 42, 32); --term-filter: invert(1) hue-rotate(180deg) sepia(0.3); }
-:root[data-terminal='green'] { --term-bg: rgb(0, 0, 0); --term-shell: rgb(2, 8, 3); --term-filter: grayscale(1) sepia(1) hue-rotate(75deg) saturate(5) brightness(1.15); }
-:root[data-terminal='amber'] { --term-bg: rgb(0, 0, 0); --term-shell: rgb(10, 6, 1); --term-filter: grayscale(1) sepia(1) hue-rotate(-12deg) saturate(4.5) brightness(1.1); }
+:root[data-terminal='green'] { --term-bg: rgb(0, 0, 0); --term-fg: rgb(74, 246, 108); --term-shell: rgb(2, 8, 3); }
+:root[data-terminal='amber'] { --term-bg: rgb(0, 0, 0); --term-fg: rgb(255, 186, 70); --term-shell: rgb(10, 6, 1); }
+
+:root:is([data-terminal='green'], [data-terminal='amber']) .agent-screen-line > span:not([data-hl-inline]):not([data-link]) {
+  color: var(--agent-screen-fg) !important;
+}
 
 .agent-screen {
   filter: var(--term-filter, none);

@@ -24,8 +24,14 @@ vi.mock('../../store/paths', async () => {
   return { PATHS: { CONTEXT_LOG_DIR: dir, CONTEXT_LOG_LATEST: j(dir, 'latest.txt') } }
 })
 vi.mock('../../store/prefs', () => ({ PREFS: { getIncognito: () => false } }))
-vi.mock('../../platform', () => ({ captureContext: () => new Promise(() => {}) }))
-vi.mock('../private-window', () => ({ isPrivateContext: async () => false }))
+vi.mock('../../platform', () => ({
+  captureContext: () => new Promise(() => {}),
+  context: { onFrontmostAppChange: () => () => {} }
+}))
+vi.mock('../private-window', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../private-window')>()
+  return { ...actual, isPrivateContext: async () => false }
+})
 vi.mock('../uiohook-manager', () => ({
   isAvailable: () => true,
   acquire: () => () => {},

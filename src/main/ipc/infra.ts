@@ -28,8 +28,8 @@ function send(infra: ProjectInfra): void {
   webContents.getAllWebContents().forEach((wc) => wc.send(CHANNELS.infraChanged, infra))
 }
 
-function publish(infra: ProjectInfra): ProjectInfra {
-  const live = withLive(infra)
+async function publish(infra: ProjectInfra): Promise<ProjectInfra> {
+  const live = await withLive(infra)
   send(live)
   return live
 }
@@ -37,7 +37,7 @@ function publish(infra: ProjectInfra): ProjectInfra {
 export function registerInfraHandlers(): void {
   onInfraTracked(send)
 
-  ipcMain.handle(CHANNELS.infraList, async () => (await listInfra()).map(withLive))
+  ipcMain.handle(CHANNELS.infraList, async () => Promise.all((await listInfra()).map(withLive)))
 
   ipcMain.handle(CHANNELS.infraCheck, async (_, projectId: string) => {
     const infra = await checkInfra(projectId)

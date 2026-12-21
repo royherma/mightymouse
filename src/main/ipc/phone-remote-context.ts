@@ -95,12 +95,28 @@ export function sendClipboardState(): void {
   sendToPhone({ type: 'clipboardStateResult', hasContent: clipboardHasContent() })
 }
 
+let windowLayoutQueue: Promise<void> = Promise.resolve()
+
+function afterWindowLayoutQueue<T>(work: () => Promise<T>): Promise<T> {
+  const result = windowLayoutQueue.then(work)
+  windowLayoutQueue = result.then(
+    () => undefined,
+    () => undefined
+  )
+  return result
+}
+
 export function sendAppSwitchList(): void {
-  sendToPhone({
-    type: 'appSwitchList',
-    apps: context.listSwitchableApps(),
-    anchorBundleId: context.getQuickSwitchAnchor()
-  })
+  void context
+    .listSwitchableAppsAsync()
+    .then((apps) =>
+      sendToPhone({
+        type: 'appSwitchList',
+        apps,
+        anchorBundleId: context.getQuickSwitchAnchor()
+      })
+    )
+    .catch((err) => devLog.warn('[phone-remote] app switch list failed:', err))
 }
 
 export function sendWindowLayoutState(): void {
@@ -113,19 +129,15 @@ export function handleWindowLayout(
 ): void {
   if (!phoneMayControlMac()) return
   if (!isWindowLayoutKind(msg.kind)) return
-  // Only apps the phone was actually offered. Without this the wire could
-  // name any bundle id on the machine and have its window moved.
-  const switchable = new Set(context.listSwitchableApps().map((a) => a.bundleId))
-  const bundleIds = (Array.isArray(msg.bundleIds) ? msg.bundleIds : []).filter((id) =>
-    switchable.has(id)
-  )
-  const result = context.applyWindowLayout(msg.kind, bundleIds)
-  // AX moves a window without activating it, so a tiled app that was behind
-  // another stays behind it and reads as "that one didn't move". Raise in
-  // reverse so slot 1 ends up frontmost.
-  for (const bundleId of [...result.applied].reverse()) context.activateApp(bundleId)
-  // The sheet's Restore button is shown or hidden off this.
-  sendWindowLayoutState()
+  void afterWindowLayoutQueue(async () => {
+    const switchable = new Set((await context.listSwitchableAppsAsync()).map((a) => a.bundleId))
+    const bundleIds = (Array.isArray(msg.bundleIds) ? msg.bundleIds : []).filter((id) =>
+      switchable.has(id)
+    )
+    const result = await context.applyWindowLayout(msg.kind, bundleIds)
+    for (const bundleId of [...result.applied].reverse()) await context.activateApp(bundleId)
+    sendWindowLayoutState()
+  }).catch((err) => devLog.warn('[phone-remote] window layout failed:', err))
 }
 
 export function handleAppSwitchOpen(phoneMayControlMac: () => boolean): void {
@@ -139,18 +151,20 @@ export function handleAppSwitchActivate(
   phoneMayControlMac: () => boolean
 ): void {
   if (!phoneMayControlMac()) return
-  void context.afterQuickSwitchQueue(async () => {
-    if (!context.activateApp(msg.bundleId)) return
-    // The walk origin has to follow, or the next burst counts forward from
-    // whatever app the last quickSwitchApps() call left behind.
-    context.setQuickSwitchAnchor(msg.bundleId)
-    sendAppSwitchList()
-    // The keyboard bar names the frontmost app, and we just changed it.
-    // Waited for, not read straight away: activation is async, so an
-    // immediate read still answers with the app we switched away from.
-    await context.waitForFrontmost(msg.bundleId)
-    sendAppContext()
-  })
+  void context
+    .afterQuickSwitchQueue(async () => {
+      if (!(await context.activateApp(msg.bundleId))) return
+      // The walk origin has to follow, or the next burst counts forward from
+      // whatever app the last quickSwitchApps() call left behind.
+      context.setQuickSwitchAnchor(msg.bundleId)
+      sendAppSwitchList()
+      // The keyboard bar names the frontmost app, and we just changed it.
+      // Waited for, not read straight away: activation is async, so an
+      // immediate read still answers with the app we switched away from.
+      await context.waitForFrontmost(msg.bundleId)
+      sendAppContext()
+    })
+    .catch((err) => devLog.warn('[phone-remote] app switch activate failed:', err))
 }
 
 export function handleAppSwitchMru(phoneMayControlMac: () => boolean): void {
@@ -168,14 +182,16 @@ export function handleAppSwitchQuick(
   // Queued behind any prior tap so a rapid re-tap reads the MRU list only
   // after the previous tap's activate has actually landed, never a stale
   // snapshot mid-switch (see afterQuickSwitchQueue's comment).
-  void context.afterQuickSwitchQueue(async () => {
-    const landed = await context.quickSwitchApps(msg.steps)
-    sendAppSwitchList()
-    // Same reason as appSwitchActivate: the bar's app chip is now wrong,
-    // and activation lands after the call that requested it returns.
-    if (landed) await context.waitForFrontmost(landed.bundleId)
-    sendAppContext()
-  })
+  void context
+    .afterQuickSwitchQueue(async () => {
+      const landed = await context.quickSwitchApps(msg.steps)
+      sendAppSwitchList()
+      // Same reason as appSwitchActivate: the bar's app chip is now wrong,
+      // and activation lands after the call that requested it returns.
+      if (landed) await context.waitForFrontmost(landed.bundleId)
+      sendAppContext()
+    })
+    .catch((err) => devLog.warn('[phone-remote] app switch quick failed:', err))
 }
 
 export function handleAppContext(phoneMayControlMac: () => boolean): void {

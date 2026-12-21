@@ -76,7 +76,6 @@ export function useChat({
   // exists). Read on chatTurnDone to hand the finished steps to the turn.
   const chatStepsRef = useRef<ChatStep[]>([])
   chatStepsRef.current = chatSteps
-  const [chatStreamed, setChatStreamed] = useState('')
   const [chatDraftPatch, setChatDraftPatch] = useState<string | null>(null)
   // The session reply box dictates on the chat pipeline (`to: 'chat'` keeps the
   // transcript out of a run), so the wire cannot say which box asked. Set at
@@ -110,7 +109,6 @@ export function useChat({
         phoneRunRef.current = false
         setChatBusy(msg.running)
         setChatSteps([])
-        setChatStreamed('')
       }),
       bus.subscribe('chatTurnStart', (msg) => {
         // The Mac minted (or confirmed) the session — adopt its id so the
@@ -138,13 +136,11 @@ export function useChat({
             appendStep(prev, msg.phase ?? '', msg.detail ?? '', CONFIG.PHONE_REMOTE.CHAT_STEP_LIMIT)
           )
         }
-        if (msg.chunk !== undefined) setChatStreamed((prev) => prev + msg.chunk)
       }),
       bus.subscribe('chatTurnDone', (msg) => {
         if (msg.sessionId !== chatSessionIdRef.current) return
         phoneRunRef.current = false
         setChatBusy(false)
-        setChatStreamed('')
         const steps = chatStepsRef.current
         setChatSteps([])
         setChatThread((prev) => {
@@ -230,7 +226,6 @@ export function useChat({
     setChatThread(null)
     setChatBusy(false)
     setChatSteps([])
-    setChatStreamed('')
   }, [])
 
   const onChatSend = useCallback(
@@ -280,7 +275,6 @@ export function useChat({
       )
       setChatBusy(true)
       setChatSteps([])
-      setChatStreamed('')
       return true
     },
     [send, sendBinary, showToast]
@@ -369,7 +363,7 @@ export function useChat({
     chatThread,
     chatBusy,
     chatSteps,
-    chatStreamed,
+    chatSessionIdRef,
     chatDraftPatch,
     onChatMicDown,
     onChatMicUp,

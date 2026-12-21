@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject, RefObject } from 'react'
 import { CONFIG } from '@shared/config'
 import {
@@ -39,7 +39,76 @@ export const DRAG_HOLD_MS = 350
 // cost of a false positive is far higher than for scroll. Well past the 10px
 // tap threshold and past the spread of three fingers landing unevenly.
 const THREE_FINGER_MIN_TRAVEL_PX = 44
-type TrailPoint = { id: number; x: number; y: number; bornAt: number }
+
+export type TrailPoint = { id: number; x: number; y: number; bornAt: number }
+export type TouchDot = { id: number; x: number; y: number }
+
+export interface TrackpadOverlaySnapshot {
+  touchDots: TouchDot[]
+  cursorPos: { x: number; y: number } | null
+  cursorVisible: boolean
+  trail: TrailPoint[]
+}
+
+export interface TrackpadOverlayStore {
+  getSnapshot: () => TrackpadOverlaySnapshot
+  subscribe: (listener: () => void) => () => void
+  setTouchDots: (dots: TouchDot[]) => void
+  setCursor: (pos: { x: number; y: number }, visible: boolean, freshTrail?: TrailPoint[], trailCap?: number) => void
+  setCursorVisible: (visible: boolean) => void
+  clearCursor: () => void
+  pruneTrail: (cutoff: number) => void
+}
+
+export function createTrackpadOverlayStore(): TrackpadOverlayStore {
+  let snap: TrackpadOverlaySnapshot = {
+    touchDots: [],
+    cursorPos: null,
+    cursorVisible: false,
+    trail: []
+  }
+  const listeners = new Set<() => void>()
+  const emit = (): void => {
+    listeners.forEach((fn) => fn())
+  }
+  return {
+    getSnapshot: () => snap,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    setTouchDots(touchDots) {
+      if (touchDots.length === 0 && snap.touchDots.length === 0) return
+      snap = { ...snap, touchDots }
+      emit()
+    },
+    setCursor(cursorPos, cursorVisible, freshTrail, trailCap) {
+      const trail =
+        freshTrail && freshTrail.length > 0
+          ? [...snap.trail, ...freshTrail].slice(-(trailCap ?? CONFIG.PHONE_REMOTE.TRAIL_MAX_POINTS))
+          : snap.trail
+      snap = { ...snap, cursorPos, cursorVisible, trail }
+      emit()
+    },
+    setCursorVisible(cursorVisible) {
+      if (snap.cursorVisible === cursorVisible) return
+      snap = { ...snap, cursorVisible }
+      emit()
+    },
+    clearCursor() {
+      if (!snap.cursorVisible && snap.cursorPos === null && snap.trail.length === 0) return
+      snap = { ...snap, cursorVisible: false, cursorPos: null, trail: [] }
+      emit()
+    },
+    pruneTrail(cutoff) {
+      if (snap.trail.length === 0) return
+      const kept = snap.trail.filter((p) => p.bornAt > cutoff)
+      if (kept.length === snap.trail.length) return
+      snap = { ...snap, trail: kept }
+      emit()
+    }
+  }
+}
 
 interface UseTrackpadArgs {
   bus: SocketBus
@@ -86,19 +155,8 @@ export function useTrackpad({
   appSwitchOpenRef
 }: UseTrackpadArgs) {
   const [touchDotActive, setTouchDotActive] = useState(false)
-  const [touchDots, setTouchDots] = useState<{ id: number; x: number; y: number }[]>([])
   const [sensitivity, setSensitivity] = useState({ min: 0.5, max: 4, value: 1 })
-  // Pointer position in touchpad-local px (same space as the touch dots). Null
-  // until a finger has landed -- rendering nothing is the right idle state.
-  const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null)
-  const [cursorVisible, setCursorVisible] = useState(false)
-  // Comet trail behind the pointer. Newest point is LAST, so index maps
-  // directly to age -- the renderer reads that ordering to taper size/opacity
-  // without storing a per-point timestamp.
-  const [trail, setTrail] = useState<TrailPoint[]>([])
-  // Frame clock for the trail's age-based fade, ticked by the sweeper's rAF
-  // loop below. Only advances while there are points to draw.
-  const [trailNow, setTrailNow] = useState(0)
+  const trackpadOverlay = useMemo(() => createTrackpadOverlayStore(), [])
   // Stock macOS pointer until the Mac reports the user's real settings.
   const [cursorStyle, setCursorStyle] = useState({
     size: 1,
@@ -131,11 +189,9 @@ export function useTrackpad({
       window.clearTimeout(cursorFadeTimerRef.current)
       cursorFadeTimerRef.current = null
     }
-    setCursorVisible(false)
-    setCursorPos(null)
-    setTrail([])
+    trackpadOverlay.clearCursor()
     lastTrailPointRef.current.clear()
-  }, [])
+  }, [trackpadOverlay])
 
   useEffect(() => {
     const unsubscribers = [
@@ -218,6 +274,17 @@ export function useTrackpad({
       }
     }
 
+    let cachedRect: DOMRect | null = null
+    const getPadRect = (): DOMRect => (cachedRect ??= el.getBoundingClientRect())
+    const invalidatePadRect = (): void => {
+      cachedRect = null
+    }
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidatePadRect) : null
+    ro?.observe(el)
+    window.addEventListener('resize', invalidatePadRect)
+    window.addEventListener('orientationchange', invalidatePadRect)
+    window.visualViewport?.addEventListener('resize', invalidatePadRect)
+
     let lastTraceKey = ''
     let lastTraceAt = 0
     function traceTouch(phase: string, e: TouchEvent, fresh: number): void {
@@ -227,7 +294,7 @@ export function useTrackpad({
       if (key === lastTraceKey && at - lastTraceAt < 250) return
       lastTraceKey = key
       lastTraceAt = at
-      const r = el!.getBoundingClientRect()
+      const r = getPadRect()
       const t0 = e.touches[0]
       const at0 = t0
         ? `x=${Math.round(t0.clientX - r.left)} y=${Math.round(t0.clientY - r.top)}` +
@@ -238,7 +305,7 @@ export function useTrackpad({
       )
     }
 
-    function sampleTrail(e: TouchEvent, rect: DOMRect): void {
+    function collectTrail(e: TouchEvent, rect: DOMRect): TrailPoint[] {
       const born = performance.now()
       const fresh: TrailPoint[] = []
       const seen = new Set<number>()
@@ -246,9 +313,6 @@ export function useTrackpad({
         const t = e.touches[i]
         seen.add(t.identifier)
         const pos = { x: t.clientX - rect.left, y: t.clientY - rect.top }
-        // Sample only once THIS finger has travelled far enough. A stationary
-        // finger keeps firing touchmove at the same coordinates; without the
-        // gate its trail piles up on one spot.
         const prev = lastTrailPointRef.current.get(t.identifier)
         if (prev && Math.hypot(pos.x - prev.x, pos.y - prev.y) < CONFIG.PHONE_REMOTE.TRAIL_MIN_SAMPLE_PX) {
           continue
@@ -256,51 +320,45 @@ export function useTrackpad({
         lastTrailPointRef.current.set(t.identifier, pos)
         fresh.push({ id: trailIdRef.current++, x: pos.x, y: pos.y, bornAt: born })
       }
-      // Forget lifted fingers, or the map grows for the life of the session and
-      // a recycled identifier inherits a stale position.
       for (const id of [...lastTrailPointRef.current.keys()]) {
         if (!seen.has(id)) lastTrailPointRef.current.delete(id)
       }
       traceTouch('sample', e, fresh.length)
-      if (fresh.length === 0) return
-      // Append (newest last) and drop from the front once over budget. The cap
-      // scales with the finger count so each finger keeps a full-length comet
-      // instead of N fingers splitting one fixed budget between them.
-      const cap = CONFIG.PHONE_REMOTE.TRAIL_MAX_POINTS * Math.max(1, e.touches.length)
-      setTrail((t) => [...t, ...fresh].slice(-cap))
+      return fresh
     }
 
     function moveCursorOverlay(e: TouchEvent): void {
-      const rect = el!.getBoundingClientRect()
-      const t = e.touches[0]
       if (!showCursorRef.current) return
-      // The Mac pointer follows the GESTURE finger only -- there is one cursor
-      // on the Mac, so a second finger has nothing to move. Only the trail is
-      // per-finger.
-      setCursorPos({ x: t.clientX - rect.left, y: t.clientY - rect.top })
-      setCursorVisible(true)
-      sampleTrail(e, rect)
+      const rect = getPadRect()
+      const t = e.touches[0]
+      const fresh = collectTrail(e, rect)
+      const cap = CONFIG.PHONE_REMOTE.TRAIL_MAX_POINTS * Math.max(1, e.touches.length)
+      trackpadOverlay.setCursor(
+        { x: t.clientX - rect.left, y: t.clientY - rect.top },
+        true,
+        fresh,
+        cap
+      )
 
-      // Restart the countdown on every move so the pointer fades only after
-      // the finger has actually stopped, not mid-drag.
       if (cursorFadeTimerRef.current) window.clearTimeout(cursorFadeTimerRef.current)
       cursorFadeTimerRef.current = window.setTimeout(
-        () => setCursorVisible(false),
+        () => trackpadOverlay.setCursorVisible(false),
         CONFIG.PHONE_REMOTE.SHOW_CURSOR_FADE_AFTER_MS
       )
     }
 
     function syncTouchDots(e: TouchEvent): void {
-      const rect = el!.getBoundingClientRect()
+      const rect = getPadRect()
       const dots: { id: number; x: number; y: number }[] = []
       for (let i = 0; i < e.touches.length; i++) {
         const t = e.touches[i]
         dots.push({ id: t.identifier, x: t.clientX - rect.left, y: t.clientY - rect.top })
       }
-      setTouchDots(dots)
+      trackpadOverlay.setTouchDots(dots)
     }
 
     function onTouchStart(e: TouchEvent, expandedSurface = false): void {
+      cachedRect = el!.getBoundingClientRect()
       expandedCursorGesture = expandedSurface
       const t0 = e.touches[0]
       // Before the claim test: any touch at all means the user is mid-run, and
@@ -693,6 +751,10 @@ export function useTrackpad({
     document.addEventListener('touchend', onExpandedTouchEnd, { passive: false })
     document.addEventListener('touchcancel', onExpandedTouchCancel, { passive: false })
     return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', invalidatePadRect)
+      window.removeEventListener('orientationchange', invalidatePadRect)
+      window.visualViewport?.removeEventListener('resize', invalidatePadRect)
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
       el.removeEventListener('touchend', onTouchEnd)
@@ -701,12 +763,12 @@ export function useTrackpad({
       document.removeEventListener('touchmove', onExpandedTouchMove)
       document.removeEventListener('touchend', onExpandedTouchEnd)
       document.removeEventListener('touchcancel', onExpandedTouchCancel)
-      setTouchDots([])
+      trackpadOverlay.setTouchDots([])
       clearDragHoldTimer()
       if (pendingTapTimer) clearTimeout(pendingTapTimer)
       if (pendingTwoFingerTapTimer) clearTimeout(pendingTwoFingerTapTimer)
     }
-  }, [send, trackpadEl, clearCursorOverlay, cursorSurfaceEnabled, touchModeLockedRef])
+  }, [send, trackpadEl, clearCursorOverlay, cursorSurfaceEnabled, touchModeLockedRef, trackpadOverlay])
 
   // Mirror the Show cursor pref into a ref for the WS handler (which closes
   // over its mount-time state), and clear the overlay the moment it's turned
@@ -715,28 +777,6 @@ export function useTrackpad({
     showCursorRef.current = showCursor
     if (!showCursor) clearCursorOverlay()
   }, [showCursor, clearCursorOverlay])
-
-  useEffect(() => {
-    if (trail.length === 0) return undefined
-    let raf = 0
-    const tick = (): void => {
-      const t0 = performance.now()
-      // Publishing the frame clock is what actually animates the fade: each
-      // dot's opacity/size is a function of (now - bornAt), so without a
-      // per-frame `now` the dots would sit frozen until a point expired.
-      setTrailNow(t0)
-      const cutoff = t0 - CONFIG.PHONE_REMOTE.TRAIL_POINT_TTL_MS
-      setTrail((t) => {
-        const kept = t.filter((p) => p.bornAt > cutoff)
-        // Same-length means nothing expired this frame -- return the ORIGINAL
-        // array, not a new one, so React can bail out of re-rendering it.
-        return kept.length === t.length ? t : kept
-      })
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [trail.length === 0])
 
   useEffect(() => {
     return () => {
@@ -791,11 +831,7 @@ export function useTrackpad({
     onCursorAnimatedChange,
     trackpadRef,
     touchDotActive,
-    touchDots,
-    cursorPos,
-    cursorVisible,
     cursorStyle,
-    trail,
-    trailNow
+    trackpadOverlay
   }
 }

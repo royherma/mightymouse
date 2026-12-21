@@ -47,7 +47,7 @@ export class WindowBoundary extends Component<Props, State> {
         <p className="window-boundary__body">
           Close it and open it again. We&rsquo;ve logged what happened.
         </p>
-        <Button className="window-boundary__retry" onClick={() => this.setState({ failed: false, message: '' })}>
+        <Button className="window-boundary__retry" onClick={() => window.location.reload()}>
           Try again
         </Button>
         {this.state.message ? <pre className="window-boundary__detail">{this.state.message}</pre> : null}

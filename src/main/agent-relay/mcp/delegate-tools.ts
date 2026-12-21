@@ -33,6 +33,8 @@ interface HelperTask {
   pane: string
   parentKey: string
   parentName: string
+  parentSessionId?: string
+  parentPane?: string
   startedAt: number
   childSessionId?: string
   answer?: string
@@ -269,6 +271,8 @@ const delegateHandler: VerbHandler<{
       pane: '',
       parentKey: callerKey(args),
       parentName: agentLabel(parent?.facts?.agent?.split('_')[0]) ?? 'another agent',
+      parentSessionId: parent?.sessionId ?? args.sessionId,
+      parentPane: parent?.origin?.tmuxPane ?? args.origin?.tmuxPane,
       startedAt: Date.now(),
       waiters: new Set()
     }
@@ -290,6 +294,28 @@ const taskHandler: VerbHandler<{ id: z.ZodString; wait: z.ZodOptional<z.ZodNumbe
     await check(task)
     await waitFor(task, args.wait ?? 0)
     return textResult(report(task))
+  }
+}
+
+export function parentOfSession(
+  session: Pick<AgentSession, 'sessionId' | 'origin' | 'since'>
+): { parentSessionId?: string; parentPane?: string; delegateTaskId: string } | undefined {
+  const pane = session.origin?.tmuxPane
+  const hit = [...tasks.values()].find(
+    (t) =>
+      (session.sessionId && t.childSessionId === session.sessionId) ||
+      (pane && t.pane === pane && session.since >= t.startedAt - 5_000)
+  )
+  if (!hit) return undefined
+  if (session.sessionId && !hit.childSessionId) hit.childSessionId = session.sessionId
+  if (!hit.parentSessionId && hit.parentPane) {
+    const resolved = liveAgentSessions().find((s) => s.origin?.tmuxPane === hit.parentPane && s.sessionId)
+    if (resolved?.sessionId) hit.parentSessionId = resolved.sessionId
+  }
+  return {
+    parentSessionId: hit.parentSessionId,
+    parentPane: hit.parentPane,
+    delegateTaskId: hit.id
   }
 }
 

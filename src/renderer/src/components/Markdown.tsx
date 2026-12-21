@@ -10,7 +10,7 @@
 // see PanelApp call-sites). Styling lives in `.md` rules in index.css, keyed off
 // THEME_TOKENS vars so it matches the panel in every theme. Links open externally
 // via the preload bridge; never in-window (would nav the renderer away).
-import { isValidElement, cloneElement, useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
+import { isValidElement, cloneElement, memo, useMemo, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -111,7 +111,7 @@ function decorateInline(node: ReactNode, keyPrefix = ''): ReactNode {
   return node
 }
 
-export function Markdown({ children, cwd }: { children: string; cwd?: string }): ReactElement {
+export const Markdown = memo(function Markdown({ children, cwd }: { children: string; cwd?: string }): ReactElement {
   const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const highlightStyle = useSyncExternalStore(subscribeTheme, highlightStylePref.get, highlightStylePref.get)
   const highlightBlocks = highlightStyle !== 'off'
@@ -226,4 +226,4 @@ export function Markdown({ children, cwd }: { children: string; cwd?: string }):
       </ReactMarkdown>
     </div>
   )
-}
+})

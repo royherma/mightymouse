@@ -3,6 +3,7 @@
 // window/app context, transcribes via whisper on stop, and the caller copies
 // the raw transcript to the clipboard. Runs independently of the screen
 // recorder (separate `active` flag) so the two can't clobber each other.
+import { screen as electronScreen } from 'electron'
 import { ChildProcess, spawn } from 'child_process'
 import { copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from 'fs'
 import { join } from 'path'
@@ -41,7 +42,16 @@ async function captureListenScreenshot(folder: string): Promise<string | null> {
   try {
     const ctx = await captureContext()
     if (await isSensitiveCaptureContext(ctx)) return null
-    const shotPath = await captureScreenshot()
+    const cursorTarget = (() => {
+      try {
+        if (typeof electronScreen?.getCursorScreenPoint !== 'function') return undefined
+        const d = electronScreen.getDisplayNearestPoint(electronScreen.getCursorScreenPoint())
+        return { bounds: d.bounds }
+      } catch {
+        return undefined
+      }
+    })()
+    const shotPath = await captureScreenshot(cursorTarget)
     if (!shotPath) return null
     if (!existsSync(folder)) {
       rmSync(shotPath, { force: true })
@@ -65,6 +75,10 @@ let active: ActiveListen | null = null
 export function isListening(): boolean {
   // EXPERIMENTAL: include native path in the check so HUD state stays correct.
   return active !== null || isNativeListening()
+}
+
+export function activeListenAudioPath(): string | null {
+  return active?.audioTmp ?? null
 }
 
 /**

@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   readFileSync,
   appendFileSync,
@@ -134,8 +135,18 @@ function sessionsCurrent(): boolean {
 
 function sessionsLoaded(): Map<string, MightySession> {
   if (sessionsCurrent()) return loadedSessions!.byId
-  const at = sessionsStamp()
-  const byId = latestById(readLines<MightySession>(PATHS.MIGHTY_SESSIONS))
+  let at = sessionsStamp()
+  const rows = readLines<MightySession>(PATHS.MIGHTY_SESSIONS)
+  const byId = latestById(rows)
+  if (rows.length > 50 && rows.length > byId.size * 2) {
+    try {
+      const backup = PATHS.MIGHTY_SESSIONS + '.pre-compact.bak'
+      if (!existsSync(backup)) copyFileSync(PATHS.MIGHTY_SESSIONS, backup)
+      if (rewriteFile(PATHS.MIGHTY_SESSIONS, [...byId.values()])) at = sessionsStamp()
+    } catch (err) {
+      void err
+    }
+  }
   loadedSessions = at ? { ...at, byId } : null
   return byId
 }

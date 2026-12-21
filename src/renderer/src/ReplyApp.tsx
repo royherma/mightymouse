@@ -10,7 +10,8 @@ import { AgentSettingsChip, useAgentModels } from './components/AgentModelPicker
 import { Button } from './components/Button'
 import { Tooltip, useTooltip } from './components/Tooltip'
 import { Row } from './components/Layout'
-import { ProjectAvatar } from './components/ProjectIcon'
+import { ProjectAvatar, ProjectPicture } from './components/ProjectIcon'
+export { ProjectPicture }
 import { ReplyScreenContext, ReplyToggle, SessionThread } from './components/session-thread'
 import { AttachBar, AttachButton } from './components/AttachBar'
 import { TalkButton, TalkSendButton } from './components/TalkButton'
@@ -55,19 +56,6 @@ const refOf = sessionRef
 const nameOf = (s: AgentRelaySessionInfo, now: number): string =>
   s.aiTitle || s.tldr || sessionRow(s, now).name || 'Unnamed agent'
 const projectOf = (s: AgentRelaySessionInfo): string => s.project?.name ?? s.label.split('/')[0]
-
-export function ProjectPicture({ project, size }: { project: AgentRelaySessionInfo['project']; size: number }): React.JSX.Element {
-  if (!project?.imageBase64) return <ProjectAvatar icon={project?.icon} size={size} />
-  return (
-    <img
-      src={`data:image/png;base64,${project.imageBase64}`}
-      alt=""
-      aria-hidden
-      className="shrink-0 rounded object-cover"
-      style={{ width: size, height: size }}
-    />
-  )
-}
 
 type TranscriptState = { ref: string; status: 'loading' | 'failed' | 'ready'; turns: AgentTranscriptTurn[] }
 
@@ -390,10 +378,15 @@ export default function ReplyApp({
   const [now, setNow] = useState(() => Date.now())
   const anyWorking = sessions.some((s) => s.busySince !== undefined)
   useEffect(() => {
-    const tick = setInterval(() => {
+    const onVisible = (): void => {
       if (!document.hidden) setNow(Date.now())
-    }, anyWorking ? TICK_BUSY_MS : TICK_IDLE_MS)
-    return () => clearInterval(tick)
+    }
+    const tick = setInterval(onVisible, anyWorking ? TICK_BUSY_MS : TICK_IDLE_MS)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(tick)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [anyWorking])
 
   const ref = session ? refOf(session) : ''

@@ -9,12 +9,15 @@
 import { powerMonitor } from 'electron'
 import platform, { system } from '../platform'
 import { CONFIG } from '../../shared/config'
+import { devLog } from '../../shared/env'
 import { getAnalyticsUser } from '../analytics'
 import { sendToPhone } from './server'
 import type { PhoneRemoteEvent } from '../../shared/phone-remote-protocol'
 
-function currentHostStatus(): Omit<Extract<PhoneRemoteEvent, { type: 'hostStatus' }>, 'type'> {
-  const battery = system.getBatteryStatus()
+async function currentHostStatus(): Promise<
+  Omit<Extract<PhoneRemoteEvent, { type: 'hostStatus' }>, 'type'>
+> {
+  const battery = await system.getBatteryStatus()
   return {
     batteryPercent: battery.percent,
     charging: battery.charging,
@@ -28,6 +31,7 @@ function currentHostStatus(): Omit<Extract<PhoneRemoteEvent, { type: 'hostStatus
 let lastSentAt = 0
 let lastPayload: string | null = null
 let watching = false
+let pushInFlight = false
 
 // Thing #5 of the five "locks" (see idle-lock-suppressor.ts): pure OBSERVATION
 // of whether macOS is showing its password screen right now. Reading it never
@@ -47,24 +51,31 @@ export function sendPasswordScreenStateToPhone(): void {
 /** Always sends -- the connect-time push a fresh phone session needs
  *  regardless of the throttle, since it has never seen a value yet. */
 export function sendHostStatusToPhone(): void {
-  const status = currentHostStatus()
-  lastSentAt = Date.now()
-  lastPayload = JSON.stringify(status)
-  sendToPhone({ type: 'hostStatus', ...status })
+  void currentHostStatus()
+    .then((status) => {
+      lastSentAt = Date.now()
+      lastPayload = JSON.stringify(status)
+      sendToPhone({ type: 'hostStatus', ...status })
+    })
+    .catch((err) => devLog.warn('[host-status] send failed:', err))
 }
 
-/** Throttled push for a background change (battery drain, AC plug/unplug).
- *  Skips a push whose payload is identical to the last one sent, so a
- *  same-percent poll firing inside the window doesn't reset the throttle
- *  clock for no reason. */
 function pushIfChanged(): void {
-  const status = currentHostStatus()
-  const payload = JSON.stringify(status)
-  if (payload === lastPayload) return
-  if (Date.now() - lastSentAt < CONFIG.PHONE_REMOTE.HOST_STATUS_THROTTLE_MS) return
-  lastSentAt = Date.now()
-  lastPayload = payload
-  sendToPhone({ type: 'hostStatus', ...status })
+  if (pushInFlight) return
+  pushInFlight = true
+  void currentHostStatus()
+    .then((status) => {
+      const payload = JSON.stringify(status)
+      if (payload === lastPayload) return
+      if (Date.now() - lastSentAt < CONFIG.PHONE_REMOTE.HOST_STATUS_THROTTLE_MS) return
+      lastSentAt = Date.now()
+      lastPayload = payload
+      sendToPhone({ type: 'hostStatus', ...status })
+    })
+    .catch((err) => devLog.warn('[host-status] poll failed:', err))
+    .finally(() => {
+      pushInFlight = false
+    })
 }
 
 /** Idempotent: safe to call on every connect, only ever arms one interval. */

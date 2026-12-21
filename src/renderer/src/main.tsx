@@ -1,53 +1,103 @@
 import { injectTheme } from './theme'
 import './index.css'
-import { lazy, StrictMode, Suspense } from 'react'
+import { lazy, StrictMode, Suspense, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
-import PanelApp from './PanelApp'
-import HudApp from './HudApp'
-import VoiceRouteApp from './VoiceRouteApp'
-import IslandApp from './IslandApp'
-import HandsFreeHostApp from './HandsFreeHostApp'
-import CursorApp from './CursorApp'
-import AgentCursorApp from './AgentCursorApp'
-import ComputerUseStatusApp from './ComputerUseStatusApp'
-import HighlightApp from './HighlightApp'
-import InkApp from './InkApp'
-import SelectionBarApp from './SelectionBarApp'
-import SkillEditorApp from './SkillEditorApp'
-import TranscriptApp from './TranscriptApp'
-import PhoneRemoteQrApp from './PhoneRemoteQrApp'
-import NavigatorApp from './NavigatorApp'
-import CheatSheetApp from './CheatSheetApp'
-import SoundApp from './SoundApp'
-import ResourcesApp from './ResourcesApp'
-import ActionsApp from './ActionsApp'
-import BillingApp from './BillingApp'
-import UpgradeApp from './UpgradeApp'
-import AuthApp from './AuthApp'
-import BugReportApp from './BugReportApp'
-import SpecialistApp from './SpecialistApp'
-import { ReplyWindowApp } from './ReplyApp'
-import PopoverMenuApp from './PopoverMenuApp'
-import OnboardingOneScreen from './OnboardingOneScreen'
-import FirstRunApp from './FirstRunApp'
-import DragCoachApp from './DragCoachApp'
-import SetupCheckApp from './SetupCheckApp'
-
-const CompanionApp = lazy(() => import('./CompanionApp'))
-const DeckApp = lazy(() => import('./DeckApp'))
-const CanvasApp = lazy(() => import('./CanvasApp'))
-const PlaygroundApp = lazy(() => import('./PlaygroundApp'))
-const AnalyticsApp = lazy(() => import('./AnalyticsApp'))
-const DemoAdsApp = lazy(() => import('./DemoAdsApp').then((m) => ({ default: m.DemoAdsApp })))
-const MediaLibraryApp = lazy(() => import('./MediaLibraryApp'))
-const MightyApp = lazy(() => import('./MightyApp'))
-const TourApp = lazy(() => import('./TourApp'))
-const WebrtcCaptureApp = lazy(() => import('./WebrtcCaptureApp'))
 import { TOUR } from '../../shared/tour/constants'
 import { installDevErrorOverlay } from './devErrorOverlay'
 import { installRendererCrashHook } from './crash-hook'
 import { WindowBoundary } from './WindowBoundary'
 import { IS_DEV } from '../../shared/env'
+
+type WindowLoader = () => Promise<{ default: ComponentType }>
+
+function resolveWindowLoader(type: string): WindowLoader {
+  switch (type) {
+    case 'hud':
+      return () => import('./HudApp')
+    case 'voice-route':
+      return () => import('./VoiceRouteApp')
+    case 'island':
+      return () => import('./IslandApp')
+    case 'companion':
+      return () => import('./CompanionApp')
+    case 'live-director':
+      return () => import('./LiveDirectorApp')
+    case 'handsfree':
+      return () => import('./HandsFreeHostApp')
+    case 'cursor':
+      return () => import('./CursorApp')
+    case 'agent-cursor':
+      return () => import('./AgentCursorApp')
+    case 'computer-use-status':
+      return () => import('./ComputerUseStatusApp')
+    case 'selection-bar':
+      return () => import('./SelectionBarApp')
+    case 'highlight':
+      return () => import('./HighlightApp')
+    case 'ink':
+      return () => import('./InkApp')
+    case 'deck':
+      return () => import('./DeckApp')
+    case 'canvas':
+      return () => import('./CanvasApp')
+    case 'skill-editor':
+      return () => import('./SkillEditorApp')
+    case 'transcript':
+      return () => import('./TranscriptApp')
+    case 'phone-remote-qr':
+      return () => import('./PhoneRemoteQrApp')
+    case 'navigator':
+      return () => import('./NavigatorApp')
+    case 'cheatsheet':
+      return () => import('./CheatSheetApp')
+    case 'sound':
+      return () => import('./SoundApp')
+    case 'playground':
+      return IS_DEV ? () => import('./PlaygroundApp') : () => import('./PanelApp')
+    case 'analytics':
+      return () => import('./AnalyticsApp')
+    case 'resources':
+      return () => import('./ResourcesApp')
+    case 'demo-ads':
+      return IS_DEV
+        ? () => import('./DemoAdsApp').then((m) => ({ default: m.DemoAdsApp }))
+        : () => import('./PanelApp')
+    case 'actions':
+      return () => import('./ActionsApp')
+    case 'media':
+      return () => import('./MediaLibraryApp')
+    case 'mighty':
+      return () => import('./MightyApp')
+    case 'billing':
+      return () => import('./BillingApp')
+    case 'upgrade':
+      return () => import('./UpgradeApp')
+    case 'auth':
+      return () => import('./AuthApp')
+    case 'bug':
+      return () => import('./BugReportApp')
+    case 'specialist':
+      return () => import('./SpecialistApp')
+    case 'reply':
+      return () => import('./ReplyApp').then((m) => ({ default: m.ReplyWindowApp }))
+    case 'popover-menu':
+      return () => import('./PopoverMenuApp')
+    case 'onboarding1':
+      return () => import('./OnboardingOneScreen')
+    case 'first-run':
+      return () => import('./FirstRunApp')
+    case 'drag-coach':
+      return () => import('./DragCoachApp')
+    case 'setup':
+      return () => import('./SetupCheckApp')
+    case TOUR.WINDOW:
+      return () => import('./TourApp')
+    case 'webrtc-capture':
+      return () => import('./WebrtcCaptureApp')
+    default:
+      return () => import('./PanelApp')
+  }
+}
 
 // Dev-only render-error overlay: a blank window is a thrown error visible only in
 // DevTools (never the dev-server stdout). In dev, paint the error + stack into the
@@ -131,91 +181,16 @@ const rootElement = document.getElementById('root')!
 // Installed before render so a compile error in ANY app below is still catchable.
 installDevErrorOverlay()
 
+// Top-level await holds did-finish-load/ready-to-show until this window's chunk loads so main's IPC init never races mount.
+const routePromise = resolveWindowLoader(windowType)()
+const loadedRoute = await routePromise.catch(() => null)
+const RouteApp = loadedRoute ? loadedRoute.default : lazy(() => routePromise)
+
 createRoot(rootElement).render(
   <StrictMode>
     <WindowBoundary route={windowType}>
       <Suspense fallback={null}>
-      {windowType === 'hud' ? (
-        <HudApp />
-      ) : windowType === 'voice-route' ? (
-        <VoiceRouteApp />
-      ) : windowType === 'island' ? (
-        <IslandApp />
-      ) : windowType === 'companion' ? (
-        <CompanionApp />
-      ) : windowType === 'handsfree' ? (
-        <HandsFreeHostApp />
-      ) : windowType === 'cursor' ? (
-        <CursorApp />
-      ) : windowType === 'agent-cursor' ? (
-        <AgentCursorApp />
-      ) : windowType === 'computer-use-status' ? (
-        <ComputerUseStatusApp />
-      ) : windowType === 'selection-bar' ? (
-        <SelectionBarApp />
-      ) : windowType === 'highlight' ? (
-        <HighlightApp />
-      ) : windowType === 'ink' ? (
-        <InkApp />
-      ) : windowType === 'deck' ? (
-        <DeckApp />
-      ) : windowType === 'canvas' ? (
-        <CanvasApp />
-      ) : windowType === 'skill-editor' ? (
-        <SkillEditorApp />
-      ) : windowType === 'transcript' ? (
-        <TranscriptApp />
-      ) : windowType === 'phone-remote-qr' ? (
-        <PhoneRemoteQrApp />
-      ) : windowType === 'navigator' ? (
-        <NavigatorApp />
-      ) : windowType === 'cheatsheet' ? (
-        <CheatSheetApp />
-      ) : windowType === 'sound' ? (
-        <SoundApp />
-      ) : windowType === 'playground' && IS_DEV ? (
-        <PlaygroundApp />
-      ) : windowType === 'analytics' ? (
-        <AnalyticsApp />
-      ) : windowType === 'resources' ? (
-        <ResourcesApp />
-      ) : windowType === 'demo-ads' && IS_DEV ? (
-        <DemoAdsApp />
-      ) : windowType === 'actions' ? (
-        <ActionsApp />
-      ) : windowType === 'media' ? (
-        <MediaLibraryApp />
-      ) : windowType === 'mighty' ? (
-        <MightyApp />
-      ) : windowType === 'billing' ? (
-        <BillingApp />
-      ) : windowType === 'upgrade' ? (
-        <UpgradeApp />
-      ) : windowType === 'auth' ? (
-        <AuthApp />
-      ) : windowType === 'bug' ? (
-        <BugReportApp />
-      ) : windowType === 'specialist' ? (
-        <SpecialistApp />
-      ) : windowType === 'reply' ? (
-        <ReplyWindowApp />
-      ) : windowType === 'popover-menu' ? (
-        <PopoverMenuApp />
-      ) : windowType === 'onboarding1' ? (
-        <OnboardingOneScreen />
-      ) : windowType === 'first-run' ? (
-        <FirstRunApp />
-      ) : windowType === 'drag-coach' ? (
-        <DragCoachApp />
-      ) : windowType === 'setup' ? (
-        <SetupCheckApp />
-      ) : windowType === TOUR.WINDOW ? (
-        <TourApp />
-      ) : windowType === 'webrtc-capture' ? (
-        <WebrtcCaptureApp />
-      ) : (
-        <PanelApp />
-      )}
+        <RouteApp />
       </Suspense>
     </WindowBoundary>
   </StrictMode>

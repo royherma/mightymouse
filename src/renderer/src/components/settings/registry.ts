@@ -77,7 +77,7 @@ export const SECTIONS = {
   sound: { title: 'Sound effects', keywords: 'sound chime audio noise beep' },
   captureHud: {
     title: CONFIG.UI_LABELS.CAPTURE_HUD,
-    keywords: 'hud capture card overlay recording indicator'
+    keywords: 'hud capture card overlay recording indicator position corner top left right bottom'
   },
   island: { title: 'Dynamic Island', keywords: 'dynamic island notch live activity' },
   conversationEmojis: {
@@ -108,7 +108,7 @@ export const SECTIONS = {
   },
   autoPaste: {
     title: CONFIG.UI_LABELS.AUTO_PASTE,
-    keywords: 'paste transcription listen dictate speech voice type um uh filler bro mode lowercase casual punctuation format'
+    keywords: 'paste transcription listen dictate speech voice type um uh filler bro mode lowercase casual punctuation format send start phrase custom sound beatbox click trigger hands-free'
   },
   showTiming: {
     title: CONFIG.UI_LABELS.SHOW_TIMING,
@@ -295,7 +295,8 @@ export const SECTION_ANCHOR_ID: Record<SettingsSectionFocus, string> = {
   // Where "Connect a coding tool" lands, from the navigator and from a relay
   // card that found no agent connected.
   agentRelay: 'section-agent-relay',
-  voice: 'section-voice'
+  voice: 'section-voice',
+  broadcastMode: 'section-broadcast-mode'
 }
 
 // True when at least one of the named sections matches the query — used to

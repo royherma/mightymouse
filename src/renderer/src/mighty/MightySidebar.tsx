@@ -497,7 +497,7 @@ export function MightySidebar({
               <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full bg-surface3 text-[10px] font-[650]">
                 {userName.charAt(0).toUpperCase()}
               </span>
-              <span className="min-w-0 flex-1 truncate">{userName}</span>
+              <span className="min-w-0 flex-1 truncate" data-broadcast-sensitive="">{userName}</span>
               <SETTINGS.icon size={16} className="shrink-0 text-muted" />
             </>
           ) : (

@@ -89,26 +89,26 @@ describe('activateCursorWindow', () => {
 
   it('refuses a non-numeric id without running a script', async () => {
     const { activateCursorWindow } = await import('./cursor')
-    expect(activateCursorWindow('; do shell script "boom"')).toBe(false)
+    expect(await activateCursorWindow('; do shell script "boom"')).toBe(false)
     expect(runOsa).not.toHaveBeenCalled()
   })
 
   it('refuses a zero or negative index', async () => {
     const { activateCursorWindow } = await import('./cursor')
-    expect(activateCursorWindow('0')).toBe(false)
-    expect(activateCursorWindow('-1')).toBe(false)
+    expect(await activateCursorWindow('0')).toBe(false)
+    expect(await activateCursorWindow('-1')).toBe(false)
     expect(runOsa).not.toHaveBeenCalled()
   })
 
   it('reports failure when the window is gone', async () => {
     runOsa.mockReturnValue('no')
     const { activateCursorWindow } = await import('./cursor')
-    expect(activateCursorWindow('9')).toBe(false)
+    expect(await activateCursorWindow('9')).toBe(false)
   })
 
   it('raises a live window', async () => {
     runOsa.mockReturnValue('ok')
     const { activateCursorWindow } = await import('./cursor')
-    expect(activateCursorWindow('2')).toBe(true)
+    expect(await activateCursorWindow('2')).toBe(true)
   })
 })

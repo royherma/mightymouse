@@ -496,6 +496,122 @@
   flex-direction: column;
   gap: 12px;
 }
+.aiConv {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.aiConv[data-terminal] .aiHead {
+  border-bottom: 1px solid var(--ai-line);
+}
+.aiConv[data-terminal] .aiHeadTitle .aiRowText b,
+.aiConv[data-terminal] .aiHeadTitle .aiRowText span {
+  font-family: var(--ai-mono);
+}
+.aiConv[data-terminal] .aiHeadTitle .aiRowText b {
+  font-size: 14px;
+}
+.aiConv[data-terminal] .aiHeadTitle .aiRowText span {
+  font-size: 12px;
+}
+.aiConv[data-terminal] .aiThread {
+  gap: 8px;
+  font: 13.5px/1.55 var(--ai-mono);
+}
+.aiConv[data-terminal] .aiYouWrap,
+.aiConv[data-terminal] .aiAgentWrap {
+  align-items: stretch;
+  gap: 4px;
+}
+.aiConv[data-terminal] .aiYou,
+.aiConv[data-terminal] .aiAgent {
+  max-width: 100%;
+  border-radius: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--ai-text);
+}
+.aiConv[data-terminal] .aiYou {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 600;
+  padding-top: 6px;
+}
+.aiTermPrompt,
+.aiTermCaret {
+  color: var(--ai-accent-text);
+  flex: 0 0 auto;
+}
+.aiTermPrompt {
+  margin-top: 3px;
+}
+.aiTermSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--ai-muted);
+  font: 12.5px/1.45 var(--ai-mono);
+}
+.aiTermStep {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.aiTermDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ai-ok);
+  margin-top: 6px;
+  flex: 0 0 auto;
+}
+.aiConv[data-terminal] .aiAgent pre {
+  background: var(--ai-soft);
+  border-left: 2px solid var(--ai-accent);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+.aiConv[data-terminal] .aiAgent code {
+  font-family: var(--ai-mono);
+  font-size: 12.5px;
+}
+.aiConv[data-terminal] .aiStatus {
+  font: 12.5px/1.4 var(--ai-mono);
+  color: var(--ai-accent-text);
+}
+.aiTermActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--ai-line);
+  background: var(--ai-bg);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ai .aiTermAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--ai-line);
+  background: var(--ai-soft);
+  color: var(--ai-text);
+  font: 600 13px/1 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  flex: 0 0 auto;
+}
+.ai .aiTermAction[data-danger] {
+  color: var(--ai-danger);
+  border-color: var(--ai-danger);
+}
+.aiConv[data-terminal] .aiComposerRow textarea {
+  font-family: var(--ai-mono);
+  font-size: 14px;
+}
 .aiRecap {
   background: var(--ai-soft);
   border-radius: 14px;
@@ -898,6 +1014,14 @@
 }
 .aiTile[data-danger] > i {
   color: var(--ai-danger);
+}
+.aiTile[data-active] > i {
+  background: var(--ai-accent);
+  color: var(--ai-card);
+}
+.aiTile[data-active] {
+  color: var(--ai-accent-text);
+  font-weight: 600;
 }
 .aiTile:disabled {
   opacity: 0.4;

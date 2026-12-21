@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Activity, ArrowDown, ChevronLeft, MessageCircle, MonitorPlay, Info, Play, RotateCcw, Undo2 } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Activity, ArrowDown, ChevronLeft, ChevronRight, MessageCircle, MonitorPlay, Info, Play, RotateCcw, Square, Undo2 } from 'lucide-react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { AgentRelaySessionInfo } from '@shared/types'
 import type { Suggestion } from '@shared/swipe-suggest'
@@ -31,7 +31,15 @@ const SKELETON_BUBBLES = [
   { mine: false, width: '72%', height: 64 }
 ]
 
-function SuggestionStrip({ suggestions, onPick }: { suggestions: Suggestion[]; onPick: (text: string) => void }): React.JSX.Element {
+function SuggestionStrip({
+  suggestions,
+  onPick,
+  terminal
+}: {
+  suggestions: Suggestion[]
+  onPick: (text: string) => void
+  terminal?: boolean
+}): React.JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null)
   const key = suggestions.map((s) => s.text).join('\n')
   useEffect(() => {
@@ -82,7 +90,7 @@ function SuggestionStrip({ suggestions, onPick }: { suggestions: Suggestion[]; o
             onPick(s.text)
           }}
         >
-          {s.emoji && <i>{s.emoji}</i>}
+          {!terminal && s.emoji && <i>{s.emoji}</i>}
           <span>{s.text}</span>
         </Button>
       ))}
@@ -90,14 +98,31 @@ function SuggestionStrip({ suggestions, onPick }: { suggestions: Suggestion[]; o
   )
 }
 
-function MediaGrid({ media, onOpen, mine }: { media: MediaRef[]; onOpen: (index: number) => void; mine?: boolean }): React.JSX.Element | null {
+const REMARK_PLUGINS = [remarkGfm]
+const MARKDOWN_COMPONENTS: Components = {
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  )
+}
+
+const MediaGrid = memo(function MediaGrid({
+  media,
+  onOpen,
+  mine
+}: {
+  media: MediaRef[]
+  onOpen: (ref: MediaRef) => void
+  mine?: boolean
+}): React.JSX.Element | null {
   if (!media.length) return null
   const shown = media.slice(0, MEDIA_GRID_MAX)
   const extra = media.length - shown.length
   return (
     <div className="aiMedia" data-count={shown.length} data-mine={mine ? '' : undefined}>
       {shown.map((m, i) => (
-        <Button variant="bare" key={m.key} type="button" aria-label={`Open ${m.name}`} onClick={() => onOpen(i)}>
+        <Button variant="bare" key={m.key} type="button" aria-label={`Open ${m.name}`} onClick={() => onOpen(m)}>
           {m.video ? <video src={m.src} muted playsInline preload="metadata" /> : <img src={m.src} alt={m.name} loading="lazy" />}
           {m.video && (
             <span className="aiViewerThumbPlay" aria-hidden="true">
@@ -109,20 +134,29 @@ function MediaGrid({ media, onOpen, mine }: { media: MediaRef[]; onOpen: (index:
       ))}
     </div>
   )
-}
+})
 
-function Markdown({ text }: { text: string }): React.JSX.Element {
+const Markdown = memo(function Markdown({ text }: { text: string }): React.JSX.Element {
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a> }}
-    >
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
       {text}
     </ReactMarkdown>
   )
-}
+})
 
-function Steps({ texts }: { texts: string[] }): React.JSX.Element {
+const Steps = memo(function Steps({ texts, terminal }: { texts: string[]; terminal?: boolean }): React.JSX.Element {
+  if (terminal) {
+    return (
+      <div className="aiTermSteps">
+        {texts.map((t, i) => (
+          <div key={i} className="aiTermStep">
+            <i className="aiTermDot" aria-hidden="true" />
+            <span>{t}</span>
+          </div>
+        ))}
+      </div>
+    )
+  }
   return (
     <details className="aiSteps">
       <summary>
@@ -135,7 +169,121 @@ function Steps({ texts }: { texts: string[] }): React.JSX.Element {
       </ol>
     </details>
   )
+})
+
+function mediaEqual(a: MediaRef[], b: MediaRef[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].key !== b[i].key || a[i].src !== b[i].src || a[i].name !== b[i].name || a[i].video !== b[i].video) return false
+  }
+  return true
 }
+
+function threadItemEqual(a: ThreadItem, b: ThreadItem): boolean {
+  if (a === b) return true
+  if (a.kind !== b.kind || a.key !== b.key || a.at !== b.at) return false
+  if (a.kind === 'steps' && b.kind === 'steps') {
+    return a.texts.length === b.texts.length && a.texts.every((t, i) => t === b.texts[i])
+  }
+  if (a.kind === 'you' && b.kind === 'you') {
+    return a.text === b.text && a.undo === b.undo && mediaEqual(a.media, b.media)
+  }
+  if (a.kind === 'agent' && b.kind === 'agent') {
+    return a.text === b.text && a.recap === b.recap && a.failed === b.failed && mediaEqual(a.media, b.media)
+  }
+  return false
+}
+
+interface TurnRowProps {
+  item: ThreadItem
+  terminal?: boolean
+  selected: boolean
+  canUndo: boolean
+  canPutBack: boolean
+  undoErrorText?: string
+  showRetry: boolean
+  onSelect: (key: string) => void
+  onOpenMedia: (ref: MediaRef) => void
+  onUndo: (at: number) => void
+  onRetry: () => void
+}
+
+const TurnRow = memo(
+  function TurnRow({
+    item,
+    terminal,
+    selected,
+    canUndo,
+    canPutBack,
+    undoErrorText,
+    showRetry,
+    onSelect,
+    onOpenMedia,
+    onUndo,
+    onRetry
+  }: TurnRowProps): React.JSX.Element {
+    if (item.kind === 'steps') return <Steps texts={item.texts} terminal={terminal} />
+    if (item.kind === 'you') {
+      return (
+        <div className="aiYouWrap">
+          {item.text && (
+            <div className="aiYou" onClick={() => onSelect(item.key)}>
+              {terminal && <ChevronRight size={14} className="aiTermPrompt" aria-hidden="true" />}
+              <span>{item.text}</span>
+            </div>
+          )}
+          <MediaGrid media={item.media} onOpen={onOpenMedia} mine />
+          {canUndo && selected && (
+            <Button variant="bare" type="button" className="aiUndo" onClick={() => onUndo(item.at)}>
+              <Undo2 size={14} />
+              Undo file changes from here
+            </Button>
+          )}
+          {(item.undo === 'putBack' || undoErrorText !== undefined) && (
+            <div className="aiUndone">
+              <Undo2 size={13} />
+              <span>{undoErrorText ?? 'Files undone to before this message'}</span>
+              {canPutBack && (
+                <Button variant="bare" type="button" className="aiUndoPutBack" onClick={() => onUndo(item.at)}>
+                  Put back
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )
+    }
+    return (
+      <div className="aiAgentWrap">
+        {item.text && (
+          <div className="aiAgent" data-failed={item.failed ? '' : undefined}>
+            <Markdown text={item.text} />
+          </div>
+        )}
+        <MediaGrid media={item.media} onOpen={onOpenMedia} />
+        {showRetry && (
+          <Button variant="ghost" type="button" onClick={onRetry}>
+            <RotateCcw size={14} strokeWidth={2.5} />
+            Try again
+          </Button>
+        )}
+      </div>
+    )
+  },
+  (prev, next) =>
+    prev.terminal === next.terminal &&
+    prev.selected === next.selected &&
+    prev.canUndo === next.canUndo &&
+    prev.canPutBack === next.canPutBack &&
+    prev.undoErrorText === next.undoErrorText &&
+    prev.showRetry === next.showRetry &&
+    prev.onSelect === next.onSelect &&
+    prev.onOpenMedia === next.onOpenMedia &&
+    prev.onUndo === next.onUndo &&
+    prev.onRetry === next.onRetry &&
+    threadItemEqual(prev.item, next.item)
+)
 
 const POP_MS = 180
 
@@ -195,6 +343,8 @@ function ThreadSkeleton(): React.JSX.Element {
 export function Conversation(props: {
   title: string
   spotKey?: string
+  terminal?: boolean
+  onToggleTerminal?: () => void
   subtitle?: string
   icon?: React.ReactNode
   project?: AgentRelaySessionInfo['project'] | null
@@ -231,11 +381,15 @@ export function Conversation(props: {
   const seenRef = useRef(0)
   const [atBottom, setAtBottom] = useState(true)
   const [unseen, setUnseen] = useState(0)
-  const viewer = useMediaViewer(props.items.flatMap((i) => (i.kind === 'steps' ? [] : i.media)))
+  const allMedia = useMemo(() => props.items.flatMap((i) => (i.kind === 'steps' ? [] : i.media)), [props.items])
+  const viewer = useMediaViewer(allMedia)
   const [fill, setFill] = useState<ComposerFill | null>(null)
   const [actionsFor, setActionsFor] = useState<string | null>(null)
   useSwipeBack(scrollRef, props.onBack, !viewer.isOpen)
-  const lastRecap = [...props.items].reverse().find((i) => i.kind === 'agent' && i.recap)
+  const lastRecap = useMemo(
+    () => [...props.items].reverse().find((i) => i.kind === 'agent' && i.recap),
+    [props.items]
+  )
   const count = props.items.length
   const spotKey = props.spotKey ?? props.title
 
@@ -301,38 +455,83 @@ export function Conversation(props: {
   }
 
 
-  const send = (text: string, file: File | null): boolean | void => {
-    stickRef.current = true
-    restoreRef.current = null
-    return props.onSend(text, file)
-  }
+  const send = useCallback(
+    (text: string, file: File | null): boolean | void => {
+      stickRef.current = true
+      restoreRef.current = null
+      return props.onSend(text, file)
+    },
+    [props.onSend]
+  )
+  const sendRef = useRef(send)
+  const onUndoRef = useRef(props.onUndo)
 
   const last = props.items[props.items.length - 1]
-  const failedPrompt = last?.kind === 'agent' && last.failed ? [...props.items].reverse().find((i) => i.kind === 'you')?.text : undefined
+  const failedPrompt = useMemo(
+    () => (last?.kind === 'agent' && last.failed ? [...props.items].reverse().find((i) => i.kind === 'you')?.text : undefined),
+    [props.items, last]
+  )
+  const failedPromptRef = useRef(failedPrompt)
+  useEffect(() => {
+    sendRef.current = send
+    onUndoRef.current = props.onUndo
+    failedPromptRef.current = failedPrompt
+  }, [send, props.onUndo, failedPrompt])
   const canRetry = !!failedPrompt && props.canReply !== false && !props.busy && !props.streamed
 
+  const handleSelect = useCallback((key: string) => {
+    setActionsFor((k) => (k === key ? null : key))
+  }, [])
+  const handleUndo = useCallback((at: number) => {
+    setActionsFor(null)
+    onUndoRef.current?.(at)
+  }, [])
+  const handleRetry = useCallback(() => {
+    if (!failedPromptRef.current) return
+    hapticTick()
+    sendRef.current(failedPromptRef.current, null)
+  }, [])
+
   return (
-    <>
+    <div className="aiConv" data-terminal={props.terminal ? '' : undefined}>
       <div className="aiHead">
         <Button variant="bare" type="button" className="aiIconBtn" aria-label="Back" onClick={props.onBack}>
           <ChevronLeft size={22} />
         </Button>
         <div className="aiHeadTitle">
-          <Avatar project={props.project} size={32}>
-            {props.project === null ? (props.icon ?? <MessageCircle size={17} />) : undefined}
-          </Avatar>
+          {!props.terminal && (
+            <Avatar project={props.project} size={32}>
+              {props.project === null ? (props.icon ?? <MessageCircle size={17} />) : undefined}
+            </Avatar>
+          )}
           <div className="aiRowText">
             <b>{props.title}</b>
             {props.subtitle && <span data-health={props.health}>{props.subtitle}</span>}
           </div>
         </div>
-        {props.onPulse && (
+        {props.terminal && props.onToggleTerminal && (
+          <Button
+            variant="bare"
+            type="button"
+            className="aiIconBtn"
+            aria-label="Chat view"
+            title="Chat view"
+            data-label="Chat"
+            onClick={() => {
+              hapticTick()
+              props.onToggleTerminal?.()
+            }}
+          >
+            <MessageCircle size={18} />
+          </Button>
+        )}
+        {!props.terminal && props.onPulse && (
           <Button variant="bare" type="button" className="aiIconBtn aiPulseBtn" aria-label="Pulse" data-label="Pulse" onClick={props.onPulse}>
             <Activity size={19} />
             {props.pulseDot && <i style={{ background: props.pulseDot }} />}
           </Button>
         )}
-        {props.onWatch && (
+        {!props.terminal && props.onWatch && (
           <Button variant="bare" type="button" className="aiIconBtn" aria-label="Watch screen" title="Watch screen" data-label="Screen" onClick={props.onWatch}>
             <MonitorPlay size={18} />
           </Button>
@@ -357,59 +556,22 @@ export function Conversation(props: {
           ) : (
             props.items.length === 0 && !props.streamed && <div className="aiEmpty">{props.emptyText ?? 'Nothing here yet'}</div>
           )}
-          {props.items.map((item) =>
-            item.kind === 'steps' ? (
-              <Steps key={item.key} texts={item.texts} />
-            ) : item.kind === 'you' ? (
-              <div key={item.key} className="aiYouWrap">
-                {item.text && (
-                  <div className="aiYou" onClick={() => setActionsFor((k) => (k === item.key ? null : item.key))}>
-                    {item.text}
-                  </div>
-                )}
-                <MediaGrid media={item.media} onOpen={(i) => viewer.open(item.media[i])} mine />
-                {props.onUndo && item.undo === 'undo' && !props.busy && actionsFor === item.key && (
-                  <Button variant="bare" type="button" className="aiUndo" onClick={() => { setActionsFor(null); props.onUndo?.(item.at) }}>
-                    <Undo2 size={14} />
-                    Undo file changes from here
-                  </Button>
-                )}
-                {(item.undo === 'putBack' || props.undoError?.at === item.at) && (
-                  <div className="aiUndone">
-                    <Undo2 size={13} />
-                    <span>{props.undoError?.at === item.at ? props.undoError.error : 'Files undone to before this message'}</span>
-                    {props.onUndo && item.undo === 'putBack' && (
-                      <Button variant="bare" type="button" className="aiUndoPutBack" onClick={() => props.onUndo?.(item.at)}>
-                        Put back
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div key={item.key} className="aiAgentWrap">
-                {item.text && (
-                  <div className="aiAgent" data-failed={item.failed ? '' : undefined}>
-                    <Markdown text={item.text} />
-                  </div>
-                )}
-                <MediaGrid media={item.media} onOpen={(i) => viewer.open(item.media[i])} />
-                {canRetry && item === last && (
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={() => {
-                      hapticTick()
-                      send(failedPrompt, null)
-                    }}
-                  >
-                    <RotateCcw size={14} strokeWidth={2.5} />
-                    Try again
-                  </Button>
-                )}
-              </div>
-            )
-          )}
+          {props.items.map((item) => (
+            <TurnRow
+              key={item.key}
+              item={item}
+              terminal={props.terminal}
+              selected={actionsFor === item.key}
+              canUndo={Boolean(props.onUndo) && item.kind === 'you' && item.undo === 'undo' && !props.busy}
+              canPutBack={Boolean(props.onUndo) && item.kind === 'you' && item.undo === 'putBack'}
+              undoErrorText={props.undoError?.at === item.at ? props.undoError.error : undefined}
+              showRetry={canRetry && item === last}
+              onSelect={handleSelect}
+              onOpenMedia={viewer.open}
+              onUndo={handleUndo}
+              onRetry={handleRetry}
+            />
+          ))}
           {props.streamed && (
             <div className="aiAgent">
               <Markdown text={props.streamed} />
@@ -433,13 +595,47 @@ export function Conversation(props: {
         </div>
       )}
       {props.actionBar}
+      {props.terminal && props.busy && (props.onStop || props.onWatch) && (
+        <div className="aiTermActions">
+          {props.onStop && (
+            <Button
+              variant="bare"
+              type="button"
+              className="aiTermAction"
+              data-danger=""
+              onClick={() => {
+                hapticTick()
+                props.onStop?.()
+              }}
+            >
+              <Square size={11} fill="currentColor" />
+              <span>Stop</span>
+            </Button>
+          )}
+          {props.onWatch && (
+            <Button
+              variant="bare"
+              type="button"
+              className="aiTermAction"
+              onClick={() => {
+                hapticTick()
+                props.onWatch?.()
+              }}
+            >
+              <MonitorPlay size={13} />
+              <span>Watch screen</span>
+            </Button>
+          )}
+        </div>
+      )}
       {props.suggestions && props.suggestions.length > 0 && props.canReply !== false && !props.busy && (
-        <SuggestionStrip suggestions={props.suggestions} onPick={(text) => setFill({ text, n: Date.now() })} />
+        <SuggestionStrip suggestions={props.suggestions} terminal={props.terminal} onPick={(text) => setFill({ text, n: Date.now() })} />
       )}
       {props.canReply !== false && (
         <Composer
           placeholder={props.placeholder}
           busy={props.busy}
+          terminal={props.terminal}
           onSend={send}
           onStop={props.onStop}
           mic={props.mic}
@@ -449,6 +645,6 @@ export function Conversation(props: {
         />
       )}
       {viewer.viewer}
-    </>
+    </div>
   )
 }

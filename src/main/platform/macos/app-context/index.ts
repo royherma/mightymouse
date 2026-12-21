@@ -19,7 +19,7 @@ import {
   type AppContext,
   type AppContextReading
 } from '../../../../shared/app-context'
-import { listSwitchableApps } from '../app-switcher-list'
+import { listSwitchableAppsAsync } from '../app-switcher-list'
 import { currentForeignFrontmostBundleId, currentFrontmostBundleId } from '../frontmost-watch'
 import { runOsa } from './osa'
 import { activateChromeProfile, activateChromeTab, readActiveTab, readChrome } from './chrome'
@@ -37,12 +37,9 @@ interface AppAdapter {
    *  for a browser ("Google Chrome"). '' keeps whatever the switcher reported. */
   appName: string
   read(): AppContextReading | Promise<AppContextReading>
-  activateItem(id: string): boolean
-  activateGroup(id: string): boolean
-  /** Focus a tmux pane inside the focused terminal. Optional because the level is
-   *  per-terminal, not per-adapter: a browser tab has nothing inside it, and half
-   *  of a live cmux window's panels are plain shells with no panes at all. */
-  activatePane?(id: string): boolean
+  activateItem(id: string): Promise<boolean>
+  activateGroup(id: string): Promise<boolean>
+  activatePane?(id: string): Promise<boolean>
 }
 
 const ADAPTERS: readonly AppAdapter[] = [
@@ -60,9 +57,7 @@ const ADAPTERS: readonly AppAdapter[] = [
     appName: 'Safari',
     read: () => readChrome(APP_ADAPTER.safari),
     activateItem: (id) => activateChromeTab(APP_ADAPTER.safari, id),
-    // Safari has no profile concept, so it reports zero groups and the bar
-    // drops that control entirely.
-    activateGroup: () => false
+    activateGroup: async () => false
   },
   {
     id: APP_ADAPTER.cmux,
@@ -78,9 +73,7 @@ const ADAPTERS: readonly AppAdapter[] = [
     bundleIds: ['com.todesktop.230313mzl4w4u92'],
     appName: 'Cursor',
     read: readCursor,
-    // Editor tabs are unreachable in an Electron AX tree — see cursor.ts. The
-    // right dropdown renders nothing, the mirror of Safari's missing groups.
-    activateItem: () => false,
+    activateItem: async () => false,
     activateGroup: activateCursorWindow
   }
 ]
@@ -160,11 +153,12 @@ export async function waitForFrontmost(bundleId: string): Promise<boolean> {
 export async function readAppContext(): Promise<AppContext> {
   const bundleId = frontmostBundleId()
   const adapter = bundleId ? adapterFor(bundleId) : null
-  const identity = frontmostIdentity(bundleId)
+  const [identity, reading] = await Promise.all([
+    frontmostIdentity(bundleId),
+    adapter ? adapter.read() : Promise.resolve(EMPTY_READING)
+  ])
 
   if (!adapter) return { adapterId: null, ...identity, ...EMPTY_READING }
-
-  const reading = await adapter.read()
 
   return {
     adapterId: adapter.id,
@@ -235,7 +229,7 @@ function isPlausibleItemId(id: string): boolean {
  * parseInt, cmux's escaped lookup) and this only screens out lengths and
  * control characters no id of any adapter ever has.
  */
-export function activateAppItem(itemId: string): boolean {
+export async function activateAppItem(itemId: string): Promise<boolean> {
   const adapter = adapterFor(frontmostBundleId())
   if (!adapter) return false
   if (!isPlausibleItemId(itemId)) {
@@ -245,15 +239,7 @@ export function activateAppItem(itemId: string): boolean {
   return adapter.activateItem(itemId)
 }
 
-/**
- * Focus a tmux pane by the id tmux issued (`%47`).
- *
- * A tighter gate than items and groups get: this id becomes a tmux command
- * argument, and everything arriving over the socket is attacker-controllable once
- * the tunnel is on. `%` plus digits is tmux's whole vocabulary here, so anything
- * else is refused rather than sanitised.
- */
-export function activateAppPane(paneId: string): boolean {
+export async function activateAppPane(paneId: string): Promise<boolean> {
   const adapter = adapterFor(frontmostBundleId())
   if (!adapter?.activatePane) return false
   if (!/^%\d{1,9}$/.test(paneId)) {
@@ -263,8 +249,7 @@ export function activateAppPane(paneId: string): boolean {
   return adapter.activatePane(paneId)
 }
 
-/** Activate a group (profile / cmux tab). Same shape rule as items. */
-export function activateAppGroup(groupId: string): boolean {
+export async function activateAppGroup(groupId: string): Promise<boolean> {
   const adapter = adapterFor(frontmostBundleId())
   if (!adapter) return false
   if (!isPlausibleItemId(groupId)) {
@@ -274,19 +259,11 @@ export function activateAppGroup(groupId: string): boolean {
   return adapter.activateGroup(groupId)
 }
 
-/**
- * Name + icon of the frontmost app, reusing the app-switcher's already-cached
- * icon pipeline rather than rendering a second one — the frontmost app is by
- * definition running, so it is always a row in that list.
- *
- * Falls back to the bare bundle id as a label: a chip reading "com.foo.Bar" is
- * still more useful than an empty slot, and this whole path is best-effort.
- */
-function frontmostIdentity(
+async function frontmostIdentity(
   bundleId: string
-): Pick<AppContext, 'bundleId' | 'appName' | 'appIconPngBase64'> {
+): Promise<Pick<AppContext, 'bundleId' | 'appName' | 'appIconPngBase64'>> {
   if (!bundleId) return { bundleId: '', appName: '', appIconPngBase64: '' }
-  const match = listSwitchableApps().find((a) => a.bundleId === bundleId)
+  const match = (await listSwitchableAppsAsync()).find((a) => a.bundleId === bundleId)
   return {
     bundleId,
     appName: match?.name || bundleId,

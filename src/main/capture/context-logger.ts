@@ -1,11 +1,12 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'fs'
 import { join } from 'path'
+import { CONFIG } from '../../shared/config'
 import { PATHS } from '../store/paths'
 import { PREFS } from '../store/prefs'
-import { captureContext } from '../platform'
+import { captureContext, context } from '../platform'
 import { acquire, isAvailable, on, AnyEvent } from './uiohook-manager'
 import { redact } from './redact'
-import { isPrivateContext } from './private-window'
+import { isBrowserApp, isPrivateContext } from './private-window'
 import { ContextData, ContextLogEvent, ContextLogMovePoint } from '../../shared/types'
 
 // Ambient Context Log (Feature D). Opt-in, off by default. Continuously records
@@ -26,7 +27,6 @@ import { ContextData, ContextLogEvent, ContextLogMovePoint } from '../../shared/
 // fires — one `move` row per gesture, not per tick. Clicks are cheap
 // (one event per press) so those log immediately; scroll is throttled.
 
-const FOCUS_POLL_MS = 2000
 const IDLE_FLUSH_MS = 3000
 const BUFFER_CAP = 256
 // Cumulative on-screen distance (px) a move trail must cover before it's
@@ -40,11 +40,14 @@ const MOVE_SAMPLE_MIN_PX = 20
 const WHEEL_ROW_GAP_MS = 1000
 
 let running = false
+let sessionGen = 0
+let focusInFlight = false
+let focusPending = false
 let lastWheelRowAt = 0
 let latestPointerFile: string | null = null
 let release: (() => void) | null = null
 const unsubs: Array<() => void> = []
-let pollTimer: ReturnType<typeof setInterval> | null = null
+let pollTimer: ReturnType<typeof setTimeout> | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 
 let shiftDown = false
@@ -152,29 +155,65 @@ function armIdleFlush(): void {
   idleTimer = setTimeout(flushBuffer, IDLE_FLUSH_MS)
 }
 
+function scheduleFocusPoll(): void {
+  if (pollTimer) {
+    clearTimeout(pollTimer)
+    pollTimer = null
+  }
+  if (!running) return
+  const delay = isBrowserApp(ctx.frontApp)
+    ? CONFIG.CONTEXT_LOG_BROWSER_POLL_MS
+    : CONFIG.CONTEXT_LOG_FALLBACK_POLL_MS
+  pollTimer = setTimeout(() => {
+    pollTimer = null
+    void pollFocus()
+  }, delay)
+}
+
 async function pollFocus(): Promise<void> {
-  let next: ContextData
-  try {
-    next = await captureContext()
-  } catch {
+  if (!running) return
+  if (focusInFlight) {
+    focusPending = true
     return
   }
-  if (sameContext(next, ctx)) return
-  // Context changed: flush whatever was typed/moved in the OLD context first
-  // (flushBuffer/flushMoveTrail respect the OLD ctxIsPrivate). Then switch.
-  flushBuffer()
-  flushMoveTrail()
-  ctx = next
-  ctxIsPrivate = await isPrivateContext(next)
-  // Private/incognito browser window: log NOTHING — no focus line, no URL.
-  if (ctxIsPrivate) return
-  appendEvent({
-    ts: new Date().toISOString(),
-    type: 'focus',
-    app: ctx.frontApp ?? null,
-    title: ctx.windowTitle ?? null,
-    url: ctx.browserURL ?? null
-  })
+  const gen = sessionGen
+  focusInFlight = true
+  try {
+    let next: ContextData
+    try {
+      next = await captureContext()
+    } catch {
+      return
+    }
+    if (gen !== sessionGen || !running || sameContext(next, ctx)) return
+    flushBuffer()
+    flushMoveTrail()
+    ctx = next
+    ctxIsPrivate = isBrowserApp(next.frontApp)
+    const nextPrivate = await isPrivateContext(next)
+    if (gen !== sessionGen || !running) return
+    ctxIsPrivate = nextPrivate
+    if (ctxIsPrivate) return
+    appendEvent({
+      ts: new Date().toISOString(),
+      type: 'focus',
+      app: ctx.frontApp ?? null,
+      title: ctx.windowTitle ?? null,
+      url: ctx.browserURL ?? null
+    })
+  } catch (err) {
+    console.error('context-log focus poll failed:', err)
+  } finally {
+    if (gen === sessionGen) {
+      focusInFlight = false
+      if (focusPending && running) {
+        focusPending = false
+        void pollFocus()
+      } else {
+        scheduleFocusPoll()
+      }
+    }
+  }
 }
 
 function onKeydown(e: AnyEvent): void {
@@ -327,26 +366,36 @@ export function startContextLogging(): boolean {
   lastWheelRowAt = 0
   latestPointerFile = null
 
+  sessionGen += 1
+  running = true
+  focusInFlight = false
+  focusPending = false
   unsubs.push(on('keydown', onKeydown))
   unsubs.push(on('keyup', onKeyup))
   unsubs.push(on('mousemove', onMouseMove))
   unsubs.push(on('mouseup', onMouseUp))
   unsubs.push(on('wheel', onWheel))
+  unsubs.push(
+    context.onFrontmostAppChange((_bundleId, spawnEcho) => {
+      if (!spawnEcho) void pollFocus()
+    })
+  )
   release = acquire()
-  pollTimer = setInterval(() => void pollFocus(), FOCUS_POLL_MS)
-  void pollFocus() // seed the first focus event immediately
-  running = true
+  void pollFocus()
   return true
 }
 
 export function stopContextLogging(): void {
   if (!running) return
+  sessionGen += 1
+  running = false
+  focusPending = false
   flushBuffer()
   flushMoveTrail()
   unsubs.forEach((u) => u())
   unsubs.length = 0
   if (pollTimer) {
-    clearInterval(pollTimer)
+    clearTimeout(pollTimer)
     pollTimer = null
   }
   if (idleTimer) {
@@ -359,7 +408,6 @@ export function stopContextLogging(): void {
   }
   if (release) release()
   release = null
-  running = false
 }
 
 export function isContextLoggingRunning(): boolean {

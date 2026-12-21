@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { JSX } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
+import { isSecretRedactionOn, subscribeStreamer } from '../streamer-mode'
 import { CONFIG } from '../../../shared/config'
 import type { MightyProject } from '../../../shared/types'
 import { KEY_NAME_RE, detectProvider, type KeyScope } from '../../../shared/keys'
@@ -32,6 +33,7 @@ export function KeyAddSheet({
   seedProvider?: string
   onClose: () => void
 }): JSX.Element {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const [value, setValue] = useState('')
   const [showValue, setShowValue] = useState(false)
   const [name, setName] = useState(seedName ?? '')
@@ -42,13 +44,14 @@ export function KeyAddSheet({
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    if (!value) return
-    const detected = detectProvider(KEY_PROVIDERS, name, value)
+  const onValueChange = (nextValue: string): void => {
+    setValue(nextValue)
+    if (!nextValue) return
+    const detected = detectProvider(KEY_PROVIDERS, name, nextValue)
     if (!detected) return
     setProviderId(detected.id)
     if (!nameTouched && detected.envNames[0]) setName(detected.envNames[0])
-  }, [value, name, nameTouched])
+  }
 
   const nameValid = KEY_NAME_RE.test(name)
   const provider = providerId ? keyProvider(providerId) : undefined
@@ -94,10 +97,11 @@ export function KeyAddSheet({
         <span>{L.CODE_KEYS_ADD_VALUE}</span>
         <span className="keys-sheet-value-row">
           <input
-            type={showValue ? 'text' : 'password'}
+            type={showValue && !redact ? 'text' : 'password'}
             autoFocus
+            data-broadcast-sensitive=""
             value={value}
-            onChange={(e) => setValue(e.target.value)}
+            onChange={(e) => onValueChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && canSave) save()
             }}
@@ -105,10 +109,11 @@ export function KeyAddSheet({
           <Button
             variant="bare"
             className="keys-sheet-eye"
+            disabled={redact}
             onClick={() => setShowValue((v) => !v)}
-            title={showValue ? 'Hide' : 'Show'}
+            title={redact ? 'Hidden in Broadcast mode' : showValue ? 'Hide' : 'Show'}
           >
-            {showValue ? <EyeOff size={14} /> : <Eye size={14} />}
+            {showValue && !redact ? <EyeOff size={14} /> : <Eye size={14} />}
           </Button>
         </span>
       </label>
@@ -117,6 +122,7 @@ export function KeyAddSheet({
         <span>{L.CODE_KEYS_ADD_NAME}</span>
         <input
           className="keys-sheet-mono"
+          data-broadcast-sensitive=""
           value={name}
           onChange={(e) => {
             setNameTouched(true)

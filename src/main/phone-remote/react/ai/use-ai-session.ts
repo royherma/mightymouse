@@ -31,6 +31,8 @@ export type StartState = {
   projectName: string
   text: string
   startedAt?: number
+  pane?: string
+  before?: string[]
   error?: string
 }
 
@@ -130,12 +132,14 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
   const startRef = useRef(start)
   startRef.current = start
   const routeWaits = useRef(new Map<string, (route: SendRoute) => void>())
+  const transcriptRevRef = useRef(new Map<string, string>())
+  const storedTranscriptsRef = useRef(new Set<string>())
 
   useEffect(() => {
     const offs = [
       bus.subscribe('relayProjectList', (msg) => setProjects(msg.projects)),
       bus.subscribe('models', (msg) =>
-        setModels((prev) => ({ ...prev, [msg.scope]: { current: msg.current, options: msg.options, favorites: msg.favorites, effort: msg.effort, think: msg.think } }))
+        setModels((prev) => ({ ...prev, [msg.scope]: { current: msg.current, options: msg.options, favorites: msg.favorites, effort: msg.effort, accounts: msg.accounts, accountPicks: msg.accountPicks, think: msg.think } }))
       ),
       bus.subscribe('relayIdeas', (msg) =>
         setIdeas((prev) => ({
@@ -143,7 +147,19 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
           [msg.projectId]: { ideas: msg.ideas, at: msg.at, stale: msg.stale, loading: false }
         }))
       ),
-      bus.subscribe('relayTranscript', (msg) => setTranscripts((prev) => ({ ...prev, [msg.label]: msg.turns }))),
+      bus.subscribe('relayTranscript', (msg) => {
+        if (msg.unchanged) {
+          if (!storedTranscriptsRef.current.has(msg.label)) {
+            transcriptRevRef.current.delete(msg.label)
+            send({ type: 'relaySessionTranscript', label: msg.label })
+          }
+          return
+        }
+        storedTranscriptsRef.current.add(msg.label)
+        if (msg.rev !== undefined) transcriptRevRef.current.set(msg.label, msg.rev)
+        else transcriptRevRef.current.delete(msg.label)
+        setTranscripts((prev) => ({ ...prev, [msg.label]: msg.turns }))
+      }),
       bus.subscribe('relayInfo', (msg) => setInfo((prev) => ({ ...prev, [msg.label]: msg }))),
       bus.subscribe('relaySessionGitState', (msg) => {
         setGit((prev) => ({ ...prev, [msg.label]: msg }))
@@ -174,13 +190,18 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
         if (startRef.current?.requestId !== msg.requestId) return
         setStart((prev) =>
           prev && prev.requestId === msg.requestId
-            ? { ...prev, startedAt: msg.ok ? (msg.startedAt ?? Date.now()) : undefined, error: msg.ok ? undefined : (msg.reason ?? 'It did not start.') }
+            ? {
+                ...prev,
+                startedAt: msg.ok ? (msg.startedAt ?? Date.now()) : undefined,
+                pane: msg.ok ? msg.pane : undefined,
+                error: msg.ok ? undefined : (msg.reason ?? 'It did not start.')
+              }
             : prev
         )
       })
     ]
     return () => offs.forEach((off) => off())
-  }, [bus])
+  }, [bus, send])
 
   const requestProjects = useCallback(() => send({ type: 'relayProjects' }), [send])
   const requestModels = useCallback((scope: ModelScope) => send({ type: 'modelsGet', scope }), [send])
@@ -213,6 +234,16 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
         return cur ? { ...prev, code: { ...cur, effort: { ...cur.effort, [id]: effort } } } : prev
       })
       send({ type: 'modelsEffort', id, effort })
+    },
+    [send]
+  )
+  const setModelAccount = useCallback(
+    (backend: string, id: string) => {
+      setModels((prev) => {
+        const cur = prev.code
+        return cur ? { ...prev, code: { ...cur, accountPicks: { ...cur.accountPicks, [backend]: id } } } : prev
+      })
+      send({ type: 'modelsAccount', backend, id })
     },
     [send]
   )
@@ -273,16 +304,66 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
 
   const undoTurn = useCallback((label: string, at: number) => send({ type: 'relaySessionUndo', label, at }), [send])
 
-  const watchTranscript = useCallback(
-    (label: string) => {
-      const ask = (): void => {
-        if (document.visibilityState === 'visible') send({ type: 'relaySessionTranscript', label })
-      }
-      ask()
-      const timer = window.setInterval(ask, TRANSCRIPT_POLL_MS)
-      return () => window.clearInterval(timer)
+  const refreshTranscript = useCallback(
+    (label: string): boolean => {
+      const sinceRev = transcriptRevRef.current.get(label)
+      return send(
+        sinceRev !== undefined
+          ? { type: 'relaySessionTranscript', label, sinceRev }
+          : { type: 'relaySessionTranscript', label }
+      )
     },
     [send]
+  )
+
+  const watchTranscript = useCallback(
+    (label: string, poll = true) => {
+      if (poll) {
+        const ask = (): void => {
+          if (document.visibilityState === 'visible') refreshTranscript(label)
+        }
+        ask()
+        const timer = window.setInterval(ask, TRANSCRIPT_POLL_MS)
+        const onVisible = (): void => ask()
+        document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          window.clearInterval(timer)
+          document.removeEventListener('visibilitychange', onVisible)
+        }
+      }
+      let arrived = false
+      let sent = false
+      let offTranscript: (() => void) | null = null
+      let offRole: (() => void) | null = null
+      let offPending: (() => void) | null = null
+      const stop = (): void => {
+        document.removeEventListener('visibilitychange', onVisible)
+        offTranscript?.()
+        offRole?.()
+        offPending?.()
+        offTranscript = offRole = offPending = null
+      }
+      const ask = (): void => {
+        if (arrived || document.visibilityState !== 'visible') return
+        sent = refreshTranscript(label)
+      }
+      const onVisible = (): void => ask()
+      const onReconnect = (): void => {
+        if (!sent) ask()
+      }
+      offTranscript = bus.subscribe('relayTranscript', (msg) => {
+        if (msg.label !== label) return
+        if (msg.unchanged && !storedTranscriptsRef.current.has(label)) return
+        arrived = true
+        stop()
+      })
+      offRole = bus.subscribe('role', onReconnect)
+      offPending = bus.subscribe('relayPending', onReconnect)
+      document.addEventListener('visibilitychange', onVisible)
+      ask()
+      return stop
+    },
+    [bus, refreshTranscript]
   )
 
   const chooseProject = useCallback((projectId: string | null) => setLastProjectId(projectId), [])
@@ -298,11 +379,11 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
   }, [])
 
   const startSession = useCallback(
-    async (input: { project: RelayProjectWire | null; text: string; harness?: 'claude' | 'codex'; file?: File }) => {
+    async (input: { project: RelayProjectWire | null; text: string; harness?: 'claude' | 'codex'; file?: File; before?: string[] }) => {
       const requestId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
       const attachLabel = input.file ? `new:${requestId}` : undefined
       const projectId = input.project?.id ?? ''
-      setStart({ requestId, projectId, projectName: input.project?.name ?? '', text: input.text })
+      setStart({ requestId, projectId, projectName: input.project?.name ?? '', text: input.text, before: input.before })
       chooseProject(input.project?.id ?? null)
       if (input.file && attachLabel) {
         const buf = await input.file.arrayBuffer()
@@ -371,10 +452,12 @@ export function useAiSession({ bus, send, sendBinary }: UseAiSessionArgs) {
     chooseModel,
     favoriteModel,
     setModelEffort,
+    setModelAccount,
     setChatThink,
     requestProjects,
     requestIdeas,
     requestInfo,
+    refreshTranscript,
     watchTranscript,
     chooseProject,
     startSession,

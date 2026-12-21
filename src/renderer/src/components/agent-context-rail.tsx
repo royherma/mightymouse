@@ -18,6 +18,7 @@ import {
   Gauge,
   Hash,
   Highlighter,
+  Link2,
   ListTodo,
   ListTree,
   Send,
@@ -37,9 +38,9 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { ProviderIcon, type ProviderIconId } from './ProviderIcon'
-import { modelVendor } from './AgentMark'
+import { AgentMark, modelVendor } from './AgentMark'
 import { CONFIG } from '../../../shared/config'
-import { agentVendor } from '../../../shared/relay-status'
+import { agentVendor, sessionRow } from '../../../shared/relay-status'
 import { planName } from '../../../shared/model-label'
 import { relayProgressBand, relayProgressPct } from '../../../shared/relay-progress'
 import type { AgentChecklist, AgentRelaySessionInfo, AgentSessionUsage, AgentTranscriptTurn } from '../../../shared/types'
@@ -69,7 +70,23 @@ import { ReportsRailSection } from './ReportsPanel'
 import { AgentScreen } from './agent-screen'
 import { exactUptime, startedAt, shortWhen, lastMessageAt } from './session-facts'
 import { RAIL_PANEL } from '../hooks/useRailMode'
+import { useTabActive } from '../hooks/useInterval'
 import { SponsorCard } from './sponsor-card'
+
+function LiveUptimeFact(props: { since?: number }): React.JSX.Element | null {
+  const tabActive = useTabActive()
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!tabActive) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
+    const tick = setInterval(() => setNow(Date.now()), 1000)
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+    }
+  }, [tabActive])
+  return <Fact label="Session age" icon={Timer} value={exactUptime(props.since, now)} title={startedAt(props.since)} />
+}
 
 export function Fact(props: {
   label: string
@@ -324,9 +341,13 @@ export interface AgentContextRailProps {
   sessionRef: string
   steps?: { on: boolean; onChange: (next: boolean) => void }
   highlightBlocks?: { on: boolean; onChange: (next: boolean) => void }
+  hoverOpenLinks?: { on: boolean; onChange: (next: boolean) => void }
   head?: React.ReactNode
   focus?: boolean
   screen?: React.ReactNode
+  subagents?: AgentRelaySessionInfo[]
+  onPickSubagent?: (session: AgentRelaySessionInfo) => void
+  onArchiveFinishedSubagents?: () => void
 }
 
 function AgentKind(): React.JSX.Element | null {
@@ -341,6 +362,7 @@ function AgentKind(): React.JSX.Element | null {
 export function AgentContextRail(props: AgentContextRailProps): React.JSX.Element {
   const { session, row, now, actions, shared, checklist, sessionRef } = props
   const [open, setOpen] = useState<Record<string, boolean>>({
+    subagents: true,
     plan: false,
     signals: true,
     affects: true,
@@ -398,6 +420,61 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
 
       <SponsorCard seed={sessionRef} className="mb-2" />
 
+      {props.subagents && props.subagents.length > 0 && (() => {
+        const rows = props.subagents.map((s) => ({ s, r: sessionRow(s, now) }))
+        const liveCount = rows.filter(({ r }) => r.health !== 'ended').length
+        const endedCount = rows.length - liveCount
+        return (
+          <RailSection
+            title="Sub-agents"
+            icon={Users}
+            open={open.subagents}
+            onToggle={() => toggle('subagents')}
+            badge={liveCount > 0 ? `${liveCount} live · ${rows.length}` : String(rows.length)}
+          >
+            <div className="agent-rail-subagents">
+              {rows.map(({ s, r }) => {
+                const label = r.name ?? r.tldr ?? r.agent ?? s.label
+                const status =
+                  r.health === 'ended'
+                    ? 'done'
+                    : (s.waiting ?? 0) > 0 || r.health === 'your-turn'
+                      ? 'needs you'
+                      : r.health === 'working'
+                        ? exactUptime(s.busySince ?? s.since, now) ?? 'working'
+                        : 'idle'
+                return (
+                  <Button
+                    key={s.sessionId ?? s.origin?.tmuxPane ?? s.label}
+                    variant="bare"
+                    className="agent-rail-subagent"
+                    data-ended={r.health === 'ended' ? '' : undefined}
+                    onClick={() => props.onPickSubagent?.(s)}
+                  >
+                    <AgentMark vendor={agentVendor(s.agent)} size={13} />
+                    <span className="agent-rail-subagent-name">{label}</span>
+                    <span className="agent-rail-subagent-status" data-health={r.health}>
+                      {status}
+                    </span>
+                  </Button>
+                )
+              })}
+              {endedCount > 0 && props.onArchiveFinishedSubagents && (
+                <div className="agent-rail-subagents-foot">
+                  <Button
+                    variant="bare"
+                    className="agent-rail-subagents-archive"
+                    onClick={props.onArchiveFinishedSubagents}
+                  >
+                    Archive done ({endedCount})
+                  </Button>
+                </div>
+              )}
+            </div>
+          </RailSection>
+        )
+      })()}
+
       <RailSection
         title="Goal"
         icon={Target}
@@ -431,7 +508,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
           value={userAt ? shortWhen(userAt, now) : missingTime}
           title={userAt ? startedAt(userAt) : undefined}
         />
-        <Fact label="Session age" icon={Timer} value={exactUptime(session.since, now)} title={startedAt(session.since)} />
+        <LiveUptimeFact since={session.since} />
         {props.steps && (
           <label className="agent-rail-fact" data-setting="">
             <span className="agent-rail-fact-label">
@@ -448,6 +525,15 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
               Highlight blocks
             </span>
             <Switch on={props.highlightBlocks.on} onChange={props.highlightBlocks.onChange} />
+          </label>
+        )}
+        {props.hoverOpenLinks && (
+          <label className="agent-rail-fact" data-setting="">
+            <span className="agent-rail-fact-label">
+              <Link2 size={13} />
+              Hover to open links
+            </span>
+            <Switch on={props.hoverOpenLinks.on} onChange={props.hoverOpenLinks.onChange} />
           </label>
         )}
       </div>

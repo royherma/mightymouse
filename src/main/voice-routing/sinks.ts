@@ -47,18 +47,33 @@ function sinkIdFor(bundleId: string): string {
   return bundleId
 }
 
+const SINKS_CACHE_MS = 8_000
+const SCREEN_CTX_BUDGET_MS = 350
+
+let sinksCache: { key: string; at: number; snap: SinkSnapshot } | null = null
+
 /**
  * Snapshot every app that could receive this transcript. Empty list → skip ranking.
  */
 export async function collectSinks(): Promise<SinkSnapshot> {
+  const frontmostId = platformContext.userFacingFrontmostBundleId()
+  const frontmostSinkId = frontmostId ? sinkIdFor(frontmostId) : ''
+  if (sinksCache && sinksCache.key === frontmostSinkId && Date.now() - sinksCache.at < SINKS_CACHE_MS) {
+    return sinksCache.snap
+  }
+
   const apps = platformContext
     .listSwitchableApps()
     .filter((a) => !EXCLUDED_BUNDLE_IDS.has(a.bundleId) && !isOwnBundleId(a.bundleId))
   if (apps.length === 0) return { sinks: [], frontmostSinkId: '', screen: null }
 
-  const frontmostId = platformContext.userFacingFrontmostBundleId()
-  const frontmostSinkId = frontmostId ? sinkIdFor(frontmostId) : ''
-  const screen = await readScreenContext()
+  const fallbackScreen = sinksCache?.key === frontmostSinkId ? sinksCache.snap.screen : null
+  const screen = await Promise.race([
+    readScreenContext(),
+    new Promise<ScreenContext | null>((resolve) =>
+      setTimeout(() => resolve(fallbackScreen), SCREEN_CTX_BUDGET_MS)
+    )
+  ])
   const frontmostDetail = screen?.title ?? ''
 
   const sinks = apps.slice(0, MAX_SINKS).map<DesktopSink>((app) => {
@@ -67,7 +82,7 @@ export async function collectSinks(): Promise<SinkSnapshot> {
     const detail = isFrontmost && frontmostDetail !== '' ? frontmostDetail : ''
     return {
       id,
-      label: detail === '' ? app.name : `${app.name} — ${detail}`,
+      label: detail === '' ? app.name : `${app.name} - ${detail}`,
       description:
         detail === '' ? `The ${app.name} application` : `${app.name}, currently showing: ${detail}`,
       appName: app.name,
@@ -75,5 +90,7 @@ export async function collectSinks(): Promise<SinkSnapshot> {
     }
   })
 
-  return { sinks, frontmostSinkId, screen }
+  const snap: SinkSnapshot = { sinks, frontmostSinkId, screen }
+  sinksCache = { key: frontmostSinkId, at: Date.now(), snap }
+  return snap
 }

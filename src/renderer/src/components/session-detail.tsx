@@ -18,13 +18,14 @@ import { Button } from './Button'
  * at once, which is the point.
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Archive, ArchiveRestore, ChevronLeft, ExternalLink, Paintbrush, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
 import { ThemePicker } from './ThemePicker'
 import { CONFIG } from '../../../shared/config'
 import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
 import { useRailBrowserShortcut, useRailMode } from '../hooks/useRailMode'
 import { useRailResize } from '../hooks/useRailResize'
+import { useTabActive } from '../hooks/useInterval'
 import { sessionRow, isOriginResolvable, sessionIsWorking, sessionCanReply, agentVendor, nameFromMessage, isPlaceholderName } from '../../../shared/relay-status'
 
 import type {
@@ -47,6 +48,7 @@ import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectA
 import { ConversationMediaProvider } from './media-viewer'
 import { mediaIn } from './local-path'
 import { SHOW_STEPS_KEY, useSharedFlag, useTerminalView } from './ViewModeMenu'
+import { useHoverOpenLinks } from './hover-open-link'
 import { highlightStylePref, setHighlightsEnabled, subscribeTheme } from '../theme'
 import './SessionSheet.css'
 import { StartingAgent, type StartingInfo } from './starting-agent'
@@ -81,6 +83,16 @@ function useZoomOutKeys(
   }, [on, root])
 }
 
+function sameTurns(a: AgentTranscriptTurn[], b: AgentTranscriptTurn[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = a.length - 1; i >= 0; i--) {
+    const x = a[i]
+    const y = b[i]
+    if (x.role !== y.role || x.at !== y.at || x.text !== y.text || x.undo !== y.undo) return false
+  }
+  return true
+}
+
 export function SessionDetail(props: {
   session: AgentRelaySessionInfo
   /** This session's traffic, newest first, already filtered by the caller --
@@ -110,8 +122,13 @@ export function SessionDetail(props: {
   onArchive?: () => void
   headActions?: React.ReactNode
   hideViewToggle?: boolean
+  active?: boolean
   onZoomOut?: () => void
   onZoomTo?: (index: number) => boolean
+  parentSession?: AgentRelaySessionInfo
+  subagents?: AgentRelaySessionInfo[]
+  onOpenSession?: (session: AgentRelaySessionInfo) => void
+  onArchiveFinishedSubagents?: () => void
 }): React.JSX.Element {
   const { session, history, onRespond, onBack, shared, backLabel, withRail, opening, starting } = props
   const sessionRef = starting ? `start-${starting.since}` : session.sessionId ?? (session.origin?.tmuxPane || session.label)
@@ -123,12 +140,19 @@ export function SessionDetail(props: {
   const railResize = useRailResize(sheetRef, 'agent-projects-grip')
   useZoomOutKeys(sheetRef, props.onZoomOut, props.onZoomTo)
 
-  // 1s, not the card's 60s: an exact uptime on a minute clock reads as frozen.
+  const tabActive = useTabActive()
+  const active = (props.active ?? true) && tabActive
   const [now, setNow] = useState(() => Date.now())
+  const booting = Boolean(starting)
   useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(tick)
-  }, [])
+    if (!active) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
+    const tick = setInterval(() => setNow(Date.now()), booting ? 1000 : CONFIG.AGENT_RELAY.SESSION_CLOCK_MS)
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+    }
+  }, [active, booting])
 
   const [jumpFailed, setJumpFailed] = useState(false)
   const [steppedIn, setSteppedIn] = useState(false)
@@ -140,14 +164,26 @@ export function SessionDetail(props: {
     status: 'loading' | 'failed' | 'ready'
     turns: AgentTranscriptTurn[]
   }>({ ref: sessionRef, status: 'loading', turns: [] })
+  const [pollInBackground, setPollInBackground] = useState(false)
+  const refreshTranscript = useCallback(
+    (turns: AgentTranscriptTurn[]) =>
+      setTranscript((prev) =>
+        prev.ref === sessionRef && prev.status === 'ready' && sameTurns(prev.turns, turns)
+          ? prev
+          : { ref: sessionRef, status: 'ready', turns }
+      ),
+    [sessionRef]
+  )
   // Polled, not just on `history.length`: an ordinary turn mints no card, so
   // that count never moves and the thread would sit on its first read forever.
   useEffect(() => {
+    if (!active && !pollInBackground) return
     let live = true
     const load = (): void => {
       void window.api.agentRelaySessionTranscript(sessionRef).then(
         (turns) => {
-          if (live) setTranscript({ ref: sessionRef, status: 'ready', turns })
+          if (!live) return
+          refreshTranscript(turns)
         },
         () => {
           if (!live) return
@@ -162,7 +198,11 @@ export function SessionDetail(props: {
     load()
     const poll = setInterval(
       load,
-      working ? CONFIG.AGENT_RELAY.THREAD_POLL_BUSY_MS : CONFIG.AGENT_RELAY.THREAD_POLL_MS
+      !active
+        ? CONFIG.AGENT_RELAY.THREAD_POLL_HIDDEN_MS
+        : working
+          ? CONFIG.AGENT_RELAY.THREAD_POLL_BUSY_MS
+          : CONFIG.AGENT_RELAY.THREAD_POLL_MS
     )
     return () => {
       live = false
@@ -170,18 +210,24 @@ export function SessionDetail(props: {
     }
     // NOT `history.length`: a card arriving would tear the poll down and reset
     // the thread to its loading state, blanking turns that are already on screen.
-  }, [sessionRef, working])
+  }, [active, pollInBackground, sessionRef, working, refreshTranscript])
   const [checklist, setChecklist] = useState<{ ref: string; value?: AgentChecklist }>({
     ref: sessionRef
   })
   // 5s: the checklist is a file another process rewrites, so nothing pushes
   // when an item ticks.
   useEffect(() => {
+    if (!active) return
     let live = true
     const load = (): void => {
       void window.api.agentRelaySessionChecklist(sessionRef).then(
         (value) => {
-          if (live) setChecklist({ ref: sessionRef, value })
+          if (!live) return
+          setChecklist((prev) =>
+            prev.ref === sessionRef && JSON.stringify(prev.value) === JSON.stringify(value)
+              ? prev
+              : { ref: sessionRef, value }
+          )
         },
         () => undefined
       )
@@ -192,7 +238,7 @@ export function SessionDetail(props: {
       live = false
       clearInterval(poll)
     }
-  }, [sessionRef])
+  }, [active, sessionRef])
 
   const row = sessionRow(session, now)
 
@@ -207,6 +253,7 @@ export function SessionDetail(props: {
   }
 
   const [showSteps, setShowSteps] = useSharedFlag(SHOW_STEPS_KEY, true)
+  const [hoverOpenLinks, setHoverOpenLinks] = useHoverOpenLinks()
   const highlightStyle = useSyncExternalStore(subscribeTheme, highlightStylePref.get, highlightStylePref.get)
   const highlightBlocks = highlightStyle !== 'off'
   const [terminalView, setTerminalView] = useTerminalView()
@@ -360,6 +407,8 @@ export function SessionDetail(props: {
         showSteps={showSteps}
         onRespond={onRespond}
         onResume={canResume ? continueSession : undefined}
+        onKeepPollingChange={setPollInBackground}
+        onTranscriptRefresh={refreshTranscript}
         fillTerminal={terminal && canStepIn ? fillTerminal : undefined}
         pasteTerminal={terminal && canStepIn ? pasteTerminal : undefined}
       />
@@ -390,6 +439,7 @@ export function SessionDetail(props: {
       screen={terminal ? <div className="agent-rail-chat">{thread}</div> : undefined}
       steps={{ on: showSteps, onChange: setShowSteps }}
       highlightBlocks={{ on: highlightBlocks, onChange: setHighlightsEnabled }}
+      hoverOpenLinks={{ on: hoverOpenLinks, onChange: setHoverOpenLinks }}
       session={session}
       row={row}
       now={now}
@@ -399,6 +449,9 @@ export function SessionDetail(props: {
       sessionRef={sessionRef}
       turns={transcriptNow.turns}
       transcriptStatus={transcriptNow.status}
+      subagents={props.subagents}
+      onPickSubagent={props.onOpenSession}
+      onArchiveFinishedSubagents={props.onArchiveFinishedSubagents}
     />
   )
 
@@ -468,11 +521,26 @@ export function SessionDetail(props: {
           )}
           {props.headActions}
         </div>
+        {props.parentSession && props.onOpenSession && (
+          <div className="session-detail-parent-bar">
+            <span className="session-detail-parent-label">
+              Sub-agent of <strong>{sessionRow(props.parentSession, now).name ?? props.parentSession.label}</strong>
+            </span>
+            <Button
+              variant="bare"
+              className="session-detail-parent-back"
+              onClick={() => props.onOpenSession?.(props.parentSession!)}
+            >
+              <ChevronLeft size={12} />
+              Back to master
+            </Button>
+          </div>
+        )}
 
         {terminal ? (
           <div ref={terminalRef} className="session-detail-terminal">
             {canStepIn ? (
-              <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} fill />
+              <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
             ) : (
               <div className="session-detail-terminal-boot">
                 {opening?.text && (
@@ -513,7 +581,7 @@ export function SessionDetail(props: {
               Done
             </Button>
           </div>
-          <AgentScreen sessionRef={sessionRef} cwd={session.cwd} fill />
+          <AgentScreen sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
         </div>
       )}
     </div>

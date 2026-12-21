@@ -244,7 +244,7 @@ export async function sendPickerAnswer(
     // check whether the free-text row is really there.
     const plan = pickerPlan(options, answer, await hasTextRow(tmux, socket, origin.tmuxPane))
     if (!plan) {
-      devLog.warn('[agent-relay] picker has no "Type something" row — not typing a free answer')
+      devLog.warn('[agent-relay] picker has no "Type something" row - not typing a free answer')
       return 'skipped'
     }
     // One send-keys per key: tmux takes key NAMES as separate arguments, and a
@@ -269,12 +269,12 @@ export async function sendPickerAnswer(
   // screen, so free text is refused outright rather than counted down blind.
   const blindPlan = pickerPlan(options, answer, false)
   if (!blindPlan) {
-    devLog.warn('[agent-relay] no tmux pane to read — free-text answers need one')
+    devLog.warn('[agent-relay] no tmux pane to read - free-text answers need one')
     return 'skipped'
   }
   const focused = await resolveOrigin(origin)
   if (focused === 'none') {
-    devLog.warn('[agent-relay] no resolvable origin — not typing a picker answer blind')
+    devLog.warn('[agent-relay] no resolvable origin - not typing a picker answer blind')
     return 'skipped'
   }
   await input.pressKeys(keysFor(blindPlan.rowIndex, 'cgevent'))
@@ -284,8 +284,8 @@ export async function sendPickerAnswer(
 /** TUI chrome the phone preview must not show. Matched per line so reply text
  *  between chrome rows survives. */
 const PANE_CHROME: RegExp[] = [
-  /^[\s─━—╌╎╭╮╰╯│]+$/, // separator / border-only rows
-  /[─━—]{4,}/, // input-box header, label anywhere: "──── dev-23 ──"
+  /^[\s─━\u2014╌╎╭╮╰╯│]+$/, // separator / border-only rows
+  /[─━\u2014]{4,}/, // input-box header, label anywhere: "──── dev-23 ──"
   /^\s*│?\s*[❯>]\s*│?\s*$/, // empty prompt row
   /[¦╎]/, // statusline segments ("Fresh ╎ Opus 5 ╎ …") -- ╎ is U+254E, not a broken bar
   /^\s*[✱✳✶✻✽·∗*]\s*\S+\s+for\s+\d+[smh]?\b/, // spinner row -- the verb rotates ("Worked"/"Cogitated"/"Sautéed"/…), the glyph+shape does not
@@ -408,7 +408,7 @@ async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped
   const answerFor = new Map(request.buffered.map((a) => [a.index, a.answer]))
   const picksFor = new Map(request.buffered.map((a) => [a.index, a.picks]))
   if (answerFor.size < questions.length) {
-    devLog.warn('[agent-relay] picker burst has fewer answers than questions — not typing')
+    devLog.warn('[agent-relay] picker burst has fewer answers than questions - not typing')
     return 'skipped'
   }
 
@@ -460,7 +460,7 @@ async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped
     if (last) break
     if (!(await advancedPast(tmux, socket, pane, q.question))) {
       devLog.warn(
-        `[agent-relay] picker did not advance past question ${i + 1} — stopping the burst`
+        `[agent-relay] picker did not advance past question ${i + 1} - stopping the burst`
       )
       return 'tmux'
     }
@@ -677,6 +677,59 @@ export async function capturePaneScreen(origin: AgentOrigin | undefined, back = 
   }
 }
 
+export interface PaneScreenMatch {
+  line: number
+  col: number
+  len: number
+}
+
+export interface PaneScreenFind {
+  matches: PaneScreenMatch[]
+  history: number
+  rows: number
+}
+
+const FIND_MATCH_LIMIT = 500
+
+export async function findInPaneScreen(
+  origin: AgentOrigin | undefined,
+  query: string
+): Promise<PaneScreenFind | null> {
+  const needle = query.trim().toLowerCase()
+  const tmux = origin?.tmuxPane ? tmuxPath() : null
+  if (!tmux || !origin?.tmuxPane || needle === '') return null
+  const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
+  const stream = streamCommand(origin)
+  const ask = (args: string[]): Promise<string | null> => (stream ? stream(args) : capture(tmux, [...socket, ...args]))
+  const size = await ask([
+    'display-message',
+    '-p',
+    '-t',
+    origin.tmuxPane,
+    '#{pane_height} #{history_size} #{alternate_on}'
+  ])
+  if (!size) return null
+  const [rows, rawHistory, alt] = size.trim().split(' ').map(Number)
+  if (!rows) return null
+  const history = alt === 1 ? 0 : Math.max(0, rawHistory || 0)
+  const range = history > 0 ? ['-S', String(-history)] : []
+  const raw = await ask(['capture-pane', '-p', '-N', ...range, '-t', origin.tmuxPane])
+  if (raw === null) return null
+  const lines = raw.replace(/\n$/, '').split('\n')
+  const matches: PaneScreenMatch[] = []
+  for (let i = 0; i < lines.length && matches.length < FIND_MATCH_LIMIT; i++) {
+    const lower = lines[i].toLowerCase()
+    let from = 0
+    while (matches.length < FIND_MATCH_LIMIT) {
+      const idx = lower.indexOf(needle, from)
+      if (idx === -1) break
+      matches.push({ line: i, col: idx, len: needle.length })
+      from = idx + needle.length
+    }
+  }
+  return { matches, history, rows }
+}
+
 export type PaneKey = { text: string } | { key: string } | { paste: string } | { wheel: 'up' | 'down'; col: number; row: number }
 
 const PANE_KEY_NAMES = new Set([
@@ -688,11 +741,14 @@ const CTRL_KEY = /^C-[a-z]$/
 export async function sendPaneKeys(origin: AgentOrigin | undefined, keys: PaneKey[]): Promise<boolean> {
   const tmux = origin?.tmuxPane ? tmuxPath() : null
   if (!tmux || !origin?.tmuxPane || keys.length === 0) return false
-  const args = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
+  const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
+  const stream = streamCommand(origin)
+  const ask = (cmd: string[]): Promise<string | null> => (stream ? stream(cmd) : capture(tmux, [...socket, ...cmd]))
   if (keys.some((k) => 'wheel' in k)) {
-    const mouse = await capture(tmux, [...args, 'display-message', '-p', '-t', origin.tmuxPane, '#{mouse_any_flag}#{mouse_sgr_flag}'])
+    const mouse = await ask(['display-message', '-p', '-t', origin.tmuxPane, '#{mouse_any_flag}#{mouse_sgr_flag}'])
     if (mouse?.trim() !== '11') return false
   }
+  const cmdArgs: string[] = []
   for (const k of keys) {
     const step =
       'wheel' in k
@@ -705,10 +761,11 @@ export async function sendPaneKeys(origin: AgentOrigin | undefined, keys: PaneKe
             ? ['set-buffer', '-b', 'mm-paste', '--', keepTrailingSemicolon(k.paste), ';', 'paste-buffer', '-p', '-d', '-b', 'mm-paste', '-t', origin.tmuxPane]
             : null
     if (!step) return false
-    if (args.length > (origin.tmuxSocket ? 2 : 0)) args.push(';')
-    args.push(...step)
+    if (cmdArgs.length > 0) cmdArgs.push(';')
+    cmdArgs.push(...step)
   }
-  return run(tmux, args)
+  if (stream && (await stream(cmdArgs)) !== null) return true
+  return run(tmux, [...socket, ...cmdArgs])
 }
 
 function wheelBytes(dir: 'up' | 'down', col: number, row: number): string[] {

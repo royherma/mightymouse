@@ -206,7 +206,8 @@ function conversationFiles(session: AgentSession): string[] {
   const home = homedir()
   const claude = session.cwd ? claudeTranscriptPaths(home, session.cwd, session.sessionId) : []
   const codex = (session.facts?.agent ?? '').toLowerCase().includes('codex') ? [codexTranscriptPath(home, session.sessionId)] : []
-  return [...claude, ...codex].filter((path) => path && existsSync(path))
+  const agy = join(home, '.gemini', 'antigravity-cli', 'brain', session.sessionId, '.system_generated', 'logs', 'transcript.jsonl')
+  return [...claude, ...codex, agy].filter((path) => path && existsSync(path))
 }
 
 async function fromMentions(url: string, live: AgentSession[], least: number): Promise<string | undefined> {
@@ -333,11 +334,20 @@ export function startReplyFocusTracking(): void {
     if (!isOwnBundleId(bundleId)) {
       appBehind = bundleId
       const anyAgent = liveAgentSessions().length > 0
-      followFrontApp(showsOver(bundleId) && anyAgent, () => ({ ref: focusOrder()[0], order: focusOrder() }))
+      followFrontApp(showsOver(bundleId) && anyAgent, () => ({
+        ref: focusOrder()[0] ?? newestLiveRef(),
+        order: focusOrder()
+      }))
     }
     void tick()
   })
   poll = setInterval(() => void tick(), POLL_MS)
+}
+
+function newestLiveRef(): string | undefined {
+  return liveAgentSessions()
+    .filter((s) => s.sessionId)
+    .at(-1)?.sessionId
 }
 
 function showsOver(bundleId: string): boolean {

@@ -1,10 +1,23 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { AntigravityPlan, PlanBackend, PlanLogin, PlanLoginPicks, PlanLoginsResult } from '../shared/plan-logins'
+import type {
+  AntigravityPlan,
+  PlanBackend,
+  PlanLogin,
+  PlanLoginPicks,
+  PlanLoginsResult
+} from '../shared/plan-logins'
+import type {
+  BroadcastBlurStyle,
+  BroadcastScreenInfo,
+  BroadcastScreenMode,
+  BroadcastScreenScope
+} from '../shared/broadcast-patterns'
 import type { ReasoningEffort } from '../shared/model-sources'
 import {
   HistoryItem,
   SettingsState,
   SettingsPatch,
+  SoundTriggerRecordResult,
   PermissionKey,
   PermissionTest,
   PermissionCheck,
@@ -255,7 +268,6 @@ interface CustomAPI {
   pathForFile: (file: File) => string
   attachmentThumb: (path: string) => Promise<string | null>
 
-
   actionsLoad: () => Promise<QuickAction[]>
   actionsSave: (actions: QuickAction[]) => Promise<QuickAction[]>
   skillsList: () => Promise<SkillInfo[]>
@@ -325,6 +337,8 @@ interface CustomAPI {
   hudRunSkill: (runId: string, actionKey: string) => void
   hudSetFocusable: (runId: string, focusable: boolean) => void
   hudResize: (runId: string, height: number) => void
+  hudDragMove: (runId: string, dx: number, dy: number) => void
+  hudDragEnd: (runId: string) => void
   onVoiceRouteInit: (callback: (payload: VoiceRoutePayload) => void) => () => void
   onVoiceRoutePending: (callback: (payload: VoiceRoutePendingPayload) => void) => () => void
   onVoiceRouteReset: (callback: () => void) => () => void
@@ -441,7 +455,10 @@ interface CustomAPI {
     load: () => Promise<import('../shared/canvas').CanvasState>
     save: (state: import('../shared/canvas').CanvasState) => Promise<void>
     think: (text: string) => Promise<import('../shared/canvas').CanvasThinkResult>
-    directions: (idea: string, steps: string[]) => Promise<import('../shared/canvas').CanvasDirectionsResult>
+    directions: (
+      idea: string,
+      steps: string[]
+    ) => Promise<import('../shared/canvas').CanvasDirectionsResult>
     hide: () => Promise<void>
     startNew: () => Promise<import('../shared/canvas').CanvasState>
     boards: () => Promise<import('../shared/canvas').CanvasBoardSummary[]>
@@ -582,7 +599,9 @@ interface CustomAPI {
       callback: (payload: import('../shared/navigator-targets').NavigatorRunContextPayload) => void
     ) => () => void
   }
-  analyticsRequest: (query: string | import('../shared/types').AnalyticsQuery) => Promise<AnalyticsData>
+  analyticsRequest: (
+    query: string | import('../shared/types').AnalyticsQuery
+  ) => Promise<AnalyticsData>
   analyticsInsight: (query: string | import('../shared/types').AnalyticsQuery) => Promise<string>
   analyticsInitialRange: () => Promise<AnalyticsRange>
   openPath: (dir: string) => Promise<void>
@@ -591,10 +610,14 @@ interface CustomAPI {
   linkMenu: (url: string, canOpenHere: boolean) => Promise<import('../shared/types').LinkMenuChoice>
   nativeMenu: (items: import('../shared/types').NativeMenuItem[]) => Promise<string | null>
   popoverMenu: (request: import('../shared/types').PopoverMenuRequest) => Promise<string | null>
-  onPopoverMenuShow: (callback: (request: import('../shared/types').PopoverMenuRequest) => void) => () => void
+  onPopoverMenuShow: (
+    callback: (request: import('../shared/types').PopoverMenuRequest) => void
+  ) => () => void
   popoverMenuSize: (height: number) => void
   popoverMenuPick: (id: string | null) => void
   settingsSave: (patch: SettingsPatch) => Promise<SettingsState>
+  soundTriggerRecord: () => Promise<SoundTriggerRecordResult>
+  soundTriggerClear: () => Promise<{ count: number }>
   settingsDownloadModel: (modelName?: string) => Promise<{
     result: { ok: boolean; path: string; error?: string }
     state: SettingsState
@@ -704,7 +727,14 @@ interface CustomAPI {
   hideoutControl: (control: HideoutControl) => Promise<HideoutState>
   onHideoutState: (callback: (state: HideoutState) => void) => () => void
   onCompanionMicPaused: (callback: (paused: boolean) => void) => () => void
-  onCompanionAck: (callback: (clip: { audio: Uint8Array; mimeType: string; text: string; announce?: boolean }) => void) => () => void
+  onCompanionAck: (
+    callback: (clip: {
+      audio: Uint8Array
+      mimeType: string
+      text: string
+      announce?: boolean
+    }) => void
+  ) => () => void
   // Barge-in: kill the in-flight live run — see CHANNELS.companionAbortTurn.
   companionAbortTurn: () => void
   // Hands-free dictation host — see CHANNELS.handsFreeSegment. No result push
@@ -784,7 +814,10 @@ interface CustomAPI {
     project: string,
     name: string
   ) => Promise<import('../shared/coordination').CoordinationSnapshot>
-  agentSessionMark: (session: AgentRelaySessionInfo, change: import('../shared/types').SessionMark) => void
+  agentSessionMark: (
+    session: AgentRelaySessionInfo,
+    change: import('../shared/types').SessionMark
+  ) => void
   agentSessionImport: (entries: unknown) => void
   coordinationArchiveProject: (
     project: string,
@@ -897,7 +930,10 @@ interface CustomAPI {
   /** Bring this session's terminal to the front. `ok:false` means the shim
    *  reported no address we can act on, which the sheet must say out loud
    *  rather than leaving a button that appears to do nothing. */
-  agentRelayRevealSession: (label: string, preferInApp?: boolean) => Promise<{ ok: true; via: string } | { ok: false }>
+  agentRelayRevealSession: (
+    label: string,
+    preferInApp?: boolean
+  ) => Promise<{ ok: true; via: string } | { ok: false }>
   agentRelayRenameSession: (ref: string) => Promise<{ ok: true; name: string } | { ok: false }>
   agentRelayRefreshSessionEmojis: (ref: string) => Promise<{ ok: boolean }>
   /** Suggested chips for an idle card. Empty array is a real answer ("keep the
@@ -918,16 +954,24 @@ interface CustomAPI {
     expected?: import('../shared/types').AgentTranscriptTurn,
     page?: { url: string; title: string }
   ) => Promise<{ ok: true; via: 'tmux' | 'tty' } | { ok: false }>
-  agentRelaySessionBtw: (label: string, question: string) => Promise<{ ok: true; answer: string } | { ok: false; reason: string }>
+  agentRelaySessionBtw: (
+    label: string,
+    question: string
+  ) => Promise<{ ok: true; answer: string } | { ok: false; reason: string }>
   repoGitState: (ref: string) => Promise<import('../shared/types').RepoGitState | null>
   pulseState: (ref: string) => Promise<import('../shared/session-pulse').PulseState>
-  pulseFresh: (sessionIds: string[]) => Promise<Record<string, import('../shared/session-pulse').PulseRow>>
+  pulseFresh: (
+    sessionIds: string[]
+  ) => Promise<Record<string, import('../shared/session-pulse').PulseRow>>
   pulseSetEnabled: (on: boolean) => Promise<boolean>
   pulseSetScope: (ref: string, scope: import('../shared/session-pulse').PulseScope) => Promise<void>
   pulseScoreNow: (ref: string, force?: boolean) => Promise<void>
   onPulseChanged: (callback: (sessionId: string) => void) => () => void
   repoGitPush: (ref: string) => Promise<import('../shared/types').RepoPushResult>
-  repoGitChanges: (ref: string, scope?: import('../shared/types').ChangeScope) => Promise<import('../shared/types').ChangeSet | null>
+  repoGitChanges: (
+    ref: string,
+    scope?: import('../shared/types').ChangeScope
+  ) => Promise<import('../shared/types').ChangeSet | null>
   repoGitPull: (ref: string) => Promise<import('../shared/types').RepoPull | null>
   repoGitOpenPull: (ref: string) => Promise<import('../shared/types').RepoPullResult>
   repoGitMerge: (ref: string) => Promise<import('../shared/types').RepoPullResult>
@@ -938,15 +982,22 @@ interface CustomAPI {
     label: string
   ) => Promise<{ text: string; at: number; files?: string[] }[]>
   agentRelaySessionTranscript: (ref: string) => Promise<AgentTranscriptTurn[]>
+  agentRelaySessionTranscriptHeader: (
+    ref: string
+  ) => Promise<import('../shared/types').AgentTranscriptHeader>
   agentRelaySessionChecklist: (ref: string) => Promise<AgentChecklist | undefined>
   agentRelaySessionHelpers: (ref: string) => Promise<AgentHelper[]>
   agentRelaySessionTools: (ref: string) => Promise<AgentToolUse[]>
   agentRelaySessionAffects: (ref: string) => Promise<import('../shared/surfaces').SessionAffects>
-  agentRelaySessionUsage: (ref: string) => Promise<import('../shared/types').AgentSessionUsage | null>
+  agentRelaySessionUsage: (
+    ref: string
+  ) => Promise<import('../shared/types').AgentSessionUsage | null>
   mcp: {
     list: (cwd: string) => Promise<import('../shared/types').McpConnection[]>
     health: (cwd: string, fresh?: boolean) => Promise<import('../shared/types').McpHealthRow[]>
-    save: (req: import('../shared/types').McpSaveRequest) => Promise<import('../shared/types').McpActionResult>
+    save: (
+      req: import('../shared/types').McpSaveRequest
+    ) => Promise<import('../shared/types').McpActionResult>
     remove: (
       cwd: string,
       name: string,
@@ -969,12 +1020,33 @@ interface CustomAPI {
     streamed: boolean
     images?: Record<number, number>
   } | null>
-  agentRelaySessionImage: (ref: string, id: number) => Promise<{ src: string; cols?: number; rows?: number } | null>
+  agentRelaySessionFind: (
+    ref: string,
+    query: string
+  ) => Promise<{
+    matches: { line: number; col: number; len: number }[]
+    history: number
+    rows: number
+  } | null>
+  agentRelaySessionImage: (
+    ref: string,
+    id: number
+  ) => Promise<{ src: string; cols?: number; rows?: number } | null>
   agentRelaySessionKeys: (
     ref: string,
-    keys: ({ text: string } | { key: string } | { paste: string } | { wheel: 'up' | 'down'; col: number; row: number })[]
+    keys: (
+      | { text: string }
+      | { key: string }
+      | { paste: string }
+      | { wheel: 'up' | 'down'; col: number; row: number }
+    )[]
   ) => Promise<boolean>
-  agentRelaySessionFit: (ref: string, cols: number, rows: number, adopt?: boolean) => Promise<boolean>
+  agentRelaySessionFit: (
+    ref: string,
+    cols: number,
+    rows: number,
+    adopt?: boolean
+  ) => Promise<boolean>
   agentRelaySessionReturn: (ref: string) => Promise<boolean>
   agentRelaySessionWatch: (ref: string) => Promise<boolean>
   agentRelaySessionUnwatch: (ref: string) => Promise<void>
@@ -1001,9 +1073,14 @@ interface CustomAPI {
     plan?: boolean
     ownCopy?: boolean
   }) => Promise<{ ok: true; pane: string } | { ok: false; reason: string }>
-  codeRouteTask: (task: string, sessions: { ref: string; title: string; recap?: string }[]) => Promise<string | null>
+  codeRouteTask: (
+    task: string,
+    sessions: { ref: string; title: string; recap?: string }[]
+  ) => Promise<string | null>
   codeConductorWorkspaces: () => Promise<import('../shared/conductor').ConductorWorkspace[]>
-  codeContinueConductor: (id: string) => Promise<import('../shared/conductor').ConductorContinueResult>
+  codeContinueConductor: (
+    id: string
+  ) => Promise<import('../shared/conductor').ConductorContinueResult>
   codeProjectIdeas: (input: {
     cwd: string
     name: string
@@ -1017,12 +1094,22 @@ interface CustomAPI {
     verdict: import('../shared/project-ideas').ProjectIdeaVerdict | null
   }) => Promise<import('../shared/project-ideas').ProjectIdeaCheck>
   codeAgentModels: () => Promise<AgentModelsState>
+  onCodeAgentModelsChanged: (callback: () => void) => () => void
   codeSetAgentModel: (choice: AgentModelChoice) => Promise<boolean>
   codeModelPrefs: () => Promise<{ favorites: string[]; efforts: Record<string, string> }>
   codeSetModelPref: (pref: { id: string; favorite?: boolean; effort?: string }) => Promise<void>
   codeSetUpAgentProvider: (harness: AgentModelChoice['harness']) => Promise<{ ok: boolean }>
-  chatModelPicks: () => Promise<{ opencode: string; openrouter: string; claude: string; codex: string; antigravity: string }>
-  chatSetModelPick: (backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity', model: string) => Promise<void>
+  chatModelPicks: () => Promise<{
+    opencode: string
+    openrouter: string
+    claude: string
+    codex: string
+    antigravity: string
+  }>
+  chatSetModelPick: (
+    backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity',
+    model: string
+  ) => Promise<void>
   chatSourceModels: () => Promise<import('../shared/model-sources').SourceModel[]>
   chatModelInfo: (ids: string[]) => Promise<Record<string, import('../shared/types').ModelInfo>>
   onAgentSetupProgress: (callback: (payload: AgentSetupProgress) => void) => () => void
@@ -1100,6 +1187,40 @@ interface CustomAPI {
   settingsSetIncognito: (on: boolean) => Promise<boolean>
   settingsGetBroadcastMode: () => Promise<boolean>
   settingsSetBroadcastMode: (on: boolean) => Promise<boolean>
+  settingsGetBroadcastDisplayShield: () => Promise<boolean>
+  settingsSetBroadcastDisplayShield: (on: boolean) => Promise<boolean>
+  settingsGetBroadcastAutoDetect: () => Promise<boolean>
+  settingsSetBroadcastAutoDetect: (on: boolean) => Promise<boolean>
+  settingsGetBroadcastBlurStyle: () => Promise<'auto' | 'soft' | 'strong' | 'fake'>
+  settingsSetBroadcastBlurStyle: (
+    style: 'auto' | 'soft' | 'strong' | 'fake'
+  ) => Promise<'auto' | 'soft' | 'strong' | 'fake'>
+  settingsGetBroadcastWhitelist: () => Promise<string>
+  settingsSetBroadcastWhitelist: (raw: string) => Promise<string>
+  settingsGetBroadcastObsFeed: () => Promise<boolean>
+  settingsSetBroadcastObsFeed: (on: boolean) => Promise<boolean>
+  settingsGetBroadcastScope: () => Promise<'sensitive' | 'everywhere'>
+  settingsSetBroadcastScope: (
+    scope: 'sensitive' | 'everywhere'
+  ) => Promise<'sensitive' | 'everywhere'>
+  settingsGetBroadcastProtectedSites: () => Promise<string>
+  settingsSetBroadcastProtectedSites: (raw: string) => Promise<string>
+  settingsGetBroadcastScreens: () => Promise<{
+    mode: BroadcastScreenMode
+    screens: BroadcastScreenInfo[]
+  }>
+  settingsSetBroadcastScreenMode: (mode: BroadcastScreenMode) => Promise<{
+    mode: BroadcastScreenMode
+    screens: BroadcastScreenInfo[]
+  }>
+  settingsSetBroadcastScreenConfig: (patch: {
+    displayId: number
+    scope?: BroadcastScreenScope
+    blurStyle?: BroadcastBlurStyle
+  }) => Promise<{
+    mode: BroadcastScreenMode
+    screens: BroadcastScreenInfo[]
+  }>
   settingsClearHistory: () => Promise<string | null>
   settingsTestBackend: (backend: string) => Promise<BackendTestResult>
   settingsBackendProbes: () => Promise<Partial<Record<BackendId, BackendProbeRecord>>>
@@ -1110,7 +1231,11 @@ interface CustomAPI {
   planLoginsCancel: () => Promise<void>
   planLoginsRemove: (id: string) => Promise<PlanLogin[]>
   planAntigravity: () => Promise<AntigravityPlan[]>
-  planAntigravityAdd: () => Promise<{ plans: AntigravityPlan[]; error: string | null; signingIn: boolean }>
+  planAntigravityAdd: () => Promise<{
+    plans: AntigravityPlan[]
+    error: string | null
+    signingIn: boolean
+  }>
   planAntigravityRemove: (id: string) => Promise<AntigravityPlan[]>
   planAntigravityReconnect: (id: string) => Promise<AntigravityPlan[]>
   planLoginsReconnect: (id: string) => Promise<PlanLoginsResult>
@@ -1256,7 +1381,12 @@ interface CustomAPI {
       Array<{ folder: string; name: string; updatedAt: string; projectId?: string }>
     >
     installCommands: () => Promise<{ claude: string; codex: string }>
-    handoff: (input: { cwd: string; project: string; pane: string; message: string }) => Promise<boolean>
+    handoff: (input: {
+      cwd: string
+      project: string
+      pane: string
+      message: string
+    }) => Promise<boolean>
   }
   firstRun: {
     finish: (surface: 'first-run') => Promise<void>
@@ -1269,9 +1399,21 @@ interface CustomAPI {
   infra: {
     list: () => Promise<import('../shared/infra').ProjectInfra[]>
     check: (projectId: string) => Promise<import('../shared/infra').ProjectInfra>
-    add: (projectId: string, kindId: string, name: string) => Promise<import('../shared/infra').ProjectInfra>
-    remove: (projectId: string, kindId: string, provider: string) => Promise<import('../shared/infra').ProjectInfra>
-    skip: (projectId: string, kindId: string, skip: boolean) => Promise<import('../shared/infra').ProjectInfra>
+    add: (
+      projectId: string,
+      kindId: string,
+      name: string
+    ) => Promise<import('../shared/infra').ProjectInfra>
+    remove: (
+      projectId: string,
+      kindId: string,
+      provider: string
+    ) => Promise<import('../shared/infra').ProjectInfra>
+    skip: (
+      projectId: string,
+      kindId: string,
+      skip: boolean
+    ) => Promise<import('../shared/infra').ProjectInfra>
     want: (projectId: string, kindId: string) => Promise<import('../shared/infra').ProjectInfra>
     setTags: (
       projectId: string,
@@ -1294,10 +1436,17 @@ interface CustomAPI {
     domainsList: () => Promise<import('../shared/infra').DomainsState>
     domainsSearch: (
       q: string
-    ) => Promise<{ domains: import('../shared/infra').DomainSearchItem[]; sandbox: boolean; error?: string }>
+    ) => Promise<{
+      domains: import('../shared/infra').DomainSearchItem[]
+      sandbox: boolean
+      error?: string
+    }>
     domainsClaim: (domain: string) => Promise<import('../shared/infra').DomainActionResult>
     domainsAttach: (domain: string) => Promise<import('../shared/infra').DomainActionResult>
-    domainsMap: (host: string, siteName: string) => Promise<import('../shared/infra').DomainActionResult>
+    domainsMap: (
+      host: string,
+      siteName: string
+    ) => Promise<import('../shared/infra').DomainActionResult>
     domainsUnmap: (host: string) => Promise<import('../shared/infra').DomainActionResult>
     onSiteProgress: (
       callback: (progress: import('../shared/infra').SiteProgress) => void
@@ -1305,8 +1454,17 @@ interface CustomAPI {
     onChanged: (callback: (infra: import('../shared/infra').ProjectInfra) => void) => () => void
   }
   reports: {
-    get: (projectId: string, range: import('../shared/reports').ReportRange, ifStale?: boolean, env?: string) => Promise<import('../shared/reports').ProjectReport>
-    refresh: (projectId: string, range: import('../shared/reports').ReportRange, env?: string) => Promise<import('../shared/reports').ProjectReport>
+    get: (
+      projectId: string,
+      range: import('../shared/reports').ReportRange,
+      ifStale?: boolean,
+      env?: string
+    ) => Promise<import('../shared/reports').ProjectReport>
+    refresh: (
+      projectId: string,
+      range: import('../shared/reports').ReportRange,
+      env?: string
+    ) => Promise<import('../shared/reports').ProjectReport>
     onChanged: (callback: (report: import('../shared/reports').ProjectReport) => void) => () => void
   }
   resourcesSnapshot: () => Promise<ResourceSnapshot>
@@ -1327,7 +1485,13 @@ interface CustomAPI {
     onAgentStep: (callback: (step: import('../shared/types').AgentStepEvent) => void) => () => void
     onState: (cb: (state: SideBrowserTabState) => void) => () => void
     onPopup: (cb: (popup: { openerId: string; url: string }) => void) => () => void
-    onPageAction: (cb: (asked: { viewId: string; url: string; action: import('../shared/types').SideBrowserPageAction }) => void) => () => void
+    onPageAction: (
+      cb: (asked: {
+        viewId: string
+        url: string
+        action: import('../shared/types').SideBrowserPageAction
+      }) => void
+    ) => () => void
     onShortcut: (cb: (hit: { viewId: string; shortcut: SideBrowserShortcut }) => void) => () => void
     onOpenUrl: (cb: () => void) => () => void
     takeUrl: () => Promise<string | null>
@@ -1371,6 +1535,50 @@ interface CustomAPI {
     openReleasePage: () => Promise<void>
     getState: () => Promise<UpdateStatusPayload>
     onStatus: (cb: (payload: UpdateStatusPayload) => void) => () => void
+  }
+  liveDirector: {
+    openWindow: () => Promise<void>
+    getSnapshot: () => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    start: () => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    stop: () => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    setMode: (
+      mode: import('../shared/live-director').DirectorMode
+    ) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    selectTarget: (
+      targetId: string
+    ) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    newMightyThread: (
+      title?: string
+    ) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    newAgentThread: (
+      cwd?: string
+    ) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    setVision: (enabled: boolean) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    setVoiceReply: (
+      enabled: boolean
+    ) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    setScreenControl: (
+      enabled: boolean
+    ) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    snapFrame: () => Promise<import('../shared/live-director').LiveDirectorFrame | null>
+    cancelQueueItem: (id: string) => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    stopWorker: () => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    clearFeed: () => Promise<import('../shared/live-director').LiveDirectorSnapshot>
+    speechStart: () => void
+    speakingDone: () => void
+    submitAudio: (wavBytes: Uint8Array) => void
+    submitText: (text: string) => void
+    sendPcm: (pcm16k: Uint8Array) => void
+    onSnapshot: (
+      cb: (snap: import('../shared/live-director').LiveDirectorSnapshot) => void
+    ) => () => void
+    onAudio: (
+      cb: (reply: import('../shared/live-director').LiveDirectorAudioReply) => void
+    ) => () => void
+    onPcmOut: (
+      cb: (chunk: import('../shared/live-director').LiveDirectorPcmChunk) => void
+    ) => () => void
+    onInterruptAudio: (cb: () => void) => () => void
   }
 }
 

@@ -60,6 +60,29 @@ describe('quickOpenApp: "open <installed app>" skips the model', () => {
     expect(await quickOpenApp(said)).toBeNull()
   })
 
+  it.each(['open Live Director', 'Hey, can you turn on director mode?', 'go live', 'Go live.', 'watch my screen'])(
+    '%s -> Live Director',
+    async (said) => {
+      expect((await quickOpenApp(said))?.app).toBe('Live Director')
+    }
+  )
+
+  it.each([
+    'when does the new landing page go live',
+    'tell Sam we go live on Monday',
+    'remind me to post before we go live tomorrow',
+    'search youtube for live coding videos',
+    'turn off live director',
+    'stop live director',
+    "don't watch my screen"
+  ])('%s -> does not start screen watching', async (said) => {
+    expect(await quickOpenApp(said)).toBeNull()
+  })
+
+  it.each(['can you watch my screen please', 'start live coding mode'])('%s -> Live Director', async (said) => {
+    expect((await quickOpenApp(said))?.app).toBe('Live Director')
+  })
+
   it('run opens the matched app by its real name', async () => {
     const quick = await quickOpenApp('open google chrome')
     expect(await quick?.run()).toEqual({ ok: true, line: 'Opened Google Chrome' })

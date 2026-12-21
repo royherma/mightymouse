@@ -2,16 +2,23 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import Database from 'better-sqlite3'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const proc = vi.hoisted(() => ({ args: new Map<number, string>(), lsof: new Map<number, string>() }))
+const proc = vi.hoisted(() => ({ args: new Map<number, string>(), lsof: new Map<number, string>(), lsofRuns: [] as number[] }))
 vi.mock('child_process', async (orig) => ({
   ...(await orig<typeof import('child_process')>()),
   execFileSync: (cmd: string, argv: string[]) => {
     const pid = Number(argv[argv.indexOf('-p') + 1])
+    if (cmd === 'lsof') proc.lsofRuns.push(pid)
     const out = cmd === 'ps' ? proc.args.get(pid) : cmd === 'lsof' ? proc.lsof.get(pid) : undefined
     if (out === undefined) throw new Error(`no such process ${pid}`)
     return out
+  },
+  execFile: (cmd: string, argv: string[], _opts: unknown, done: (err: Error | null, out: string) => void) => {
+    const pid = Number(argv[argv.indexOf('-p') + 1])
+    if (cmd === 'lsof') proc.lsofRuns.push(pid)
+    const out = cmd === 'lsof' ? proc.lsof.get(pid) : undefined
+    done(out === undefined ? new Error(`no such process ${pid}`) : null, out ?? '')
   }
 }))
 
@@ -128,5 +135,35 @@ describe('readAntigravityTranscript: reading a conversation', () => {
   it('is not an Antigravity session when the pid runs something else', () => {
     proc.args.set(6001, '/usr/local/bin/claude --resume')
     expect(readAntigravityTranscript(session(6001, since), home)).toBeUndefined()
+  })
+})
+
+describe('readAntigravityTranscript: how often it asks which files an agent has open', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('asks once per agent in 30 s, then again, and follows a switched chat', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    const first = conversation('tidy the css', 'Tidied.')
+    const second = conversation('tidy the css', 'Second chat.')
+    agy(7001, 'tidy the css', `n${join(convDir, `${first}.db`)}\n`)
+    const mine = session(7001, since)
+    const asked = (): number => proc.lsofRuns.filter((p) => p === 7001).length
+    for (let i = 0; i < 5; i++) expect(texts(readAntigravityTranscript(mine, home))).toEqual(['tidy the css', 'Tidied.'])
+    expect(asked()).toBe(1)
+
+    agy(7001, 'tidy the css', `n${join(convDir, `${second}.db`)}\n`)
+    vi.setSystemTime(Date.now() + 30_001)
+    expect(texts(readAntigravityTranscript(mine, home))).toEqual(['tidy the css', 'Tidied.'])
+    expect(texts(readAntigravityTranscript(mine, home))).toEqual(['tidy the css', 'Second chat.'])
+    expect(asked()).toBe(2)
+  })
+
+  it('two agents given the same ask never share an answer', () => {
+    const a = conversation('same task', 'Did a.')
+    const b = conversation('same task', 'Did b.')
+    agy(7101, 'same task', `n${join(convDir, `${a}.db`)}\n`)
+    agy(7102, 'same task', `n${join(convDir, `${b}.db`)}\n`)
+    expect(texts(readAntigravityTranscript(session(7101, since), home))).toEqual(['same task', 'Did a.'])
+    expect(texts(readAntigravityTranscript(session(7102, since), home))).toEqual(['same task', 'Did b.'])
   })
 })

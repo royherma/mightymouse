@@ -1,7 +1,9 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'fs'
+import { open, type FileHandle } from 'fs/promises'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { splitAgentMessage } from '../../shared/attachments'
+import { CONFIG } from '../../shared/config'
 import { readAntigravityTranscript } from './antigravity-transcript'
 import { readOpencodeTranscript } from './opencode-transcript'
 import { readCursorTranscript } from './cursor-transcript'
@@ -15,7 +17,13 @@ import {
   READS_KEPT,
   type SessionTouched
 } from '../../shared/surfaces'
-import type { AgentHelper, AgentSessionUsage, AgentToolUse, AgentTranscriptTurn } from '../../shared/types'
+import type {
+  AgentHelper,
+  AgentSessionUsage,
+  AgentToolUse,
+  AgentTranscriptHeader,
+  AgentTranscriptTurn
+} from '../../shared/types'
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/
 // One screenshot read is ~350KB of base64, so a byte window alone loses the opening message.
@@ -25,7 +33,6 @@ const KEPT_TURNS = 400
 const MAX_TURNS = 60
 const TEXT_MAX = 4000
 const CURSORS_MAX = 64
-const TALLY_CHUNK_BYTES = 4 * 1024 * 1024
 const LAST_DETAIL_MAX = 240
 
 const CONFIG_ROOTS_TTL_MS = 30_000
@@ -513,24 +520,106 @@ function parseCodex(blob: string, turns: AgentTranscriptTurn[], seen: Seen): voi
 }
 
 interface Cursor {
+  path: string
+  parse: Parse
   offset: number
   turns: AgentTranscriptTurn[]
   seen: Seen
   opening?: AgentTranscriptTurn
+  untalliedEnd: number
+  tallying?: Promise<void>
 }
 
 const cursors = new Map<string, Cursor>()
 const TOOL_LINE = /"(tool_use|function_call|custom_tool_call|local_shell_call|output_tokens|token_count)"/
 
-// The byte window skips the middle of a long session; its tool calls still count.
-function tallyRange(path: string, from: number, to: number, parse: Parse, seen: Seen): void {
-  while (from < to) {
-    const chunk = completeLines(readRange(path, from, Math.min(to, from + TALLY_CHUNK_BYTES)))
-    if (!chunk.used) return
-    const hits = chunk.text.split('\n').filter((line) => TOOL_LINE.test(line))
-    parse(hits.join('\n'), [], seen)
-    from += chunk.used
+function yieldLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve))
+}
+
+function mergeSeen(earlier: Seen, later: Seen, additiveOutput: boolean): void {
+  for (const [key, laterUse] of later.tally) {
+    const cur = earlier.tally.get(key)
+    if (!cur) {
+      earlier.tally.set(key, laterUse)
+      continue
+    }
+    cur.calls += laterUse.calls
+    if (laterUse.lastAt >= cur.lastAt) {
+      cur.lastAt = laterUse.lastAt
+      cur.lastDetail = laterUse.lastDetail
+    }
+    for (const [tool, count] of Object.entries(laterUse.tools)) {
+      cur.tools[tool] = (cur.tools[tool] ?? 0) + count
+    }
   }
+  for (const [path, at] of Object.entries(later.touched.edits)) keepLatest(earlier.touched.edits, path, at, EDITS_KEPT)
+  for (const [path, at] of Object.entries(later.touched.reads)) keepLatest(earlier.touched.reads, path, at, READS_KEPT)
+  for (const deploy of later.touched.deploys) {
+    const again = earlier.touched.deploys.findIndex((d) => d.command === deploy.command)
+    if (again >= 0) earlier.touched.deploys.splice(again, 1)
+    earlier.touched.deploys.push(deploy)
+  }
+  if (earlier.touched.deploys.length > DEPLOYS_KEPT) {
+    earlier.touched.deploys.splice(0, earlier.touched.deploys.length - DEPLOYS_KEPT)
+  }
+  for (const [env, at] of Object.entries(later.touched.asked)) earlier.touched.asked[env] = at
+  for (const id of later.counted) earlier.counted.add(id)
+  if (additiveOutput) {
+    earlier.usage.output += later.usage.output
+  } else if (later.usage.output > 0) {
+    earlier.usage.output = later.usage.output
+  }
+  if (later.usage.context !== undefined) earlier.usage.context = later.usage.context
+  if (later.usage.contextWindow !== undefined) earlier.usage.contextWindow = later.usage.contextWindow
+  if (later.usage.planUsedPct !== undefined) earlier.usage.planUsedPct = later.usage.planUsedPct
+}
+
+async function ensureTallied(cursor: Cursor): Promise<void> {
+  if (cursor.untalliedEnd <= 0) return
+  if (cursor.tallying) return cursor.tallying
+  cursor.tallying = (async () => {
+    const to = cursor.untalliedEnd
+    const headSeen = newSeen()
+    for (const id of cursor.seen.counted) headSeen.counted.add(id)
+    let fh: FileHandle | undefined
+    try {
+      fh = await open(cursor.path, 'r')
+      let from = 0
+      let step = CONFIG.AGENT_RELAY.TRANSCRIPT_TALLY_CHUNK_BYTES
+      while (from < to) {
+        const live = cursors.get(cursor.path)
+        if (live && live !== cursor) return
+        const len = Math.min(to - from, step)
+        const buf = Buffer.alloc(len)
+        const { bytesRead } = await fh.read(buf, 0, len, from)
+        if (bytesRead <= 0) break
+        const chunk = completeLines(bytesRead === len ? buf : buf.subarray(0, bytesRead))
+        if (!chunk.used) {
+          if (from + bytesRead >= to) break
+          step *= 2
+          await yieldLoop()
+          continue
+        }
+        step = CONFIG.AGENT_RELAY.TRANSCRIPT_TALLY_CHUNK_BYTES
+        const hits = chunk.text.split('\n').filter((line) => TOOL_LINE.test(line))
+        cursor.parse(hits.join('\n'), [], headSeen)
+        from += chunk.used
+        if (from < to) await yieldLoop()
+      }
+      const live = cursors.get(cursor.path)
+      if (live && live !== cursor) return
+      mergeSeen(headSeen, cursor.seen, cursor.parse === parseClaude)
+      cursor.seen = headSeen
+      cursor.untalliedEnd = 0
+    } catch {
+      return
+    } finally {
+      await fh?.close().catch(() => undefined)
+      cursor.tallying = undefined
+    }
+  })()
+  return cursor.tallying
 }
 
 // Append-only JSONL: after the first read only the new bytes are parsed.
@@ -545,7 +634,7 @@ function readCursor(path: string, parse: Parse): Cursor | undefined {
   try {
     let midLine = false
     if (!cursor || size < cursor.offset) {
-      cursor = { offset: 0, turns: [], seen: newSeen() }
+      cursor = { path, parse, offset: 0, turns: [], seen: newSeen(), untalliedEnd: 0 }
       if (size > FIRST_READ_BYTES) {
         const head: AgentTranscriptTurn[] = []
         parse(completeLines(readRange(path, 0, HEAD_BYTES)).text, head, newSeen())
@@ -559,7 +648,7 @@ function readCursor(path: string, parse: Parse): Cursor | undefined {
       const skip = buf.indexOf(0x0a) + 1
       buf = buf.subarray(skip)
       cursor.offset += skip
-      tallyRange(path, 0, cursor.offset, parse, cursor.seen)
+      cursor.untalliedEnd = cursor.offset
     }
     const chunk = completeLines(buf)
     parse(chunk.text, cursor.turns, cursor.seen)
@@ -582,6 +671,21 @@ function withOpening(recent: AgentTranscriptTurn[], opening?: AgentTranscriptTur
 
 export type TranscriptSession = { cwd?: string; sessionId?: string; since?: number; facts?: { agent?: string; agentPid?: number } }
 
+function* candidateSources(session: TranscriptSession, home: string): Generator<{ path: string; parse: Parse }> {
+  const id = session.sessionId
+  if (!id) return
+  const codexFirst = (session.facts?.agent ?? '').toLowerCase().includes('codex')
+  const claude = (): { path: string; parse: Parse }[] =>
+    (session.cwd ? claudeTranscriptPaths(home, session.cwd, id) : []).map((path) => ({ path, parse: parseClaude }))
+  const codex = (): { path: string; parse: Parse }[] => {
+    const path = codexTranscriptPath(home, id)
+    return path ? [{ path, parse: parseCodex }] : []
+  }
+  for (const group of codexFirst ? [codex, claude] : [claude, codex]) {
+    for (const source of group()) yield source
+  }
+}
+
 function sessionCursor(session: TranscriptSession, home: string): Cursor | undefined {
   return sessionSource(session, home)?.cursor
 }
@@ -594,21 +698,66 @@ export function sessionAccountHome(session: TranscriptSession, home = homedir())
 }
 
 function sessionSource(session: TranscriptSession, home: string): { cursor: Cursor; path: string } | undefined {
-  const id = session.sessionId
-  if (!id) return undefined
-  const agent = (session.facts?.agent ?? '').toLowerCase()
-  const codexFirst = agent.includes('codex')
-  const claude = (session.cwd ? claudeTranscriptPaths(home, session.cwd, id) : []).map((path) => ({
-    path,
-    parse: parseClaude
-  }))
-  const codex = [{ path: codexTranscriptPath(home, id), parse: parseCodex }]
-  for (const source of codexFirst ? [...codex, ...claude] : [...claude, ...codex]) {
-    if (!source.path) continue
+  for (const source of candidateSources(session, home)) {
     const cursor = readCursor(source.path, source.parse)
     if (cursor?.turns.length) return { cursor, path: source.path }
   }
   return undefined
+}
+
+export const EMPTY_TRANSCRIPT_HEADER: AgentTranscriptHeader = { hasTurns: false, turns: [] }
+
+function headerFromTurns(turns: AgentTranscriptTurn[], opening?: AgentTranscriptTurn): AgentTranscriptHeader {
+  const first = opening ?? turns.find((t) => t.role === 'you')
+  return {
+    hasTurns: turns.length > 0 || Boolean(first),
+    firstUserMessage: first?.text,
+    turns: withOpening(turns.slice(-CONFIG.AGENT_RELAY.TRANSCRIPT_HEADER_TURNS), first)
+  }
+}
+
+export function readSessionTranscriptHeader(session: TranscriptSession, home = homedir()): AgentTranscriptHeader {
+  const headerBytes = CONFIG.AGENT_RELAY.TRANSCRIPT_HEADER_BYTES
+  for (const source of candidateSources(session, home)) {
+    let size: number
+    try {
+      size = statSync(source.path).size
+    } catch {
+      continue
+    }
+    if (size === 0) continue
+    const cached = cursors.get(source.path)
+    if (cached && cached.offset === size && cached.turns.length > 0) {
+      return headerFromTurns(cached.turns, cached.opening)
+    }
+    try {
+      const head: AgentTranscriptTurn[] = []
+      source.parse(completeLines(readRange(source.path, 0, Math.min(size, headerBytes))).text, head, newSeen())
+      const opening = head.find((t) => t.role === 'you')
+      let recent = head
+      if (size > headerBytes) {
+        let tailBuf = readRange(source.path, size - headerBytes, size)
+        const skip = tailBuf.indexOf(0x0a) + 1
+        tailBuf = tailBuf.subarray(skip)
+        const tail: AgentTranscriptTurn[] = []
+        source.parse(completeLines(tailBuf).text, tail, newSeen())
+        if (tail.length > 0) recent = tail
+      }
+      if (recent.length > 0 || opening) return headerFromTurns(recent, opening)
+    } catch {
+      continue
+    }
+  }
+  const other = readOpencodeTranscript(session, home) ?? readAntigravityTranscript(session, home) ?? readCursorTranscript(session, home) ?? []
+  return other.length > 0 ? headerFromTurns(other) : EMPTY_TRANSCRIPT_HEADER
+}
+
+export function sessionTranscriptStamp(session: TranscriptSession, home = homedir()): string | null {
+  for (const source of candidateSources(session, home)) {
+    const stat = statSync(source.path, { throwIfNoEntry: false })
+    if (stat && stat.size > 0) return `${stat.mtimeMs}:${stat.size}`
+  }
+  return null
 }
 
 // Empty = no transcript found, i.e. a session that has not written one yet.
@@ -619,17 +768,26 @@ export function readSessionTranscript(session: TranscriptSession, home = homedir
   return other.length > MAX_TURNS ? [other[0], ...other.slice(-MAX_TURNS)] : other
 }
 
-export function readSessionTools(session: TranscriptSession, home = homedir()): AgentToolUse[] {
-  return [...(sessionCursor(session, home)?.seen.tally.values() ?? [])].sort((a, b) => b.calls - a.calls)
+export async function readSessionTools(session: TranscriptSession, home = homedir()): Promise<AgentToolUse[]> {
+  const cursor = sessionCursor(session, home)
+  if (!cursor) return []
+  await ensureTallied(cursor)
+  return [...cursor.seen.tally.values()].sort((a, b) => b.calls - a.calls)
 }
 
-export function readSessionUsage(session: TranscriptSession, home = homedir()): AgentSessionUsage | null {
-  const usage = sessionCursor(session, home)?.seen.usage
-  return usage && (usage.output > 0 || usage.context) ? usage : null
+export async function readSessionUsage(session: TranscriptSession, home = homedir()): Promise<AgentSessionUsage | null> {
+  const cursor = sessionCursor(session, home)
+  if (!cursor) return null
+  await ensureTallied(cursor)
+  const usage = cursor.seen.usage
+  return usage.output > 0 || usage.context ? usage : null
 }
 
-export function readSessionTouched(session: TranscriptSession, home = homedir()): SessionTouched {
-  return sessionCursor(session, home)?.seen.touched ?? { edits: {}, reads: {}, deploys: [], asked: {} }
+export async function readSessionTouched(session: TranscriptSession, home = homedir()): Promise<SessionTouched> {
+  const cursor = sessionCursor(session, home)
+  if (!cursor) return { edits: {}, reads: {}, deploys: [], asked: {} }
+  await ensureTallied(cursor)
+  return cursor.seen.touched
 }
 
 const HELPER_TAIL_BYTES = 256 * 1024

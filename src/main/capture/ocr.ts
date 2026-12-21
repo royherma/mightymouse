@@ -32,6 +32,7 @@ export interface OcrRect {
   w: number
   h: number
   conf: number
+  names?: [number, number][]
 }
 
 /**
@@ -89,8 +90,11 @@ export function ocrImage(imagePath: string, fast = false): Promise<string> {
  * Used by find-on-screen to resolve a label into a coordinate. Always accurate
  * level (we want correct boxes, not the fast/blurry pass).
  */
-export async function ocrRects(imagePath: string): Promise<OcrRect[]> {
-  const out = await runOcr(imagePath, ['--json'])
+export async function ocrRects(imagePath: string, fast = false, detectNames = false): Promise<OcrRect[]> {
+  const args = ['--json']
+  if (fast) args.push('--fast')
+  if (detectNames) args.push('--names')
+  const out = await runOcr(imagePath, args)
   if (!out) return []
   try {
     const parsed = JSON.parse(out)

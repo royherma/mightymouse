@@ -1,22 +1,23 @@
 import { basename } from '../../shared/attachments'
-import type { PhoneRemoteMessage, RelayProjectWire } from '../../shared/phone-remote-protocol'
+import type { PhoneRemoteEvent, PhoneRemoteMessage, RelayProjectWire } from '../../shared/phone-remote-protocol'
 import type { ChangeScope, MightyProject, RepoPull } from '../../shared/types'
 import { MIGHTY, onProjectsWritten } from '../store/mighty'
 import { sendToPhone } from '../phone-remote/server'
 import { nativeImage } from 'electron'
 import { transcriptMedia, transcriptMediaPath, transcriptSession } from '../phone-remote/relay-http'
 import { readSessionChecklist } from '../agent-relay/session-checklist'
-import { readRunningHelpers, readSessionTools, readSessionTouched, readSessionTranscript } from '../agent-relay/session-transcript'
+import * as sessionTranscript from '../agent-relay/session-transcript'
 import { projectIdeas } from '../agent-relay/project-ideas'
 import { addPulseListener, scorePulse, setPulseScope, stateFor } from '../agent-relay/session-pulse'
 import { resolveSessionRef } from '../agent-relay/session-control'
 import { repoGitChanges, repoGitMerge, repoGitOpenPull, repoGitPull, repoGitState } from '../agent-relay/repo-git'
-import { toggleTurnUndo, withUndoStates } from '../agent-relay/checkpoints'
+import { checkpointRev, toggleTurnUndo, withUndoStates } from '../agent-relay/checkpoints'
 import { listMcpConnections } from './mcp-connections'
 import { modelEfforts, modelFavorites, projectImageBase64 } from './phone-remote-chat'
 import { takeReplyImagePath } from './phone-remote-share'
 import { startCodeSession } from './agent-relay'
 import { agentReasoningEfforts, getAgentModel, isModelHarness, listAgentModels, setAgentModel } from '../voice-routing/agent-models'
+import { cachedPlanLogins, isPlanBackend, planLoginPicks, setPlanLoginPick } from '../backend/plan-logins'
 import { isReasoningEffort } from '../../shared/model-sources'
 import type { AgentModelChoice } from '../../shared/types'
 
@@ -62,7 +63,8 @@ export function handleRelayStartSession(msg: Msg<'relayStartSession'>): void {
         requestId: msg.requestId,
         ok: started.ok,
         reason: started.ok ? undefined : started.reason,
-        startedAt
+        startedAt,
+        pane: started.ok ? started.pane : undefined
       })
     )
   }).catch(() => reply(false, "Your computer couldn't start the agent. Try again."))
@@ -83,9 +85,34 @@ function pickedModel(id: unknown): AgentModelChoice | null {
 const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', ollama: 'Local' }
 const HARNESS_ICONS: Record<string, string> = { claude: 'claude', codex: 'codex', opencode: 'opencode', cursor: 'letter:C', antigravity: 'letter:A', ollama: 'local' }
 
+function codePlanAccounts(): { accounts: Record<string, Array<{ id: string; label: string }>>; accountPicks: Record<string, string> } {
+  const byBackend = new Map<string, Array<{ id: string; label: string }>>()
+  const logins = cachedPlanLogins().filter((l) => l.email !== '' && !l.paused)
+  const handleOf = (email: string): string => email.split('@')[0]
+  for (const login of logins) {
+    const twin = logins.some((l) => l.id !== login.id && l.backend === login.backend && handleOf(l.email) === handleOf(login.email))
+    const handle = twin ? login.email : handleOf(login.email)
+    const tier = login.plan ? ` · ${login.plan}` : ''
+    const list = byBackend.get(login.backend) ?? []
+    list.push({ id: login.id, label: `${handle}${tier}` })
+    byBackend.set(login.backend, list)
+  }
+  const accounts: Record<string, Array<{ id: string; label: string }>> = {}
+  for (const [backend, list] of byBackend) {
+    if (list.length >= 2) accounts[backend] = list
+  }
+  const rawPicks = planLoginPicks()
+  const accountPicks: Record<string, string> = {}
+  for (const [backend, id] of Object.entries(rawPicks)) {
+    if (byBackend.get(backend)?.some((l) => l.id === id)) accountPicks[backend] = id
+  }
+  return { accounts, accountPicks }
+}
+
 export async function handleCodeGetModels(): Promise<void> {
   const options = await listAgentModels().catch(() => [])
   const current = await getAgentModel(options).catch(() => null)
+  const { accounts, accountPicks } = codePlanAccounts()
   sendToPhone({
     type: 'models',
     scope: 'code',
@@ -97,8 +124,16 @@ export async function handleCodeGetModels(): Promise<void> {
       efforts: o.reasoningEfforts
     })),
     favorites: modelFavorites('code'),
-    effort: modelEfforts()
+    effort: modelEfforts(),
+    accounts: Object.keys(accounts).length ? accounts : undefined,
+    accountPicks: Object.keys(accountPicks).length ? accountPicks : undefined
   })
+}
+
+export async function handleCodeSetAccount(backend: string, id: string): Promise<void> {
+  if (!isPlanBackend(backend) || typeof id !== 'string' || !id) return
+  setPlanLoginPick(backend, id)
+  await handleCodeGetModels()
 }
 
 export async function handleCodeSetModel(id: string): Promise<void> {
@@ -110,17 +145,18 @@ export async function handleCodeSetModel(id: string): Promise<void> {
 
 const PROJECTS_RESEND_MS = 300
 let projectsResend: ReturnType<typeof setTimeout> | null = null
-onProjectsWritten(() => {
+function scheduleProjectsResend(): void {
   if (projectsResend) clearTimeout(projectsResend)
   projectsResend = setTimeout(() => { projectsResend = null; handleRelayProjects() }, PROJECTS_RESEND_MS)
-})
+}
+onProjectsWritten(scheduleProjectsResend)
 
 export function handleRelayProjects(): void {
   const projects: RelayProjectWire[] = codeProjects().map((p) => ({
     id: p.id,
     name: p.name,
     icon: p.icon,
-    imageBase64: projectImageBase64(p.imagePath),
+    imageBase64: projectImageBase64(p.imagePath, scheduleProjectsResend),
     pinned: p.pinned || undefined,
     folderName: basename(p.repoFolder ?? '')
   }))
@@ -144,18 +180,32 @@ export function handleRelayProjectIdeas(msg: Msg<'relayProjectIdeas'>): void {
     )
 }
 
-export async function handleRelaySessionTranscript(msg: Msg<'relaySessionTranscript'>): Promise<void> {
+export async function handleRelaySessionTranscript(
+  msg: Msg<'relaySessionTranscript'>,
+  reply?: (event: PhoneRemoteEvent) => void
+): Promise<void> {
   const session = transcriptSession(msg.label)
   if (!session) {
-    sendToPhone({ type: 'relayTranscript', label: msg.label, turns: [], reason: 'no-session' })
+    sendToPhone({ type: 'relayTranscript', label: msg.label, turns: [], reason: 'no-session', rev: 'no-session' })
     return
   }
-  const turns = (await withUndoStates(session, readSessionTranscript(session))).map((t) => {
+  const stamp =
+    typeof sessionTranscript.sessionTranscriptStamp === 'function'
+      ? sessionTranscript.sessionTranscriptStamp(session)
+      : null
+  const undoRev = checkpointRev(session)
+  const rev = stamp ? `${stamp}:${undoRev}` : undefined
+  if (rev && typeof msg.sinceRev === 'string' && msg.sinceRev === rev) {
+    if (reply) reply({ type: 'relayTranscript', label: msg.label, unchanged: true, rev, turns: [] })
+    return
+  }
+  const turns = (await withUndoStates(session, sessionTranscript.readSessionTranscript(session))).map((t) => {
     const media = transcriptMedia(t)
     const videos = media.flatMap((p, i) => (/\.(mp4|mov|m4v|webm)$/i.test(p) ? [i] : []))
     return { role: t.role, at: t.at, text: t.text, recap: t.recap, media: media.length || undefined, videos: videos.length ? videos : undefined, undo: t.undo }
   })
-  sendToPhone({ type: 'relayTranscript', label: msg.label, turns, reason: turns.length ? undefined : 'no-transcript' })
+  const fullRev = rev ?? `mem:${turns.length}:${turns.at(-1)?.at ?? 0}:${undoRev}`
+  sendToPhone({ type: 'relayTranscript', label: msg.label, turns, rev: fullRev, reason: turns.length ? undefined : 'no-transcript' })
 }
 
 const MEDIA_PREVIEW_WIDTH = 720
@@ -173,7 +223,7 @@ export function handleRelayMediaGet(msg: Msg<'relayMediaGet'>): void {
 export async function handleRelaySessionUndo(msg: Msg<'relaySessionUndo'>): Promise<void> {
   const session = transcriptSession(msg.label)
   const result = session && Number.isFinite(msg.at)
-    ? await toggleTurnUndo(session, msg.at, Object.keys(readSessionTouched(session).edits))
+    ? await toggleTurnUndo(session, msg.at, Object.keys((await sessionTranscript.readSessionTouched(session)).edits))
     : { ok: false as const, error: 'This session is gone.' }
   sendToPhone({ type: 'relaySessionUndone', label: msg.label, at: msg.at, result })
   await handleRelaySessionTranscript({ type: 'relaySessionTranscript', label: msg.label })
@@ -182,20 +232,18 @@ export async function handleRelaySessionUndo(msg: Msg<'relaySessionUndo'>): Prom
 export function handleRelaySessionInfo(msg: Msg<'relaySessionInfo'>): void {
   const session = transcriptSession(msg.label)
   if (!session) return
-  const tools = readSessionTools(session).map((t) => ({ name: t.name, kind: t.kind, calls: t.calls, lastAt: t.lastAt }))
   const connections = session.cwd ? listMcpConnections(session.cwd) : Promise.resolve([])
-  void connections
-    .catch(() => [])
-    .then((list) =>
+  void Promise.all([Promise.resolve(sessionTranscript.readSessionTools(session)), connections.catch(() => [])]).then(
+    ([rawTools, list]) =>
       sendToPhone({
         type: 'relayInfo',
         label: msg.label,
         checklist: readSessionChecklist(session.sessionId),
-        helpers: readRunningHelpers(session),
-        tools,
+        helpers: sessionTranscript.readRunningHelpers(session),
+        tools: rawTools.map((t) => ({ name: t.name, kind: t.kind, calls: t.calls, lastAt: t.lastAt })),
         mcpList: list.map((c) => ({ name: c.name, scope: c.scope }))
       })
-    )
+  )
 }
 
 const GIT_OPS = new Set<string>(['status', 'open', 'merge'])

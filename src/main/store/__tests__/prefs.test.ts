@@ -166,4 +166,56 @@ describe('PREFS timing line', () => {
     PREFS.setShowTiming(false)
     expect(PREFS.getShowTiming()).toBe(false)
   })
+
+  describe('broadcast mode settings', () => {
+    it('starts protecting sensitive sites on every screen when nothing is saved', () => {
+      expect(PREFS.getBroadcastScope()).toBe('sensitive')
+      expect(PREFS.getBroadcastScreenMode()).toBe('shared')
+      expect(PREFS.getBroadcastScreenConfigs()).toEqual({})
+      expect(PREFS.getBroadcastObsFeed()).toBe(false)
+      for (const site of ['mail.google.com', 'x.com/messages', 'dashboard.stripe.com', 'supabase.com']) {
+        expect(PREFS.getBroadcastProtectedSites().split(', ')).toContain(site)
+      }
+    })
+
+    it('a list the user emptied stays empty instead of going back to the shipped one', () => {
+      PREFS.setBroadcastProtectedSites('  ')
+      PREFS.setBroadcastWhitelist('')
+      expect(PREFS.getBroadcastProtectedSites()).toBe('')
+      expect(PREFS.getBroadcastWhitelist()).toBe('')
+    })
+
+    it('round-trips scope, screen mode and per-screen choices', () => {
+      const configs = {
+        '1': { scope: 'off', blurStyle: 'soft' },
+        '2': { scope: 'everywhere', blurStyle: 'fake' }
+      } as const
+      PREFS.setBroadcastScope('everywhere')
+      PREFS.setBroadcastScreenMode('per-screen')
+      PREFS.setBroadcastScreenConfigs(configs)
+      expect(PREFS.getBroadcastScope()).toBe('everywhere')
+      expect(PREFS.getBroadcastScreenMode()).toBe('per-screen')
+      expect(PREFS.getBroadcastScreenConfigs()).toEqual(configs)
+    })
+
+    it('a damaged screen file never turns a screen off', () => {
+      const saved = file('broadcast-screen-configs.json')
+      writeFileSync(saved, '{"1":{"scope":"OFF","blurStyle":"blurry"},"2":null,"3":"off","4":{}}')
+      expect(PREFS.getBroadcastScreenConfigs()).toEqual({
+        '1': { scope: 'sensitive', blurStyle: 'auto' },
+        '4': { scope: 'sensitive', blurStyle: 'auto' }
+      })
+      for (const broken of ['{"1":', 'null', '"off"']) {
+        writeFileSync(saved, broken)
+        expect(PREFS.getBroadcastScreenConfigs(), broken).toEqual({})
+      }
+    })
+
+    it('keeps a blur style saved by the last version and falls back to auto on junk', () => {
+      writeFileSync(file('broadcast-blur-style.txt'), 'soft\n')
+      expect(PREFS.getBroadcastBlurStyle()).toBe('soft')
+      writeFileSync(file('broadcast-blur-style.txt'), 'none')
+      expect(PREFS.getBroadcastBlurStyle()).toBe('auto')
+    })
+  })
 })

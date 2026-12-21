@@ -65,20 +65,24 @@ async function chromiumIncognito(frontApp: string): Promise<boolean> {
  * True if the focused window is a private/incognito browser window and must NOT
  * be logged. Non-browser apps always return false.
  */
-export async function isPrivateContext(ctx: ContextData): Promise<boolean> {
-  const app = ctx.frontApp || ''
-  const isBrowser =
+export function isBrowserApp(frontApp: string | null | undefined): boolean {
+  const app = frontApp || ''
+  return (
     app.includes('Chrome') ||
     app.includes('Brave') ||
     app.includes('Edge') ||
     app === 'Safari' ||
     app === 'Arc' ||
     app.includes('Firefox')
-  if (!isBrowser) return false
+  )
+}
+
+export async function isPrivateContext(ctx: ContextData): Promise<boolean> {
+  if (!isBrowserApp(ctx.frontApp)) return false
 
   // Cheap title check first; fall back to the authoritative Chromium query.
   if (titleLooksPrivate(ctx.windowTitle)) return true
-  return chromiumIncognito(app)
+  return chromiumIncognito(ctx.frontApp || '')
 }
 
 const SENSITIVE_APP_MARKERS = [

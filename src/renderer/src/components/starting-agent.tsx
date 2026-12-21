@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { CircleAlert, Loader2 } from 'lucide-react'
 import type { AgentRelaySessionInfo, StartupPeek } from '../../../shared/types'
+import { startedSessionTokens } from '../../../shared/relay-sessions'
 import { Button } from './Button'
+import { useTabActive } from '../hooks/useInterval'
 
 const PEEK_MS = 1000
 const SLOW_MS = 20_000
@@ -11,14 +13,21 @@ const CLOCK_SLACK_MS = 5_000
 /** `pane` undefined = spawn not back yet; '' = opened in a terminal app we can't address. */
 export function startedSession(
   sessions: AgentRelaySessionInfo[],
-  started: { pane?: string; cwd: string; since: number }
+  started: { pane?: string; cwd: string; since: number; before?: readonly string[] }
 ): AgentRelaySessionInfo | undefined {
   if (started.pane) return sessions.find((s) => !s.stale && s.origin?.tmuxPane === started.pane)
   if (started.pane === undefined) return undefined
+  const before = started.before ? new Set(started.before) : null
   const inFolder = (cwd?: string): boolean =>
     !!cwd && (cwd === started.cwd || cwd.startsWith(`${started.cwd}/`))
   return sessions
-    .filter((s) => inFolder(s.cwd) && (s.since ?? 0) >= started.since - CLOCK_SLACK_MS)
+    .filter(
+      (s) =>
+        !s.stale &&
+        inFolder(s.cwd) &&
+        (s.since ?? 0) >= started.since - CLOCK_SLACK_MS &&
+        (!before || !startedSessionTokens(s).some((t) => before.has(t)))
+    )
     .sort((a, b) => (b.since ?? 0) - (a.since ?? 0))[0]
 }
 
@@ -55,11 +64,12 @@ function usePaneQuestion(pane: string | undefined): {
   prompt: StartupPeek['prompt']
   answer: (index: number) => void
 } {
+  const tabActive = useTabActive()
   const [peek, setPeek] = useState<StartupPeek | null>(null)
   const [answering, setAnswering] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!pane) return
+    if (!pane || !tabActive) return
     let live = true
     const read = (): void => {
       void window.api.codeStartupPeek(pane).then((next) => {
@@ -69,12 +79,12 @@ function usePaneQuestion(pane: string | undefined): {
       })
     }
     read()
-    const poll = setInterval(read, PEEK_MS)
+    const poll = setInterval(() => { if (!document.hidden) read() }, PEEK_MS)
     return () => {
       live = false
       clearInterval(poll)
     }
-  }, [pane])
+  }, [pane, tabActive])
 
   const answer = (index: number): void => {
     if (!pane || !peek?.prompt || answering !== null) return

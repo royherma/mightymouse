@@ -285,6 +285,10 @@ const explicit: Record<string, unknown> = {
     new Promise((done) => setTimeout(() => done({ ok: true, answer: /url/i.test(question) ? 'The shop runs at http://shop.localhost:4821 - open it now, the login fix is not in yet.' : 'Still on the login fix.' }), 900)),
   skillsList: async () => [],
   agentRelaySessionTranscript: async (ref: string) => (pasted && ref === 'trail-1' ? pastedTurns : delegating && ref === 'trail-1' ? delegateTurns : delegating && ref === 'trail-2' ? helperTurns : []),
+  agentRelaySessionTranscriptHeader: async (ref: string) => {
+    const turns = pasted && ref === 'trail-1' ? pastedTurns : delegating && ref === 'trail-1' ? delegateTurns : delegating && ref === 'trail-2' ? helperTurns : []
+    return { hasTurns: turns.length > 0, firstUserMessage: turns.find((t) => t.role === 'you')?.text, turns }
+  },
   agentRelaySessionChecklist: async () => null,
   agentRelaySessionLoads: async () => (window as { __mmRealLoads?: Record<string, unknown> }).__mmRealLoads ?? ({
     'trail-1': { cpuPct: 31.4, memMb: 1840, agentCpuPct: 2.1, started: 4, top: [{ name: 'esbuild', count: 3, cpuPct: 27.9, memMb: 610 }, { name: 'node', count: 1, cpuPct: 1.4, memMb: 220 }] },

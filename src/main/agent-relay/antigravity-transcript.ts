@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { execFileSync } from 'child_process'
+import { execFile, execFileSync } from 'child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { basename, join } from 'path'
 import type { AgentTranscriptTurn } from '../../shared/types'
@@ -111,7 +111,10 @@ function runsAgy(session: TranscriptSession): boolean {
   try {
     const args = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 }).trim()
     agy = basename(args.split(/\s+/)[0] ?? '') === 'agy'
-    if (agy) promptByPid.set(key, / -i (.+)$/.exec(args)?.[1].slice(0, 200) ?? '')
+    if (agy) {
+      promptByPid.set(key, / -i (.+)$/.exec(args)?.[1].slice(0, 200) ?? '')
+      convArgByPid.set(pid, /--conversation ([0-9a-f-]{36})/.exec(args)?.[1] ?? '')
+    }
   } catch {
     agy = false
   }
@@ -122,6 +125,27 @@ function runsAgy(session: TranscriptSession): boolean {
 const CREATED = /(?:Created|Resuming) conversation ([0-9a-f-]{36})/
 const OPEN_CONV = /\/antigravity-cli\/conversations\/([0-9a-f-]{36})\.db/
 const convByPid = new Map<string, string>()
+const OPEN_FILES_TTL_MS = 30_000
+const OPEN_FILES_UNLINKED_TTL_MS = 2_000
+const openFilesByPid = new Map<string, { at: number; out: string }>()
+const openFilesPending = new Set<string>()
+function openFiles(pid: number, key: string): string {
+  const hit = openFilesByPid.get(key)
+  if (!hit) {
+    const out = execFileSync('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000 })
+    openFilesByPid.set(key, { at: Date.now(), out })
+    return out
+  }
+  const ttl = convByPid.has(key) ? OPEN_FILES_TTL_MS : OPEN_FILES_UNLINKED_TTL_MS
+  if (Date.now() - hit.at >= ttl && !openFilesPending.has(key)) {
+    openFilesPending.add(key)
+    execFile('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
+      openFilesPending.delete(key)
+      openFilesByPid.set(key, { at: Date.now(), out: err ? hit.out : out })
+    })
+  }
+  return hit.out
+}
 function holds(path: string, prompt: string): boolean {
   if (!prompt) return true
   try {
@@ -138,7 +162,7 @@ function holds(path: string, prompt: string): boolean {
 
 function conversationFromLog(pid: number, key: string, dir: string): string {
   try {
-    const open = execFileSync('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000 })
+    const open = openFiles(pid, key)
     const held = OPEN_CONV.exec(open)?.[1]
     if (held && holds(join(dir, `${held}.db`), promptByPid.get(key) ?? '')) {
       convByPid.set(key, held)
@@ -239,11 +263,12 @@ function logPathFor(pid: number, key: string): string {
   const hit = logByPid.get(key)
   if (hit) return hit
   try {
-    const open = execFileSync('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000 })
+    const open = openFiles(pid, key)
     const log = open.split('\n').find((l) => /^n.*\/antigravity-cli\/log\/cli-.*\.log$/.test(l))?.slice(1) ?? ''
     if (log && readFileSync(log, 'utf8').includes(`process with pid ${pid}\n`)) logByPid.set(key, log)
     return logByPid.get(key) ?? ''
   } catch {
+    convArgByPid.set(pid, '')
     return ''
   }
 }
@@ -340,7 +365,7 @@ export function antigravityFacts(session: TranscriptSession, home: string): Anti
     ...(summary.lastActivityAt !== undefined ? { lastActivityAt: summary.lastActivityAt } : {}),
     ...(summary.lastTurnEndedAt !== undefined ? { lastTurnEndedAt: summary.lastTurnEndedAt } : {})
   }
-  factsCache.set(key, { at: Date.now(), stamp, facts })
+  if (conversation) factsCache.set(key, { at: Date.now(), stamp, facts })
   return facts
 }
 
@@ -354,6 +379,7 @@ function argConversation(pid: number): string {
     convArgByPid.set(pid, id)
     return id
   } catch {
+    convArgByPid.set(pid, '')
     return ''
   }
 }

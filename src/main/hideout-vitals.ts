@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { cpus, totalmem, uptime } from 'os'
 import type { HideoutVitals } from '../shared/hideout'
-import { getBatteryStatus } from './platform/macos/battery-status'
+import { system } from './platform'
 
 const TICK_MS = 1000
 const HISTORY = 90
@@ -108,7 +108,7 @@ async function sampleWifi(): Promise<void> {
 
 async function sampleSlow(): Promise<void> {
   vitals.uptimeS = uptime()
-  vitals.battery = getBatteryStatus()
+  vitals.battery = await system.getBatteryStatus()
   iface = (await run('route', ['-n', 'get', 'default'])).match(/interface:\s+(\S+)/)?.[1] ?? iface
   await sampleWifi()
 }

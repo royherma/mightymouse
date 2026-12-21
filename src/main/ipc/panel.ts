@@ -1,5 +1,6 @@
 import { ipcMain, clipboard } from 'electron'
-import { finishActiveCapture, cancelActiveCapture, keepListening } from '../capture'
+import { finishActiveCapture, cancelActiveCapture, isLiveListenHud, keepListening } from '../capture'
+import { resumeStartTriggerWatch } from '../capture/start-trigger-watch'
 import { handsFreeHudId, stopHandsFree } from '../capture/hands-free'
 import { runCaptureAction, clearCaptureAction, isCaptureCard } from '../capture/capture-actions'
 import { resolvePendingAct } from '../capture/smart-dictation'
@@ -86,7 +87,9 @@ import {
   setHudFocusable,
   rearmHudDismiss,
   dismissHud,
-  setHudCardHeight
+  setHudCardHeight,
+  moveHudCard,
+  snapHudCard
 } from '../hud-window'
 import {
   setCursorCompanion,
@@ -705,6 +708,11 @@ export function registerPanelHandlers(): void {
     // mic open with nothing on screen saying so.
     if (handsFreeHudId() === payload.runId) {
       stopHandsFree()
+      resumeStartTriggerWatch()
+      return
+    }
+    if (isLiveListenHud(payload.runId)) {
+      cancelActiveCapture(payload.runId)
       return
     }
     // Closing the card = you're done with this result → drop it from the unread
@@ -789,6 +797,17 @@ export function registerPanelHandlers(): void {
   // window fits its content exactly (no clipped buttons/inputs, shrinks back too).
   ipcMain.on(CHANNELS.hudResize, (_, payload: { runId: string; height: number }) => {
     setHudCardHeight(payload.runId, payload.height)
+  })
+
+  ipcMain.on(
+    CHANNELS.hudDragMove,
+    (_, payload: { runId: string; dx: number; dy: number }) => {
+      moveHudCard(payload.runId, payload.dx, payload.dy)
+    }
+  )
+
+  ipcMain.on(CHANNELS.hudDragEnd, (_, payload: { runId: string }) => {
+    snapHudCard(payload.runId)
   })
 
   ipcMain.on(CHANNELS.hudReveal, async (_, payload: { runId: string }) => {

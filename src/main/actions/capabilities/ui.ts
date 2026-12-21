@@ -15,7 +15,9 @@ import type {
 // The dump costs ~1.4s and the tree barely moves while a user is reading one
 // page, so a second command against the same window reuses the first answer
 // instead of paying it twice. Keyed on window title: a new tab is a new tree.
-const DUMP_CACHE_MS = 20_000
+const DUMP_CACHE_MS = 45_000
+// Cap how long a cold macOS AX dump can stall a voice turn; the dump keeps warming in the background.
+const DUMP_WAIT_BUDGET_MS = 250
 
 // Long enough for a web app to repaint after the press, short enough that a
 // control which never confirms still answers inside the run.
@@ -29,20 +31,28 @@ let inflight: { key: string; promise: Promise<typeof cached> } | null = null
 async function elementsFor(ctx: ActionContextSnapshot): Promise<typeof cached> {
   const key = `${ctx.bundleId}\u0000${ctx.windowTitle}`
   if (key === cacheKey && Date.now() - cacheAt < DUMP_CACHE_MS) return cached
-  if (inflight?.key === key) return inflight.promise
-  const promise = dumpElements(ctx.bundleId)
-    .then((rows) => {
-      const kept = rows.filter((el) => el.offscreen !== true)
-      cacheKey = key
-      cacheAt = Date.now()
-      cached = kept
-      return kept
-    })
-    .finally(() => {
-      if (inflight?.promise === promise) inflight = null
-    })
-  inflight = { key, promise }
-  return promise
+  let promise: Promise<typeof cached>
+  if (inflight?.key === key) {
+    promise = inflight.promise
+  } else {
+    promise = dumpElements(ctx.bundleId)
+      .then((rows) => {
+        const kept = rows.filter((el) => el.offscreen !== true)
+        cacheKey = key
+        cacheAt = Date.now()
+        cached = kept
+        return kept
+      })
+      .finally(() => {
+        if (inflight?.promise === promise) inflight = null
+      })
+    inflight = { key, promise }
+  }
+  const fallback = key === cacheKey ? cached : []
+  return Promise.race([
+    promise,
+    new Promise<typeof cached>((resolve) => setTimeout(() => resolve(fallback), DUMP_WAIT_BUDGET_MS))
+  ])
 }
 
 function clickAction(bundleId: string, options: ReturnType<typeof rankElements>): ActionDefinition {
@@ -51,7 +61,7 @@ function clickAction(bundleId: string, options: ReturnType<typeof rankElements>)
     capabilityId: 'ui',
     title: 'Click something on screen',
     when:
-      'The user wants a button, link, tab or control in the app they are looking at pressed — ' +
+      'The user wants a button, link, tab or control in the app they are looking at pressed - ' +
       'anything phrased as clicking, pressing, tapping, opening, toggling or activating a named ' +
       'thing on screen. Choose this when no more specific action fits but the thing they named ' +
       'is in the list of controls.',
@@ -113,7 +123,7 @@ function typeIntoAction(bundleId: string, options: ActionSlotOption[]): ActionDe
     capabilityId: 'ui',
     title: 'Type into a field',
     when:
-      'The user wants words put into a NAMED box on screen — a search box, an address bar, a ' +
+      'The user wants words put into a NAMED box on screen - a search box, an address bar, a ' +
       'message field, a form field they identify by name.',
     icon: 'search',
     runKind: 'builtin',
@@ -161,7 +171,7 @@ export const uiCapability: Capability = {
   icon: 'app-window',
   source: 'builtin',
   async listActions(ctx: ActionContextSnapshot): Promise<ActionDefinition[]> {
-    if (ctx.bundleId === '') return []
+    if (ctx.bundleId === '' || (await import('../../hideout')).isHideoutOpen()) return []
     const elements = await elementsFor(ctx)
     if (elements.length === 0) return []
 

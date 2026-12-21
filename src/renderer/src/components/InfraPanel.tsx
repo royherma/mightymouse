@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import type { JSX } from 'react'
+import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
 import { AlertCircle, Check, Loader2, Plus, RefreshCw, ShieldCheck, Wrench, X } from 'lucide-react'
 import type { MightyProject } from '../../../shared/types'
 import type { ProjectKeyMap } from '../../../shared/keys'
@@ -251,12 +253,17 @@ export function InfraPanel({ onOpenAgent }: { onOpenAgent?: (pane: string) => vo
     ? INFRA_KINDS.filter((k) => (record.services[k.id] ?? []).length > 0).length
     : 0
 
+  const tabActive = useTabActive()
   const settingUp = Object.keys(record?.setups ?? {}).length > 0
   useEffect(() => {
-    if (!settingUp) return
+    if (!settingUp || !tabActive) return
+    const kick = setTimeout(() => setMinute((n) => n + 1), 0)
     const timer = setInterval(() => setMinute((n) => n + 1), 30_000)
-    return () => clearInterval(timer)
-  }, [settingUp])
+    return () => {
+      clearTimeout(kick)
+      clearInterval(timer)
+    }
+  }, [settingUp, tabActive])
 
   const startSetup = (kind: InfraKind, provider: InfraProvider): void => {
     if (!project?.repoFolder) return
@@ -719,7 +726,7 @@ export function InfraPanel({ onOpenAgent }: { onOpenAgent?: (pane: string) => vo
                               return (
                                 <dl key={e.provider} className="infra-facts">
                                   <dt>{entryLabel(kind.id, e)}</dt>
-                                  <dd>
+                                  <dd data-broadcast-sensitive={page || e.foundIn ? '' : undefined}>
                                     {page
                                       ? `Seen on the live site ${page}`
                                       : e.foundIn
@@ -729,7 +736,7 @@ export function InfraPanel({ onOpenAgent }: { onOpenAgent?: (pane: string) => vo
                                       ` · ${e.key ?? provider?.keyProvider} - ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`}
                                   </dd>
                                   {fix && (
-                                    <dd className="keys-sheet-err">
+                                    <dd className="keys-sheet-err" data-broadcast-sensitive="">
                                       The agent couldn&apos;t start: {fix}
                                     </dd>
                                   )}
@@ -1092,6 +1099,7 @@ function AskRow({
 }
 
 function EnvironmentsSection({ environments }: { environments: InfraEnvironment[] }): JSX.Element {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   return (
     <section className="keys-section">
       <h3 className="keys-section-head">Environments</h3>
@@ -1104,7 +1112,12 @@ function EnvironmentsSection({ environments }: { environments: InfraEnvironment[
                 <span
                   key={`${a.provider}:${a.id}`}
                   className="infra-chip"
-                  title={`${ACCOUNT_LABELS[a.provider]} ${a.id} - ${a.foundIn}`}
+                  data-broadcast-sensitive=""
+                  title={
+                    redact
+                      ? ACCOUNT_LABELS[a.provider]
+                      : `${ACCOUNT_LABELS[a.provider]} ${a.id} - ${a.foundIn}`
+                  }
                 >
                   <KeyProviderIcon provider={a.provider} size={14} />
                   {ACCOUNT_LABELS[a.provider]}
@@ -1115,14 +1128,17 @@ function EnvironmentsSection({ environments }: { environments: InfraEnvironment[
                   key={url}
                   variant="bare"
                   className="infra-chip infra-env-url"
+                  data-broadcast-sensitive=""
                   onClick={() => void window.api.openExternal(url)}
-                  title={`Open ${url}`}
+                  title={redact ? undefined : `Open ${url}`}
                 >
                   {new URL(url).host}
                 </Button>
               ))}
               {env.accounts.length === 0 && env.urls.length === 0 && (
-                <span className="infra-empty">Named in {env.foundIn[0]}</span>
+                <span className="infra-empty" data-broadcast-sensitive="">
+                  Named in {env.foundIn[0]}
+                </span>
               )}
             </span>
           </div>
@@ -1195,12 +1211,17 @@ function SearchHitRow({
   onPick: (hit: InfraHit) => void
   onAddKey: (hit: InfraHit) => void
 }): JSX.Element {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const [checking, setChecking] = useState(false)
   const keyId = hit.keyId
   const text = (
     <>
-      <b>{hit.title}</b>
-      <span>{hit.detail}</span>
+      <b data-broadcast-sensitive={keyId || hit.shape ? '' : undefined}>
+        {redact ? redactForStream(hit.title) : hit.title}
+      </b>
+      <span data-broadcast-sensitive={keyId || hit.shape ? '' : undefined}>
+        {redact ? redactForStream(hit.detail) : hit.detail}
+      </span>
     </>
   )
   return (
@@ -1212,7 +1233,11 @@ function SearchHitRow({
       ) : (
         <span className="infra-search-text">{text}</span>
       )}
-      {hit.shape && <code className="infra-search-shape">{hit.shape}</code>}
+      {hit.shape && (
+        <code className="infra-search-shape" data-broadcast-sensitive="">
+          {hit.shape}
+        </code>
+      )}
       {keyId && (
         <>
           <Button

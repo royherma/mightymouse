@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, type SetStateAction } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { useRememberedText } from '../useRememberedText'
@@ -15,20 +15,20 @@ afterEach(() => {
   }
 })
 
-function Probe({ k, box }: { k: string; box: Box }): null {
-  const [text, set] = useRememberedText(k)
+function Probe({ k, box, hook = useRememberedText }: { k: string; box: Box; hook?: typeof useRememberedText }): null {
+  const [text, set] = hook(k)
   box.text = text
   box.set = set
   return null
 }
 
-function mount(k: string): { box: Box; unmount: () => void } {
+function mount(k: string, hook?: typeof useRememberedText): { box: Box; unmount: () => void } {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   const box: Box = { text: '', set: () => {} }
-  act(() => root.render(<Probe k={k} box={box} />))
+  act(() => root.render(<Probe k={k} box={box} hook={hook} />))
   const entry = { root, host }
   mounted.push(entry)
   return {
@@ -78,5 +78,20 @@ describe('useRememberedText', () => {
     expect(pane.box.text).toBe('abc')
     pane.unmount()
     expect(mount(key).box.text).toBe('abc')
+  })
+
+  it('typed text survives an app restart, and sent text does not come back', async () => {
+    const key = freshKey()
+    const sentKey = freshKey()
+    const typed = mount(key)
+    act(() => typed.box.set('half a message'))
+    const sent = mount(sentKey)
+    act(() => sent.box.set('sent already'))
+    act(() => sent.box.set(''))
+    vi.resetModules()
+    const relaunched = (await import('../useRememberedText')).useRememberedText
+    expect(relaunched).not.toBe(useRememberedText)
+    expect(mount(key, relaunched).box.text).toBe('half a message')
+    expect(mount(sentKey, relaunched).box.text).toBe('')
   })
 })

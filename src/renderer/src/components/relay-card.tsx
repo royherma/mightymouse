@@ -20,6 +20,7 @@ import { CONFIG } from '../../../shared/config'
 import { ScoredAsk } from './scored-ask'
 import type { RelayRequestWire, RelayResponseWire } from '../../../shared/phone-remote-protocol'
 import { Button } from './Button'
+import { useTabActive } from '../hooks/useInterval'
 
 export type SenderProject = { icon?: string; imagePath?: string }
 
@@ -63,11 +64,17 @@ export function SenderChip({
 /** 1s tick because both halves of the label change while the card is on screen.
  *  The wording itself is shared with the phone. */
 export function WaitingTime({ request }: { request: RelayRequestWire }): React.JSX.Element | null {
+  const tabActive = useTabActive()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
+    if (!tabActive) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
     const tick = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(tick)
-  }, [])
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+    }
+  }, [tabActive])
 
   const label = waitingLabel(request, now)
   if (!label) return null

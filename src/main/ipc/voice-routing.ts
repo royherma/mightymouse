@@ -494,7 +494,9 @@ export function registerVoiceRoutingHandlers(): void {
 
     const sink = route.sinks.find((s) => s.id === payload.sinkId)
     if (sink) {
-      context.activateApp(sink.bundleId)
+      void context
+        .activateApp(sink.bundleId)
+        .catch((err) => console.error('voice-routing: activateApp failed:', err))
       return
     }
 

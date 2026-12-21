@@ -3,6 +3,7 @@ import { FolderOpen, Plus, Trash2, Play, FileText, FileCode, FileWarning } from 
 import { Button } from '../components/Button'
 import { Row } from '../components/Layout'
 import { Switch } from '../components/Switch'
+import { useHoverOpenLinks } from '../components/hover-open-link'
 import { CONFIG } from '../../../shared/config'
 import type { GithubJobEvent, MightyJob, MightyArtifact, MightySchedule, MightySettings, MightyOutputFormat, ChatTabNameFormat, LinkTarget } from '../../../shared/types'
 
@@ -368,6 +369,7 @@ export function ChatPrefs({
   onTabNameFormatChange
 }: Omit<ChatSettingsHooks, 'onProjectsChanged'>): JSX.Element {
   const [settings, setSettings] = useState<MightySettings | null>(null)
+  const [hoverOpenLinks, setHoverOpenLinks] = useHoverOpenLinks()
 
   useEffect(() => {
     void (async () => setSettings(await window.api.mighty.getSettings()))()
@@ -453,6 +455,16 @@ export function ChatPrefs({
           ))}
         </select>
       </ChatField>
+
+      <div className="space-y-1.5">
+        <label className="flex items-center justify-between gap-3 cursor-pointer">
+          <span className="text-sm font-medium">Hover to open links</span>
+          <Switch on={hoverOpenLinks} onChange={setHoverOpenLinks} />
+        </label>
+        <span className="block text-muted text-sm">
+          Rest your cursor on a link for a second to open it automatically using the setting above.
+        </span>
+      </div>
 
       <div>
         <Button

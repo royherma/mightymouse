@@ -5,6 +5,7 @@ import { homedir } from 'os'
 import { join } from 'path'
 import { PATHS } from '../store/paths'
 import { clearBinaryCache, resolveBinary } from '../platform'
+import { cliModelList } from './cli-model-list'
 import { availableHarnesses, defaultCodeUiHarness } from './new-agent-sink'
 import { installCliPackage } from '../capture/binaries'
 import { ensureAgentModel, isOllamaRunning, listCodingModels, pullOllamaModel } from '../backend/local-models'
@@ -141,108 +142,46 @@ export function agentReasoningEfforts(harness: string, model: string): Reasoning
   return []
 }
 
-const MODEL_LIST_TTL_MS = 5 * 60_000
+const MODEL_LIST_TIMEOUT_MS = 60_000
 
-function expiringList<T>(load: () => Promise<T[]>): { get: () => Promise<T[]>; clear: () => void } {
-  let cached: Promise<T[]> | null = null
-  let cachedAt = 0
-  return {
-    get() {
-      if (Date.now() - cachedAt > MODEL_LIST_TTL_MS) cached = null
-      if (!cached) {
-        cachedAt = Date.now()
-        const pending: Promise<T[]> = load().then((models) => {
-          if (models.length === 0 && cached === pending) cached = null
-          return models
-        })
-        cached = pending
-      }
-      return cached
-    },
-    clear() {
-      cached = null
-    }
-  }
-}
+type CliModel = { model: string; label: string }
 
-const OPENCODE_LIST_TIMEOUT_MS = 15000
+const isCliModel = (m: unknown): m is CliModel =>
+  typeof m === 'object' && m !== null && 'model' in m && typeof m.model === 'string' && 'label' in m && typeof m.label === 'string'
 
-const opencodeList = expiringList<string>((): Promise<string[]> => {
-  const bin = resolveBinary('opencode')
-  if (!bin) return Promise.resolve([])
+function readCliLines<T>(cli: string, args: string[], parse: (line: string) => T[]): Promise<T[] | null> {
+  const bin = resolveBinary(cli)
+  if (!bin) return Promise.resolve(null)
   return new Promise((resolve) => {
-    execFile(
-      bin,
-      ['models'],
-      { timeout: OPENCODE_LIST_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout) => {
-        resolve(
-          err
-            ? []
-            : stdout
-                .split('\n')
-                .map((l) => l.trim())
-                .filter((l) => /^[\w.-]+\/\S+$/.test(l))
-        )
-      }
+    execFile(bin, args, { timeout: MODEL_LIST_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
+      resolve(err ? null : stdout.split('\n').flatMap(parse))
     )
   })
-})
-
-const opencodeModels = opencodeList.get
-
-const CURSOR_LIST_TIMEOUT_MS = 15000
-
-const cursorList = expiringList<{ model: string; label: string }>(() => {
-  const bin = resolveBinary('cursor-agent')
-  if (!bin) return Promise.resolve([])
-  return new Promise((resolve) => {
-    execFile(bin, ['--list-models'], { timeout: CURSOR_LIST_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout) => {
-      resolve(
-        err
-          ? []
-          : stdout.split('\n').flatMap((line) => {
-              const m = /^\s*([\w.-]+)\s+-\s+(.+?)\s*$/.exec(line)
-              return m ? [{ model: m[1], label: m[2].replace(/\s*\((current|default)\)$/i, '') }] : []
-            })
-      )
-    })
-  })
-})
-
-const cursorModels = cursorList.get
-
-const AGY_LIST_TIMEOUT_MS = 20000
-
-function readAgyModels(bin: string): Promise<Array<{ model: string; label: string }>> {
-  return new Promise((resolve) => {
-    execFile(bin, ['models'], { timeout: AGY_LIST_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (err, stdout) => {
-      resolve(
-        err
-          ? []
-          : stdout.split('\n').flatMap((line) => {
-              const m = /^([\w.-]+)\t(.+?)\s*$/.exec(line)
-              return m ? [{ model: m[1], label: m[2] }] : []
-            })
-      )
-    })
-  })
 }
 
-let agyLastCount = 0
+const opencodeModels = cliModelList<string>(
+  'opencode',
+  () => readCliLines('opencode', ['models'], (line) => (/^[\w.-]+\/\S+$/.test(line.trim()) ? [line.trim()] : [])),
+  (m): m is string => typeof m === 'string'
+).get
 
-const agyList = expiringList<{ model: string; label: string }>(async () => {
-  const bin = resolveBinary('agy')
-  if (!bin) return []
-  let models = await readAgyModels(bin)
-  // Google's fetchAvailableModels sometimes drops whole families (Gemini 4 Neon/Carbon) for one call.
-  if (models.length < agyLastCount) {
-    const again = await readAgyModels(bin)
-    if (again.length > models.length) models = again
-  }
-  if (models.length > 0) agyLastCount = models.length
-  return models
-})
+const cursorModels = cliModelList<CliModel>(
+  'cursor',
+  () => readCliLines('cursor-agent', ['--list-models'], (line) => {
+    const m = /^\s*([\w.-]+)\s+-\s+(.+?)\s*$/.exec(line)
+    return m ? [{ model: m[1], label: m[2].replace(/\s*\((current|default)\)$/i, '') }] : []
+  }),
+  isCliModel
+).get
+
+const agyList = cliModelList<CliModel>(
+  'antigravity',
+  () => readCliLines('agy', ['models'], (line) => {
+    const m = /^([\w.-]+)\t(.+?)\s*$/.exec(line)
+    return m ? [{ model: m[1], label: m[2] }] : []
+  }),
+  isCliModel
+)
 
 export function clearAntigravityModelCache(): void {
   agyList.clear()
@@ -484,6 +423,12 @@ function isOffered(choice: AgentModelChoice, options: AgentModelOption[]): boole
   return options.some((o) => o.harness === choice.harness && o.model === choice.model)
 }
 
+// Only "Default" offered means that app's list has not loaded, so the saved pick can't be ruled out.
+function listNotLoaded(harness: AgentModelChoice['harness'], options: AgentModelOption[]): boolean {
+  const own = options.filter((o) => o.harness === harness)
+  return own.length === 1 && own[0].model === ''
+}
+
 function readSaved(): AgentModelChoice | null {
   if (!existsSync(PATHS.CODE_AGENT_MODEL_FILE)) return null
   try {
@@ -496,7 +441,10 @@ function readSaved(): AgentModelChoice | null {
 
 export async function getAgentModel(options?: AgentModelOption[]): Promise<AgentModelChoice | null> {
   const saved = readSaved()
-  if (saved && isOffered(saved, options ?? (await listAgentModels()))) return saved
+  if (saved) {
+    const offered = options ?? (await listAgentModels())
+    if (isOffered(saved, offered) || listNotLoaded(saved.harness, offered)) return saved
+  }
   const fallback = defaultCodeUiHarness()
   return isModelHarness(fallback) ? { harness: fallback, model: '' } : null
 }

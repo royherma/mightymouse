@@ -1,8 +1,58 @@
 import { isCatalogModel } from '../model-catalog'
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'fs'
+import {
+  existsSync as fsExistsSync,
+  readFileSync as fsReadFileSync,
+  writeFileSync as fsWriteFileSync,
+  unlinkSync as fsUnlinkSync
+} from 'fs'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { PATHS } from './paths'
+
+const prefCache = new Map<string, string | null>()
+const cacheOn = !process.env.VITEST
+
+function enoent(path: string): NodeJS.ErrnoException {
+  const err = new Error(
+    `ENOENT: no such file or directory, open '${path}'`
+  ) as NodeJS.ErrnoException
+  err.code = 'ENOENT'
+  return err
+}
+
+function existsSync(path: string): boolean {
+  if (!cacheOn) return fsExistsSync(path)
+  const hit = prefCache.get(path)
+  if (hit !== undefined) return hit !== null
+  const found = fsExistsSync(path)
+  if (!found) prefCache.set(path, null)
+  return found
+}
+
+function readFileSync(path: string, enc: BufferEncoding): string {
+  if (!cacheOn) return fsReadFileSync(path, enc)
+  const hit = prefCache.get(path)
+  if (hit === null) throw enoent(path)
+  if (hit !== undefined) return hit
+  try {
+    const text = fsReadFileSync(path, enc)
+    prefCache.set(path, text)
+    return text
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') prefCache.set(path, null)
+    throw err
+  }
+}
+
+function writeFileSync(path: string, data: string, enc?: BufferEncoding): void {
+  fsWriteFileSync(path, data, enc)
+  if (cacheOn) prefCache.set(path, data)
+}
+
+function unlinkSync(path: string): void {
+  fsUnlinkSync(path)
+  if (cacheOn) prefCache.set(path, null)
+}
 import {
   AppMode,
   AnalyticsRange,
@@ -55,10 +105,7 @@ import {
   type RelayPushFilter,
   type RelayNotifyPushLevel
 } from '../../shared/relay-push-filter'
-import {
-  ONBOARDING_STEP_KEYS,
-  type OnboardingStepKey
-} from '../../shared/analytics-events'
+import { ONBOARDING_STEP_KEYS, type OnboardingStepKey } from '../../shared/analytics-events'
 
 // Persisted shape of MIGHTY_WORKSPACES_PREF. Just the tabs — the auto-naming scheme
 // (workspace-naming.ts) derives each day's next letter by scanning existing tab names
@@ -88,7 +135,8 @@ function isValidChatWorkspaceTab(v: unknown): v is ChatWorkspaceTab {
   if (!t.layout || typeof t.layout !== 'object') return false
   const layout = t.layout as Partial<PaneLayoutState>
   const ratiosOk = (r: unknown): boolean =>
-    r === undefined || (Array.isArray(r) && r.every((n) => typeof n === 'number' && Number.isFinite(n)))
+    r === undefined ||
+    (Array.isArray(r) && r.every((n) => typeof n === 'number' && Number.isFinite(n)))
   return ratiosOk(layout.colRatios) && ratiosOk(layout.rowRatios)
 }
 
@@ -115,7 +163,11 @@ function migrateProIIColorSchemeToLayout(): void {
     if (!existsSync(PATHS.PHONE_REMOTE_COLOR_SCHEME)) return
     if (readFileSync(PATHS.PHONE_REMOTE_COLOR_SCHEME, 'utf-8').trim() !== 'proII') return
     writeFileSync(PATHS.PHONE_REMOTE_LAYOUT, 'proII', 'utf-8')
-    writeFileSync(PATHS.PHONE_REMOTE_COLOR_SCHEME, CONFIG.PHONE_REMOTE.COLOR_SCHEME_DEFAULT, 'utf-8')
+    writeFileSync(
+      PATHS.PHONE_REMOTE_COLOR_SCHEME,
+      CONFIG.PHONE_REMOTE.COLOR_SCHEME_DEFAULT,
+      'utf-8'
+    )
   } catch {
     // Unreadable pref files already fall back to defaults in the getters.
   }
@@ -139,7 +191,7 @@ function remoteSkinIsInstalled(skin: InstallableSkin): boolean {
   const id = skin.slice(REMOTE_SKIN_PREFIX.length)
   // The id charset is validated upstream by isInstallableSkin, so it cannot
   // contain a path separator or `..` by the time it reaches this join.
-  return existsSync(join(PATHS.REMOTE_SKINS_DIR, id, 'manifest.json'))
+  return fsExistsSync(join(PATHS.REMOTE_SKINS_DIR, id, 'manifest.json'))
 }
 
 // Pre-split layout values that were really SKINS of the pro layout, mapped onto
@@ -260,7 +312,9 @@ export const PREFS = {
       try {
         const id = readFileSync(PATHS.ANON_ID, 'utf-8').trim()
         if (id !== '') return id
-      } catch { void 0 }
+      } catch {
+        void 0
+      }
     }
     const id = randomUUID()
     try {
@@ -294,7 +348,9 @@ export const PREFS = {
     try {
       const mode = readFileSync(PATHS.LAST_MODE, 'utf-8').trim().toLowerCase()
       if (isAppMode(mode)) return mode
-    } catch { void 0 }
+    } catch {
+      void 0
+    }
     return null
   },
 
@@ -608,7 +664,10 @@ export const PREFS = {
 
   getDecisionCardsEnabled(): boolean {
     try {
-      return existsSync(PATHS.DECISION_CARDS_PREF) && readFileSync(PATHS.DECISION_CARDS_PREF, 'utf-8').trim() === '1'
+      return (
+        existsSync(PATHS.DECISION_CARDS_PREF) &&
+        readFileSync(PATHS.DECISION_CARDS_PREF, 'utf-8').trim() === '1'
+      )
     } catch {
       return false
     }
@@ -888,7 +947,10 @@ export const PREFS = {
     try {
       const n = parseFloat(readFileSync(PATHS.PHONE_REMOTE_SENSITIVITY, 'utf-8').trim())
       if (!Number.isFinite(n)) return CONFIG.PHONE_REMOTE.SENSITIVITY_DEFAULT
-      return Math.min(CONFIG.PHONE_REMOTE.SENSITIVITY_MAX, Math.max(CONFIG.PHONE_REMOTE.SENSITIVITY_MIN, n))
+      return Math.min(
+        CONFIG.PHONE_REMOTE.SENSITIVITY_MAX,
+        Math.max(CONFIG.PHONE_REMOTE.SENSITIVITY_MIN, n)
+      )
     } catch {
       return CONFIG.PHONE_REMOTE.SENSITIVITY_DEFAULT
     }
@@ -921,7 +983,8 @@ export const PREFS = {
       // refused the write silently loses its look.
       try {
         if (existsSync(PATHS.PHONE_REMOTE_LAYOUT)) {
-          const legacy = LEGACY_LAYOUT_SKINS[readFileSync(PATHS.PHONE_REMOTE_LAYOUT, 'utf-8').trim()]
+          const legacy =
+            LEGACY_LAYOUT_SKINS[readFileSync(PATHS.PHONE_REMOTE_LAYOUT, 'utf-8').trim()]
           if (legacy) return legacy
         }
       } catch {
@@ -960,7 +1023,8 @@ export const PREFS = {
   // Pro-layout color scheme. Irrelevant to the classic layout.
   getPhoneRemoteColorScheme(): PhoneRemoteColorScheme {
     migrateProIIColorSchemeToLayout()
-    if (!existsSync(PATHS.PHONE_REMOTE_COLOR_SCHEME)) return CONFIG.PHONE_REMOTE.COLOR_SCHEME_DEFAULT
+    if (!existsSync(PATHS.PHONE_REMOTE_COLOR_SCHEME))
+      return CONFIG.PHONE_REMOTE.COLOR_SCHEME_DEFAULT
     try {
       const v = readFileSync(PATHS.PHONE_REMOTE_COLOR_SCHEME, 'utf-8').trim()
       return v === 'light' || v === 'dark' ? v : CONFIG.PHONE_REMOTE.COLOR_SCHEME_DEFAULT
@@ -1065,7 +1129,8 @@ export const PREFS = {
   // Portrait-only mirror placement. Mac-side like the layout axes above: it
   // describes how this person wants the remote to look, not the handset.
   getPhoneRemoteMirrorPlacement(): PhoneRemoteMirrorPlacement {
-    if (!existsSync(PATHS.PHONE_REMOTE_MIRROR_PLACEMENT)) return CONFIG.PHONE_REMOTE.MIRROR_PLACEMENT_DEFAULT
+    if (!existsSync(PATHS.PHONE_REMOTE_MIRROR_PLACEMENT))
+      return CONFIG.PHONE_REMOTE.MIRROR_PLACEMENT_DEFAULT
     try {
       const v = readFileSync(PATHS.PHONE_REMOTE_MIRROR_PLACEMENT, 'utf-8').trim()
       return isPhoneRemoteMirrorPlacement(v) ? v : CONFIG.PHONE_REMOTE.MIRROR_PLACEMENT_DEFAULT
@@ -2230,10 +2295,226 @@ export const PREFS = {
     }
   },
 
+  getBroadcastDisplayShield(): boolean {
+    if (!existsSync(PATHS.BROADCAST_DISPLAY_SHIELD_PREF)) return true
+    try {
+      return readFileSync(PATHS.BROADCAST_DISPLAY_SHIELD_PREF, 'utf-8').trim() !== '0'
+    } catch {
+      return true
+    }
+  },
+
+  setBroadcastDisplayShield(on: boolean): void {
+    try {
+      writeFileSync(PATHS.BROADCAST_DISPLAY_SHIELD_PREF, on ? '1' : '0', 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast display shield toggle:', err)
+    }
+  },
+
+  getBroadcastAutoDetect(): boolean {
+    if (!existsSync(PATHS.BROADCAST_AUTO_DETECT_PREF)) return false
+    try {
+      return readFileSync(PATHS.BROADCAST_AUTO_DETECT_PREF, 'utf-8').trim() === '1'
+    } catch {
+      return false
+    }
+  },
+
+  setBroadcastAutoDetect(on: boolean): void {
+    try {
+      writeFileSync(PATHS.BROADCAST_AUTO_DETECT_PREF, on ? '1' : '0', 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast auto-detect toggle:', err)
+    }
+  },
+
+  getBroadcastBlurStyle(): 'auto' | 'soft' | 'strong' | 'fake' {
+    if (!existsSync(PATHS.BROADCAST_BLUR_STYLE_PREF)) return 'auto'
+    try {
+      const v = readFileSync(PATHS.BROADCAST_BLUR_STYLE_PREF, 'utf-8').trim()
+      return v === 'auto' || v === 'soft' || v === 'strong' || v === 'fake' ? v : 'auto'
+    } catch {
+      return 'auto'
+    }
+  },
+
+  setBroadcastBlurStyle(style: 'auto' | 'soft' | 'strong' | 'fake'): void {
+    try {
+      const next =
+        style === 'auto' || style === 'soft' || style === 'strong' || style === 'fake'
+          ? style
+          : 'auto'
+      writeFileSync(PATHS.BROADCAST_BLUR_STYLE_PREF, next, 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast blur style:', err)
+    }
+  },
+
+  getBroadcastWhitelist(): string {
+    const fallback =
+      'storyboard-lab, beat-director, hook-factory, yapcut, caption-lab, reelkit, soundbites, soundtrack, music-video-lab, motion-canvas-lab, model-eval-lab, local-imagegen, thumbnail-lab, mm-obs-feed, x.com, facebook.com, youtube.com, wikipedia.org, MightyMouse, TechGuyver'
+    if (!existsSync(PATHS.BROADCAST_WHITELIST_PREF)) return fallback
+    try {
+      return readFileSync(PATHS.BROADCAST_WHITELIST_PREF, 'utf-8').trim()
+    } catch {
+      return fallback
+    }
+  },
+
+  setBroadcastWhitelist(raw: string): void {
+    try {
+      writeFileSync(PATHS.BROADCAST_WHITELIST_PREF, raw.trim(), 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast whitelist:', err)
+    }
+  },
+
+  getBroadcastScope(): 'sensitive' | 'everywhere' {
+    if (!existsSync(PATHS.BROADCAST_SCOPE_PREF)) return 'sensitive'
+    try {
+      return readFileSync(PATHS.BROADCAST_SCOPE_PREF, 'utf-8').trim() === 'everywhere'
+        ? 'everywhere'
+        : 'sensitive'
+    } catch {
+      return 'sensitive'
+    }
+  },
+
+  setBroadcastScope(scope: 'sensitive' | 'everywhere'): void {
+    try {
+      writeFileSync(
+        PATHS.BROADCAST_SCOPE_PREF,
+        scope === 'everywhere' ? 'everywhere' : 'sensitive',
+        'utf-8'
+      )
+    } catch (err) {
+      console.error('Failed to write broadcast scope:', err)
+    }
+  },
+
+  getBroadcastProtectedSites(): string {
+    const fallback =
+      'worldview.localhost, master-inbox, nimbus, frontdoor, comment-dm, acme-operator, showandtell-portal, -admin, -inquiries, -emails, broadcast-shield-test, mail.google.com, superhuman.com, mail.zoho.com, x.com/messages, web.whatsapp.com, app.slack.com, dashboard.stripe.com, supabase.com, dash.cloudflare.com, vercel.com, wise.com, appstoreconnect.apple.com, admin.shopify.com, adsmanager.facebook.com, business.facebook.com, console.cloud.google.com'
+    if (!existsSync(PATHS.BROADCAST_PROTECTED_SITES_PREF)) return fallback
+    try {
+      return readFileSync(PATHS.BROADCAST_PROTECTED_SITES_PREF, 'utf-8').trim()
+    } catch {
+      return fallback
+    }
+  },
+
+  setBroadcastProtectedSites(raw: string): void {
+    try {
+      writeFileSync(PATHS.BROADCAST_PROTECTED_SITES_PREF, raw.trim(), 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast protected sites:', err)
+    }
+  },
+
+  getBroadcastScreenMode(): 'shared' | 'per-screen' {
+    if (!existsSync(PATHS.BROADCAST_SCREEN_MODE_PREF)) return 'shared'
+    try {
+      return readFileSync(PATHS.BROADCAST_SCREEN_MODE_PREF, 'utf-8').trim() === 'per-screen'
+        ? 'per-screen'
+        : 'shared'
+    } catch {
+      return 'shared'
+    }
+  },
+
+  setBroadcastScreenMode(mode: 'shared' | 'per-screen'): void {
+    try {
+      writeFileSync(
+        PATHS.BROADCAST_SCREEN_MODE_PREF,
+        mode === 'per-screen' ? 'per-screen' : 'shared',
+        'utf-8'
+      )
+    } catch (err) {
+      console.error('Failed to write broadcast screen mode:', err)
+    }
+  },
+
+  getBroadcastScreenConfigs(): Record<
+    string,
+    { scope: 'off' | 'sensitive' | 'everywhere'; blurStyle: 'auto' | 'soft' | 'strong' | 'fake' }
+  > {
+    if (!existsSync(PATHS.BROADCAST_SCREEN_CONFIGS_PREF)) return {}
+    try {
+      const parsed = JSON.parse(readFileSync(PATHS.BROADCAST_SCREEN_CONFIGS_PREF, 'utf-8'))
+      if (!parsed || typeof parsed !== 'object') return {}
+      const out: Record<
+        string,
+        {
+          scope: 'off' | 'sensitive' | 'everywhere'
+          blurStyle: 'auto' | 'soft' | 'strong' | 'fake'
+        }
+      > = {}
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (!v || typeof v !== 'object') continue
+        const obj = v as Record<string, unknown>
+        const scope =
+          obj.scope === 'off' || obj.scope === 'everywhere' || obj.scope === 'sensitive'
+            ? obj.scope
+            : 'sensitive'
+        const blurStyle =
+          obj.blurStyle === 'auto' ||
+          obj.blurStyle === 'soft' ||
+          obj.blurStyle === 'strong' ||
+          obj.blurStyle === 'fake'
+            ? obj.blurStyle
+            : 'auto'
+        out[k] = { scope, blurStyle }
+      }
+      return out
+    } catch {
+      return {}
+    }
+  },
+
+  setBroadcastScreenConfigs(
+    configs: Record<
+      string,
+      { scope: 'off' | 'sensitive' | 'everywhere'; blurStyle: 'auto' | 'soft' | 'strong' | 'fake' }
+    >
+  ): void {
+    try {
+      writeFileSync(PATHS.BROADCAST_SCREEN_CONFIGS_PREF, JSON.stringify(configs, null, 2), 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast screen configs:', err)
+    }
+  },
+
+  getBroadcastObsFeed(): boolean {
+    if (!existsSync(PATHS.BROADCAST_OBS_FEED_PREF)) return false
+    try {
+      return readFileSync(PATHS.BROADCAST_OBS_FEED_PREF, 'utf-8').trim() === '1'
+    } catch {
+      return false
+    }
+  },
+
+  setBroadcastObsFeed(on: boolean): void {
+    try {
+      writeFileSync(PATHS.BROADCAST_OBS_FEED_PREF, on ? '1' : '0', 'utf-8')
+    } catch (err) {
+      console.error('Failed to write broadcast OBS feed toggle:', err)
+    }
+  },
+
   // Last analytics range picked, so reopening the window restores the same view
   // instead of always snapping back to All Time. Default 'alltime' when unset.
   getAnalyticsRange(): AnalyticsRange {
-    const valid: AnalyticsRange[] = ['daily', 'yesterday', 'weekly', '14d', 'monthly', '90d', 'year', 'alltime']
+    const valid: AnalyticsRange[] = [
+      'daily',
+      'yesterday',
+      'weekly',
+      '14d',
+      'monthly',
+      '90d',
+      'year',
+      'alltime'
+    ]
     if (!existsSync(PATHS.ANALYTICS_RANGE)) return 'alltime'
     try {
       const r = readFileSync(PATHS.ANALYTICS_RANGE, 'utf-8').trim()
@@ -2314,7 +2595,9 @@ export const PREFS = {
 
   getCompanionVoice(): string {
     try {
-      return existsSync(PATHS.COMPANION_VOICE_PREF) ? readFileSync(PATHS.COMPANION_VOICE_PREF, 'utf-8').trim() : ''
+      return existsSync(PATHS.COMPANION_VOICE_PREF)
+        ? readFileSync(PATHS.COMPANION_VOICE_PREF, 'utf-8').trim()
+        : ''
     } catch {
       return ''
     }
@@ -2411,7 +2694,9 @@ export const PREFS = {
     }
     if (!existsSync(PATHS.MIGHTY_SETTINGS)) return fallback
     try {
-      const raw = JSON.parse(readFileSync(PATHS.MIGHTY_SETTINGS, 'utf-8')) as Partial<MightySettings>
+      const raw = JSON.parse(
+        readFileSync(PATHS.MIGHTY_SETTINGS, 'utf-8')
+      ) as Partial<MightySettings>
       const fmt = raw.outputFormat
       const tabFmt = raw.tabNameFormat
       return {
@@ -2467,7 +2752,9 @@ export const PREFS = {
       return fallback
     }
     try {
-      const raw = JSON.parse(readFileSync(PATHS.GLOBAL_INSTRUCTIONS, 'utf-8')) as Partial<GlobalInstructionsSettings>
+      const raw = JSON.parse(
+        readFileSync(PATHS.GLOBAL_INSTRUCTIONS, 'utf-8')
+      ) as Partial<GlobalInstructionsSettings>
       const a: Partial<GlobalInstructionsAppliesTo> = raw.appliesTo || {}
       return {
         text: typeof raw.text === 'string' ? raw.text : '',

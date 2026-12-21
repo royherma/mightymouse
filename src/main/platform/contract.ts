@@ -79,11 +79,16 @@ export interface AxPressRequest {
   timeoutMs?: number
 }
 
+export interface CaptureScreenshotTarget {
+  displayIndex?: number
+  bounds?: { x: number; y: number; width: number; height: number }
+}
+
 // ── Context (sense the focused world) ───────────────────────────────────────
 export interface ContextApi {
   captureContext(): Promise<ContextData>
   captureFinderSelection(): Promise<string[]>
-  captureScreenshot(): Promise<string | null>
+  captureScreenshot(target?: number | CaptureScreenshotTarget): Promise<string | null>
 
   frontmostBundleId: typeof import('./macos/app-context').frontmostBundleId
   userFacingFrontmostBundleId: typeof import('./macos/app-context').userFacingFrontmostBundleId
@@ -98,8 +103,10 @@ export interface ContextApi {
   onRunningAppsChange: typeof import('./macos/frontmost-watch').onRunningAppsChange
   pinFrontmostWatch: typeof import('./macos/frontmost-watch').pinFrontmostWatch
   stopFrontmostWatch: typeof import('./macos/frontmost-watch').stopFrontmostWatch
+  currentForeignFrontmostBundleId: typeof import('./macos/frontmost-watch').currentForeignFrontmostBundleId
 
   listSwitchableApps: typeof import('./macos/app-switcher-list').listSwitchableApps
+  listSwitchableAppsAsync: typeof import('./macos/app-switcher-list').listSwitchableAppsAsync
   activateApp: typeof import('./macos/activate-app').activateApp
   axPress: typeof import('./macos/ax-control').axPress
   frontPageUrl: typeof import('./macos/ax-control').frontPageUrl

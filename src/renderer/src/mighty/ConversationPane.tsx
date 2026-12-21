@@ -6,7 +6,7 @@
 // running concurrently never cross-talk. See the onPhase/onEvent sessionId filter below
 // — that's the bugfix this multi-pane feature required (ChatTab never needed it because
 // only one session was ever live).
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Download,
   MessageSquare,
@@ -20,12 +20,14 @@ import {
 import { AttachBar, AttachButton } from '../components/AttachBar'
 import '../components/AgentProjects.css'
 import { Button } from '../components/Button'
+import { ThreadFindBar } from '../components/ThreadFindBar'
+import { useDomThreadFind } from '../hooks/useThreadFind'
 import { TalkButton, TalkSendButton } from '../components/TalkButton'
 import { Row, Stack } from '../components/Layout'
 import { useSpokenReplies } from '../hooks/useSpokenReplies'
 import { useAttachments, useComposerInbox } from '../hooks/useAttachments'
 import { toAttachment } from '../../../shared/attachments'
-import { useInterval } from '../hooks/useInterval'
+import { useInterval, useTabActive } from '../hooks/useInterval'
 import { CONFIG } from '../../../shared/config'
 import { devLog } from '../../../shared/env'
 import { builtDay } from '../../../shared/built'
@@ -145,7 +147,7 @@ export interface ConversationPaneProps {
 
 /** One pane's mutable session-scoped state, all local to this component instance —
  *  the entire point of the extraction: nothing here is shared across panes. */
-export function ConversationPane({
+export const ConversationPane = memo(function ConversationPane({
   paneId,
   sessionId,
   pendingProjectId,
@@ -193,7 +195,9 @@ export function ConversationPane({
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   const [exportDone, setExportDone] = useState(false)
   const exportMenuRef = useRef<HTMLDivElement>(null)
+  const paneRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const find = useDomThreadFind(paneRef, scrollRef, sessionId ?? undefined)
   const [renderMarkup, setRenderMarkup] = useState(true)
   const [showResponseTime] = useShowTiming()
   const [showSteps] = useChatShowSteps()
@@ -426,11 +430,22 @@ export function ConversationPane({
     // Re-resolve when this pane rebinds to a different session (relaunch, pane swap).
   }, [resolvePaneBackend, sessionId])
 
+  const tabActive = useTabActive()
+  const wasActiveRef = useRef(tabActive)
+
   useEffect(() => {
+    if (!tabActive) {
+      wasActiveRef.current = false
+      return
+    }
+    if (!wasActiveRef.current) {
+      wasActiveRef.current = true
+      void resolvePaneBackend()
+    }
     const onFocus = (): void => void resolvePaneBackend()
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [resolvePaneBackend])
+  }, [resolvePaneBackend, tabActive])
 
   const chooseBackend = useCallback(
     async (id: BackendId) => {
@@ -785,14 +800,30 @@ export function ConversationPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inFlight])
 
+  useEffect(() => {
+    if (!inFlight || !tabActive || runStartRef.current === null) return
+    const kick = setTimeout(() => {
+      if (runStartRef.current !== null) setElapsedMs(Date.now() - runStartRef.current)
+    }, 0)
+    return () => clearTimeout(kick)
+  }, [inFlight, tabActive])
+
   useInterval(
     () => {
       if (runStartRef.current !== null) setElapsedMs(Date.now() - runStartRef.current)
     },
-    inFlight ? CONFIG.MIGHTY.ELAPSED_TICK_MS : null
+    inFlight && tabActive ? CONFIG.MIGHTY.ELAPSED_TICK_MS : null
   )
 
   const runTimeoutMs = CONFIG.MIGHTY.RUN_TIMEOUT_MS.chat + CONFIG.MIGHTY.RUN_TIMEOUT_GRACE_MS
+  useEffect(() => {
+    if (!inFlight || tabActive || runStartRef.current === null) return
+    const left = Math.max(0, runTimeoutMs - (Date.now() - runStartRef.current))
+    const id = setTimeout(() => {
+      if (runStartRef.current !== null) setElapsedMs(Math.max(runTimeoutMs, Date.now() - runStartRef.current))
+    }, left)
+    return () => clearTimeout(id)
+  }, [inFlight, tabActive, runTimeoutMs])
   useEffect(() => {
     if (!inFlight || elapsedMs < runTimeoutMs) return
     const stuckRun = session?.runId ?? clientRunIdRef.current
@@ -933,10 +964,14 @@ export function ConversationPane({
 
   return (
     <div
-      className="flex h-full flex-col min-w-0 min-h-0 bg-surface1"
+      ref={paneRef}
+      tabIndex={-1}
+      data-thread-find=""
+      className="relative flex h-full flex-col min-w-0 min-h-0 bg-surface1 outline-none"
       data-pane-id={paneId}
       data-empty={isHome ? '' : undefined}
     >
+      <ThreadFindBar {...find} />
       <Row gap={1.5} className="px-5 py-2.5 border-b border-surface3 min-w-0">
         {titleDraft !== null && session ? (
           <input
@@ -1139,4 +1174,4 @@ export function ConversationPane({
       {!isHome && composer}
     </div>
   )
-}
+})

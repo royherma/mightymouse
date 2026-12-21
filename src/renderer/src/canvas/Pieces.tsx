@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { ChevronDown, FileText, LayoutGrid, Lightbulb, Plus, X } from 'lucide-react'
 import { Button } from '../components/Button'
+import { useTabActive } from '../hooks/useInterval'
 import { ProjectAvatar } from '../components/ProjectIcon'
 import { CANVAS_SANDBOX, SESSION_DRAG_TYPE, type CanvasBoardSummary } from '@shared/canvas'
 import type { MediaAttachment, MightyProject, MightySession } from '@shared/types'
@@ -162,6 +163,7 @@ export function HubInput({
   onRemoveFile: (path: string) => void
   onSubmit: (text: string) => void
 }): ReactElement {
+  const tabActive = useTabActive()
   const ref = useRef<HTMLDivElement>(null)
   const [i, setI] = useState(0)
   useEffect(() => {
@@ -169,9 +171,10 @@ export function HubInput({
     ref.current?.focus()
   }, [bindRef])
   useEffect(() => {
+    if (!tabActive) return
     const t = setInterval(() => setI((n) => n + 1), EXAMPLE_MS)
     return () => clearInterval(t)
-  }, [])
+  }, [tabActive])
   return (
     <div
       className={`cv-bubble cv-hub ${dim ? 'cv-dim' : ''} ${connected ? 'cv-hub-on' : ''}`}

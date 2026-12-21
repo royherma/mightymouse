@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { buildRoster, type Roster, type RosterAgent } from '../../../shared/coordination-roster'
 import type { CoordinationSnapshot } from '../../../shared/coordination'
 import type { AgentRelaySessionInfo } from '../../../shared/types'
-import { useInterval } from './useInterval'
+import { useInterval, useTabActive } from './useInterval'
 import {
   localPriority,
   priorityFingerprint,
@@ -72,8 +72,14 @@ export function useSessionPriority(
       setBusy(false)
     }
   }, [])
+  const tabActive = useTabActive()
   const [now, setNow] = useState(() => Date.now())
-  useInterval(() => setNow(Date.now()), result ? 60_000 : null)
+  useEffect(() => {
+    if (!tabActive || !result) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
+    return () => clearTimeout(kick)
+  }, [tabActive, result])
+  useInterval(() => setNow(Date.now()), result && tabActive ? 60_000 : null)
   const age = result ? now - result.checkedAt : 0
   if (result && age > PRIORITY_DROP_MS) setResult(null)
   const old = age > PRIORITY_OLD_MS

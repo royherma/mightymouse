@@ -193,7 +193,9 @@ const api = {
     ipcRenderer.invoke(CHANNELS.pickAttachments),
   pasteClipboardImage: (): Promise<import('../shared/types').MediaAttachment | null> =>
     ipcRenderer.invoke(CHANNELS.pasteClipboardImage),
-  saveDroppedImage: (source: import('../shared/types').DroppedImage): Promise<import('../shared/types').MediaAttachment | null> =>
+  saveDroppedImage: (
+    source: import('../shared/types').DroppedImage
+  ): Promise<import('../shared/types').MediaAttachment | null> =>
     ipcRenderer.invoke(CHANNELS.saveDroppedImage, source),
   markupSave: (png: string, source: string): Promise<string> =>
     ipcRenderer.invoke(CHANNELS.markupSave, png, source),
@@ -278,7 +280,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.codeStartupPeek, pane),
   codeStartupAnswer: (pane: string, index: number): Promise<boolean> =>
     ipcRenderer.invoke(CHANNELS.codeStartupAnswer, pane, index),
-  codeStartupReveal: (pane: string): Promise<boolean> => ipcRenderer.invoke(CHANNELS.codeStartupReveal, pane),
+  codeStartupReveal: (pane: string): Promise<boolean> =>
+    ipcRenderer.invoke(CHANNELS.codeStartupReveal, pane),
   // Incognito flipped from any surface (tray or Settings) — keep badges live.
   onIncognitoChanged: (callback: (on: boolean) => void) => {
     const handler = (_: unknown, on: boolean): void => callback(on)
@@ -357,11 +360,14 @@ const api = {
     ipcRenderer.on(CHANNELS.replyWindowSeeing, handler)
     return () => ipcRenderer.removeListener(CHANNELS.replyWindowSeeing, handler)
   },
-  replyWindowAuto: (on?: boolean): Promise<boolean> => ipcRenderer.invoke(CHANNELS.replyWindowAuto, on),
+  replyWindowAuto: (on?: boolean): Promise<boolean> =>
+    ipcRenderer.invoke(CHANNELS.replyWindowAuto, on),
   replyWindowApp: (): Promise<ReplyWindowApp | null> => ipcRenderer.invoke(CHANNELS.replyWindowApp),
-  replyWindowShowOver: (bundleId: string, on: boolean) => ipcRenderer.send(CHANNELS.replyWindowShowOver, bundleId, on),
+  replyWindowShowOver: (bundleId: string, on: boolean) =>
+    ipcRenderer.send(CHANNELS.replyWindowShowOver, bundleId, on),
   replyWindowShot: (): Promise<string | undefined> => ipcRenderer.invoke(CHANNELS.replyWindowShot),
-  replyWindowPickForPage: (url: string, ref: string | null) => ipcRenderer.send(CHANNELS.replyWindowPickForPage, url, ref),
+  replyWindowPickForPage: (url: string, ref: string | null) =>
+    ipcRenderer.send(CHANNELS.replyWindowPickForPage, url, ref),
   onReplyWindowScreen: (callback: (path: string) => void) => {
     const handler = (_: unknown, path: string): void => callback(path)
     ipcRenderer.on(CHANNELS.replyWindowScreen, handler)
@@ -389,6 +395,9 @@ const api = {
   // Electron zoom is per-origin, so the Mighty panel's zoom leaks into every card; main sizes in unzoomed px.
   hudResize: (runId: string, height: number) =>
     ipcRenderer.send(CHANNELS.hudResize, { runId, height: height * webFrame.getZoomFactor() }),
+  hudDragMove: (runId: string, dx: number, dy: number) =>
+    ipcRenderer.send(CHANNELS.hudDragMove, { runId, dx, dy }),
+  hudDragEnd: (runId: string) => ipcRenderer.send(CHANNELS.hudDragEnd, { runId }),
 
   // Voice routing card
   onVoiceRouteInit: (callback: (payload: VoiceRoutePayload) => void) => {
@@ -578,7 +587,8 @@ const api = {
     return () => ipcRenderer.removeListener(CHANNELS.agentCursorHide, handler)
   },
   agentCursorHover: (on: boolean): void => ipcRenderer.send(CHANNELS.agentCursorHover, on),
-  agentCursorControl: (action: AgentCursorAction): void => ipcRenderer.send(CHANNELS.agentCursorControl, action),
+  agentCursorControl: (action: AgentCursorAction): void =>
+    ipcRenderer.send(CHANNELS.agentCursorControl, action),
 
   onComputerUseStatus: (callback: (p: ComputerUseStatus) => void) => {
     const handler = (_: unknown, p: ComputerUseStatus): void => callback(p)
@@ -662,9 +672,11 @@ const api = {
   openCanvasWindow: () => ipcRenderer.invoke(CHANNELS.openCanvasWindow),
   canvas: {
     load: () => ipcRenderer.invoke(CHANNELS.canvasLoad),
-    save: (state: import('../shared/canvas').CanvasState) => ipcRenderer.invoke(CHANNELS.canvasSave, state),
+    save: (state: import('../shared/canvas').CanvasState) =>
+      ipcRenderer.invoke(CHANNELS.canvasSave, state),
     think: (text: string) => ipcRenderer.invoke(CHANNELS.canvasThink, text),
-    directions: (idea: string, steps: string[]) => ipcRenderer.invoke(CHANNELS.canvasDirections, idea, steps),
+    directions: (idea: string, steps: string[]) =>
+      ipcRenderer.invoke(CHANNELS.canvasDirections, idea, steps),
     hide: () => ipcRenderer.invoke(CHANNELS.canvasHide),
     startNew: () => ipcRenderer.invoke(CHANNELS.canvasNew),
     boards: () => ipcRenderer.invoke(CHANNELS.canvasBoards),
@@ -732,7 +744,8 @@ const api = {
     open: (startFresh?: boolean, sessionId?: string) =>
       ipcRenderer.invoke(CHANNELS.openMightyWindow, startFresh, sessionId),
     openCode: (codeTab?: CodeTab) => ipcRenderer.invoke(CHANNELS.openMightyCode, codeTab),
-    openCopy: (agentTable?: string) => ipcRenderer.invoke(CHANNELS.openMightyCopyWindow, agentTable),
+    openCopy: (agentTable?: string) =>
+      ipcRenderer.invoke(CHANNELS.openMightyCopyWindow, agentTable),
     // One chat turn. Resolves with reply + the session it landed in + new artifacts.
     chat: (
       message: string,
@@ -754,7 +767,8 @@ const api = {
       ipcRenderer.invoke(CHANNELS.mightyListSessions),
     getSession: (id: string): Promise<import('../shared/types').MightySession | null> =>
       ipcRenderer.invoke(CHANNELS.mightyGetSession, id),
-    runTerminal: (sessionId: string): Promise<string> => ipcRenderer.invoke(CHANNELS.mightyRunTerminal, sessionId),
+    runTerminal: (sessionId: string): Promise<string> =>
+      ipcRenderer.invoke(CHANNELS.mightyRunTerminal, sessionId),
     newSession: (projectId?: string): Promise<import('../shared/types').MightySession> =>
       ipcRenderer.invoke(CHANNELS.mightyNewSession, projectId),
     deleteSession: (id: string): Promise<boolean> =>
@@ -795,9 +809,7 @@ const api = {
       ipcRenderer.invoke(CHANNELS.mightyClearProjectImage, projectId),
     discoverProjectImages: (): Promise<number> =>
       ipcRenderer.invoke(CHANNELS.mightyDiscoverProjectImages),
-    listSubprojects: (
-      projectId: string
-    ): Promise<import('../shared/types').SubprojectInfo[]> =>
+    listSubprojects: (projectId: string): Promise<import('../shared/types').SubprojectInfo[]> =>
       ipcRenderer.invoke(CHANNELS.mightyListSubprojects, projectId),
     setSessionBackend: (
       sessionId: string,
@@ -910,8 +922,11 @@ const api = {
       ipcRenderer.on(CHANNELS.mightyEvent, handler)
       return () => ipcRenderer.removeListener(CHANNELS.mightyEvent, handler)
     },
-    onTalkRoute: (callback: (payload: import('../shared/talk').TalkRoutePush) => void): (() => void) => {
-      const handler = (_: unknown, payload: import('../shared/talk').TalkRoutePush): void => callback(payload)
+    onTalkRoute: (
+      callback: (payload: import('../shared/talk').TalkRoutePush) => void
+    ): (() => void) => {
+      const handler = (_: unknown, payload: import('../shared/talk').TalkRoutePush): void =>
+        callback(payload)
       ipcRenderer.on(CHANNELS.mightyTalkRoute, handler)
       return () => ipcRenderer.removeListener(CHANNELS.mightyTalkRoute, handler)
     },
@@ -984,15 +999,21 @@ const api = {
   linkMenu: (url: string, canOpenHere: boolean) =>
     ipcRenderer.invoke(CHANNELS.linkMenu, url, canOpenHere),
   nativeMenu: (items: NativeMenuItem[]) => ipcRenderer.invoke(CHANNELS.nativeMenu, items),
-  popoverMenu: (request: import('../shared/types').PopoverMenuRequest) => ipcRenderer.invoke(CHANNELS.popoverMenu, request),
-  onPopoverMenuShow: (callback: (request: import('../shared/types').PopoverMenuRequest) => void) => {
-    const handler = (_: unknown, request: import('../shared/types').PopoverMenuRequest): void => callback(request)
+  popoverMenu: (request: import('../shared/types').PopoverMenuRequest) =>
+    ipcRenderer.invoke(CHANNELS.popoverMenu, request),
+  onPopoverMenuShow: (
+    callback: (request: import('../shared/types').PopoverMenuRequest) => void
+  ) => {
+    const handler = (_: unknown, request: import('../shared/types').PopoverMenuRequest): void =>
+      callback(request)
     ipcRenderer.on(CHANNELS.popoverMenuShow, handler)
     return () => ipcRenderer.removeListener(CHANNELS.popoverMenuShow, handler)
   },
   popoverMenuSize: (height: number) => ipcRenderer.send(CHANNELS.popoverMenuSize, height),
   popoverMenuPick: (id: string | null) => ipcRenderer.send(CHANNELS.popoverMenuPick, id),
   settingsSave: (patch: SettingsPatch) => ipcRenderer.invoke(CHANNELS.settingsSave, patch),
+  soundTriggerRecord: () => ipcRenderer.invoke(CHANNELS.soundTriggerRecord),
+  soundTriggerClear: () => ipcRenderer.invoke(CHANNELS.soundTriggerClear),
   settingsDownloadModel: (modelName?: string) =>
     ipcRenderer.invoke(CHANNELS.settingsDownloadModel, modelName),
   settingsInstallWhisper: () => ipcRenderer.invoke(CHANNELS.settingsInstallWhisper),
@@ -1011,7 +1032,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.settingsSetListenScreenshot, on),
   settingsSetContextLog: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetContextLog, on),
   settingsSetAgentPhotos: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetAgentPhotos, on),
-  settingsSetDecisionCards: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetDecisionCards, on),
+  settingsSetDecisionCards: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetDecisionCards, on),
   getGlobalInstructions: (): Promise<import('../shared/types').GlobalInstructionsSettings> =>
     ipcRenderer.invoke(CHANNELS.globalInstructionsGet),
   setGlobalInstructions: (
@@ -1037,8 +1059,10 @@ const api = {
   settingsSetCompanionSize: (size: string) =>
     ipcRenderer.invoke(CHANNELS.settingsSetCompanionSize, size),
   settingsSetLiveActs: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetLiveActs, on),
-  settingsSetCompanionQuiet: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetCompanionQuiet, on),
-  settingsSetCompanionModel: (model: string) => ipcRenderer.invoke(CHANNELS.settingsSetCompanionModel, model),
+  settingsSetCompanionQuiet: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetCompanionQuiet, on),
+  settingsSetCompanionModel: (model: string) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetCompanionModel, model),
   companionSetInteractive: (interactive: boolean) =>
     ipcRenderer.invoke(CHANNELS.companionSetInteractive, interactive),
   companionSendText: (text: string) => ipcRenderer.send(CHANNELS.companionSendText, text),
@@ -1066,7 +1090,8 @@ const api = {
     ipcRenderer.on(CHANNELS.liveTurnResult, handler)
     return () => ipcRenderer.removeListener(CHANNELS.liveTurnResult, handler)
   },
-  hideoutControl: (control: HideoutControl): Promise<HideoutState> => ipcRenderer.invoke(CHANNELS.hideoutControl, control),
+  hideoutControl: (control: HideoutControl): Promise<HideoutState> =>
+    ipcRenderer.invoke(CHANNELS.hideoutControl, control),
   onHideoutState: (callback: (state: HideoutState) => void) => {
     const handler = (_: unknown, state: HideoutState): void => callback(state)
     ipcRenderer.on(CHANNELS.hideoutState, handler)
@@ -1077,8 +1102,18 @@ const api = {
     ipcRenderer.on(CHANNELS.companionMicPaused, handler)
     return () => ipcRenderer.removeListener(CHANNELS.companionMicPaused, handler)
   },
-  onCompanionAck: (callback: (clip: { audio: Uint8Array; mimeType: string; text: string; announce?: boolean }) => void) => {
-    const handler = (_: unknown, clip: { audio: Uint8Array; mimeType: string; text: string; announce?: boolean }): void => callback(clip)
+  onCompanionAck: (
+    callback: (clip: {
+      audio: Uint8Array
+      mimeType: string
+      text: string
+      announce?: boolean
+    }) => void
+  ) => {
+    const handler = (
+      _: unknown,
+      clip: { audio: Uint8Array; mimeType: string; text: string; announce?: boolean }
+    ): void => callback(clip)
     ipcRenderer.on(CHANNELS.companionAck, handler)
     return () => ipcRenderer.removeListener(CHANNELS.companionAck, handler)
   },
@@ -1197,7 +1232,8 @@ const api = {
   agentRelaySetEnabled: (on: boolean) => ipcRenderer.invoke(CHANNELS.agentRelaySetEnabled, on),
   agentRelayGetStatus: () => ipcRenderer.invoke(CHANNELS.agentRelayGetStatus),
   agentRelaySetCloudMcp: (on: boolean) => ipcRenderer.invoke(CHANNELS.agentRelaySetCloudMcp, on),
-  agentRelaySetCloudMcpAgents: (on: boolean) => ipcRenderer.invoke(CHANNELS.agentRelaySetCloudMcpAgents, on),
+  agentRelaySetCloudMcpAgents: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySetCloudMcpAgents, on),
   coordinationGet: () => ipcRenderer.invoke(CHANNELS.coordinationGet),
   coordinationAttention: (
     relaySessions: AgentRelaySessionInfo[] | { requestId: string; skip?: string[] }
@@ -1207,8 +1243,10 @@ const api = {
     ipcRenderer.invoke(CHANNELS.coordinationSetEnabled, enabled),
   coordinationRenameProject: (project: string, name: string) =>
     ipcRenderer.invoke(CHANNELS.coordinationRenameProject, project, name),
-  agentSessionMark: (session: AgentRelaySessionInfo, change: import('../shared/types').SessionMark) =>
-    ipcRenderer.send(CHANNELS.agentSessionMark, session, change),
+  agentSessionMark: (
+    session: AgentRelaySessionInfo,
+    change: import('../shared/types').SessionMark
+  ) => ipcRenderer.send(CHANNELS.agentSessionMark, session, change),
   agentSessionImport: (entries: unknown) => ipcRenderer.send(CHANNELS.agentSessionImport, entries),
   coordinationArchiveProject: (project: string, archived: boolean) =>
     ipcRenderer.invoke(CHANNELS.coordinationArchiveProject, project, archived),
@@ -1299,7 +1337,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.agentRelayUndismiss, requestId),
   agentRelayRevealSession: (label: string, preferInApp?: boolean) =>
     ipcRenderer.invoke(CHANNELS.agentRelayRevealSession, label, preferInApp),
-  agentRelayRenameSession: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelayRenameSession, ref),
+  agentRelayRenameSession: (ref: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelayRenameSession, ref),
   agentRelayRefreshSessionEmojis: (ref: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelayRefreshSessionEmojis, ref),
   agentRelaySuggest: (label: string, context: string, said?: string, fresh?: boolean) =>
@@ -1319,32 +1358,40 @@ const api = {
   pulseState: (ref: string) => ipcRenderer.invoke(CHANNELS.pulseState, ref),
   pulseFresh: (sessionIds: string[]) => ipcRenderer.invoke(CHANNELS.pulseFresh, sessionIds),
   pulseSetEnabled: (on: boolean) => ipcRenderer.invoke(CHANNELS.pulseSetEnabled, on),
-  pulseSetScope: (ref: string, scope: PulseScope) => ipcRenderer.invoke(CHANNELS.pulseSetScope, ref, scope),
-  pulseScoreNow: (ref: string, force?: boolean) => ipcRenderer.invoke(CHANNELS.pulseScoreNow, ref, force),
+  pulseSetScope: (ref: string, scope: PulseScope) =>
+    ipcRenderer.invoke(CHANNELS.pulseSetScope, ref, scope),
+  pulseScoreNow: (ref: string, force?: boolean) =>
+    ipcRenderer.invoke(CHANNELS.pulseScoreNow, ref, force),
   onPulseChanged: (callback: (sessionId: string) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, sessionId: string): void => callback(sessionId)
     ipcRenderer.on(CHANNELS.pulseChanged, handler)
     return () => ipcRenderer.removeListener(CHANNELS.pulseChanged, handler)
   },
   repoGitPush: (ref: string) => ipcRenderer.invoke(CHANNELS.repoGitPush, ref),
-  repoGitChanges: (ref: string, scope?: import('../shared/types').ChangeScope) => ipcRenderer.invoke(CHANNELS.repoGitChanges, ref, scope),
+  repoGitChanges: (ref: string, scope?: import('../shared/types').ChangeScope) =>
+    ipcRenderer.invoke(CHANNELS.repoGitChanges, ref, scope),
   repoGitPull: (ref: string) => ipcRenderer.invoke(CHANNELS.repoGitPull, ref),
   repoGitOpenPull: (ref: string) => ipcRenderer.invoke(CHANNELS.repoGitOpenPull, ref),
   repoGitMerge: (ref: string) => ipcRenderer.invoke(CHANNELS.repoGitMerge, ref),
-  repoTurnUndo: (ref: string, turnAt: number) => ipcRenderer.invoke(CHANNELS.repoTurnUndo, ref, turnAt),
+  repoTurnUndo: (ref: string, turnAt: number) =>
+    ipcRenderer.invoke(CHANNELS.repoTurnUndo, ref, turnAt),
   agentRelaySessionTranscript: (ref: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySessionTranscript, ref),
+  agentRelaySessionTranscriptHeader: (ref: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySessionTranscriptHeader, ref),
   agentRelaySessionChecklist: (ref: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySessionChecklist, ref),
   agentRelaySessionHelpers: (ref: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySessionHelpers, ref),
   agentRelaySessionTools: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionTools, ref),
-  agentRelaySessionAffects: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionAffects, ref),
+  agentRelaySessionAffects: (ref: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySessionAffects, ref),
   agentRelaySessionUsage: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionUsage, ref),
   mcp: {
     list: (cwd: string) => ipcRenderer.invoke(CHANNELS.mcpList, cwd),
     health: (cwd: string, fresh?: boolean) => ipcRenderer.invoke(CHANNELS.mcpHealth, cwd, fresh),
-    save: (req: import('../shared/types').McpSaveRequest) => ipcRenderer.invoke(CHANNELS.mcpSave, req),
+    save: (req: import('../shared/types').McpSaveRequest) =>
+      ipcRenderer.invoke(CHANNELS.mcpSave, req),
     remove: (cwd: string, name: string, scope: import('../shared/types').McpScope) =>
       ipcRenderer.invoke(CHANNELS.mcpRemove, cwd, name, scope),
     login: (cwd: string, name: string) => ipcRenderer.invoke(CHANNELS.mcpLogin, cwd, name),
@@ -1353,14 +1400,26 @@ const api = {
   agentRelaySessionLoads: () => ipcRenderer.invoke(CHANNELS.agentRelaySessionLoads),
   agentRelaySessionScreen: (ref: string, back?: number) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySessionScreen, ref, back),
-  agentRelaySessionImage: (ref: string, id: number) => ipcRenderer.invoke(CHANNELS.agentRelaySessionImage, ref, id),
-  agentRelaySessionKeys: (ref: string, keys: ({ text: string } | { key: string } | { paste: string } | { wheel: 'up' | 'down'; col: number; row: number })[]) =>
-    ipcRenderer.invoke(CHANNELS.agentRelaySessionKeys, ref, keys),
+  agentRelaySessionFind: (ref: string, query: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySessionFind, ref, query),
+  agentRelaySessionImage: (ref: string, id: number) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySessionImage, ref, id),
+  agentRelaySessionKeys: (
+    ref: string,
+    keys: (
+      | { text: string }
+      | { key: string }
+      | { paste: string }
+      | { wheel: 'up' | 'down'; col: number; row: number }
+    )[]
+  ) => ipcRenderer.invoke(CHANNELS.agentRelaySessionKeys, ref, keys),
   agentRelaySessionFit: (ref: string, cols: number, rows: number, adopt?: boolean) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySessionFit, ref, cols, rows, adopt),
-  agentRelaySessionReturn: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionReturn, ref),
+  agentRelaySessionReturn: (ref: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySessionReturn, ref),
   agentRelaySessionWatch: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionWatch, ref),
-  agentRelaySessionUnwatch: (ref: string) => ipcRenderer.invoke(CHANNELS.agentRelaySessionUnwatch, ref),
+  agentRelaySessionUnwatch: (ref: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySessionUnwatch, ref),
   onAgentRelaySessionScreenChanged: (cb: (ref: string) => void) => {
     const handler = (_e: unknown, ref: string): void => cb(ref)
     ipcRenderer.on(CHANNELS.agentRelaySessionScreenChanged, handler)
@@ -1399,14 +1458,21 @@ const api = {
     verdict: 'done' | 'bad' | null
   }) => ipcRenderer.invoke(CHANNELS.codeProjectIdeaFeedback, input),
   codeAgentModels: () => ipcRenderer.invoke(CHANNELS.codeAgentModels),
+  onCodeAgentModelsChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on(CHANNELS.codeAgentModelsChanged, handler)
+    return () => ipcRenderer.removeListener(CHANNELS.codeAgentModelsChanged, handler)
+  },
   codeSetAgentModel: (choice: AgentModelChoice) =>
     ipcRenderer.invoke(CHANNELS.codeSetAgentModel, choice),
   codeModelPrefs: () => ipcRenderer.invoke(CHANNELS.codeModelPrefs),
   codeSetModelPref: (pref: { id: string; favorite?: boolean; effort?: string }) =>
     ipcRenderer.invoke(CHANNELS.codeSetModelPref, pref),
   chatModelPicks: () => ipcRenderer.invoke(CHANNELS.chatModelPicks),
-  chatSetModelPick: (backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity', model: string) =>
-    ipcRenderer.invoke(CHANNELS.chatSetModelPick, backend, model),
+  chatSetModelPick: (
+    backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity',
+    model: string
+  ) => ipcRenderer.invoke(CHANNELS.chatSetModelPick, backend, model),
   chatSourceModels: () => ipcRenderer.invoke(CHANNELS.chatSourceModels),
   chatModelInfo: (ids: string[]) => ipcRenderer.invoke(CHANNELS.chatModelInfo, ids),
   codeSetUpAgentProvider: (harness: AgentModelChoice['harness']) =>
@@ -1482,7 +1548,39 @@ const api = {
     ipcRenderer.invoke(CHANNELS.settingsSetMightyShowEmpty, show),
   settingsSetIncognito: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetIncognito, on),
   settingsGetBroadcastMode: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastMode),
-  settingsSetBroadcastMode: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetBroadcastMode, on),
+  settingsSetBroadcastMode: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastMode, on),
+  settingsGetBroadcastDisplayShield: () =>
+    ipcRenderer.invoke(CHANNELS.settingsGetBroadcastDisplayShield),
+  settingsSetBroadcastDisplayShield: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastDisplayShield, on),
+  settingsGetBroadcastAutoDetect: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastAutoDetect),
+  settingsSetBroadcastAutoDetect: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastAutoDetect, on),
+  settingsGetBroadcastBlurStyle: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastBlurStyle),
+  settingsSetBroadcastBlurStyle: (style: 'auto' | 'soft' | 'strong' | 'fake') =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastBlurStyle, style),
+  settingsGetBroadcastWhitelist: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastWhitelist),
+  settingsSetBroadcastWhitelist: (raw: string) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastWhitelist, raw),
+  settingsGetBroadcastObsFeed: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastObsFeed),
+  settingsSetBroadcastObsFeed: (on: boolean) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastObsFeed, on),
+  settingsGetBroadcastScope: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastScope),
+  settingsSetBroadcastScope: (scope: 'sensitive' | 'everywhere') =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastScope, scope),
+  settingsGetBroadcastProtectedSites: () =>
+    ipcRenderer.invoke(CHANNELS.settingsGetBroadcastProtectedSites),
+  settingsSetBroadcastProtectedSites: (raw: string) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastProtectedSites, raw),
+  settingsGetBroadcastScreens: () => ipcRenderer.invoke(CHANNELS.settingsGetBroadcastScreens),
+  settingsSetBroadcastScreenMode: (mode: 'shared' | 'per-screen') =>
+    ipcRenderer.invoke(CHANNELS.settingsSetBroadcastScreenMode, mode),
+  settingsSetBroadcastScreenConfig: (patch: {
+    displayId: number
+    scope?: 'off' | 'sensitive' | 'everywhere'
+    blurStyle?: 'auto' | 'soft' | 'strong' | 'fake'
+  }) => ipcRenderer.invoke(CHANNELS.settingsSetBroadcastScreenConfig, patch),
   settingsClearHistory: () => ipcRenderer.invoke(CHANNELS.settingsClearHistory),
   settingsTestBackend: (backend: string) =>
     ipcRenderer.invoke(CHANNELS.settingsTestBackend, backend),
@@ -1497,10 +1595,12 @@ const api = {
   planAntigravity: () => ipcRenderer.invoke(CHANNELS.planAntigravity),
   planAntigravityAdd: () => ipcRenderer.invoke(CHANNELS.planAntigravityAdd),
   planAntigravityRemove: (id: string) => ipcRenderer.invoke(CHANNELS.planAntigravityRemove, id),
-  planAntigravityReconnect: (id: string) => ipcRenderer.invoke(CHANNELS.planAntigravityReconnect, id),
+  planAntigravityReconnect: (id: string) =>
+    ipcRenderer.invoke(CHANNELS.planAntigravityReconnect, id),
   planLoginsReconnect: (id: string) => ipcRenderer.invoke(CHANNELS.planLoginsReconnect, id),
   planLoginPicks: () => ipcRenderer.invoke(CHANNELS.planLoginPicks),
-  planLoginSetPick: (backend: PlanBackend, id: string) => ipcRenderer.invoke(CHANNELS.planLoginSetPick, backend, id),
+  planLoginSetPick: (backend: PlanBackend, id: string) =>
+    ipcRenderer.invoke(CHANNELS.planLoginSetPick, backend, id),
   panelProbeBackend: () => ipcRenderer.invoke(CHANNELS.panelProbeBackend),
   panelChecklistSeenDone: () => ipcRenderer.send(CHANNELS.panelChecklistSeenDone),
   settingsSetOllamaModel: (model: string) =>
@@ -1685,17 +1785,23 @@ const api = {
   },
 
   built: {
-    list: (): Promise<import('../shared/built').BuiltItem[] | null> => ipcRenderer.invoke(CHANNELS.builtList),
-    open: (id: string, how: 'open' | 'reveal'): Promise<boolean> => ipcRenderer.invoke(CHANNELS.builtOpen, id, how),
-    hide: (id: string): Promise<import('../shared/built').BuiltItem[]> => ipcRenderer.invoke(CHANNELS.builtHide, id),
+    list: (): Promise<import('../shared/built').BuiltItem[] | null> =>
+      ipcRenderer.invoke(CHANNELS.builtList),
+    open: (id: string, how: 'open' | 'reveal'): Promise<boolean> =>
+      ipcRenderer.invoke(CHANNELS.builtOpen, id, how),
+    hide: (id: string): Promise<import('../shared/built').BuiltItem[]> =>
+      ipcRenderer.invoke(CHANNELS.builtHide, id),
     favorite: (id: string, on: boolean): Promise<import('../shared/built').BuiltItem[]> =>
       ipcRenderer.invoke(CHANNELS.builtFavorite, id, on),
     tag: (id: string, tags: string[]): Promise<import('../shared/built').BuiltItem[]> =>
       ipcRenderer.invoke(CHANNELS.builtTag, id, tags),
-    stop: (id: string): Promise<import('../shared/built').BuiltRunResult> => ipcRenderer.invoke(CHANNELS.builtStop, id),
-    start: (id: string): Promise<import('../shared/built').BuiltRunResult> => ipcRenderer.invoke(CHANNELS.builtStart, id),
+    stop: (id: string): Promise<import('../shared/built').BuiltRunResult> =>
+      ipcRenderer.invoke(CHANNELS.builtStop, id),
+    start: (id: string): Promise<import('../shared/built').BuiltRunResult> =>
+      ipcRenderer.invoke(CHANNELS.builtStart, id),
     onChanged: (callback: (items: import('../shared/built').BuiltItem[]) => void) => {
-      const handler = (_: unknown, items: import('../shared/built').BuiltItem[]): void => callback(items)
+      const handler = (_: unknown, items: import('../shared/built').BuiltItem[]): void =>
+        callback(items)
       ipcRenderer.on(CHANNELS.builtChanged, handler)
       return () => ipcRenderer.removeListener(CHANNELS.builtChanged, handler)
     }
@@ -1707,13 +1813,19 @@ const api = {
     > => ipcRenderer.invoke(CHANNELS.firstRunCodeRecentProjects),
     installCommands: (): Promise<{ claude: string; codex: string }> =>
       ipcRenderer.invoke(CHANNELS.firstRunCodeInstallCommands),
-    handoff: (input: { cwd: string; project: string; pane: string; message: string }): Promise<boolean> =>
-      ipcRenderer.invoke(CHANNELS.firstRunCodeHandoff, input)
+    handoff: (input: {
+      cwd: string
+      project: string
+      pane: string
+      message: string
+    }): Promise<boolean> => ipcRenderer.invoke(CHANNELS.firstRunCodeHandoff, input)
   },
 
   firstRun: {
-    finish: (surface: 'first-run'): Promise<void> => ipcRenderer.invoke(CHANNELS.firstRunFinish, surface),
-    getFirstBootAtMs: (): Promise<number | null> => ipcRenderer.invoke(CHANNELS.firstRunGetFirstBootAtMs),
+    finish: (surface: 'first-run'): Promise<void> =>
+      ipcRenderer.invoke(CHANNELS.firstRunFinish, surface),
+    getFirstBootAtMs: (): Promise<number | null> =>
+      ipcRenderer.invoke(CHANNELS.firstRunGetFirstBootAtMs),
     modelReady: (): Promise<boolean> => ipcRenderer.invoke(CHANNELS.firstRunModelReady),
     onModelProgress: (callback: (pct: number) => void) => {
       const handler = (_: unknown, pct: number): void => callback(pct)
@@ -1721,7 +1833,8 @@ const api = {
       return () => ipcRenderer.removeListener(CHANNELS.firstRunModelProgress, handler)
     },
     onTranscript: (callback: (text: string, fromPhone: boolean) => void) => {
-      const handler = (_: unknown, text: string, fromPhone = false): void => callback(text, fromPhone)
+      const handler = (_: unknown, text: string, fromPhone = false): void =>
+        callback(text, fromPhone)
       ipcRenderer.on(CHANNELS.firstRunTranscript, handler)
       return () => ipcRenderer.removeListener(CHANNELS.firstRunTranscript, handler)
     },
@@ -1733,14 +1846,27 @@ const api = {
   },
 
   infra: {
-    list: (): Promise<import('../shared/infra').ProjectInfra[]> => ipcRenderer.invoke(CHANNELS.infraList),
+    list: (): Promise<import('../shared/infra').ProjectInfra[]> =>
+      ipcRenderer.invoke(CHANNELS.infraList),
     check: (projectId: string): Promise<import('../shared/infra').ProjectInfra> =>
       ipcRenderer.invoke(CHANNELS.infraCheck, projectId),
-    add: (projectId: string, kindId: string, name: string): Promise<import('../shared/infra').ProjectInfra> =>
+    add: (
+      projectId: string,
+      kindId: string,
+      name: string
+    ): Promise<import('../shared/infra').ProjectInfra> =>
       ipcRenderer.invoke(CHANNELS.infraAdd, projectId, kindId, name),
-    remove: (projectId: string, kindId: string, provider: string): Promise<import('../shared/infra').ProjectInfra> =>
+    remove: (
+      projectId: string,
+      kindId: string,
+      provider: string
+    ): Promise<import('../shared/infra').ProjectInfra> =>
       ipcRenderer.invoke(CHANNELS.infraRemove, projectId, kindId, provider),
-    skip: (projectId: string, kindId: string, skip: boolean): Promise<import('../shared/infra').ProjectInfra> =>
+    skip: (
+      projectId: string,
+      kindId: string,
+      skip: boolean
+    ): Promise<import('../shared/infra').ProjectInfra> =>
       ipcRenderer.invoke(CHANNELS.infraSkip, projectId, kindId, skip),
     want: (projectId: string, kindId: string): Promise<import('../shared/infra').ProjectInfra> =>
       ipcRenderer.invoke(CHANNELS.infraWant, projectId, kindId),
@@ -1761,7 +1887,8 @@ const api = {
       projectId: string,
       kindId: string,
       setup: { provider: string; pane?: string } | null
-    ): Promise<import('../shared/infra').ProjectInfra> => ipcRenderer.invoke(CHANNELS.infraSetup, projectId, kindId, setup),
+    ): Promise<import('../shared/infra').ProjectInfra> =>
+      ipcRenderer.invoke(CHANNELS.infraSetup, projectId, kindId, setup),
     site: (projectId: string): Promise<import('../shared/infra').SiteState> =>
       ipcRenderer.invoke(CHANNELS.siteGet, projectId),
     publishSite: (projectId: string, name: string): Promise<import('../shared/infra').SiteState> =>
@@ -1772,35 +1899,53 @@ const api = {
       ipcRenderer.invoke(CHANNELS.domainsList),
     domainsSearch: (
       q: string
-    ): Promise<{ domains: import('../shared/infra').DomainSearchItem[]; sandbox: boolean; error?: string }> =>
-      ipcRenderer.invoke(CHANNELS.domainsSearch, q),
+    ): Promise<{
+      domains: import('../shared/infra').DomainSearchItem[]
+      sandbox: boolean
+      error?: string
+    }> => ipcRenderer.invoke(CHANNELS.domainsSearch, q),
     domainsClaim: (domain: string): Promise<import('../shared/infra').DomainActionResult> =>
       ipcRenderer.invoke(CHANNELS.domainsClaim, domain),
     domainsAttach: (domain: string): Promise<import('../shared/infra').DomainActionResult> =>
       ipcRenderer.invoke(CHANNELS.domainsAttach, domain),
-    domainsMap: (host: string, siteName: string): Promise<import('../shared/infra').DomainActionResult> =>
+    domainsMap: (
+      host: string,
+      siteName: string
+    ): Promise<import('../shared/infra').DomainActionResult> =>
       ipcRenderer.invoke(CHANNELS.domainsMap, host, siteName),
     domainsUnmap: (host: string): Promise<import('../shared/infra').DomainActionResult> =>
       ipcRenderer.invoke(CHANNELS.domainsUnmap, host),
     onSiteProgress: (callback: (progress: import('../shared/infra').SiteProgress) => void) => {
-      const handler = (_: unknown, progress: import('../shared/infra').SiteProgress): void => callback(progress)
+      const handler = (_: unknown, progress: import('../shared/infra').SiteProgress): void =>
+        callback(progress)
       ipcRenderer.on(CHANNELS.siteProgress, handler)
       return () => ipcRenderer.removeListener(CHANNELS.siteProgress, handler)
     },
     onChanged: (callback: (infra: import('../shared/infra').ProjectInfra) => void) => {
-      const handler = (_: unknown, infra: import('../shared/infra').ProjectInfra): void => callback(infra)
+      const handler = (_: unknown, infra: import('../shared/infra').ProjectInfra): void =>
+        callback(infra)
       ipcRenderer.on(CHANNELS.infraChanged, handler)
       return () => ipcRenderer.removeListener(CHANNELS.infraChanged, handler)
     }
   },
 
   reports: {
-    get: (projectId: string, range: import('../shared/reports').ReportRange, ifStale?: boolean, env?: string): Promise<import('../shared/reports').ProjectReport> =>
+    get: (
+      projectId: string,
+      range: import('../shared/reports').ReportRange,
+      ifStale?: boolean,
+      env?: string
+    ): Promise<import('../shared/reports').ProjectReport> =>
       ipcRenderer.invoke(CHANNELS.reportsGet, projectId, range, ifStale, env),
-    refresh: (projectId: string, range: import('../shared/reports').ReportRange, env?: string): Promise<import('../shared/reports').ProjectReport> =>
+    refresh: (
+      projectId: string,
+      range: import('../shared/reports').ReportRange,
+      env?: string
+    ): Promise<import('../shared/reports').ProjectReport> =>
       ipcRenderer.invoke(CHANNELS.reportsRefresh, projectId, range, env),
     onChanged: (callback: (report: import('../shared/reports').ProjectReport) => void) => {
-      const handler = (_: unknown, report: import('../shared/reports').ProjectReport): void => callback(report)
+      const handler = (_: unknown, report: import('../shared/reports').ProjectReport): void =>
+        callback(report)
       ipcRenderer.on(CHANNELS.reportsChanged, handler)
       return () => ipcRenderer.removeListener(CHANNELS.reportsChanged, handler)
     }
@@ -1828,7 +1973,8 @@ const api = {
       ipcRenderer.invoke(CHANNELS.sideBrowserCommand, id, cmd),
     place: (id: string, bounds: SideBrowserBounds | null): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.sideBrowserPlace, id, bounds),
-    still: (id: string): Promise<string | null> => ipcRenderer.invoke(CHANNELS.sideBrowserStill, id),
+    still: (id: string): Promise<string | null> =>
+      ipcRenderer.invoke(CHANNELS.sideBrowserStill, id),
     close: (id: string): Promise<void> => ipcRenderer.invoke(CHANNELS.sideBrowserClose, id),
     permission: (id: string, kind: string, decision: 'allow' | 'block' | 'reset'): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.sideBrowserPermission, id, kind, decision),
@@ -1838,7 +1984,8 @@ const api = {
     pauseAgent: (id: string, paused: boolean): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.sideBrowserPauseAgent, id, paused),
     onAgentStep: (callback: (step: import('../shared/types').AgentStepEvent) => void) => {
-      const handler = (_: unknown, step: import('../shared/types').AgentStepEvent): void => callback(step)
+      const handler = (_: unknown, step: import('../shared/types').AgentStepEvent): void =>
+        callback(step)
       ipcRenderer.on(CHANNELS.sideBrowserAgentStep, handler)
       return () => ipcRenderer.removeListener(CHANNELS.sideBrowserAgentStep, handler)
     },
@@ -1848,17 +1995,32 @@ const api = {
       return () => ipcRenderer.removeListener(CHANNELS.sideBrowserState, handler)
     },
     onPopup: (callback: (popup: { openerId: string; url: string }) => void) => {
-      const handler = (_: unknown, popup: { openerId: string; url: string }): void => callback(popup)
+      const handler = (_: unknown, popup: { openerId: string; url: string }): void =>
+        callback(popup)
       ipcRenderer.on(CHANNELS.sideBrowserPopup, handler)
       return () => ipcRenderer.removeListener(CHANNELS.sideBrowserPopup, handler)
     },
-    onPageAction: (callback: (asked: { viewId: string; url: string; action: import('../shared/types').SideBrowserPageAction }) => void) => {
-      const handler = (_: unknown, asked: { viewId: string; url: string; action: import('../shared/types').SideBrowserPageAction }): void => callback(asked)
+    onPageAction: (
+      callback: (asked: {
+        viewId: string
+        url: string
+        action: import('../shared/types').SideBrowserPageAction
+      }) => void
+    ) => {
+      const handler = (
+        _: unknown,
+        asked: {
+          viewId: string
+          url: string
+          action: import('../shared/types').SideBrowserPageAction
+        }
+      ): void => callback(asked)
       ipcRenderer.on(CHANNELS.sideBrowserPageAction, handler)
       return () => ipcRenderer.removeListener(CHANNELS.sideBrowserPageAction, handler)
     },
     onShortcut: (callback: (hit: { viewId: string; shortcut: SideBrowserShortcut }) => void) => {
-      const handler = (_: unknown, hit: { viewId: string; shortcut: SideBrowserShortcut }): void => callback(hit)
+      const handler = (_: unknown, hit: { viewId: string; shortcut: SideBrowserShortcut }): void =>
+        callback(hit)
       ipcRenderer.on(CHANNELS.sideBrowserShortcut, handler)
       return () => ipcRenderer.removeListener(CHANNELS.sideBrowserShortcut, handler)
     },
@@ -1876,8 +2038,7 @@ const api = {
       ipcRenderer.invoke(CHANNELS.sideBrowserSuggest, query),
     topSites: (): Promise<SideBrowserSuggestion[]> =>
       ipcRenderer.invoke(CHANNELS.sideBrowserTopSites),
-    recent: (): Promise<SideBrowserSuggestion[]> =>
-      ipcRenderer.invoke(CHANNELS.sideBrowserRecent),
+    recent: (): Promise<SideBrowserSuggestion[]> => ipcRenderer.invoke(CHANNELS.sideBrowserRecent),
     forgetRecent: (url: string): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.sideBrowserForgetRecent, url),
     forgetTopSite: (url: string): Promise<void> =>
@@ -1891,11 +2052,13 @@ const api = {
       action: import('../shared/types').SiteModAction,
       modId?: string,
       name?: string
-    ): Promise<import('../shared/types').SiteModState[]> => ipcRenderer.invoke(CHANNELS.sideBrowserMod, id, action, modId, name),
+    ): Promise<import('../shared/types').SiteModState[]> =>
+      ipcRenderer.invoke(CHANNELS.sideBrowserMod, id, action, modId, name),
     sharedMod: (
       id: string,
       request: import('../shared/types').SharedModRequest
-    ): Promise<import('../shared/types').SharedModResult> => ipcRenderer.invoke(CHANNELS.sideBrowserSharedMod, id, request),
+    ): Promise<import('../shared/types').SharedModResult> =>
+      ipcRenderer.invoke(CHANNELS.sideBrowserSharedMod, id, request),
     runTask: (id: string, req: BrowserTaskRequest): Promise<BrowserTaskResult> =>
       ipcRenderer.invoke(CHANNELS.browserTaskRun, id, req),
     controlTask: (id: string, command: BrowserTaskControl, note?: string): Promise<void> =>
@@ -1905,7 +2068,8 @@ const api = {
       ipcRenderer.on(CHANNELS.browserTaskProgress, handler)
       return () => ipcRenderer.removeListener(CHANNELS.browserTaskProgress, handler)
     },
-    taskModels: (): Promise<BrowserTaskModelsState> => ipcRenderer.invoke(CHANNELS.browserTaskModels),
+    taskModels: (): Promise<BrowserTaskModelsState> =>
+      ipcRenderer.invoke(CHANNELS.browserTaskModels),
     setTaskModel: (choice: BrowserTaskModel): Promise<BrowserTaskModelsState> =>
       ipcRenderer.invoke(CHANNELS.browserTaskSetModel, choice)
   },
@@ -1940,6 +2104,69 @@ const api = {
       const handler = (_: unknown, payload: UpdateStatusPayload): void => callback(payload)
       ipcRenderer.on(CHANNELS.updateStatus, handler)
       return () => ipcRenderer.removeListener(CHANNELS.updateStatus, handler)
+    }
+  },
+  liveDirector: {
+    openWindow: () => ipcRenderer.invoke(CHANNELS.openLiveDirectorWindow),
+    getSnapshot: () => ipcRenderer.invoke(CHANNELS.liveDirectorGetSnapshot),
+    start: () => ipcRenderer.invoke(CHANNELS.liveDirectorStart),
+    stop: () => ipcRenderer.invoke(CHANNELS.liveDirectorStop),
+    setMode: (mode: import('../shared/live-director').DirectorMode) =>
+      ipcRenderer.invoke(CHANNELS.liveDirectorSetMode, mode),
+    selectTarget: (targetId: string) =>
+      ipcRenderer.invoke(CHANNELS.liveDirectorSelectTarget, targetId),
+    newMightyThread: (title?: string) =>
+      ipcRenderer.invoke(CHANNELS.liveDirectorNewMightyThread, title),
+    newAgentThread: (cwd?: string) => ipcRenderer.invoke(CHANNELS.liveDirectorNewAgentThread, cwd),
+    setVision: (enabled: boolean) => ipcRenderer.invoke(CHANNELS.liveDirectorSetVision, enabled),
+    setVoiceReply: (enabled: boolean) =>
+      ipcRenderer.invoke(CHANNELS.liveDirectorSetVoiceReply, enabled),
+    setScreenControl: (enabled: boolean) =>
+      ipcRenderer.invoke(CHANNELS.liveDirectorSetScreenControl, enabled),
+    snapFrame: () => ipcRenderer.invoke(CHANNELS.liveDirectorSnapFrame),
+    cancelQueueItem: (id: string) => ipcRenderer.invoke(CHANNELS.liveDirectorCancelQueueItem, id),
+    stopWorker: () => ipcRenderer.invoke(CHANNELS.liveDirectorStopWorker),
+    clearFeed: () => ipcRenderer.invoke(CHANNELS.liveDirectorClearFeed),
+    speechStart: () => ipcRenderer.send(CHANNELS.liveDirectorSpeechStart),
+    speakingDone: () => ipcRenderer.send(CHANNELS.liveDirectorSpeakingDone),
+    submitAudio: (wavBytes: Uint8Array) =>
+      ipcRenderer.send(CHANNELS.liveDirectorSubmitAudio, wavBytes),
+    submitText: (text: string) => ipcRenderer.send(CHANNELS.liveDirectorSubmitText, text),
+    sendPcm: (pcm16k: Uint8Array) => ipcRenderer.send(CHANNELS.liveDirectorSendPcm, pcm16k),
+    onSnapshot: (
+      callback: (snap: import('../shared/live-director').LiveDirectorSnapshot) => void
+    ) => {
+      const handler = (
+        _: unknown,
+        snap: import('../shared/live-director').LiveDirectorSnapshot
+      ): void => callback(snap)
+      ipcRenderer.on(CHANNELS.liveDirectorSnapshot, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.liveDirectorSnapshot, handler)
+    },
+    onAudio: (
+      callback: (reply: import('../shared/live-director').LiveDirectorAudioReply) => void
+    ) => {
+      const handler = (
+        _: unknown,
+        reply: import('../shared/live-director').LiveDirectorAudioReply
+      ): void => callback(reply)
+      ipcRenderer.on(CHANNELS.liveDirectorAudio, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.liveDirectorAudio, handler)
+    },
+    onPcmOut: (
+      callback: (chunk: import('../shared/live-director').LiveDirectorPcmChunk) => void
+    ) => {
+      const handler = (
+        _: unknown,
+        chunk: import('../shared/live-director').LiveDirectorPcmChunk
+      ): void => callback(chunk)
+      ipcRenderer.on(CHANNELS.liveDirectorPcmOut, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.liveDirectorPcmOut, handler)
+    },
+    onInterruptAudio: (callback: () => void) => {
+      const handler = (): void => callback()
+      ipcRenderer.on(CHANNELS.liveDirectorInterruptAudio, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.liveDirectorInterruptAudio, handler)
     }
   }
 }

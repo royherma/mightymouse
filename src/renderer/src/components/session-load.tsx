@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import type { SessionLoad } from '../../../shared/types'
 
 const POLL_MS = 3000
@@ -6,14 +7,15 @@ const BUSY_PCT = 25
 const WARM_PCT = 5
 
 export function useSessionLoads(on: boolean): Record<string, SessionLoad> {
+  const tabActive = useTabActive()
+  const active = on && tabActive
   const [loads, setLoads] = useState<Record<string, SessionLoad>>({})
   useEffect(() => {
-    if (!on) return
+    if (!active) return
     let alive = true
     const refresh = (): void => {
-      if (document.hidden) return
       void window.api.agentRelaySessionLoads().then((next) => {
-        if (alive) setLoads(next)
+        if (alive) setLoads((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
       })
     }
     refresh()
@@ -22,7 +24,7 @@ export function useSessionLoads(on: boolean): Record<string, SessionLoad> {
       alive = false
       clearInterval(timer)
     }
-  }, [on])
+  }, [active])
   return loads
 }
 

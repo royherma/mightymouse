@@ -205,6 +205,7 @@ function buildWindow(): BrowserWindow {
 }
 
 export function startCompanionWindow(): void {
+  micPaused = false
   if (companionWindow && !companionWindow.isDestroyed()) return
   companionWindow = buildWindow()
   companionWindow.on('ready-to-show', () => {

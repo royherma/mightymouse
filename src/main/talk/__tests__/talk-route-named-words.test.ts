@@ -12,7 +12,10 @@ vi.mock('../../voice-routing/screen-context', () => ({
   forDelivery: () => ''
 }))
 vi.mock('../../actions/decide-transport', () => ({ warmJev: () => {}, canDecide: async () => false }))
-vi.mock('../../ipc/phone-remote-chat', () => ({ projectImageBase64: () => undefined }))
+vi.mock('../../ipc/phone-remote-chat', () => ({
+  projectImageBase64: () => undefined,
+  warmProjectImages: async () => {}
+}))
 
 const { routeTalk } = await import('../talk-route')
 

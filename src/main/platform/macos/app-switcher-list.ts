@@ -18,7 +18,7 @@
 // a bundleId pays the encode cost; every later popup-open for that app is
 // instant and free.
 
-import { spawnSync } from 'child_process'
+import { execFile, spawnSync } from 'child_process'
 import { existsSync } from 'fs'
 import { devLog } from '../../../shared/env'
 import { resolveHelper } from './helpers'
@@ -28,6 +28,7 @@ const APP_SWITCHER_LIST_BIN = 'app-switcher-list'
 // The binary renders one PNG icon per running app (a handful to a few dozen)
 // — generous headroom over the ~280ms observed with 8 apps open.
 const APP_SWITCHER_LIST_TIMEOUT_MS = 2000
+const APP_SWITCHER_MAX_BUFFER = 8 * 1024 * 1024
 
 /** One row in the app-switcher popup. */
 export interface SwitchableApp {
@@ -45,51 +46,8 @@ function resolveBinaryPath(): string {
   return resolveHelper(APP_SWITCHER_LIST_BIN)
 }
 
-/**
- * List currently-running, user-visible apps in an approximation of Cmd+Tab
- * order (see the Swift source for the exact heuristic). Returns [] on ANY
- * failure — binary missing, spawn error, parse error, timeout, bad shape —
- * this is a best-effort UI list, never worth surfacing an error for.
- */
-export function listSwitchableApps(): SwitchableApp[] {
-  const bin = resolveBinaryPath()
-
-  if (!existsSync(bin)) {
-    devLog.warn(
-      `[app-switcher-list] binary not found at ${bin}. ` +
-        `Run: cd native/app-switcher-list && bash build.sh`
-    )
-    return []
-  }
-
-  // Tell the binary which bundleIds we already have icons cached for, so it
-  // skips re-rendering/re-encoding those (comes back with iconPngBase64: '',
-  // backfilled from iconCache below).
-  const knownBundleIds = [...iconCache.keys()]
-
-  // Default maxBuffer is 1MB -- a few dozen base64 PNG icons can still add up
-  // even at the smaller 64px render size, so raise it with real headroom.
-  const result = spawnSync(bin, knownBundleIds, {
-    timeout: APP_SWITCHER_LIST_TIMEOUT_MS,
-    encoding: 'utf-8',
-    maxBuffer: 8 * 1024 * 1024
-  })
-
-  if (result.error) {
-    devLog.error('[app-switcher-list] spawn error:', result.error.message)
-    return []
-  }
-
-  if (result.status !== 0) {
-    devLog.error(
-      '[app-switcher-list] binary exited with status',
-      result.status,
-      result.stderr?.trim()
-    )
-    return []
-  }
-
-  const rawLine = (result.stdout ?? '').trim()
+function parseSwitchableApps(stdout: string | undefined): SwitchableApp[] {
+  const rawLine = (stdout ?? '').trim()
   if (!rawLine) {
     devLog.error('[app-switcher-list] binary produced no output')
     return []
@@ -130,4 +88,70 @@ export function listSwitchableApps(): SwitchableApp[] {
   }
 
   return apps
+}
+
+function resolveAvailableBin(): string | null {
+  const bin = resolveBinaryPath()
+  if (!existsSync(bin)) {
+    devLog.warn(
+      `[app-switcher-list] binary not found at ${bin}. ` +
+        `Run: cd native/app-switcher-list && bash build.sh`
+    )
+    return null
+  }
+  return bin
+}
+
+export function listSwitchableAppsAsync(): Promise<SwitchableApp[]> {
+  const bin = resolveAvailableBin()
+  if (!bin) return Promise.resolve([])
+  const knownBundleIds = [...iconCache.keys()]
+  return new Promise((resolve) => {
+    execFile(
+      bin,
+      knownBundleIds,
+      {
+        timeout: APP_SWITCHER_LIST_TIMEOUT_MS,
+        encoding: 'utf-8',
+        maxBuffer: APP_SWITCHER_MAX_BUFFER
+      },
+      (err, stdout, stderr) => {
+        if (err) {
+          devLog.error('[app-switcher-list] spawn error:', stderr?.trim() || err.message)
+          resolve([])
+          return
+        }
+        resolve(parseSwitchableApps(stdout))
+      }
+    )
+  })
+}
+
+export function listSwitchableApps(): SwitchableApp[] {
+  const bin = resolveAvailableBin()
+  if (!bin) return []
+
+  const knownBundleIds = [...iconCache.keys()]
+
+  const result = spawnSync(bin, knownBundleIds, {
+    timeout: APP_SWITCHER_LIST_TIMEOUT_MS,
+    encoding: 'utf-8',
+    maxBuffer: APP_SWITCHER_MAX_BUFFER
+  })
+
+  if (result.error) {
+    devLog.error('[app-switcher-list] spawn error:', result.error.message)
+    return []
+  }
+
+  if (result.status !== 0) {
+    devLog.error(
+      '[app-switcher-list] binary exited with status',
+      result.status,
+      result.stderr?.trim()
+    )
+    return []
+  }
+
+  return parseSwitchableApps(result.stdout)
 }

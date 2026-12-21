@@ -14,6 +14,8 @@ import { IS_DEV, warnIfArchMismatch } from '../../../shared/env'
 export type HelperName =
   | 'mm-input'
   | 'mm-shot'
+  | 'mm-shield'
+  | 'mm-obs-feed'
   | 'mm-ui'
   | 'mm-ax'
   | 'mic-recorder'
@@ -36,6 +38,8 @@ export type HelperName =
 const HELPER_DIR: Record<HelperName, string> = {
   'mm-input': 'native/mm-input',
   'mm-shot': 'native/mm-shot',
+  'mm-shield': 'native/mm-shield',
+  'mm-obs-feed': 'native/mm-obs-feed',
   'mm-ui': 'native/mm-ui',
   'mm-ax': 'native/mm-ax',
   'mic-recorder': 'native/mic-recorder',

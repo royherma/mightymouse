@@ -24,6 +24,7 @@ import { isRateLimited, recordFailedAttempt, type AttemptEntry } from './rate-li
 import { publishViewerState } from './viewer-state'
 import {
   paramFromRequestUrl,
+  replyOnSocket,
   withWornSkinLabel,
   getLayoutPrefsProvider,
   type PhoneRemoteCallbacks
@@ -237,7 +238,7 @@ export function admitSocket(ws: WebSocket, req: IncomingMessage, port: Admission
           })
           return
         }
-        port.callbacks.onMessage?.(msg, labelForSocket(ws))
+        port.callbacks.onMessage?.(msg, labelForSocket(ws), replyOnSocket(ws))
       } catch (err) {
         devLog.warn('Phone Remote: malformed observer message', err)
       }

@@ -4,6 +4,46 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.63.4',
+    date: '2026-12-20',
+    changes: [
+      { icon: '🎥', title: 'Choose where your screen blurs.', detail: 'Broadcast mode now starts with private sites and apps like Gmail and Slack. Switch to Everywhere, or set each screen on its OWN, in Settings, under Privacy.' },
+      { icon: '🎙️', title: 'Talk softly and hands-free typing still starts.', detail: 'Your start and send phrases now adjust to YOUR microphone, so a quiet one works without raising your voice.' },
+      { icon: '💬', title: 'Find the right conversation on your phone faster.', detail: 'Each one now shows its emoji in the list and at the top, the same as on your computer. You can also read an agent chat in a SIMPLE coding-style view, from its Details.' }
+    ]
+  },
+  {
+    version: '0.63.3',
+    date: '2026-12-19',
+    changes: [
+      { icon: '⚡', title: 'Everything opens and sends faster.', detail: 'Messages leave the box the INSTANT you press Enter, long conversations open with no wait, and the main window reopens right where it was. Your phone remote loads quicker and stays smooth while an agent types.' },
+      { icon: '🎙️', title: 'Start and send without touching a key.', detail: 'Say a phrase, or train your own sound like a click or a whistle, to start voice typing. Say your send phrase and it stops and sends by ITSELF. Turn them on in Settings, under General.' },
+      { icon: '🎥', title: 'Blur secrets across your whole screen.', detail: 'With Broadcast mode on, keys and passwords blur in Chrome and every other app TOO, not just inside MightyMouse. Turn it on in Settings, under Privacy.' },
+      { icon: '💬', title: 'Helper agents stay with the agent that asked.', detail: 'When an agent hands work to a helper, the helper now sits UNDER it in the sidebar, so your list stays short. Show or hide them with one click.' }
+    ]
+  },
+  {
+    version: '0.63.2',
+    date: '2026-12-18',
+    changes: [
+      { icon: '🎙️', title: 'Your voice notes always have somewhere to go.', detail: "If MightyMouse can't match a note to an agent, you now get the full list to pick from and a Try again button. Recordings also stop asking where to go when you didn't ask for that." },
+      { icon: '🖱️', title: 'Open a link by resting on it.', detail: 'Turn on Hover to open links in Settings, under Chat, then hold your cursor on a link or file for a second. No CLICK needed.' },
+      { icon: '🔌', title: 'Switch AI accounts from your phone.', detail: 'Have two Claude or ChatGPT plans? Pick which ONE your agent uses right in the model picker, so you can keep going when the other fills up.' },
+      { icon: '🔍', title: 'Agents can look at any of your screens.', detail: 'Ask an agent about the window on your SECOND screen and it looks there, even with five or more connected.' },
+      { icon: '⚡', title: 'Smooth with lots of Antigravity agents open.', detail: 'Six of them running at once could freeze the app for around 17 seconds every minute. MightyMouse now checks on them far less often, so it stays SMOOTH.' }
+    ]
+  },
+  {
+    version: '0.63.1',
+    date: '2026-12-17',
+    changes: [
+      { icon: '🎥', title: 'Streaming blurs secrets and keeps links working.', detail: 'Secrets in your agent panes now BLUR instead of turning into dots, and links still click. Long paths and web addresses show only the site and the last two folders.' },
+      { icon: '🪟', title: 'Hide any pane with one shortcut.', detail: 'Show or hide the left, middle or right pane from the keyboard, so one agent can have the WHOLE screen when you need it.' },
+      { icon: '💬', title: 'Pick up right where you left off.', detail: "After a restart your agent panes work straight away, and a reply window you closed stays closed. Refresh now updates every conversation's title, summary and emoji." },
+      { icon: '🎙️', title: 'Handing a task to Skydive just works.', detail: 'Skydive now opens reliably and starts listening, and Hey Mighty pauses its own mic until Skydive is done so the two never talk over each other.' }
+    ]
+  },
+  {
     version: '0.63.0',
     date: '2026-12-16',
     changes: [

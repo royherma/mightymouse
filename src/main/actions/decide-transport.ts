@@ -19,7 +19,148 @@ export interface DecideResult {
   jevMs: number
 }
 
+// Keep voice-routing decide payloads lean (~5k tokens max) so upstream latency stays sub-second.
+const MAX_DECIDE_BODY_BYTES = 20 * 1024
+const MAX_DECIDE_QUESTIONS = 40
+const MAX_STATE_PAYLOAD_CHARS = 1600
+const MAX_STATE_STRING_CHARS = 900
+
 let lastFailure = ''
+
+function byteLength(body: DecideBody): number {
+  return Buffer.byteLength(JSON.stringify(body), 'utf8')
+}
+
+function truncateText(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text
+  return `${text.slice(0, Math.max(1, maxChars - 1))}…`
+}
+
+function trimCriteriaDescriptions(
+  questions: Record<string, unknown>,
+  maxChars: number
+): Record<string, unknown> {
+  const next: Record<string, unknown> = {}
+  for (const [key, q] of Object.entries(questions)) {
+    if (!q || typeof q !== 'object' || !('criteria' in q)) {
+      next[key] = q
+      continue
+    }
+    const obj = q as { criteria?: unknown }
+    if (!obj.criteria || typeof obj.criteria !== 'object' || Array.isArray(obj.criteria)) {
+      next[key] = q
+      continue
+    }
+    const trimmed: Record<string, unknown> = {}
+    for (const [id, desc] of Object.entries(obj.criteria as Record<string, unknown>)) {
+      trimmed[id] = typeof desc === 'string' ? truncateText(desc, maxChars) : desc
+    }
+    next[key] = { ...obj, criteria: trimmed }
+  }
+  return next
+}
+
+function pruneQuestionCount(questions: Record<string, unknown>): Record<string, unknown> {
+  const keys = Object.keys(questions)
+  if (keys.length <= MAX_DECIDE_QUESTIONS) return questions
+  const next: Record<string, unknown> = { ...questions }
+  const fanOutKeys = keys.filter((k) => k.startsWith('agents_in_'))
+  const droppedSlugs = new Set<string>()
+  while (Object.keys(next).length > MAX_DECIDE_QUESTIONS && fanOutKeys.length > 0) {
+    const k = fanOutKeys.pop()!
+    delete next[k]
+    droppedSlugs.add(k.slice('agents_in_'.length))
+  }
+  if (droppedSlugs.size > 0 && next.project && typeof next.project === 'object') {
+    const proj = next.project as { criteria?: Record<string, unknown> }
+    if (proj.criteria && typeof proj.criteria === 'object') {
+      const kept: Record<string, unknown> = {}
+      for (const [slug, desc] of Object.entries(proj.criteria)) {
+        if (!droppedSlugs.has(slug)) kept[slug] = desc
+      }
+      next.project = { ...proj, criteria: kept }
+    }
+  }
+  const remaining = Object.keys(next)
+  while (remaining.length > MAX_DECIDE_QUESTIONS) {
+    const k = remaining.pop()!
+    delete next[k]
+  }
+  return next
+}
+
+function trimLargestCriteria(questions: Record<string, unknown>, maxItems: number): Record<string, unknown> {
+  const next: Record<string, unknown> = {}
+  for (const [key, q] of Object.entries(questions)) {
+    if (!q || typeof q !== 'object' || !('criteria' in q)) {
+      next[key] = q
+      continue
+    }
+    const obj = q as { criteria?: unknown }
+    if (!obj.criteria || typeof obj.criteria !== 'object' || Array.isArray(obj.criteria)) {
+      next[key] = q
+      continue
+    }
+    const entries = Object.entries(obj.criteria as Record<string, unknown>)
+    if (entries.length <= maxItems) {
+      next[key] = q
+      continue
+    }
+    next[key] = { ...obj, criteria: Object.fromEntries(entries.slice(0, maxItems)) }
+  }
+  return next
+}
+
+export function fitDecideBody(body: DecideBody): DecideBody {
+  const initialBytes = byteLength(body)
+  if (initialBytes <= MAX_DECIDE_BODY_BYTES && Object.keys(body.questions).length <= MAX_DECIDE_QUESTIONS) {
+    return body
+  }
+
+  const state: Record<string, unknown> = { ...body.state }
+  let questions: Record<string, unknown> = pruneQuestionCount(body.questions)
+
+  if (byteLength({ state, questions }) > MAX_DECIDE_BODY_BYTES) {
+    if (typeof state.payload === 'string' && state.payload.length > MAX_STATE_PAYLOAD_CHARS) {
+      const half = Math.floor((MAX_STATE_PAYLOAD_CHARS - 5) / 2)
+      state.payload = `${state.payload.slice(0, half)} … ${state.payload.slice(-half)}`
+    }
+    delete state.recent_screens
+    if (byteLength({ state, questions }) > MAX_DECIDE_BODY_BYTES) delete state.recent_talks
+    for (const [k, v] of Object.entries(state)) {
+      if (k === 'payload') continue
+      if (typeof v === 'string' && v.length > MAX_STATE_STRING_CHARS) {
+        state[k] = truncateText(v, MAX_STATE_STRING_CHARS)
+      } else if (Array.isArray(v) && v.length > 40) {
+        state[k] = v.slice(0, 40)
+      }
+    }
+  }
+
+  for (const limit of [120, 64, 32]) {
+    if (byteLength({ state, questions }) <= MAX_DECIDE_BODY_BYTES) break
+    questions = trimCriteriaDescriptions(questions, limit)
+  }
+
+  for (const cap of [60, 35, 20, 12]) {
+    if (byteLength({ state, questions }) <= MAX_DECIDE_BODY_BYTES) break
+    questions = trimLargestCriteria(questions, cap)
+  }
+
+  const fitted = { state, questions }
+  devLog.warn(`[decide] trimmed body ${initialBytes}B -> ${byteLength(fitted)}B`)
+  return fitted
+}
+
+function describeHttpFailure(status: number): string {
+  if (isAuthFailure(status)) return 'Sign in again to use voice commands.'
+  if (status === 413) return 'Too many open items to match automatically.'
+  if (status === 429) return 'Too many requests right now. Wait a moment and try again.'
+  if (status === 502 || status === 503 || status === 504) {
+    return 'Smart matching is temporarily unavailable.'
+  }
+  return "Smart matching couldn't finish right now."
+}
 
 async function getJwt(): Promise<string> {
   try {
@@ -42,13 +183,14 @@ async function callProxy(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
   const started = Date.now()
-  const payload = JSON.stringify(body)
-  const sizes = Object.entries(body.state)
+  const fitted = fitDecideBody(body)
+  const payload = JSON.stringify(fitted)
+  const sizes = Object.entries(fitted.state)
     .map(([k, v]) => `${k}=${JSON.stringify(v ?? '').length}`)
     .join(' ')
   devLog.log(
     `[decide] body ${payload.length}B state[${sizes}] ` +
-      `q=${Object.keys(body.questions).length}/${JSON.stringify(body.questions).length}B`
+      `q=${Object.keys(fitted.questions).length}/${JSON.stringify(fitted.questions).length}B`
   )
   try {
     const res = await net.fetch(CONFIG.ACTIONS.DECIDE_URL, {
@@ -61,9 +203,7 @@ async function callProxy(
       devLog.warn(
         `[decide] proxy failed: HTTP ${res.status}${isAuthFailure(res.status) ? ' (auth)' : ''}`
       )
-      lastFailure = isAuthFailure(res.status)
-        ? 'Sign in again to use voice commands.'
-        : `The ranking service returned an error (${res.status}).`
+      lastFailure = describeHttpFailure(res.status)
       return null
     }
     const json = (await res.json()) as {
@@ -87,15 +227,14 @@ async function callProxy(
     devLog.warn('[decide] proxy call threw:', err)
     lastFailure =
       err instanceof Error && err.name === 'AbortError'
-        ? 'The ranking took too long.'
-        : "Couldn't reach the ranking service."
+        ? 'Smart matching took too long.'
+        : "Couldn't reach smart matching. Check your connection."
     return null
   } finally {
     clearTimeout(timer)
   }
 }
 
-// Returns null on total failure so callers treat it exactly like no ranking.
 export async function callJev(body: DecideBody, timeoutMs: number): Promise<DecideResult | null> {
   const jwt = await getJwt()
   if (jwt === '') {
@@ -105,7 +244,7 @@ export async function callJev(body: DecideBody, timeoutMs: number): Promise<Deci
   }
   lastFailure = ''
   const result = await callProxy(body, jwt, timeoutMs)
-  if (result === null && lastFailure === '') lastFailure = "Couldn't reach the ranking service."
+  if (result === null && lastFailure === '') lastFailure = "Couldn't reach smart matching. Check your connection."
   jevInputTokens += result?.inputTokens ?? 0
   return result
 }

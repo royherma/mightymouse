@@ -536,6 +536,24 @@ export function redactForStream(text: string): string {
     })
 }
 
+const SENSITIVE_PLACE_HOST_RE =
+  /(?:^|\.)(?:mail\.google\.com|gmail\.com|superhuman\.com|mail\.zoho\.com|web\.whatsapp\.com|app\.slack\.com|dashboard\.stripe\.com|supabase\.co|supabase\.com|dash\.cloudflare\.com|vercel\.com|wise\.com|appstoreconnect\.apple\.com|admin\.shopify\.com|adsmanager\.facebook\.com|business\.facebook\.com|console\.cloud\.google\.com|workers\.dev|pages\.dev|trycloudflare\.com|ngrok(?:-free)?\.app|ngrok\.io|loca\.lt|ts\.net|r2\.dev|localhost)$/i
+const SENSITIVE_PLACE_TEXT_RE =
+  /(?:x\.com\/messages|master-inbox|nimbus|frontdoor|comment-dm|acme-operator|showandtell-portal|-admin\b|-inquiries\b|-emails\b|\b(?:activate account|reset password|verify your email|magic link|billing|invoice)\b)/i
+
+export function isSensitiveBrowserPlace(url: string, title = ''): boolean {
+  const combined = `${url} ${title}`
+  if (SENSITIVE_PLACE_TEXT_RE.test(combined)) return true
+  try {
+    const u = new URL(url)
+    if (SENSITIVE_PLACE_HOST_RE.test(u.hostname) || u.hostname === '127.0.0.1') return true
+    if (u.search && /[?&](?:token|key|secret|code|auth|session|email|sig)=/i.test(u.search)) return true
+  } catch {
+    if (SENSITIVE_PLACE_HOST_RE.test(url)) return true
+  }
+  return EMAIL_RE.test(combined) || SECRET_TOKEN_RE.test(combined) || JWT_RE.test(combined)
+}
+
 export function useStreamText(text: string): string {
   return useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn) ? redactForStream(text) : text
 }

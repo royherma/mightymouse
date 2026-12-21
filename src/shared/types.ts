@@ -141,6 +141,17 @@ export type HudMode = (typeof HUD_MODE)[keyof typeof HUD_MODE]
 // 19 = 6px gap + 22px button + 4px shadow, minus the 13px gutter every card window already has.
 export const HUD_ROUTE_ROOM = 19
 
+export const HUD_POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const
+export type HudPosition = (typeof HUD_POSITIONS)[number]
+export interface HudAnchor {
+  rx: number
+  ry: number
+}
+export const DEFAULT_HUD_POSITION: HudPosition = 'top-right'
+export function isHudPosition(v: unknown): v is HudPosition {
+  return typeof v === 'string' && (HUD_POSITIONS as readonly string[]).includes(v)
+}
+
 export const HUD_CAPTURE = {
   listen: 'listen',
   screen: 'screen',
@@ -462,6 +473,7 @@ export type SettingsSectionFocus =
   | 'selectionBar'
   | 'agentRelay'
   | 'voice'
+  | 'broadcastMode'
 
 /** Runtime names for {@link SettingsSectionFocus} — import instead of retyping. */
 export const SETTINGS_SECTION = {
@@ -471,7 +483,8 @@ export const SETTINGS_SECTION = {
   credits: 'credits',
   selectionBar: 'selectionBar',
   agentRelay: 'agentRelay',
-  voice: 'voice'
+  voice: 'voice',
+  broadcastMode: 'broadcastMode'
 } as const satisfies { [K in SettingsSectionFocus]: K }
 
 // ── Permissions ─────────────────────────────────────────────────────────────
@@ -569,13 +582,25 @@ export interface SettingsState {
   appTheme: AppThemeId
   holdForSmartDictation: boolean
   listenMaxMin: number
+  hudPosition: HudPosition
   advancedMode: boolean
   webAccess: boolean
   codeOwnCopy: boolean
   codeFullAccess: Record<FullAccessProvider, boolean>
   transcriptFormats: Record<string, boolean>
   sendPhrases: string
+  sendPhraseAutoStop: boolean
+  startPhraseEnabled: boolean
+  startPhrases: string
+  pastePhrases: string
+  soundTriggerEnabled: boolean
+  soundTriggerThreshold: number
+  soundTriggerCount: number
 }
+
+export type SoundTriggerRecordResult =
+  | { ok: true; count: number; durationMs: number }
+  | { ok: false; error: string }
 
 /** What the Settings window may send to `settingsSave`. Was `Record<string, string>`
  *  until a boolean setting existed; the index signature stays so the text fields keep
@@ -589,10 +614,17 @@ export type SettingsPatch = Record<
   appTheme?: string
   holdForSmartDictation?: boolean
   listenMaxMin?: number
+  hudPosition?: HudPosition
   advancedMode?: boolean
   webAccess?: boolean
   codeOwnCopy?: boolean
   codeFullAccess?: Partial<Record<FullAccessProvider, boolean>>
+  sendPhraseAutoStop?: boolean
+  startPhraseEnabled?: boolean
+  startPhrases?: string
+  pastePhrases?: string
+  soundTriggerEnabled?: boolean
+  soundTriggerThreshold?: number
 }
 
 // ── Capture session ─────────────────────────────────────────────────────────
@@ -1133,14 +1165,23 @@ export interface StoredSettings {
   appTheme?: AppThemeId
   holdForSmartDictation?: boolean
   listenMaxMin?: number
+  hudPosition?: HudPosition
+  hudAnchor?: HudAnchor | null
   advancedMode?: boolean
   webAccess?: boolean
   codeOwnCopy?: boolean
   codeFullAccess?: Partial<Record<FullAccessProvider, boolean>>
   transcriptFormats?: Record<string, boolean>
   sendPhrases?: string
+  sendPhraseAutoStop?: boolean
+  startPhraseEnabled?: boolean
+  startPhrases?: string
+  pastePhrases?: string
+  soundTriggerEnabled?: boolean
+  soundTriggerThreshold?: number
   replyWindowShowOver?: string[]
   replyWindowAutoSwitch?: boolean
+  replyWindowDismissed?: boolean
   replyPagePicks?: Record<string, string>
 }
 
@@ -3594,6 +3635,12 @@ export interface AgentTranscriptTurn {
   undo?: TurnUndoState
 }
 
+export interface AgentTranscriptHeader {
+  hasTurns: boolean
+  firstUserMessage?: string
+  turns: AgentTranscriptTurn[]
+}
+
 export interface AgentSessionUsage {
   output: number
   context?: number
@@ -3812,6 +3859,9 @@ export interface AgentRelaySessionInfo {
    *  the session and not on a card: the number describes the AGENT, so a card
    *  the sheet fails to match must not be able to take the ring down with it. */
   progress?: number
+  parentSessionId?: string
+  parentPane?: string
+  delegateTaskId?: string
 }
 
 export type ConversationEmojiCount = 0 | 1 | 2 | 3
@@ -3886,6 +3936,7 @@ export interface VoiceRoutePayload {
   newAgentHost: string
   /** Everything riding along with the words, so the card can show it. */
   sent: VoiceRouteSent
+  rankingNote?: string
   /** Recent picks per sinkId, from the routing log. */
   picks: Record<string, number>
   autoSend?: boolean

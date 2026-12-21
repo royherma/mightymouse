@@ -1,9 +1,12 @@
-import { execFileSync } from 'child_process'
-import { existsSync } from 'fs'
-import { join } from 'path'
+import { execFile } from 'child_process'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { dirname, join } from 'path'
 import { homedir } from 'os'
-import { bin as shellBin, pathPrefix } from './shell'
+import { CONFIG } from '../../../shared/config'
 import { IS_DEV, devLog } from '../../../shared/env'
+import { PATHS } from '../../store/paths'
+import { setLoginShellPathDirs } from './resolve-binary'
+import { bin as shellBin, pathPrefix } from './shell'
 
 /**
  * Make the packaged app's PATH match the user's real interactive terminal.
@@ -37,45 +40,60 @@ function guaranteedUserDirs(): string[] {
   ]
 }
 
-/** Ask the login shell for its PATH. Empty array on any failure (never throws). */
-function loginShellPathDirs(): string[] {
+function readCachedPathDirs(): string[] {
   try {
-    // `zsh -lc 'echo $PATH'` loads the login profile so PATH matches a real terminal.
-    // -l (login) picks up .zprofile; interactive-guarded .zshrc lines may be skipped,
-    // which is exactly why guaranteedUserDirs() backstops ~/.local/bin below.
-    const out = execFileSync(shellBin, ['-lc', 'echo -n "$PATH"'], {
-      encoding: 'utf-8',
-      timeout: 5000,
-      env: process.env
-    })
-    return out.trim().split(':').filter(Boolean)
+    return readFileSync(PATHS.LOGIN_PATH_CACHE, 'utf-8').trim().split(':').filter(Boolean)
   } catch {
     return []
   }
 }
 
-/**
- * Merge the user's real login-shell PATH + guaranteed user bin dirs into
- * process.env.PATH. Idempotent; call once early in bootCore, before any spawn.
- */
-export function applyLoginShellPath(): void {
-  if (applied) return
-  applied = true
-
+function appendPathDirs(dirs: string[]): string[] {
   const current = (process.env.PATH || '').split(':').filter(Boolean)
   const seen = new Set(current)
   const additions: string[] = []
-
-  // Login-shell PATH first (the user's real ordering), then the guaranteed floor.
-  for (const dir of [...loginShellPathDirs(), ...guaranteedUserDirs()]) {
+  for (const dir of dirs) {
     if (!seen.has(dir) && existsSync(dir)) {
       seen.add(dir)
       additions.push(dir)
     }
   }
+  if (additions.length > 0) process.env.PATH = [...current, ...additions].join(':')
+  return additions
+}
 
-  if (additions.length > 0) {
-    process.env.PATH = [...current, ...additions].join(':')
-    if (IS_DEV) devLog.log('[login-path] appended to PATH:', additions.join(', '))
+export function applyLoginShellPath(): void {
+  if (applied) return
+  applied = true
+
+  const probeEnv = { ...process.env }
+  const cached = readCachedPathDirs()
+  if (cached.length > 0) setLoginShellPathDirs(cached)
+  const additions = appendPathDirs([...cached, ...guaranteedUserDirs()])
+  if (additions.length > 0 && IS_DEV) {
+    devLog.log('[login-path] appended to PATH:', additions.join(', '))
   }
+
+  execFile(
+    shellBin,
+    ['-lc', 'echo -n "$PATH"'],
+    { encoding: 'utf-8', timeout: CONFIG.LOGIN_PATH_TIMEOUT_MS, env: probeEnv },
+    (err, out) => {
+      if (err || !out) return
+      const trimmed = out.trim()
+      if (!trimmed) return
+      try {
+        mkdirSync(dirname(PATHS.LOGIN_PATH_CACHE), { recursive: true })
+        writeFileSync(PATHS.LOGIN_PATH_CACHE, trimmed, 'utf-8')
+      } catch (writeErr) {
+        void writeErr
+      }
+      const fresh = trimmed.split(':').filter(Boolean)
+      setLoginShellPathDirs(fresh)
+      const late = appendPathDirs(fresh)
+      if (late.length > 0 && IS_DEV) {
+        devLog.log('[login-path] async appended to PATH:', late.join(', '))
+      }
+    }
+  )
 }

@@ -50,6 +50,11 @@ describe('matchStartedSession', () => {
     expect(matchStartedSession({ projectId: '', projectName: '', startedAt: STARTED }, sessions)?.label).toBe('loose')
   })
 
+  it('matches the project whatever the letter case of its name', () => {
+    const sessions = [session('mine', { project: { name: 'shop' }, since: STARTED + 100 })]
+    expect(matchStartedSession(start, sessions)?.label).toBe('mine')
+  })
+
   it('never opens an agent that already existed when you tapped send, even if it just reconnected', () => {
     const sessions = [
       session('old-reconnected', { project: { name: 'Shop' }, since: STARTED + 100 }),
@@ -57,5 +62,10 @@ describe('matchStartedSession', () => {
     ]
     expect(matchStartedSession({ ...start, before: ['old-reconnected'] }, sessions)?.label).toBe('mine')
     expect(matchStartedSession({ ...start, before: ['old-reconnected'] }, sessions.slice(0, 1))).toBeUndefined()
+  })
+
+  it('a no-project start waits for its own agent instead of taking another project\'s new one', () => {
+    const inShop = session('in-shop', { project: { name: 'Shop' }, since: STARTED + 100 })
+    expect(matchStartedSession({ projectId: '', projectName: '', startedAt: STARTED }, [inShop])).toBeUndefined()
   })
 })

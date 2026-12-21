@@ -15,7 +15,7 @@
 // frontmost app, which is the approach quick-switch.ts abandoned after three
 // rounds of timing tuning.
 
-import { execFile, spawnSync } from 'child_process'
+import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import { screen } from 'electron'
 import { devLog } from '../../../shared/env'
@@ -92,18 +92,16 @@ interface NativeResponse {
  */
 let cachedMargin: number | null = null
 
-function tiledMargin(): number {
+async function tiledMargin(): Promise<number> {
   if (cachedMargin !== null) return cachedMargin
-  try {
-    const out = spawnSync(
+  cachedMargin = await new Promise<number>((resolve) => {
+    execFile(
       'defaults',
       ['read', 'com.apple.WindowManager', 'EnableTiledWindowMargins'],
-      { encoding: 'utf8', timeout: 1000 }
+      { encoding: 'utf8', timeout: 1000 },
+      (_err, stdout) => resolve(stdout?.trim() === '1' ? TILED_MARGIN_PX : 0)
     )
-    cachedMargin = out.stdout?.trim() === '1' ? TILED_MARGIN_PX : 0
-  } catch {
-    cachedMargin = 0
-  }
+  })
   return cachedMargin
 }
 
@@ -128,43 +126,41 @@ function workArea(anchor: Rect | null): Rect {
   return { x, y, w: width, h: height }
 }
 
-/** Run the native binary. Returns null if it could not be run at all. */
-function runNative(ops: NativeOp[]): NativeResponse | null {
+function runNative(ops: NativeOp[]): Promise<NativeResponse | null> {
   const bin = resolveBinaryPath()
   if (!existsSync(bin)) {
     devLog.warn(
       `[window-layout] binary not found at ${bin}. ` +
         `Run: cd native/window-layout && bash build.sh`
     )
-    return null
+    return Promise.resolve(null)
   }
-  try {
-    const out = spawnSync(bin, [JSON.stringify({ ops })], {
-      encoding: 'utf8',
-      timeout: WINDOW_LAYOUT_TIMEOUT_MS
-    })
-    const line = out.stdout?.trim()
-    if (!line) {
-      devLog.warn('[window-layout] no output from binary')
-      return null
-    }
-    return JSON.parse(line) as NativeResponse
-  } catch (err) {
-    devLog.warn('[window-layout] spawn failed', err)
-    return null
-  }
+  return new Promise((resolve) => {
+    execFile(
+      bin,
+      [JSON.stringify({ ops })],
+      { encoding: 'utf8', timeout: WINDOW_LAYOUT_TIMEOUT_MS },
+      (err, stdout) => {
+        const line = stdout?.trim()
+        if (!line) {
+          if (err) devLog.warn('[window-layout] spawn failed', err)
+          else devLog.warn('[window-layout] no output from binary')
+          resolve(null)
+          return
+        }
+        try {
+          resolve(JSON.parse(line) as NativeResponse)
+        } catch (parseErr) {
+          devLog.warn('[window-layout] spawn failed', parseErr)
+          resolve(null)
+        }
+      }
+    )
+  })
 }
 
-/**
- * Where an app's window is right now, or null if it has none.
- *
- * A null-frame op, so this reads without moving. Costs one extra spawn per
- * layout, which buys the display the window is actually on — Electron's screen
- * API has no per-window data, so without this a two-monitor setup would tile
- * every app onto the primary display.
- */
-function currentRect(bundleId: string): Rect | null {
-  const res = runNative([{ bundleId, frame: null }])
+async function currentRect(bundleId: string): Promise<Rect | null> {
+  const res = await runNative([{ bundleId, frame: null }])
   return res?.applied?.[0]?.before ?? null
 }
 
@@ -187,10 +183,10 @@ export interface WindowLayoutResult {
  *
  * Never throws: a failed layout must not take down the phone-remote session.
  */
-export function applyWindowLayout(
+export async function applyWindowLayout(
   kind: WindowLayoutKind,
   bundleIds: string[]
-): WindowLayoutResult {
+): Promise<WindowLayoutResult> {
   if (kind === 'restore') return restoreWindows()
 
   if (bundleIds.length === 0) {
@@ -200,14 +196,15 @@ export function applyWindowLayout(
     return { ok: false, applied: [], failed: [], error: 'needs-two-apps' }
   }
 
-  const area = workArea(currentRect(bundleIds[0]))
-  const frames = computeLayout(kind, area, tiledMargin())
+  const [rect, margin] = await Promise.all([currentRect(bundleIds[0]), tiledMargin()])
+  const area = workArea(rect)
+  const frames = computeLayout(kind, area, margin)
 
   // A single-app layout yields one frame even when two apps were offered, so
   // zip against the SHORTER of the two -- never index frames by bundleIds.
   const ops: NativeOp[] = frames.map((frame, i) => ({ bundleId: bundleIds[i], frame }))
 
-  const res = runNative(ops)
+  const res = await runNative(ops)
   if (res === null) {
     return { ok: false, applied: [], failed: [], error: 'binary-failed' }
   }
@@ -230,20 +227,18 @@ export function applyWindowLayout(
   }
 }
 
-/** Put the last-moved windows back where they were. */
-function restoreWindows(): WindowLayoutResult {
+async function restoreWindows(): Promise<WindowLayoutResult> {
   if (restoreStash.length === 0) {
     return { ok: false, applied: [], failed: [], error: 'nothing-to-restore' }
   }
-  const ops: NativeOp[] = restoreStash.map((s) => ({ bundleId: s.bundleId, frame: s.rect }))
-  const res = runNative(ops)
+  const claimed = restoreStash
+  restoreStash = []
+  const ops: NativeOp[] = claimed.map((s) => ({ bundleId: s.bundleId, frame: s.rect }))
+  const res = await runNative(ops)
   if (res === null) {
+    if (restoreStash.length === 0) restoreStash = claimed
     return { ok: false, applied: [], failed: [], error: 'binary-failed' }
   }
-
-  // Restore is one-shot: consumed whether or not every window came back, so a
-  // second tap cannot re-apply a now-stale rect.
-  restoreStash = []
 
   const applied = res.applied ?? []
   return {

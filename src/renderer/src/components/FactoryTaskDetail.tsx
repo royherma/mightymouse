@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import {
   AlertCircle,
   Bot,
@@ -99,12 +100,17 @@ export function FactoryTaskDetail({
   const models = history.flatMap((item) => item.audit?.flatMap((run) => run.models) ?? [])
   const lastAction = focus?.audit?.at(-1)?.actions.at(-1)
   const talkers = history.filter((item) => TALKS.has(item.role) && item.startedAt)
+  const tabActive = useTabActive()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!running) return
+    if (!running || !tabActive) return
+    const kick = window.setTimeout(() => setNow(Date.now()), 0)
     const timer = window.setInterval(() => setNow(Date.now()), 1_000)
-    return () => window.clearInterval(timer)
-  }, [running?.id])
+    return () => {
+      window.clearTimeout(kick)
+      window.clearInterval(timer)
+    }
+  }, [running?.id, tabActive])
   const canRebuild = stopped && (task.stage === 'checking' || task.stage === 'reviewing')
   const retry = (rebuild: boolean): void => {
     onRetry({ note: retryNote, rebuild })

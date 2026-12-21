@@ -67,7 +67,26 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     toggleListenScreenshot,
     sendPhrases,
     setSendPhrases,
-    saveSendPhrases
+    saveSendPhrases,
+    sendPhraseAutoStop,
+    toggleSendPhraseAutoStop,
+    startPhraseEnabled,
+    toggleStartPhraseEnabled,
+    startPhrases,
+    setStartPhrases,
+    saveStartPhrases,
+    pastePhrases,
+    setPastePhrases,
+    savePastePhrases,
+    soundTriggerEnabled,
+    toggleSoundTriggerEnabled,
+    soundTriggerThreshold,
+    pickSoundTriggerThreshold,
+    soundTriggerCount,
+    soundTriggerBusy,
+    soundTriggerMsg,
+    recordSoundTrigger,
+    clearSoundTrigger
   } = s
   return (
     <>
@@ -351,18 +370,116 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             >
               <div className="text-muted text-sm">{f.hint}</div>
               {f.endSubmit && (transcriptFormats[f.id] ?? f.defaultOn) && (
-                <input
-                  className={`${inputCls} mt-2`}
-                  value={sendPhrases}
-                  aria-label="Words that send"
-                  placeholder="send it, press enter"
-                  onChange={(e) => setSendPhrases(e.target.value)}
-                  onBlur={() => void saveSendPhrases()}
-                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                />
+                <>
+                  <input
+                    className={`${inputCls} mt-2`}
+                    value={sendPhrases}
+                    aria-label="Words that send"
+                    placeholder="send it, press enter"
+                    onChange={(e) => setSendPhrases(e.target.value)}
+                    onBlur={() => void saveSendPhrases()}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  />
+                  <div className="mt-3 pt-3 border-t border-line flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-sm font-medium text-ink">Stop recording when you say it</div>
+                      <div className="text-muted text-xs">
+                        Stops the mic as soon as it hears your phrase, so you never have to press again.
+                      </div>
+                    </div>
+                    <Switch on={sendPhraseAutoStop} onChange={toggleSendPhraseAutoStop} />
+                  </div>
+                </>
               )}
             </SettingRow>
           ))}
+          <SettingRow
+            title="Say a phrase to start recording"
+            control={<Switch on={startPhraseEnabled} onChange={toggleStartPhraseEnabled} />}
+          >
+            <div className="text-muted text-sm">
+              Starts voice typing hands-free when it hears one of these phrases. Pair with &ldquo;Stop recording when you say it&rdquo; above to start and send without touching the keyboard.
+            </div>
+            {startPhraseEnabled && (
+              <div className="mt-2 space-y-2">
+                <input
+                  className={inputCls}
+                  value={startPhrases}
+                  aria-label="Words that start recording"
+                  placeholder="start typing, dictate, type this"
+                  onChange={(e) => setStartPhrases(e.target.value)}
+                  onBlur={() => void saveStartPhrases()}
+                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                />
+                <div>
+                  <div className="text-muted text-xs mb-1">
+                    Paste clipboard at your cursor (blank to turn off)
+                  </div>
+                  <input
+                    className={inputCls}
+                    value={pastePhrases}
+                    aria-label="Words that paste at your cursor"
+                    placeholder="paste it"
+                    onChange={(e) => setPastePhrases(e.target.value)}
+                    onBlur={() => void savePastePhrases()}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  />
+                </div>
+              </div>
+            )}
+          </SettingRow>
+          <SettingRow
+            title="Make a custom sound to start recording"
+            control={<Switch on={soundTriggerEnabled} onChange={toggleSoundTriggerEnabled} />}
+          >
+            <div className="text-muted text-sm">
+              Train a quick signature sound (beatbox, tongue click, lip pop, whistle). Record 3 to 5 takes and it will trigger locally without waiting for speech-to-text.
+            </div>
+            {soundTriggerEnabled && (
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Button
+                    variant="secondary"
+                    disabled={soundTriggerBusy}
+                    onClick={() => void recordSoundTrigger()}
+                  >
+                    {soundTriggerBusy ? 'Listening…' : 'Record sound sample'}
+                  </Button>
+                  {soundTriggerCount > 0 && (
+                    <Button
+                      variant="ghost"
+                      disabled={soundTriggerBusy}
+                      onClick={() => void clearSoundTrigger()}
+                    >
+                      Clear ({soundTriggerCount})
+                    </Button>
+                  )}
+                  <span className="text-xs text-muted">
+                    {soundTriggerCount === 0
+                      ? 'No samples yet — record 3 to 5.'
+                      : `${soundTriggerCount} sample${soundTriggerCount === 1 ? '' : 's'} saved`}
+                  </span>
+                </div>
+                {soundTriggerMsg && <div className="text-xs text-muted">{soundTriggerMsg}</div>}
+                <SegmentedControl
+                  items={[
+                    { id: '0.62', label: 'Strict' },
+                    { id: '0.46', label: 'Balanced' },
+                    { id: '0.36', label: 'Loose' }
+                  ]}
+                  active={
+                    soundTriggerThreshold >= 0.54
+                      ? '0.62'
+                      : soundTriggerThreshold <= 0.4
+                        ? '0.36'
+                        : '0.46'
+                  }
+                  onChange={(v) => void pickSoundTriggerThreshold(Number(v))}
+                  className="max-w-[300px]"
+                />
+              </div>
+            )}
+          </SettingRow>
         </div>
       </Section>
     </>

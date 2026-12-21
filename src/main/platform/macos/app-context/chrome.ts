@@ -20,8 +20,9 @@
 // favicon does not change while you are scrubbing a tab strip, and re-encoding
 // base64 PNGs on every keystroke would dwarf the cost of the AppleScript call.
 
-import { spawnSync } from 'child_process'
-import { existsSync, readFileSync, copyFileSync, unlinkSync } from 'fs'
+import { execFile } from 'child_process'
+import { existsSync, readFileSync } from 'fs'
+import { copyFile, unlink } from 'fs/promises'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { devLog } from '../../../../shared/env'
@@ -33,7 +34,7 @@ import {
   type AppContextItem,
   type AppContextReading
 } from '../../../../shared/app-context'
-import { FIELD_SEP, OSASCRIPT_TIMEOUT_MS, runOsa, runOsaAsync } from './osa'
+import { FIELD_SEP, OSASCRIPT_TIMEOUT_MS, runOsaAsync } from './osa'
 
 const CHROME_SUPPORT_DIR = join(homedir(), 'Library', 'Application Support', 'Google', 'Chrome')
 
@@ -57,7 +58,7 @@ function isChromiumDialect(adapterId: AppAdapterId): boolean {
 
 /** base64 PNG by favicon page-host, for this process's lifetime. */
 const faviconCache = new Map<string, string>()
-let faviconCacheLoaded = false
+let faviconLoadPromise: Promise<void> | null = null
 
 /**
  * Tabs of the frontmost window, in tab-bar order, plus Chrome's profiles.
@@ -107,12 +108,22 @@ export async function readActiveTab(
   const fallback = await runOsaAsync(
     `tell application "System Events"
        set p to first application process whose bundle identifier is "com.google.Chrome" and background only is false
-       return name of first window of p
+       set w to first window of p
+       set t to name of w
+       set u to ""
+       try
+         set v to value of attribute "AXDocument" of w
+         if v is not missing value then set u to (v as text)
+       end try
+       return t & "${FIELD_SEP}" & u
      end tell`
   )
   if (!fallback) return null
-  const cleanTitle = fallback.replace(/\s+-\s+Google Chrome(?:\s+-\s+.*)?$/i, '').trim()
-  return cleanTitle ? { title: cleanTitle, url: '' } : null
+  const sep = fallback.indexOf(FIELD_SEP)
+  const rawTitle = sep < 0 ? fallback : fallback.slice(0, sep)
+  const url = sep < 0 ? '' : fallback.slice(sep + FIELD_SEP.length).trim()
+  const cleanTitle = rawTitle.replace(/\s+-\s+Google Chrome(?:\s+-\s+.*)?$/i, '').trim()
+  return cleanTitle || url ? { title: cleanTitle, url } : null
 }
 
 async function listTabs(adapterId: AppAdapterId): Promise<AppContextItem[]> {
@@ -138,7 +149,7 @@ async function listTabs(adapterId: AppAdapterId): Promise<AppContextItem[]> {
            return (a as text) & "${FIELD_SEP}" & (t as text) & "${FIELD_SEP}${FIELD_SEP}" & (u as text)
          end tell`
 
-  const out = await runOsaAsync(script)
+  const [out] = await Promise.all([runOsaAsync(script), ensureFaviconsLoaded()])
   if (!out) return []
 
   // Layout: <activeIndex> SEP <titles…> SEP SEP <urls…>. The doubled separator
@@ -163,10 +174,7 @@ async function listTabs(adapterId: AppAdapterId): Promise<AppContextItem[]> {
   }))
 }
 
-/** Jump the frontmost window straight to a tab. */
-export function activateChromeTab(adapterId: AppAdapterId, itemId: string): boolean {
-  // Parsed back here and nowhere else: the number is this adapter's private
-  // business. A non-numeric id can only mean a stale phone render, so refuse.
+export async function activateChromeTab(adapterId: AppAdapterId, itemId: string): Promise<boolean> {
   const index = Number.parseInt(itemId, 10)
   if (!Number.isSafeInteger(index) || index < 1) return false
 
@@ -187,7 +195,7 @@ export function activateChromeTab(adapterId: AppAdapterId, itemId: string): bool
            activate
            return "1"
          end tell`
-  return runOsa(script) === '1'
+  return (await runOsaAsync(script)) === '1'
 }
 
 /** Shape we read out of Chrome's `Local State`. Chrome writes far more than
@@ -375,37 +383,26 @@ export async function listChromeProfiles(): Promise<AppContextGroup[]> {
  * given name can capture the match. `open -na` stays as the fallback for a
  * profile with genuinely no window, which is the one case it gets right.
  */
-export function activateChromeProfile(groupId: string): boolean {
-  if (raiseChromeProfileWindow(groupId)) return true
-  const r = spawnSync('open', ['-na', 'Google Chrome', '--args', `--profile-directory=${groupId}`], {
-    timeout: OSASCRIPT_TIMEOUT_MS
+export async function activateChromeProfile(groupId: string): Promise<boolean> {
+  if (await raiseChromeProfileWindow(groupId)) return true
+  return new Promise((resolve) => {
+    execFile(
+      'open',
+      ['-na', 'Google Chrome', '--args', `--profile-directory=${groupId}`],
+      { timeout: OSASCRIPT_TIMEOUT_MS },
+      (err) => resolve(!err)
+    )
   })
-  return !r.error && r.status === 0
 }
 
-/**
- * Raise the first existing window owned by `groupId`. False when it has none.
- *
- * Titles come from System Events (the only side that exposes the profile) and
- * the raise goes through Chrome's own `index`, which is safe because both
- * enumerate the same windows in the same order — the same pairing
- * `chromeTabCounts` relies on.
- *
- * `set index to 1` is what actually reorders Chrome's window list; `activate`
- * alone only brings the app forward on whatever window was already front.
- */
-function raiseChromeProfileWindow(groupId: string): boolean {
+async function raiseChromeProfileWindow(groupId: string): Promise<boolean> {
   const state = readLocalState()
   const cache = state?.profile?.info_cache
   if (!cache) return false
   const live = liveProfileDirs(state)
   const candidates = live.length > 0 ? live : Object.keys(cache)
 
-  // Ids and titles in ONE call, zipped by position inside the script. Read
-  // separately they could straddle a window change and pair an id with another
-  // window's title; the raise below then keys off the id alone, which — unlike a
-  // position — survives `set index to 1` reordering the list.
-  const raw = runOsa(
+  const raw = await runOsaAsync(
     `set ids to {}
      tell application "Google Chrome"
        repeat with w in windows
@@ -439,7 +436,7 @@ function raiseChromeProfileWindow(groupId: string): boolean {
   if (!winId) return false
 
   return (
-    runOsa(
+    (await runOsaAsync(
       `tell application "Google Chrome"
          repeat with w in windows
            if (id of w as text) is "${winId}" then
@@ -450,7 +447,7 @@ function raiseChromeProfileWindow(groupId: string): boolean {
          end repeat
          return "0"
        end tell`
-    ) === '1'
+    )) === '1'
   )
 }
 
@@ -554,10 +551,7 @@ function profileAvatar(dir: string, gaiaFile?: string): string {
   }
 }
 
-/** Favicon for a tab URL, matched by host. '' when the site has no cached icon
- *  (Chrome only stores what it has actually fetched). */
 function faviconFor(url: string): string {
-  if (!faviconCacheLoaded) loadFavicons()
   const host = hostOf(url)
   return host ? (faviconCache.get(host) ?? '') : ''
 }
@@ -570,33 +564,35 @@ function hostOf(url: string): string {
   }
 }
 
-/**
- * Load the Default profile's favicon table into memory once.
- *
- * Copied to tmp before reading: Chrome keeps the live DB open in WAL mode, and
- * a read against it while Chrome is running can fail with SQLITE_BUSY. The copy
- * is deleted immediately after — it is a cache, not user data worth keeping.
- */
-function loadFavicons(): void {
-  faviconCacheLoaded = true
+function ensureFaviconsLoaded(): Promise<void> {
+  if (!faviconLoadPromise) faviconLoadPromise = loadFavicons()
+  return faviconLoadPromise
+}
+
+async function loadFavicons(): Promise<void> {
   const src = join(CHROME_SUPPORT_DIR, 'Default', 'Favicons')
   if (!existsSync(src)) return
   const tmp = join(tmpdir(), `mm-favicons-${process.pid}.db`)
   try {
-    copyFileSync(src, tmp)
-    // Largest bitmap per icon: the phone renders these at ~21pt on a Retina
-    // screen, so a 16px source would look soft.
+    await copyFile(src, tmp)
     const sql = `SELECT f.url, hex(b.image_data) FROM favicons f
       JOIN favicon_bitmaps b ON b.icon_id = f.id
       WHERE length(b.image_data) > 0
       GROUP BY f.url HAVING b.width = MAX(b.width);`
-    const r = spawnSync('sqlite3', [tmp, sql], {
-      encoding: 'utf8',
-      timeout: OSASCRIPT_TIMEOUT_MS,
-      maxBuffer: 32 * 1024 * 1024
+    const stdout = await new Promise<string | null>((resolve) => {
+      execFile(
+        'sqlite3',
+        [tmp, sql],
+        {
+          encoding: 'utf8',
+          timeout: OSASCRIPT_TIMEOUT_MS,
+          maxBuffer: 32 * 1024 * 1024
+        },
+        (err, out) => resolve(err ? null : out)
+      )
     })
-    if (r.error || r.status !== 0) return
-    for (const line of r.stdout.split('\n')) {
+    if (!stdout) return
+    for (const line of stdout.split('\n')) {
       const sep = line.indexOf('|')
       if (sep < 0) continue
       const host = hostOf(line.slice(0, sep))
@@ -608,11 +604,7 @@ function loadFavicons(): void {
   } catch (err) {
     devLog.warn('[app-context] favicon load failed:', err)
   } finally {
-    try {
-      unlinkSync(tmp)
-    } catch {
-      /* best effort — a stale tmp copy is harmless */
-    }
+    await unlink(tmp).catch(() => {})
   }
 }
 

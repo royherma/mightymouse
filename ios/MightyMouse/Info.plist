@@ -48,6 +48,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>MMStagingGatePass</key>
+	<string>$(MM_STAGING_GATE_PASS)</string>
 	<key>MMStagingTestPassword</key>
 	<string>$(MM_STAGING_TEST_PASSWORD)</string>
 	<key>MMSupabaseAnonKey</key>

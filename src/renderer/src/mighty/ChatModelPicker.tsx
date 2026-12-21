@@ -1,5 +1,6 @@
-import { JSX, useCallback, useEffect, useState } from 'react'
+import { JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Brain, ChevronDown } from 'lucide-react'
+import { useTabActive } from '../hooks/useInterval'
 import {
   ModelInfoCard,
   ModelMenu,
@@ -11,7 +12,7 @@ import {
 import { ThinkingDial } from '../../../shared/model-picker/ThinkingDial'
 import { parseGroupHover } from '../../../shared/model-picker/ModelMenu'
 import { useModelCatalog } from '../components/ModelPicker'
-import { MODELS } from '../SettingsApp'
+import { MODELS } from '../components/settings/settings-consts'
 import { ProviderIcon, providerIconFor, type ProviderIconId } from '../components/ProviderIcon'
 import { LOCAL_BACKEND, MLX_BACKEND, localModelLabel, prettyOllamaModel } from '../backend-chip'
 import { CONFIG } from '../../../shared/config'
@@ -49,13 +50,19 @@ function modelOf(backend: BackendId, p: Prefs): string {
   return ''
 }
 
-export function ChatModelPicker({
+export const ChatModelPicker = memo(function ChatModelPicker({
   backend,
   onChoose
 }: {
   backend: BackendId
   onChoose: (id: BackendId) => Promise<void>
 }): JSX.Element {
+  const tabActive = useTabActive()
+  const wasActiveRef = useRef(tabActive)
+  const onChooseRef = useRef(onChoose)
+  useEffect(() => {
+    onChooseRef.current = onChoose
+  }, [onChoose])
   const catalog = useModelCatalog()
   const [prefs, setPrefs] = useState<Prefs>({
     ollamaModel: '',
@@ -106,16 +113,29 @@ export function ChatModelPicker({
 
   useEffect(() => {
     void load()
-    const onFocus = (): void => void load()
-    window.addEventListener('focus', onFocus)
-    const off = window.api.onAgentSetupProgress((p) => p.harness === 'ollama' && setSetup(p))
+    const offModels = window.api.onCodeAgentModelsChanged?.(() => void load())
+    const offSetup = window.api.onAgentSetupProgress((p) => p.harness === 'ollama' && setSetup(p))
     return () => {
-      window.removeEventListener('focus', onFocus)
-      off()
+      offModels?.()
+      offSetup()
     }
   }, [load])
 
-  const pick = async (id: string): Promise<void> => {
+  useEffect(() => {
+    if (!tabActive) {
+      wasActiveRef.current = false
+      return
+    }
+    if (!wasActiveRef.current) {
+      wasActiveRef.current = true
+      void load()
+    }
+    const onFocus = (): void => void load()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [load, tabActive])
+
+  const pick = useCallback(async (id: string): Promise<void> => {
     const [b, ...rest] = id.split(':')
     const next = b as BackendId
     const model = rest.join(':')
@@ -132,10 +152,14 @@ export function ChatModelPicker({
       openrouterModel: next === OPENROUTER ? model : p.openrouterModel,
       planModels: isPlan(next) ? { ...p.planModels, [next]: model } : p.planModels
     }))
-    await onChoose(next)
-  }
+    await onChooseRef.current(next)
+  }, [])
 
-  const setUpLocal = (): void => {
+  const handlePick = useCallback((id: string) => {
+    void pick(id)
+  }, [pick])
+
+  const setUpLocal = useCallback((): void => {
     setSetup({
       harness: 'ollama',
       message: CONFIG.CODE_PROVIDER_SETUP_COPY.starting,
@@ -146,7 +170,7 @@ export function ChatModelPicker({
       setSetup(res.ok ? undefined : 'failed')
       if (res.ok && names[0]) await pick(`${LOCAL_BACKEND}:${names[0]}`)
     })
-  }
+  }, [load, pick])
 
   const setThink = (on: boolean): void => {
     setPrefs((p) => ({ ...p, think: on }))
@@ -155,64 +179,73 @@ export function ChatModelPicker({
 
   const L = CONFIG.UI_LABELS
   const mm = CONFIG.BACKEND_META.mightymouse?.label ?? 'MightyMouse'
-  const groups: MenuGroup[] = [
-    { key: 'mightymouse', name: mm, icon: 'mightymouse' },
-    ...PLANS.filter((h) => planOptions.some((o) => o.harness === h)).map((h) => ({
-      key: `plan:${h}`,
-      name: L.MODEL_PICK_PLAN_GROUP.replace('{name}', CONFIG.BACKEND_META[h]?.label ?? h),
-      icon: planIcon(h)
-    })),
-    { key: ACCOUNTS, name: 'Your subscriptions' },
-    ...(showsOn('ollama', 'chat') ? [{ key: LOCAL_BACKEND, name: MODEL_SOURCES.ollama.name, icon: MODEL_SOURCES.ollama.icon }] : []),
-    { key: MLX_BACKEND, name: 'Rapid-MLX', icon: 'mlx' },
-    { key: OPENROUTER, name: MODEL_SOURCES.openrouter.name, icon: MODEL_SOURCES.openrouter.icon },
-    { key: OPENCODE, name: MODEL_SOURCES.opencode.name, icon: MODEL_SOURCES.opencode.icon }
-  ]
-  const hasOpencode = sourced.some((s) => s.source === OPENCODE)
-  const accounts = MODELS.filter(
-    (m) =>
-      m.value !== 'mightymouse' &&
-      m.value !== LOCAL_BACKEND &&
-      m.value !== MLX_BACKEND &&
-      m.value !== OPENROUTER &&
-      !planOptions.some((o) => o.harness === m.value) &&
-      (m.value !== OPENCODE || !hasOpencode)
+  const groups = useMemo<MenuGroup[]>(
+    () => [
+      { key: 'mightymouse', name: mm, icon: 'mightymouse' },
+      ...PLANS.filter((h) => planOptions.some((o) => o.harness === h)).map((h) => ({
+        key: `plan:${h}`,
+        name: L.MODEL_PICK_PLAN_GROUP.replace('{name}', CONFIG.BACKEND_META[h]?.label ?? h),
+        icon: planIcon(h)
+      })),
+      { key: ACCOUNTS, name: 'Your subscriptions' },
+      ...(showsOn('ollama', 'chat') ? [{ key: LOCAL_BACKEND, name: MODEL_SOURCES.ollama.name, icon: MODEL_SOURCES.ollama.icon }] : []),
+      { key: MLX_BACKEND, name: 'Rapid-MLX', icon: 'mlx' },
+      { key: OPENROUTER, name: MODEL_SOURCES.openrouter.name, icon: MODEL_SOURCES.openrouter.icon },
+      { key: OPENCODE, name: MODEL_SOURCES.opencode.name, icon: MODEL_SOURCES.opencode.icon }
+    ],
+    [mm, planOptions, L]
   )
-  const items: MenuItem[] = [
-    { id: 'mightymouse:', group: 'mightymouse', label: 'Auto', sub: L.MODEL_PICK_AUTO_SUB, hero: true, icon: 'mightymouse' },
-    ...catalog.map((c) => ({
-      id: `mightymouse:${c.id}`,
-      group: 'mightymouse',
-      label: c.label,
-      icon: providerIconFor(c.id),
-      hint: CONFIG.MODEL_TIER_LABEL[c.tier],
-      tier: c.tier
-    })),
-    ...planOptions.map((o) => ({
-      id: `${o.harness}:${o.model}`,
-      group: `plan:${o.harness}`,
-      label: o.label,
-      icon: isPlan(o.harness) ? planIcon(o.harness) : ('claude' as const),
-      sub: o.model === '' ? L.MODEL_PICK_CLI_DEFAULT : undefined
-    })),
-    ...accounts.map((m) => ({ id: `${m.value}:`, group: ACCOUNTS, label: m.label, icon: m.icon })),
-    ...(showsOn('ollama', 'chat') ? local : []).map((n) => ({
-      id: `${LOCAL_BACKEND}:${n}`,
-      group: LOCAL_BACKEND,
-      label: prettyOllamaModel(n),
-      icon: MODEL_SOURCES.ollama.icon
-    })),
-    ...mlx.map((n) => ({ id: `${MLX_BACKEND}:${n}`, group: MLX_BACKEND, label: n })),
-    ...sourced.map((s) => ({
-      id: `${s.source}:${s.model}`,
-      group: s.source,
-      label: s.label,
-      hint: s.source === OPENCODE ? undefined : s.hint,
-      section: s.source === OPENCODE ? opencodeAccountName(s.model) : undefined,
-      thinks: s.thinks,
-      icon: providerIconFor(s.model)
-    }))
-  ]
+  const items = useMemo<MenuItem[]>(() => {
+    const hasOpencode = sourced.some((s) => s.source === OPENCODE)
+    const accounts = MODELS.filter(
+      (m) =>
+        m.value !== 'mightymouse' &&
+        m.value !== LOCAL_BACKEND &&
+        m.value !== MLX_BACKEND &&
+        m.value !== OPENROUTER &&
+        !planOptions.some((o) => o.harness === m.value) &&
+        (m.value !== OPENCODE || !hasOpencode)
+    )
+    return [
+      { id: 'mightymouse:', group: 'mightymouse', label: 'Auto', sub: L.MODEL_PICK_AUTO_SUB, hero: true, icon: 'mightymouse' },
+      ...catalog.map((c) => ({
+        id: `mightymouse:${c.id}`,
+        group: 'mightymouse',
+        label: c.label,
+        icon: providerIconFor(c.id),
+        hint: CONFIG.MODEL_TIER_LABEL[c.tier],
+        tier: c.tier
+      })),
+      ...planOptions.map((o) => ({
+        id: `${o.harness}:${o.model}`,
+        group: `plan:${o.harness}`,
+        label: o.label,
+        icon: isPlan(o.harness) ? planIcon(o.harness) : ('claude' as const),
+        sub: o.model === '' ? L.MODEL_PICK_CLI_DEFAULT : undefined
+      })),
+      ...accounts.map((m) => ({ id: `${m.value}:`, group: ACCOUNTS, label: m.label, icon: m.icon })),
+      ...(showsOn('ollama', 'chat') ? local : []).map((n) => ({
+        id: `${LOCAL_BACKEND}:${n}`,
+        group: LOCAL_BACKEND,
+        label: prettyOllamaModel(n),
+        icon: MODEL_SOURCES.ollama.icon
+      })),
+      ...mlx.map((n) => ({ id: `${MLX_BACKEND}:${n}`, group: MLX_BACKEND, label: n })),
+      ...sourced.map((s) => ({
+        id: `${s.source}:${s.model}`,
+        group: s.source,
+        label: s.label,
+        hint: s.source === OPENCODE ? undefined : s.hint,
+        section: s.source === OPENCODE ? opencodeAccountName(s.model) : undefined,
+        thinks: s.thinks,
+        icon: providerIconFor(s.model)
+      }))
+    ]
+  }, [catalog, planOptions, local, mlx, sourced, L])
+  const setupRows = useMemo(
+    () => (local.length === 0 ? [setupRowFor('ollama', setup, setUpLocal)] : []),
+    [local.length, setup, setUpLocal]
+  )
   const catalogLabel = catalog.find((c) => c.id === prefs.selectedModel)?.label ?? ''
   const tag =
     backend === 'mightymouse'
@@ -291,8 +324,8 @@ export function ChatModelPicker({
         groups={groups}
         items={items}
         selectedId={`${backend}:${modelOf(backend, prefs)}`}
-        onPick={(id) => void pick(id)}
-        setupRows={local.length === 0 ? [setupRowFor('ollama', setup, setUpLocal)] : []}
+        onPick={handlePick}
+        setupRows={setupRows}
         wide
         footer={footer}
         side={panel}
@@ -316,4 +349,4 @@ export function ChatModelPicker({
       />
     </>
   )
-}
+})

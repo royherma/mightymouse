@@ -1,6 +1,7 @@
-import { useEffect, useState, type JSX } from 'react'
+import { useEffect, useState, useSyncExternalStore, type JSX } from 'react'
 import { KeyRound } from 'lucide-react'
 import { Button } from './Button'
+import { isSecretRedactionOn, subscribeStreamer } from '../streamer-mode'
 import type { SideBrowserImportResult, SideBrowserImportSource } from '../../../shared/types'
 
 type Phase =
@@ -19,11 +20,12 @@ function sourceKey(s: SideBrowserImportSource): string {
   return `${s.browser}/${s.profile}`
 }
 
-function sourceLabel(s: SideBrowserImportSource): string {
-  return `${s.browserLabel} - ${s.name}${s.email ? ` (${s.email})` : ''}`
+function sourceLabel(s: SideBrowserImportSource, hideEmail: boolean): string {
+  return `${s.browserLabel} - ${s.name}${!hideEmail && s.email ? ` (${s.email})` : ''}`
 }
 
 export function SideBrowserImport({ onClose }: { onClose: () => void }): JSX.Element {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const [sources, setSources] = useState<SideBrowserImportSource[]>([])
   const [picked, setPicked] = useState('')
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -101,7 +103,7 @@ export function SideBrowserImport({ onClose }: { onClose: () => void }): JSX.Ele
         >
           {sources.map((s) => (
             <option key={sourceKey(s)} value={sourceKey(s)}>
-              {sourceLabel(s)}
+              {sourceLabel(s, redact)}
             </option>
           ))}
         </select>

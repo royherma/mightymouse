@@ -1,0 +1,66 @@
+.thread-find-bar {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 4px 9px;
+  border-radius: var(--radius-md);
+  background: var(--surface1);
+  border: 1px solid var(--surface3);
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.35);
+  color: var(--on-surface);
+  max-width: min(320px, calc(100% - 28px));
+}
+.thread-find-bar:focus-within {
+  border-color: var(--blue);
+}
+.thread-find-input {
+  width: 168px;
+  min-width: 80px;
+  flex: 1 1 auto;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: var(--font-sm);
+  color: var(--on-surface);
+}
+.thread-find-input::placeholder {
+  color: var(--muted);
+}
+.thread-find-count {
+  font-size: var(--font-micro);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+.thread-find-count[data-empty] {
+  color: var(--amber);
+}
+.thread-find-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-xs);
+  color: var(--muted);
+}
+.thread-find-btn:hover:not(:disabled) {
+  background: var(--surface2);
+  color: var(--on-surface);
+}
+.thread-find-btn:disabled {
+  opacity: 0.35;
+}
+
+::highlight(mm-find) {
+  background-color: color-mix(in srgb, var(--amber) 34%, transparent);
+  color: inherit;
+}
+::highlight(mm-find-active) {
+  background-color: color-mix(in srgb, var(--amber) 82%, transparent);
+  color: var(--on-accent);
+}

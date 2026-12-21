@@ -180,6 +180,9 @@ async function showRouteFor(
       stack
     )
 
+    if (route.rankingNote) {
+      failed = { runId, transcript, fromHistory }
+    }
     showVoiceRouteCard({
       runId,
       options: route.ranked.map((r) => ({
@@ -210,6 +213,7 @@ async function showRouteFor(
       screenshotName: route.screenshotPath === '' ? '' : basename(route.screenshotPath),
       screenshotThumb: screenshotThumb(route.screenshotPath),
       preview: previewOf(transcript),
+      rankingNote: route.rankingNote,
       picks: route.picks,
       latencyMs: route.latencyMs,
       newAgentHost: await newAgentHostName(route.rankedHelpers),

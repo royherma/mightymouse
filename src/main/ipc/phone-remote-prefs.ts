@@ -3,6 +3,7 @@
  * detection, and the layout-prefs snapshot pushed to the phone on any pref flip.
  */
 import { CONFIG } from '../../shared/config'
+import { devLog } from '../../shared/env'
 import { HOST_KEYBOARD, type HostDevice, type HostKeyboard } from '../../shared/phone-remote-keys'
 import {
   type InstallableSkin,
@@ -34,12 +35,15 @@ export function flushVolume(): void {
   const value = pendingVolume
   pendingVolume = null
   volumeWriteInFlight = true
-  void system.setSystemVolume(value).finally(() => {
-    volumeWriteInFlight = false
-    // Keep the window open for the interval after a write, so the NEXT move in a
-    // continuous drag lands on the trailing edge instead of spawning immediately.
-    volumeWriteTimer = setTimeout(flushVolume, CONFIG.PHONE_REMOTE.VOLUME_WRITE_INTERVAL_MS)
-  })
+  void system
+    .setSystemVolume(value)
+    .catch((err) => devLog.warn('[phone-remote] setSystemVolume failed:', err))
+    .finally(() => {
+      volumeWriteInFlight = false
+      // Keep the window open for the interval after a write, so the NEXT move in a
+      // continuous drag lands on the trailing edge instead of spawning immediately.
+      volumeWriteTimer = setTimeout(flushVolume, CONFIG.PHONE_REMOTE.VOLUME_WRITE_INTERVAL_MS)
+    })
 }
 
 export function queueSystemVolume(value: number): void {
@@ -50,12 +54,16 @@ export function queueSystemVolume(value: number): void {
 }
 
 export function sendSystemVolumeToPhone(): void {
-  const state = system.getSystemVolume()
-  sendToPhone({
-    type: 'systemVolume',
-    volume: state ? state.volume : null,
-    muted: state ? state.muted : false
-  })
+  void system
+    .getSystemVolume()
+    .then((state) =>
+      sendToPhone({
+        type: 'systemVolume',
+        volume: state ? state.volume : null,
+        muted: state ? state.muted : false
+      })
+    )
+    .catch((err) => devLog.warn('[phone-remote] getSystemVolume failed:', err))
 }
 
 export function sendSensitivityToPhone(): void {

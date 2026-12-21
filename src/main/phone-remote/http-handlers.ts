@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'http'
 import { createServer as createHttpServer, type Server as HttpServer } from 'http'
-import { readFileSync, existsSync } from 'fs'
+import { readFileSync, existsSync, statSync } from 'fs'
+import { gzipSync } from 'zlib'
 import { createHash } from 'crypto'
 import { join, dirname, extname, resolve, sep } from 'path'
 import { app } from 'electron'
@@ -53,10 +54,36 @@ export function resolvePublicDir(): string {
   return join(resourcesDir, PUBLIC_DIR_NAME)
 }
 
-// no-transform stops Cloudflare injecting its analytics beacon into the page over the tunnel.
 const STATIC_CACHE_HEADER: Record<string, string> = IS_DEV
   ? { 'Cache-Control': 'public, no-cache, no-transform' }
   : { 'Cache-Control': 'public, max-age=3600, no-transform' }
+
+const HTML_CACHE_HEADER: Record<string, string> = {
+  'Cache-Control': 'public, no-cache, no-transform'
+}
+
+const IMMUTABLE_ASSET_CACHE_HEADER: Record<string, string> = {
+  'Cache-Control': 'public, max-age=31536000, immutable, no-transform'
+}
+
+const GZIP_EXTENSIONS = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.webmanifest'])
+
+const gzipCache = new Map<string, { mtimeMs: number; size: number; body: Buffer }>()
+
+function clientAcceptsGzip(req: IncomingMessage): boolean {
+  const header = req.headers?.['accept-encoding']
+  const raw = Array.isArray(header) ? header.join(',') : (header ?? '')
+  return raw.toLowerCase().includes('gzip')
+}
+
+function cachedGzip(path: string): Buffer {
+  const stat = statSync(path)
+  const hit = gzipCache.get(path)
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return hit.body
+  const body = gzipSync(readFileSync(path))
+  gzipCache.set(path, { mtimeMs: stat.mtimeMs, size: stat.size, body })
+  return body
+}
 
 /** Immutable per URL, in dev too: a re-extract installs under a FRESH id. Not
  *  STATIC_CACHE_HEADER — its dev `no-cache` is for the bundle's fixed
@@ -818,13 +845,52 @@ export function serveStatic(req: IncomingMessage, res: ServerResponse): void {
     return
   }
   try {
+    const acceptsGzip = clientAcceptsGzip(req)
     if (path.endsWith('index.html')) {
-      res.writeHead(200, { 'Content-Type': contentTypeFor(path), ...STATIC_CACHE_HEADER })
-      res.end(injectLayoutPrefs(readFileSync(path, 'utf-8')))
+      const html = injectLayoutPrefs(readFileSync(path, 'utf-8'))
+      if (acceptsGzip) {
+        const body = gzipSync(html)
+        res.writeHead(200, {
+          'Content-Type': contentTypeFor(path),
+          'Content-Encoding': 'gzip',
+          Vary: 'Accept-Encoding',
+          'Content-Length': String(body.length),
+          ...HTML_CACHE_HEADER
+        })
+        res.end(body)
+        return
+      }
+      res.writeHead(200, {
+        'Content-Type': contentTypeFor(path),
+        Vary: 'Accept-Encoding',
+        ...HTML_CACHE_HEADER
+      })
+      res.end(html)
+      return
+    }
+    const cacheHeader = reqPath.startsWith('/assets/')
+      ? IMMUTABLE_ASSET_CACHE_HEADER
+      : STATIC_CACHE_HEADER
+    const compressible = GZIP_EXTENSIONS.has(extname(path))
+    if (compressible && acceptsGzip) {
+      const body = cachedGzip(path)
+      res.writeHead(200, {
+        'Content-Type': contentTypeFor(path),
+        'Content-Encoding': 'gzip',
+        Vary: 'Accept-Encoding',
+        'Content-Length': String(body.length),
+        ...cacheHeader
+      })
+      res.end(body)
       return
     }
     const body = readFileSync(path)
-    res.writeHead(200, { 'Content-Type': contentTypeFor(path), ...STATIC_CACHE_HEADER })
+    res.writeHead(200, {
+      'Content-Type': contentTypeFor(path),
+      ...(compressible ? { Vary: 'Accept-Encoding' } : {}),
+      'Content-Length': String(body.length),
+      ...cacheHeader
+    })
     res.end(body)
   } catch (err) {
     devLog.error('Phone Remote static serve failed:', err)

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { CornerDownLeft, Maximize2, Radio, Sparkles, Square, Waypoints, X, Zap } from 'lucide-react'
 import { CONFIG } from '../../shared/config'
+import { DARK_THEME_TOKENS } from '../../shared/config/theme-tokens'
 import { HUD_MODE, HUD_CAPTURE, HUD_ROUTE_ROOM } from '../../shared/types'
 import { ProgressBar } from './components/ProgressBar'
 import { ActionsSection } from './components/ActionsSection'
@@ -776,6 +777,37 @@ function HudApp(): React.ReactElement {
     }
   }
 
+  const draggedRef = useRef(false)
+
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (!runId || e.button !== 0) return
+    if ((e.target as HTMLElement).closest('button, input, textarea, a, [role="button"]')) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    let lastX = e.screenX
+    let lastY = e.screenY
+    const startX = e.screenX
+    const startY = e.screenY
+    let moved = false
+    draggedRef.current = false
+    const onMove = (ev: PointerEvent): void => {
+      const dx = ev.screenX - lastX
+      const dy = ev.screenY - lastY
+      if (!moved && Math.hypot(ev.screenX - startX, ev.screenY - startY) < 4) return
+      moved = true
+      draggedRef.current = true
+      window.api.hudDragMove(runId, dx, dy)
+      lastX = ev.screenX
+      lastY = ev.screenY
+    }
+    const onUp = (): void => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      if (moved) window.api.hudDragEnd(runId)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
   return (
     // The controls straddle the card's top-right corner, so they can't live
     // inside .hud-container (overflow: hidden clips them). This shell carries the
@@ -784,7 +816,17 @@ function HudApp(): React.ReactElement {
       ref={cardRef}
       className="hud-shell"
       data-route-room={hasRouteRoom ? '' : undefined}
-      style={{ '--hud-route-room': `${hasRouteRoom ? HUD_ROUTE_ROOM : 0}px` } as React.CSSProperties}
+      style={
+        {
+          ...Object.fromEntries(
+            Object.entries(DARK_THEME_TOKENS).map(([k, v]) => [
+              `--${k.replace(/([A-Z])/g, '-$1').toLowerCase()}`,
+              v
+            ])
+          ),
+          '--hud-route-room': `${hasRouteRoom ? HUD_ROUTE_ROOM : 0}px`
+        } as React.CSSProperties
+      }
       onMouseEnter={handleMouseEnter}
       onMouseMove={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
@@ -814,8 +856,15 @@ function HudApp(): React.ReactElement {
       </Button>
 
       <div
-        className={`hud-container ${hudState} ${(clickable && !interactive) || canReveal ? 'clickable' : ''} ${interactive ? 'interactive' : ''} ${capture === HUD_CAPTURE.smartListen && recording && hudState === 'running' ? 'hud-smart-morph' : ''}`}
-        onClick={handleCardClick}
+        className={`hud-container hud-studio ${hudState} ${(clickable && !interactive) || canReveal ? 'clickable' : ''} ${interactive ? 'interactive' : ''} ${capture === HUD_CAPTURE.smartListen && recording && hudState === 'running' ? 'hud-smart-morph' : ''}`}
+        onPointerDown={handleCardPointerDown}
+        onClick={() => {
+          if (draggedRef.current) {
+            draggedRef.current = false
+            return
+          }
+          handleCardClick()
+        }}
       >
       {/* Full-height fill that grows left-to-right across the card as the listen
           hotkey is held, reaching 100% width exactly as the tap/hold threshold
@@ -840,6 +889,7 @@ function HudApp(): React.ReactElement {
           <>
             {/* Screen-record only: 🖥 + pulsing 🔴 so the user knows the SCREEN is
                 being captured, not just the mic. Listen shows waveform alone. */}
+            {capture === HUD_CAPTURE.listen && <span className="hud-studio-rec">REC</span>}
             {capture === HUD_CAPTURE.screen && (
               <div className="hud-screen-badge" title="Recording your screen">
                 <span className="hud-screen-glyph">🖥</span>
@@ -877,8 +927,9 @@ function HudApp(): React.ReactElement {
                 <CornerDownLeft size={14} strokeWidth={2.25} />
               </div>
             )}
-            <div className="hud-wave-slot">
+            <div className="hud-wave-slot hud-studio-well">
               <WaveformViz
+                variant="vu"
                 accentRgb={
                   capture === HUD_CAPTURE.smartListen
                     ? CONFIG.THEME_TOKENS.accentSmartRgb
@@ -915,6 +966,15 @@ function HudApp(): React.ReactElement {
               <div className="hud-timer hud-timer-wave">{elapsed}</div>
             )}
           </>
+        ) : mode === HUD_MODE.recording &&
+          !recording &&
+          hudState === 'running' &&
+          capture === HUD_CAPTURE.listen ? (
+          <>
+            <span className="hud-studio-rec transcribing">···</span>
+            <div className="hud-studio-transcribing">{subtitle || 'Transcribing…'}</div>
+            {showTimer && <div className="hud-timer hud-timer-wave">{elapsed}</div>}
+          </>
         ) : (
           <>
             {/* Icon Badge. An idle hands-free card keeps its pulsing badge instead
@@ -923,6 +983,12 @@ function HudApp(): React.ReactElement {
               <div className="hud-handsfree-badge" title="Hands-free · tap the hotkey to stop">
                 <Radio size={14} strokeWidth={2.25} />
               </div>
+            ) : hudState === 'ok' ? (
+              <span className="hud-studio-rec ok">OK</span>
+            ) : hudState === 'fail' ? (
+              <span className="hud-studio-rec fail">ERR</span>
+            ) : hudState === 'stopped' ? (
+              <span className="hud-studio-rec stopped">STOP</span>
             ) : (
               <div className="hud-icon-wrap">
                 <span>{icon}</span>
@@ -933,7 +999,9 @@ function HudApp(): React.ReactElement {
             {/* Status Details */}
             <div className="hud-text">
               <div className="hud-row1">
-                <div className="hud-title">{title}</div>
+                <div className="hud-title">
+                  {hudState === 'running' ? title : title.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '') || title}
+                </div>
                 {/* Stop a live Ask/Act. Until this existed, a long run had NO abort
                     on the card — only the corner × , which just hides it while the
                     CLI keeps working. Hover-revealed like the recording controls so

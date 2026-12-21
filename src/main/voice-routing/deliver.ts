@@ -80,7 +80,7 @@ export async function deliverToSink(
     // 'paste' means "send it without moving me": hand focus back to whatever I
     // was in. 'goto' deliberately leaves us in the target app.
     if (mode === 'paste' && origin !== '' && origin !== sink.bundleId) {
-      context.activateApp(origin)
+      await context.activateApp(origin)
     }
     return { ok: true, submitted: pressed }
   } catch (err) {

@@ -16,7 +16,7 @@ import { collectAgentSinks, type AgentSink } from '../voice-routing/agent-sinks'
 import { collectNewAgentSinks, type NewAgentSink } from '../voice-routing/new-agent-sink'
 import { readScreenContext, forRanking, forDelivery } from '../voice-routing/screen-context'
 import { warmJev, canDecide } from '../actions/decide-transport'
-import { projectImageBase64 } from '../ipc/phone-remote-chat'
+import { projectImageBase64, warmProjectImages } from '../ipc/phone-remote-chat'
 
 export type TalkSink = AgentSink | NewAgentSink
 
@@ -84,8 +84,15 @@ export async function routeTalk(text: string, onlyIfNamed = false): Promise<Talk
   const all = collectTalkSinks()
   const sinks = onlyIfNamed ? mentionedSinks(text, all) : all
   const byId = new Map(sinks.map((s) => [s.id, s]))
+  const projects = MIGHTY.listProjects()
+  const svgPaths = sinks.map(
+    (s) => mightyProjectForCwd(s.kind === 'agent' ? s.session.cwd : s.cwd, projects)?.imagePath
+  )
+  const [, screen] = await Promise.all([
+    warmProjectImages(svgPaths),
+    readScreenContext().catch(() => null)
+  ])
   const candidates = sinks.map(candidateOf)
-  const screen = await readScreenContext().catch(() => null)
   const screenHeader = forDelivery(screen)
 
   if (candidates.length === 0 || !(await canDecide())) {

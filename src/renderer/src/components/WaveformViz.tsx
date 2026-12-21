@@ -17,7 +17,13 @@ import { useMicLevel } from '../hooks/useMicLevel'
  * sync with THEME_TOKENS instead of hardcoding orange. Pass `accentRgb` to
  * override it (e.g. the smart-dictation HUD uses a distinct blue/violet wave).
  */
-export function WaveformViz({ accentRgb }: { accentRgb?: string } = {}): JSX.Element {
+export function WaveformViz({
+  accentRgb,
+  variant = 'wave'
+}: {
+  accentRgb?: string
+  variant?: 'wave' | 'vu'
+} = {}): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // One shared mic tap (useMicLevel). We read the live value off levelRef inside
   // the rAF draw loop — zero re-renders, same organic 0.18 smoothing as before.
@@ -29,12 +35,15 @@ export function WaveformViz({ accentRgb }: { accentRgb?: string } = {}): JSX.Ele
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    // Accent: explicit prop wins (smart dictation), else the theme's --accent-rgb,
-    // else the orange fallback. e.g. "255, 160, 80".
+    const styles = getComputedStyle(canvas)
     const accent =
       accentRgb?.trim() ||
-      getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim() ||
+      styles.getPropertyValue('--accent-rgb').trim() ||
       '255, 160, 80'
+    const vuLow = accentRgb?.trim() ? `rgb(${accent})` : styles.getPropertyValue('--accent').trim() || `rgb(${accent})`
+    const vuMid = styles.getPropertyValue('--amber').trim() || vuLow
+    const vuHigh = styles.getPropertyValue('--red').trim() || vuLow
+    const vuOff = styles.getPropertyValue('--border-dark').trim() || 'rgba(255,255,255,0.1)'
 
     // Size the backing store to the device pixel ratio for crisp lines.
     const dpr = window.devicePixelRatio || 1
@@ -61,6 +70,22 @@ export function WaveformViz({ accentRgb }: { accentRgb?: string } = {}): JSX.Ele
       phase += 0.05
 
       ctx!.clearRect(0, 0, cssW, cssH)
+      if (variant === 'vu') {
+        const segs = 18
+        const gap = 2.5
+        const sw = (cssW - gap * (segs - 1)) / segs
+        const shaped = Math.min(1, Math.pow(level, 0.65) * 2.4)
+        const ripple = 0.04 * Math.sin(phase * 1.4)
+        const lit = Math.max(2, Math.min(segs, Math.round(segs * (0.14 + shaped * 0.86 + ripple))))
+        for (let i = 0; i < segs; i++) {
+          ctx!.fillStyle = i < lit ? (i >= 14 ? vuHigh : i >= 10 ? vuMid : vuLow) : vuOff
+          ctx!.beginPath()
+          ctx!.roundRect(i * (sw + gap), 3, sw, Math.max(4, cssH - 6), 1.5)
+          ctx!.fill()
+        }
+        raf = requestAnimationFrame(draw)
+        return
+      }
       const mid = cssH / 2
       // Idle floor keeps a gentle ripple alive during silence. A gentle curve
       // (level^0.7) lifts quiet speech without letting loud peaks spike — lively
@@ -96,7 +121,7 @@ export function WaveformViz({ accentRgb }: { accentRgb?: string } = {}): JSX.Ele
       disposed = true
       cancelAnimationFrame(raf)
     }
-  }, [levelRef, accentRgb])
+  }, [levelRef, accentRgb, variant])
 
   return <canvas ref={canvasRef} className="hud-waveform" />
 }

@@ -4,7 +4,7 @@
  * C9c finishes the migration: every message type now resolves here, so
  * handlePhoneMessage no longer falls through to any switch at all.
  */
-import type { PhoneRemoteMessage } from '../../shared/phone-remote-protocol'
+import type { PhoneRemoteEvent, PhoneRemoteMessage } from '../../shared/phone-remote-protocol'
 import { resolvePhotoAnswer } from '../agent-relay/photo-search'
 import {
   handleMove,
@@ -132,14 +132,17 @@ import {
   handleRelaySessionUndo,
   handleRelayStartSession,
   handleCodeGetModels,
+  handleCodeSetAccount,
   handleCodeSetModel
 } from './phone-remote-ai'
 import { phoneMayControlMac, sendPermissionState, getConnectedLabel } from './phone-remote'
 import { notePhoneMicDenied, notePhoneWelcomePick } from './phone-first-steps'
 import { handleTalkCancel, handleTalkGo, handleTalkIdeas, handleTalkSend } from './phone-remote-talk'
 
+type ReplyFn = (event: PhoneRemoteEvent) => void
 type Handler<T extends PhoneRemoteMessage['type']> = (
-  msg: Extract<PhoneRemoteMessage, { type: T }>
+  msg: Extract<PhoneRemoteMessage, { type: T }>,
+  reply?: ReplyFn
 ) => void
 
 // Every message type is present here now -- handlePhoneMessage in
@@ -279,6 +282,7 @@ export const PHONE_MESSAGE_HANDLERS: { [T in PhoneRemoteMessage['type']]: Handle
     setModelEffort(msg.id, msg.effort)
     void handleCodeGetModels()
   },
+  modelsAccount: (msg) => void handleCodeSetAccount(msg.backend, msg.id),
   modelsThink: (msg) => handleChatSetThink(msg.on),
   // Both consumed in server.ts, which returns before calling onMessage: the
   // swap and the zoom relay are both defined by WHICH SOCKET asked, and this
@@ -293,7 +297,7 @@ export const PHONE_MESSAGE_HANDLERS: { [T in PhoneRemoteMessage['type']]: Handle
 /** Looks up and calls the handler for msg.type. Every PhoneRemoteMessage
  *  type has an entry (see PHONE_MESSAGE_HANDLERS above), so this always
  *  finds one -- the cast matches the lookup to the narrowed msg it came from. */
-export function dispatchPhoneMessage(msg: PhoneRemoteMessage): void {
+export function dispatchPhoneMessage(msg: PhoneRemoteMessage, reply?: ReplyFn): void {
   const handler = PHONE_MESSAGE_HANDLERS[msg.type] as Handler<typeof msg.type>
-  handler(msg)
+  handler(msg, reply)
 }

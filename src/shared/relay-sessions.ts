@@ -518,13 +518,32 @@ export function startedSessionKey(s: Pick<AgentRelaySessionInfo, 'sessionId' | '
   return s.sessionId ?? s.label
 }
 
+export function startedSessionTokens(
+  s: Pick<AgentRelaySessionInfo, 'sessionId' | 'label' | 'origin' | 'pid'>
+): string[] {
+  const tokens: string[] = [s.label]
+  if (s.sessionId) tokens.push(s.sessionId)
+  if (s.origin?.tmuxPane) tokens.push(`pane:${s.origin.tmuxPane}`)
+  if (s.pid !== undefined) tokens.push(`pid:${s.pid}`)
+  return tokens
+}
+
 export function matchStartedSession(
-  start: { projectId: string; projectName: string; startedAt?: number; before?: readonly string[] } | null,
+  start: { projectId: string; projectName: string; startedAt?: number; pane?: string; before?: readonly string[] } | null,
   sessions: AgentRelaySessionInfo[]
 ): AgentRelaySessionInfo | undefined {
-  if (!start?.startedAt) return undefined
+  if (!start) return undefined
+  if (start.pane) return sessions.find((s) => !s.stale && s.origin?.tmuxPane === start.pane)
+  if (!start.startedAt) return undefined
   const since = start.startedAt - START_MATCH_SLACK_MS
-  return sessions
-    .filter((s) => (start.projectId === '' ? !s.project : s.project?.name === start.projectName) && (s.since ?? 0) >= since && !s.stale && !start.before?.includes(startedSessionKey(s)))
-    .sort((a, b) => (a.since ?? 0) - (b.since ?? 0))[0]
+  const want = start.projectName.toLowerCase()
+  const before = start.before ? new Set(start.before) : null
+  const fresh = sessions.filter(
+    (s) =>
+      (s.since ?? 0) >= since &&
+      !s.stale &&
+      (!before || !startedSessionTokens(s).some((t) => before.has(t)))
+  )
+  const matched = fresh.filter((s) => (start.projectId === '' ? !s.project : s.project?.name.toLowerCase() === want))
+  return matched.sort((a, b) => (a.since ?? 0) - (b.since ?? 0))[0]
 }

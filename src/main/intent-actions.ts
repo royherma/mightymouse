@@ -187,10 +187,14 @@ function logOutcome(meta: IntentActionMeta, ok: boolean): void {
  * longer verify budget on the press (see COLD_PRESS_TIMEOUT_MS).
  */
 async function frontChatGpt(): Promise<{ ok: boolean; launched: boolean }> {
-  if (context.activateApp(CHATGPT_BUNDLE_ID)) return { ok: true, launched: false }
-  const { spawnSync } = await import('child_process')
-  const r = spawnSync('open', ['-b', CHATGPT_BUNDLE_ID], { timeout: 5000, encoding: 'utf8' })
-  return { ok: r.status === 0, launched: true }
+  if (await context.activateApp(CHATGPT_BUNDLE_ID)) return { ok: true, launched: false }
+  const { execFile } = await import('child_process')
+  const ok = await new Promise<boolean>((resolve) => {
+    execFile('open', ['-b', CHATGPT_BUNDLE_ID], { timeout: 5000, encoding: 'utf8' }, (err) =>
+      resolve(!err)
+    )
+  })
+  return { ok, launched: true }
 }
 
 /**

@@ -14,6 +14,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { nativeImage } from 'electron'
 import { runBackend } from './backend/runner'
 import { captureScreenshot } from './platform'
 import { CONFIG } from '../shared/config'
@@ -106,6 +107,57 @@ export async function askMac(userPrompt: string, opts: AskMacOptions = {}): Prom
  * caller should speak, not an error to log. The whole point is the screen, so there
  * is no useful answer without one.
  */
+async function fastFlashLiteScreenAnswer(
+  shotPath: string,
+  question: string,
+  systemPrompt?: string
+): Promise<string | null> {
+  const key = (process.env.GEMINI_API_KEY || '').trim()
+  if (!key) return null
+  try {
+    const img = nativeImage.createFromPath(shotPath)
+    if (img.isEmpty()) return null
+    const sz = img.getSize()
+    const scaled =
+      sz.width > 1280
+        ? img.resize({ width: 1280, height: Math.round((sz.height / sz.width) * 1280), quality: 'good' })
+        : img
+    const jpegB64 = scaled.toJPEG(75).toString('base64')
+    const prompt = systemPrompt ? `${systemPrompt}\n\n${question}` : `${question}\nBe concise (1-2 sentences).`
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType: 'image/jpeg', data: jpegB64 } }
+              ]
+            }
+          ],
+          generationConfig: { temperature: 0.3 }
+        }),
+        signal: AbortSignal.timeout(8000)
+      }
+    )
+    if (!res.ok) return null
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+    }
+    const text = (data.candidates?.[0]?.content?.parts ?? [])
+      .map((p) => p.text ?? '')
+      .join('')
+      .trim()
+    return text || null
+  } catch {
+    return null
+  }
+}
+
 export async function askMacAboutScreen(
   question: string,
   opts: AskMacOptions = {}
@@ -115,6 +167,11 @@ export async function askMacAboutScreen(
     throw new MacAnswerError('screenshot capture returned null', 'no-screen')
   }
   opts.onCaptured?.()
+
+  if (opts.fast !== false) {
+    const fast = await fastFlashLiteScreenAnswer(shot, question, opts.systemPrompt)
+    if (fast) return { answer: fast, screenshotPath: shot }
+  }
 
   // Naming the path is load-bearing, not belt-and-braces. Measured 2026-09-15:
   // with only the --add-dir grant, claude answered "no screenshot was passed to

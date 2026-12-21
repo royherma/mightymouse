@@ -34,6 +34,14 @@ import { bin as shellBin, pathPrefix } from './shell'
  * answered — a wrong-binary situation is then diagnosable, never hidden.
  */
 const cache = new Map<string, string | null>()
+let loginShellPathDirs: string[] = []
+
+export function setLoginShellPathDirs(dirs: string[]): void {
+  const changed =
+    dirs.length !== loginShellPathDirs.length || dirs.some((d, i) => d !== loginShellPathDirs[i])
+  loginShellPathDirs = [...dirs]
+  if (changed) cache.clear()
+}
 
 /**
  * Node version managers install npm OUTSIDE every standard dir, and under nvm
@@ -121,6 +129,13 @@ export function resolveBinaryVerbose(name: string, override?: string): ResolveRe
     .map((dir) => join(dir, name))
     .find((p) => existsSync(p))
   if (inDir) return { path: inDir, source: 'priority-dir' }
+
+  if (loginShellPathDirs.length > 0) {
+    const inLoginPath = loginShellPathDirs.map((dir) => join(dir, name)).find((p) => existsSync(p))
+    return inLoginPath
+      ? { path: inLoginPath, source: 'login-shell' }
+      : { path: null, source: 'not-found' }
+  }
 
   const viaShell = whichViaLoginShell(name)
   if (viaShell) return { path: viaShell, source: 'login-shell' }

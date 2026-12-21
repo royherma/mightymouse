@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import { Star } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { EFFORT_LABELS, isReasoningEffort } from '../model-sources'
-import type { ModelOptionWire } from '../phone-remote-protocol'
+import type { ModelOptionWire, PlanAccountWire } from '../phone-remote-protocol'
 import './model-sheet.css'
 
 export type ModelPrefs = {
@@ -10,6 +10,8 @@ export type ModelPrefs = {
   options: ModelOptionWire[]
   favorites?: string[]
   effort?: Record<string, string>
+  accounts?: Record<string, PlanAccountWire[]>
+  accountPicks?: Record<string, string>
   think?: boolean
 }
 
@@ -73,29 +75,37 @@ function TuneRow({ label, model, value, levels, onChange }: {
   )
 }
 
-export function ModelTune({ models, label, onEffort, onThink }: {
+export function ModelTune({ models, label, onEffort, onAccount, onThink }: {
   models: ModelPrefs | null | undefined
   label: string
   onEffort?: (id: string, effort: string) => void
+  onAccount?: (backend: string, id: string) => void
   onThink?: (on: boolean) => void
 }): JSX.Element | null {
   const current = models?.options.find((o) => o.id === models.current)
   if (!current) return null
+  const backend = current.id.split(':')[0]
+  const backendAccounts = models?.accounts?.[backend] ?? []
+  const accountRow = backendAccounts.length >= 2 && onAccount ? (
+    <TuneRow
+      label="Account"
+      model={label}
+      value={models?.accountPicks?.[backend] ?? backendAccounts[0].id}
+      levels={backendAccounts}
+      onChange={(id) => onAccount(backend, id)}
+    />
+  ) : null
   const efforts = (current.efforts ?? []).filter(isReasoningEffort)
-  if (efforts.length > 0 && onEffort) {
-    const saved = models?.effort?.[current.id]
-    return (
-      <TuneRow
-        label="Effort"
-        model={label}
-        value={saved && (efforts as string[]).includes(saved) ? saved : 'default'}
-        levels={(['default', ...efforts] as const).map((id) => ({ id, label: EFFORT_LABELS[id].label }))}
-        onChange={(id) => onEffort(current.id, id)}
-      />
-    )
-  }
-  if (!current.thinks || !onThink) return null
-  return (
+  const effortRow = efforts.length > 0 && onEffort ? (
+    <TuneRow
+      label="Effort"
+      model={label}
+      value={models?.effort?.[current.id] && (efforts as string[]).includes(models.effort[current.id]) ? models.effort[current.id] : 'default'}
+      levels={(['default', ...efforts] as const).map((id) => ({ id, label: EFFORT_LABELS[id].label }))}
+      onChange={(id) => onEffort(current.id, id)}
+    />
+  ) : null
+  const thinkRow = !effortRow && current.thinks && onThink ? (
     <TuneRow
       label="Thinking"
       model={label}
@@ -103,5 +113,13 @@ export function ModelTune({ models, label, onEffort, onThink }: {
       levels={[{ id: 'fast', label: 'Fast' }, { id: 'think', label: 'Think' }]}
       onChange={(id) => onThink(id === 'think')}
     />
+  ) : null
+  if (!accountRow && !effortRow && !thinkRow) return null
+  return (
+    <>
+      {accountRow}
+      {effortRow}
+      {thinkRow}
+    </>
   )
 }

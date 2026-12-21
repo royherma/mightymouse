@@ -48,7 +48,6 @@ const VC_VOICE = getShortcut('voice').key
 const VC_REPLY = getShortcut('reply').key
 const VC_CANVAS = getShortcut('canvas').key
 const VC_CLONE = getShortcut('clone').key
-const VC_WATERFALL = getShortcut('waterfall').key
 const VC_T = getShortcut('selectionBar').key
 const SWAP_SCREENS_SHORTCUT = getShortcut('swapScreens')
 const SWAP_ALL_SCREENS_SHORTCUT = getShortcut('swapAllScreens')
@@ -115,7 +114,6 @@ export interface Handlers {
   onReply: () => void
   onCanvas: () => void
   onClone?: () => void
-  onWaterfallToggle?: () => void
   onSwapScreens?: () => void
   onSwapAllScreens?: () => void
   onArmCancel: () => void
@@ -170,6 +168,13 @@ function isShiftKey(keycode: number): boolean {
 
 function isAltKey(keycode: number): boolean {
   return keycode === VC.ALT_L || keycode === VC.ALT_R
+}
+
+// uiohook's flag bits are only stale on the modifier's own event; any other key reports the truth
+function resyncHeldMods(e: AnyEvent): void {
+  if (!isAltKey(e.keycode)) altHeld = e.altKey
+  if (!isShiftKey(e.keycode)) shiftHeld = e.shiftKey
+  if (e.keycode !== VC.META_L && e.keycode !== VC.META_R) metaHeld = e.metaKey
 }
 
 // Must run before shiftHeld is set: a held Shift repeats keydown.
@@ -468,6 +473,7 @@ export function startCaptureHotkey(h: Handlers): boolean {
       // modifier never lights (its own keydown carries a stale flag).
       probeObserveKey(e.keycode, { meta: e.metaKey, alt: e.altKey, shift: e.shiftKey }, true)
       if (shiftListenOn) trackShiftTapDown(e)
+      resyncHeldMods(e)
       if (!isAltKey(e.keycode)) altRouteTap = false
 
       // Double-Esc discard for a live capture, a BARE key (no chord) so it's
@@ -669,10 +675,6 @@ export function startCaptureHotkey(h: Handlers): boolean {
         h.onClone?.()
         return
       }
-      if (e.keycode === VC_WATERFALL) {
-        h.onWaterfallToggle?.()
-        return
-      }
       // Selection bar: summon the bar at the cursor (press again to dismiss).
       if (e.keycode === VC_T) {
         console.log('[selection-bar] hotkey VC_T dispatched')
@@ -688,6 +690,7 @@ export function startCaptureHotkey(h: Handlers): boolean {
       // Tour probe: modifier releases must dim the held caps — see keydown twin.
       probeObserveKey(e.keycode, { meta: e.metaKey, alt: e.altKey, shift: e.shiftKey }, false)
       if (shiftListenOn && isShiftKey(e.keycode)) trackShiftTapUp(h)
+      resyncHeldMods(e)
       if (isAltKey(e.keycode) && altRouteTap) {
         altRouteTap = false
         h.onListenRouteNow()

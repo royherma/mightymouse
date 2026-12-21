@@ -3,13 +3,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // Mocked at the platform boundary rather than the binary: these tests are about
 // the decision layer -- what gets pressed, what counts as proof, what is spoken
 // -- and mm-ax's own behaviour is verified by running it against the real app.
-const { activateApp, frontmostBundleId, waitForFrontmost, axPress, spawnSync } = vi.hoisted(
+const { activateApp, frontmostBundleId, waitForFrontmost, axPress, execFile } = vi.hoisted(
   () => ({
-    activateApp: vi.fn(() => true),
+    activateApp: vi.fn(async () => true),
     frontmostBundleId: vi.fn(() => 'com.openai.codex'),
     waitForFrontmost: vi.fn(async () => {}),
     axPress: vi.fn(),
-    spawnSync: vi.fn(() => ({ status: 0 }))
+    execFile: vi.fn((_f: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) =>
+      cb(null, '')
+    )
   })
 )
 
@@ -17,10 +19,9 @@ vi.mock('../platform', () => ({
   context: { activateApp, frontmostBundleId, waitForFrontmost, axPress }
 }))
 
-// `frontChatGpt` falls back to `open -b` when activateApp fails, so a test that
-// mocks only the platform boundary shells out for real: ChatGPT LAUNCHES on the
-// machine running the suite, exits 0, and the app-missing case reports success.
-vi.mock('child_process', () => ({ spawnSync, execFile: vi.fn() }))
+vi.mock('child_process', () => ({
+  execFile: (...a: unknown[]) => execFile(...(a as Parameters<typeof execFile>))
+}))
 
 import {
   startChatGptVoice,
@@ -36,11 +37,11 @@ function axResult(over: Record<string, unknown> = {}): Record<string, unknown> {
 }
 
 beforeEach(() => {
-  activateApp.mockReset().mockReturnValue(true)
+  activateApp.mockReset().mockResolvedValue(true)
   frontmostBundleId.mockReset().mockReturnValue(CHATGPT_BUNDLE_ID)
   waitForFrontmost.mockReset().mockResolvedValue(undefined)
   axPress.mockReset().mockResolvedValue(axResult())
-  spawnSync.mockReset().mockReturnValue({ status: 0 })
+  execFile.mockReset().mockImplementation((_f, _a, _o, cb) => cb(null, ''))
 })
 
 describe('startChatGptVoice', () => {
@@ -89,8 +90,8 @@ describe('startChatGptVoice', () => {
   it('never searches for a control when the app could not be raised', async () => {
     // Both doors: activateApp is the warm path, `open -b` the cold launch.
     // Raised means neither worked -- ChatGPT is not installed.
-    activateApp.mockReturnValue(false)
-    spawnSync.mockReturnValue({ status: 1 })
+    activateApp.mockResolvedValue(false)
+    execFile.mockImplementation((_f, _a, _o, cb) => cb(new Error('not found'), ''))
     const result = await startChatGptVoice()
     expect(result.ok).toBe(false)
     expect(axPress).not.toHaveBeenCalled()

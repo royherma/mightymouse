@@ -1,5 +1,6 @@
 import { Fragment, JSX } from 'react'
 import { CONFIG } from '../../../../shared/config'
+import { HUD_POSITIONS, type HudPosition } from '../../../../shared/types'
 import { parakeetCanTranscribe } from '../../../../shared/whisper-languages'
 import {
   RELAY_PUSH_VERBS,
@@ -12,6 +13,7 @@ import {
 } from '../../../../shared/relay-push-filter'
 import { Switch } from '../Switch'
 import { Button } from '../Button'
+import { SegmentedControl } from '../SegmentedControl'
 import { ProgressBar } from '../ProgressBar'
 import { SECTIONS, BUCKETS, SECTION_ANCHOR_ID } from './registry'
 import { Section, SettingRow } from './sections'
@@ -52,6 +54,8 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
     maxRecMin,
     setMaxRecMin,
     captureHud,
+    hudPosition,
+    pickHudPosition,
     contextLog,
     runTranscript,
     showTiming,
@@ -152,6 +156,22 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
           >
             <div className="text-muted text-sm">{CONFIG.UI_LABELS.CAPTURE_HUD_HINT}</div>
           </SettingRow>
+          {captureHud && (
+            <SettingRow
+              className="mt-4 pt-4 border-t border-surface3"
+              title={CONFIG.UI_LABELS.CAPTURE_HUD_POSITION}
+            >
+              <SegmentedControl
+                items={HUD_POSITIONS.map((p) => ({
+                  id: p,
+                  label: CONFIG.UI_LABELS.CAPTURE_HUD_POSITION_LABELS[p]
+                }))}
+                active={hudPosition}
+                onChange={(p) => void pickHudPosition(p as HudPosition)}
+                className="mt-3 max-w-[420px]"
+              />
+            </SettingRow>
+          )}
         </div>
       </Section>
 

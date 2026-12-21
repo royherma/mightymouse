@@ -71,6 +71,7 @@ vi.mock('../../agent-relay/session-control', () => ({
 }))
 vi.mock('../../agent-relay/codex-threads', () => ({ codexThreadFor: () => undefined }))
 vi.mock('../../agent-relay/session-transcript', () => ({
+  sessionTranscriptStamp: () => null,
   readSessionTranscript: () => [
     { role: 'you', at: 1000, text: 'fix the login bug' },
     { role: 'agent', at: 2000, text: 'Here is the screen', files: ['/tmp/notes.txt', join(tmpdir(), 'mm-ai-session-live-test', 'shot.png')] }

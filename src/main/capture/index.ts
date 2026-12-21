@@ -1,16 +1,21 @@
 // Capture controller: wires the Cmd+Opt+Shift+O tap/hold hotkey to screenshot
 // and recording, with HUD feedback. Equivalent to the Hammerspoon init.lua +
 // session.lua public surface.
-import { clipboard, nativeImage } from 'electron'
+import { clipboard, nativeImage, screen } from 'electron'
 import { execFileSync } from 'child_process'
 import { existsSync, readFileSync } from 'fs'
 import { PATHS } from '../store/paths'
 import { HUD_MODE, HUD_CAPTURE, SETTINGS_SECTION } from '../../shared/types'
 import { CONFIG } from '../../shared/config'
-import { SEND_PHRASES_DEFAULT, takeAutoSendCue, takeEndSubmit } from '../../shared/transcript-format'
+import {
+  SEND_PHRASES_DEFAULT,
+  takeAutoSendCue,
+  takeEndSendHere,
+  takeEndSubmit
+} from '../../shared/transcript-format'
 import { showSettingsWindow } from '../settings-window'
 import { startCaptureHotkey, stopCaptureHotkey, isCaptureHotkeyAvailable } from './capture-hotkey'
-import { context as platformContext } from '../platform'
+import { context as platformContext, input as platformInput } from '../platform'
 import { fireScreenshot } from './screenshot'
 import {
   ensureScreenPermission,
@@ -30,6 +35,13 @@ import {
   hasVideoFailed
 } from './recorder'
 import { startListen, stopListen, cancelListen, detachListen, isListening } from './listen-recorder'
+import { startSendPhraseWatch, stopSendPhraseWatch } from './send-phrase-watch'
+import {
+  pauseStartTriggerWatch,
+  resumeStartTriggerWatch,
+  setStartTriggerHandler,
+  stopStartTriggerWatch
+} from './start-trigger-watch'
 import { startHandsFree, stopHandsFree, isHandsFreeActive, handsFreeHudId } from './hands-free'
 import { runSmartDictation } from './smart-dictation'
 import { rtfOf, countWords } from './whisper'
@@ -392,6 +404,7 @@ async function handleListen(): Promise<void> {
   if (isHandsFreeActive()) {
     listenLastFired = now
     stopHandsFree()
+    resumeStartTriggerWatch()
     return
   }
 
@@ -406,6 +419,7 @@ async function handleListen(): Promise<void> {
     return
   }
   listenLastFired = now
+  pauseStartTriggerWatch()
   const runId = rid()
   const gen = ++listenGen
   listenHudId = runId
@@ -422,6 +436,7 @@ async function handleListen(): Promise<void> {
   if (!(await guardMic(MIC_ACTION.listen, runId))) {
     listenHudId = null
     listenSessionPending = false
+    resumeStartTriggerWatch()
     return
   }
 
@@ -431,6 +446,7 @@ async function handleListen(): Promise<void> {
   // ticking forever — three stacked orange cards from one double-tap.
   if (gen !== listenGen) {
     dismissHud(runId)
+    if (!isHandsFreeActive()) resumeStartTriggerWatch()
     return
   }
 
@@ -439,7 +455,20 @@ async function handleListen(): Promise<void> {
   prewarmActions()
   try {
     await startListen()
-    if (gen === listenGen) armListenCap(runId, gen)
+    if (gen === listenGen) {
+      armListenCap(runId, gen)
+      startSendPhraseWatch(
+        (pinHere) => {
+          if (gen !== listenGen || !listenSessionPending || !isListening()) return
+          const targetBundleId = pinHere ? platformContext.userFacingFrontmostBundleId() : ''
+          void stopListenAndCopy(targetBundleId)
+        },
+        () => {
+          if (gen !== listenGen || !listenSessionPending || !isListening()) return
+          cancelActiveListen()
+        }
+      )
+    }
   } catch (err) {
     listenHudId = null
     listenSessionPending = false
@@ -447,6 +476,7 @@ async function handleListen(): Promise<void> {
     setActivity('error', 'Listen failed')
     EVENTS.append({ run_id: runId, event: 'listen_failed', error: String(err) })
     openFixIfFfmpegMissing(err)
+    resumeStartTriggerWatch()
   }
 }
 
@@ -461,6 +491,7 @@ function handleListenDoubleTap(): void {
   // dictation, and pasting them would corrupt what they're about to say.
   cancelActiveListen()
   cancelArmed = false
+  pauseStartTriggerWatch()
   startHandsFree()
 }
 
@@ -525,11 +556,13 @@ function handleListenHoldProgress(pct: number): void {
   updateHudHoldProgress(listenHudId, pct)
 }
 
-async function stopListenAndCopy(): Promise<void> {
+async function stopListenAndCopy(pinnedBundleId = ''): Promise<void> {
+  const stopBundleId = pinnedBundleId || platformContext.userFacingFrontmostBundleId()
   const runId = listenHudId || rid()
   const capped = listenCapHit
   listenCapHit = false
   clearListenCap()
+  stopSendPhraseWatch()
   listenHudId = null
   listenSessionPending = false
   listenTranscribing = true
@@ -538,11 +571,11 @@ async function stopListenAndCopy(): Promise<void> {
   // stopped through transcription. `false` drops the waveform: this card is no
   // longer a live recording, and leaving it on hid the phase text behind the wave.
   updateHud(runId, 'Transcribing…', true, false)
-  widenHud(runId)
   setActivity('thinking', 'Transcribing…')
   EVENTS.append({ run_id: runId, event: 'listen_stop', cap_hit: capped })
   // Re-assert the freeze on every phase update — see handleStop above.
   const res = await stopListen((detail) => updateHud(runId, detail, true))
+  resumeStartTriggerWatch()
   if (!res) {
     listenTranscribing = false
     listenTranscribingHudId = null
@@ -574,12 +607,12 @@ async function stopListenAndCopy(): Promise<void> {
     }
   }
   const st = SETTINGS.get()
-  const spoken = takeEndSubmit(
-    text,
-    st.whisperLang || CONFIG.WHISPER_LANG,
-    st.transcriptFormats,
-    st.sendPhrases ?? SEND_PHRASES_DEFAULT
-  )
+  const lang = st.whisperLang || CONFIG.WHISPER_LANG
+  const here = takeEndSendHere(text, lang, st.transcriptFormats)
+  const spoken = here.sendHere
+    ? { text: here.text, submit: true }
+    : takeEndSubmit(text, lang, st.transcriptFormats, st.sendPhrases ?? SEND_PHRASES_DEFAULT)
+  const pinHere = here.sendHere || pinnedBundleId !== ''
   const autoCue = takeAutoSendCue(spoken.text)
   text = autoCue.text
   submitNow = submitNow || spoken.submit
@@ -662,9 +695,22 @@ async function stopListenAndCopy(): Promise<void> {
         (res.durationS ?? 0) >= 2.5
       ))
     if (!routed && !capped && PREFS.getListenAutoPaste()) {
-      pasteText(text)
-        .then(() => (submitNow ? submitFrontmost() : undefined))
-        .catch((err) => console.error('listen auto-paste failed:', err))
+      const deliver = async (): Promise<void> => {
+        const returnBundleId = pinHere ? platformContext.userFacingFrontmostBundleId() : ''
+        const switched = pinHere && !!stopBundleId && !!returnBundleId && returnBundleId !== stopBundleId
+        let backInApp = true
+        if (switched) {
+          backInApp = await platformContext.activateApp(stopBundleId)
+          await new Promise((r) => setTimeout(r, 90))
+        }
+        await pasteText(text)
+        if (submitNow && backInApp) await submitFrontmost()
+        if (switched && returnBundleId) {
+          await new Promise((r) => setTimeout(r, 60))
+          await platformContext.activateApp(returnBundleId)
+        }
+      }
+      deliver().catch((err) => console.error('listen auto-paste failed:', err))
       pasted = true
     }
   }
@@ -806,6 +852,7 @@ function handleCancel(): void {
   // pasted are the user's text and stay put. Cancelling it just means stopping.
   if (isHandsFreeActive()) {
     stopHandsFree()
+    resumeStartTriggerWatch()
     return
   }
   cancelActiveListen()
@@ -822,6 +869,7 @@ function cancelActiveListen(): void {
   const runId = listenHudId
   listenHudId = null
   clearListenCap()
+  stopSendPhraseWatch()
   listenCapHit = false
   smartMode = false
   listenSessionPending = false
@@ -830,6 +878,7 @@ function cancelActiveListen(): void {
   // Retires any continuation still awaiting inside handleListen().
   listenGen++
   cancelListen()
+  resumeStartTriggerWatch()
   setActivity('idle')
   if (runId) {
     dismissHud(runId)
@@ -862,10 +911,36 @@ function finishActiveCapture(runId: string): void {
   }
   if (handsFreeHudId() === runId) {
     stopHandsFree()
+    resumeStartTriggerWatch()
     return
   }
   if (listenHudId === runId) {
     void handleListen()
+  }
+}
+
+function pasteSummary(): string {
+  if (!clipboard.readImage().isEmpty()) return 'Pasted image'
+  const text = clipboard.readText().trim().replace(/\s+/g, ' ')
+  if (!text) return 'Pasted'
+  return text.length > 48 ? `${text.slice(0, 48)}…` : text
+}
+
+async function handlePasteTrigger(): Promise<void> {
+  const runId = rid()
+  startHud(runId, '📋 Paste', 'pasting at cursor…', HUD_MODE.act)
+  try {
+    const pt = screen.getCursorScreenPoint()
+    await platformInput.clickAt(Math.round(pt.x), Math.round(pt.y))
+    await new Promise((r) => setTimeout(r, 80))
+    const ok = await platformInput.typeText('cmd+v', 'key')
+    if (ok) doneHud(runId, true, pasteSummary())
+    else failHud(runId, 'paste failed')
+  } catch (err) {
+    console.error('paste voice trigger failed:', err)
+    failHud(runId, 'paste failed')
+  } finally {
+    resumeStartTriggerWatch()
   }
 }
 
@@ -883,6 +958,13 @@ export function startCapture(handlers: {
   onClone?: () => void
 }): boolean {
   warmHud()
+  setStartTriggerHandler((kind) => {
+    if (kind === 'paste') {
+      void handlePasteTrigger()
+      return
+    }
+    void handleListen()
+  })
   return startCaptureHotkey({
     onTap: handleTap,
     onHoldStart: handleHoldStart,
@@ -907,11 +989,6 @@ export function startCapture(handlers: {
     onReply: handlers.onReply,
     onCanvas: handlers.onCanvas,
     onClone: handlers.onClone,
-    onWaterfallToggle: () => {
-      const next = PREFS.getVoiceRoutingMode() === 'waterfall' ? 'always' : 'waterfall'
-      PREFS.setVoiceRoutingMode(next)
-      setActivity('done', next === 'waterfall' ? 'Auto-send on' : 'Auto-send off')
-    },
     onSwapScreens: () => {
       platformContext.swapScreens('all')
     },
@@ -936,6 +1013,8 @@ export function navigatorCaptureAction(kind: 'listen' | 'listenSend' | 'capture'
 
 export function stopCapture(): void {
   stopCaptureHotkey()
+  stopSendPhraseWatch()
+  stopStartTriggerWatch()
   // Flushes (never deletes) an in-flight recording so the next launch recovers it.
   detachSession()
   detachListen()
@@ -989,6 +1068,10 @@ export function killOrphanedCaptureChildren(): number[] {
   return signalled
 }
 
+
+export function isLiveListenHud(runId: string): boolean {
+  return listenHudId === runId && (isListening() || listenSessionPending)
+}
 
 export { isCaptureHotkeyAvailable, isRecording }
 export { cancelActiveCapture, finishActiveCapture, keepListening }

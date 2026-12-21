@@ -213,7 +213,11 @@ export default function VoiceRouteApp({
     window.api.onVoiceRoutePending((payload) => {
       setItems((prev) => {
         const exists = prev.some((it) => it.runId === payload.runId)
-        if (exists) return prev.map((it) => (it.runId === payload.runId ? { ...it, waiting: payload } : it))
+        if (exists) {
+          return prev.map((it) =>
+            it.runId === payload.runId ? { ...it, waiting: payload, route: null, result: null, grace: null } : it
+          )
+        }
         return [{ runId: payload.runId, waiting: payload, route: null, result: null, grace: null }, ...prev]
       })
       setActiveId(payload.runId)
@@ -470,7 +474,7 @@ export default function VoiceRouteApp({
               the decision arrives. Mounted here too, which is what keeps the
               action subscription alive across the skeleton. */}
           <div className="vroute-do">
-            {!acting && (
+            {!acting && !rankFailed && (
               <div className="vroute-do-skel">
                 <div className="actions-head">
                   <span className="actions-label">Want me to…</span>
@@ -656,6 +660,7 @@ export default function VoiceRouteApp({
   const helperRows: Row[] = route.helperOptions
     .filter(
       (o) =>
+        Boolean(route.rankingNote) ||
         o.percent > 0 ||
         o.kind === 'new-agent' ||
         o.kind === 'agent' ||
@@ -688,7 +693,7 @@ export default function VoiceRouteApp({
           {
             title: 'Apps',
             rows: route.options
-              .filter((o) => o.percent > 0 || o.sinkId === route.suggestedSinkId)
+              .filter((o) => Boolean(route.rankingNote) || o.percent > 0 || o.sinkId === route.suggestedSinkId)
               .map((o) => ({
                 sinkId: o.sinkId,
                 label: o.label,
@@ -710,7 +715,7 @@ export default function VoiceRouteApp({
 
   const rankedRows = columns.flatMap((column) => column.rows)
   const topRankedId =
-    rankedRows.length === 0
+    rankedRows.length === 0 || route.rankingNote
       ? ''
       : rankedRows.reduce((best, row) => (row.percent > best.percent ? row : best)).sinkId
   const topTargetLabel = (() => {
@@ -794,6 +799,19 @@ export default function VoiceRouteApp({
           onResume={() => runId && window.api.voiceRouteGraceResume(runId)}
           onCancel={() => dismiss(route.runId)}
         />
+        {route.rankingNote && (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-yellow/30 bg-yellow/10 px-2.5 py-1.5 text-xs">
+            <span className="text-text">{route.rankingNote} Pick a destination below.</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="shrink-0"
+              onClick={() => window.api.voiceRouteRetry(route.runId)}
+            >
+              Try again
+            </Button>
+          </div>
+        )}
         {route.screenshotName !== '' && (
           <div
             className="vroute-shot"
@@ -973,7 +991,9 @@ export default function VoiceRouteApp({
                                 : rowResult.reason || "Couldn't start"
                               : isNewAgent && starting === row.sinkId
                                 ? 'Starting…'
-                                : `${row.percent}%`}
+                                : route.rankingNote
+                                  ? ''
+                                  : `${row.percent}%`}
                           </span>
                         </Button>
                         {isNewAgent && rowResult && (

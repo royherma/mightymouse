@@ -1,8 +1,9 @@
 import { existsSync, watch, type FSWatcher } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
+import { ACTIVITY_MAX_MS, BUSY_MAX_MS } from '../../shared/relay-status'
 import { antigravityFacts, clearAntigravityFactsCache } from './antigravity-transcript'
-import { codexThreadRows } from './codex-threads'
+import { codexThreadFor, codexThreadRows } from './codex-threads'
 import { cursorFacts } from './cursor-transcript'
 import { liveAgentSessions, syncAgentSessionActivity, type AgentSession } from './mcp/http-listener'
 import { opencodeFacts } from './opencode-transcript'
@@ -17,7 +18,7 @@ export interface ProviderFacts {
 }
 
 const DEBOUNCE_MS = 300
-const POLL_MS = 5_000
+const POLL_MS = 2_000
 const AGY_SUMMARY_PREFIX = 'conversation_summaries.db'
 const OPENCODE_DB_PREFIX = 'opencode.db'
 
@@ -30,27 +31,54 @@ export function providerFacts(session: AgentSession, home = homedir()): Provider
   if (agent === 'antigravity') return antigravityFacts(session, home)
   if (agent.includes('opencode')) return opencodeFacts(session, home)
   if (agent.includes('cursor')) return cursorFacts(session, home)
+  if (agent.includes('codex')) {
+    const chat = session.sessionId ? codexThreadFor(session.sessionId) : undefined
+    if (!chat) return undefined
+    return {
+      title: chat.stated,
+      busySince: chat.busySince,
+      lastActivityAt: chat.lastActivityAt,
+      lastTurnEndedAt: chat.lastTurnEndedAt
+    }
+  }
   return undefined
 }
 
 function isFileBackedAgent(session: AgentSession): boolean {
   const agent = session.facts?.agent?.toLowerCase() ?? ''
-  return agent === 'antigravity' || agent.includes('opencode') || agent.includes('cursor') || agent === 'codex'
+  return agent === 'antigravity' || agent.includes('opencode') || agent.includes('cursor') || agent.includes('codex')
+}
+
+function liveActivityAt(
+  session: AgentSession,
+  busySince: number,
+  lastActivityAt: number | undefined,
+  now: number
+): number {
+  const active = lastActivityAt ?? busySince
+  if (now - active < ACTIVITY_MAX_MS / 2 || now - active >= BUSY_MAX_MS) return active
+  const prev = session.lastActivityAt ?? active
+  return now - prev >= ACTIVITY_MAX_MS / 2 ? now : prev
 }
 
 export function syncProviderStates(home = homedir()): boolean {
   const live = liveAgentSessions()
+  const now = Date.now()
   let anyChanged = false
   const codexById = new Map(codexThreadRows().map((r) => [r.sessionId, r]))
   for (const session of live) {
     const agent = session.facts?.agent?.toLowerCase() ?? ''
-    if (agent === 'codex') {
+    if (agent.includes('codex')) {
       const chat = session.sessionId ? codexById.get(session.sessionId) : undefined
       if (!chat) continue
+      const lastActivityAt =
+        chat.busySince !== undefined
+          ? liveActivityAt(session, chat.busySince, chat.lastActivityAt, now)
+          : chat.lastActivityAt
       if (
         syncAgentSessionActivity(
           { sessionId: session.sessionId, pid: session.facts?.pid },
-          { busySince: chat.busySince, lastActivityAt: chat.lastActivityAt, lastTurnEndedAt: chat.lastTurnEndedAt }
+          { busySince: chat.busySince, lastActivityAt, lastTurnEndedAt: chat.lastTurnEndedAt }
         )
       ) {
         anyChanged = true
@@ -67,12 +95,16 @@ export function syncProviderStates(home = homedir()): boolean {
     ) {
       continue
     }
+    const lastActivityAt =
+      facts.busySince !== undefined
+        ? liveActivityAt(session, facts.busySince, facts.lastActivityAt, now)
+        : facts.lastActivityAt
     if (
       syncAgentSessionActivity(
         { sessionId: session.sessionId, pid: session.facts?.pid },
         {
           busySince: facts.busySince,
-          lastActivityAt: facts.lastActivityAt,
+          lastActivityAt,
           lastTurnEndedAt: facts.lastTurnEndedAt,
           compactingSince: facts.compactingSince
         }
@@ -138,7 +170,7 @@ export function watchProviderStates(onChange: () => void, home = homedir()): voi
   // Fallback poll covers WAL writes or provider dirs created after app startup.
   pollTimer = setInterval(() => {
     if (!liveAgentSessions().some(isFileBackedAgent)) return
-    syncProviderStates(home)
+    if (syncProviderStates(home)) onChange()
   }, POLL_MS)
   pollTimer.unref()
 

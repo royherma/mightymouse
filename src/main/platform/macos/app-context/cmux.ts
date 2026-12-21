@@ -22,7 +22,7 @@
 // property is the shell's title, not cmux's label. The labels live in cmux's
 // session file, keyed by the SAME uuid — see titlesFromSession().
 
-import { spawnSync } from 'child_process'
+import { execFile } from 'child_process'
 import { existsSync, readFileSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -35,7 +35,7 @@ import {
   type AppContextPane,
   type AppContextReading
 } from '../../../../shared/app-context'
-import { FIELD_SEP, runOsa, runOsaAsync } from './osa'
+import { FIELD_SEP, runOsaAsync } from './osa'
 
 /** Separates the groups block from the items block in the one-shot read. */
 const BLOCK_SEP = `${FIELD_SEP}${FIELD_SEP}`
@@ -152,7 +152,7 @@ export async function readCmux(): Promise<AppContextReading> {
     iconPngBase64: ''
   }))
 
-  const tmux = readTmuxPanes(focused)
+  const tmux = await readTmuxPanes(focused)
   return { items, groups, activeGroupId, tmuxZoomed: tmux.zoomed, panes: tmux.panes }
 }
 
@@ -177,35 +177,39 @@ export async function readCmux(): Promise<AppContextReading> {
  * carries `window_zoomed_flag` per row, which is why the separate
  * `display-message` read this replaced is gone rather than kept beside it.
  */
-function readTmuxPanes(panelId: string | null): {
+async function readTmuxPanes(panelId: string | null): Promise<{
   zoomed: boolean | null
   panes: AppContextPane[] | undefined
-} {
+}> {
   const none = { zoomed: null, panes: undefined }
   if (!panelId) return none
   const session = tmuxSessionsFromSession().get(panelId)
   if (!session) return none
   const tmux = resolveBinary('tmux')
   if (!tmux) return none
-  const r = spawnSync(tmux, ['list-panes', '-a', '-F', PANE_FORMAT], {
-    encoding: 'utf8',
-    timeout: TMUX_TIMEOUT_MS
+  const stdout = await new Promise<string | null>((resolve) => {
+    execFile(
+      tmux,
+      ['list-panes', '-a', '-F', PANE_FORMAT],
+      { encoding: 'utf8', timeout: TMUX_TIMEOUT_MS },
+      (err, out, stderr) => {
+        if (err) {
+          devLog.warn('[app-context] tmux pane read failed:', stderr?.trim() || err.message)
+          resolve(null)
+          return
+        }
+        resolve(out ?? '')
+      }
+    )
   })
-  if (r.error || r.status !== 0) {
-    devLog.warn('[app-context] tmux pane read failed:', r.stderr?.trim() || r.error?.message)
-    return none
-  }
+  if (stdout === null) return none
 
   const panes: AppContextPane[] = []
   let zoomed: boolean | null = null
-  for (const line of r.stdout.split('\n')) {
-    // The title is last on purpose: it is the only field that can contain the
-    // separator, so it takes whatever remains rather than being split apart.
+  for (const line of stdout.split('\n')) {
     const [name, id, active, zoom, ...rest] = line.split(PANE_SEP)
     if (name !== session || !id) continue
     const isActive = active === '1'
-    // Zoom is a per-WINDOW flag repeated on every row of that window, so the
-    // active pane's copy is the one that describes what the phone is looking at.
     if (isActive) zoomed = zoom === '1'
     panes.push({
       id,
@@ -214,8 +218,6 @@ function readTmuxPanes(panelId: string | null): {
       zoomed: zoom === '1'
     })
   }
-  // Reached tmux but matched no row: the session died between the two reads.
-  // Absent panes, and no zoom claim about a pane that is gone.
   if (panes.length === 0) return none
   return { zoomed, panes }
 }
@@ -280,42 +282,44 @@ function tmuxSessionsFromSession(): Map<string, string> {
  * stops at the terminal, and a pane is tmux's concept, not cmux's. The id is
  * shape-checked in `activateAppPane` before it ever reaches this argument.
  */
-export function activateCmuxPane(paneId: string): boolean {
+export function activateCmuxPane(paneId: string): Promise<boolean> {
   const tmux = resolveBinary('tmux')
-  if (!tmux) return false
-  const r = spawnSync(tmux, ['select-pane', '-t', paneId], {
-    encoding: 'utf8',
-    timeout: TMUX_TIMEOUT_MS
+  if (!tmux) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    execFile(
+      tmux,
+      ['select-pane', '-t', paneId],
+      { encoding: 'utf8', timeout: TMUX_TIMEOUT_MS },
+      (err, _stdout, stderr) => {
+        if (err) {
+          devLog.warn('[app-context] tmux select-pane failed:', stderr?.trim() || err.message)
+          resolve(false)
+          return
+        }
+        resolve(true)
+      }
+    )
   })
-  if (r.error || r.status !== 0) {
-    // A pane that died between the read and the tap lands here. Harmless: the
-    // next context push corrects the list.
-    devLog.warn('[app-context] tmux select-pane failed:', r.stderr?.trim() || r.error?.message)
-    return false
-  }
-  return true
 }
 
-/** Switch the front window to one of its tabs (the left rail). */
-export function activateCmuxTab(groupId: string): boolean {
+export async function activateCmuxTab(groupId: string): Promise<boolean> {
   return (
-    runOsa(`tell application "cmux"
+    (await runOsaAsync(`tell application "cmux"
       if (count of windows) is 0 then return "0"
       select tab (first tab of front window whose id is ${quote(groupId)})
       activate
       return "1"
-    end tell`) === '1'
+    end tell`)) === '1'
   )
 }
 
-/** Focus one terminal of the selected tab (the top strip). */
-export function activateCmuxTerminal(itemId: string): boolean {
+export async function activateCmuxTerminal(itemId: string): Promise<boolean> {
   return (
-    runOsa(`tell application "cmux"
+    (await runOsaAsync(`tell application "cmux"
       if (count of windows) is 0 then return "0"
       focus (first terminal of selected tab of front window whose id is ${quote(itemId)})
       return "1"
-    end tell`) === '1'
+    end tell`)) === '1'
   )
 }
 

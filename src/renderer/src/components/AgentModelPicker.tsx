@@ -1,5 +1,6 @@
-import { JSX, type ReactNode, useEffect, useRef, useState } from 'react'
+import { JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Brain, Check, ChevronDown, Columns3, Minus, Plus, ShieldCheck, SlidersHorizontal, Zap } from 'lucide-react'
+import { useTabActive } from '../hooks/useInterval'
 import { Button } from './Button'
 import { SegmentedControl } from './SegmentedControl'
 import { Switch } from './Switch'
@@ -37,9 +38,10 @@ import {
 export { WIDE_MENU_MAX_H, WIDE_MENU_W, type MenuGroup, type MenuItem, type MenuSetupRow }
 
 export function ModelMenu(props: ModelMenuProps): JSX.Element {
+  const tabActive = useTabActive()
   return (
     <PickerIcon.Provider value={ProviderIcon}>
-      <SharedModelMenu {...props} />
+      <SharedModelMenu {...props} active={props.active ?? tabActive} />
     </PickerIcon.Provider>
   )
 }
@@ -186,20 +188,17 @@ export function useCodeModelPrefs(): {
       setEfforts({ ...local, ...saved, ...dirtyEfforts.current })
     })
   }, [])
-  return {
-    favorites,
-    efforts,
-    setFavorite: (id, on) => {
-      dirtyFavs.current.set(id, on)
-      setFavorites((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)))
-      void window.api.codeSetModelPref({ id, favorite: on })
-    },
-    setEffort: (id, effort) => {
-      dirtyEfforts.current[id] = effort
-      setEfforts((cur) => ({ ...cur, [id]: effort }))
-      void window.api.codeSetModelPref({ id, effort })
-    }
-  }
+  const setFavorite = useCallback((id: string, on: boolean) => {
+    dirtyFavs.current.set(id, on)
+    setFavorites((cur) => (on ? [...cur.filter((x) => x !== id), id] : cur.filter((x) => x !== id)))
+    void window.api.codeSetModelPref({ id, favorite: on })
+  }, [])
+  const setEffort = useCallback((id: string, effort: ReasoningChoice) => {
+    dirtyEfforts.current[id] = effort
+    setEfforts((cur) => ({ ...cur, [id]: effort }))
+    void window.api.codeSetModelPref({ id, effort })
+  }, [])
+  return useMemo(() => ({ favorites, efforts, setFavorite, setEffort }), [favorites, efforts, setFavorite, setEffort])
 }
 
 let lastModels: CachedModels | null = readCachedModels()
@@ -288,7 +287,7 @@ export function useAgentModels(): {
     if (!selected || (choice !== 'default' && !efforts.includes(choice))) return
     prefs.setEffort(key, choice)
   }
-  const load = (): Promise<void> => {
+  const load = useCallback((): Promise<void> => {
     if (!window.api?.codeAgentModels) return Promise.resolve()
     const gen = modelChoiceGen
     return window.api.codeAgentModels().then((r) => {
@@ -300,7 +299,7 @@ export function useAgentModels(): {
       setNeedsSetup(r.needsSetup)
       setLoaded(true)
     }, () => setLoaded(true))
-  }
+  }, [])
   useEffect(() => {
     void load()
     refreshFullAccess()
@@ -318,9 +317,11 @@ export function useAgentModels(): {
       }
     }
     window.addEventListener('storage', onStorage)
+    const offModels = window.api?.onCodeAgentModelsChanged?.(() => void load())
     const offSetup = window.api?.onAgentSetupProgress?.((p) => setSetup((s) => ({ ...s, [p.harness]: p })))
     return () => {
       window.removeEventListener('storage', onStorage)
+      offModels?.()
       offSetup?.()
     }
   }, [])
@@ -333,7 +334,7 @@ export function useAgentModels(): {
     setSelected(choice)
     void window.api.codeSetAgentModel(choice)
   }
-  const setUp = (harness: Harness): void => {
+  const setUp = useCallback((harness: Harness): void => {
     setSetup((s) => ({ ...s, [harness]: { harness, message: CONFIG.CODE_PROVIDER_SETUP_COPY.starting, percent: null } }))
     void window.api.codeSetUpAgentProvider(harness).then(async (res) => {
       await load()
@@ -344,7 +345,7 @@ export function useAgentModels(): {
         return next
       })
     })
-  }
+  }, [load])
   return { loaded, options, selected, choose, needsSetup, setup, setUp, effort, efforts, setEffort, canPlan, plan, setPlan, canFullAccess, fullAccess, setFullAccess, fullAccessByProvider, setProviderFullAccess, refreshFullAccess, prefs }
 }
 
@@ -551,8 +552,23 @@ export function AgentModelPicker({
   onSetUp?: (harness: Harness) => void
 }): JSX.Element | null {
   const prefs = useCodeModelPrefs()
+  const onChangeRef = useRef(onChange)
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
+  const { groups, items } = useMemo(() => modelMenuParts(options, () => {}), [options])
+  const pick = useCallback(
+    (id: string) => {
+      const o = options.find((x) => optionId(x) === id)
+      if (o) onChangeRef.current({ harness: o.harness, model: o.model })
+    },
+    [options]
+  )
+  const setupRows = useMemo(
+    () => (onSetUp ? needsSetup.map((h) => setupRowFor(h, setup[h], onSetUp)) : []),
+    [onSetUp, needsSetup, setup]
+  )
   if (options.length === 0 && (needsSetup.length === 0 || !onSetUp)) return null
-  const { groups, items, pick } = modelMenuParts(options, onChange)
   return (
     <ModelMenu
       favorites={prefs.favorites}
@@ -561,7 +577,7 @@ export function AgentModelPicker({
       items={items}
       selectedId={value ? optionId(value) : null}
       onPick={pick}
-      setupRows={onSetUp ? needsSetup.map((h) => setupRowFor(h, setup[h], onSetUp)) : []}
+      setupRows={setupRows}
       title="Model the new agent runs on"
       triggerClassName="inline-flex w-fit max-w-[13rem] items-center gap-1.5 rounded-lg border border-surface3 bg-surface2 px-2 py-1 text-left text-xs font-medium text-on-surface hover:bg-surface1"
       trigger={
@@ -709,19 +725,34 @@ export function AgentSettingsChip({
   agents?: { count: number; max: number; onChange: (n: number) => void; onOpenSideBySide?: (n: number) => void }
   align?: 'left' | 'right'
 }): JSX.Element | null {
+  const tabActive = useTabActive()
   const { options, selected, choose, needsSetup, setup, setUp, effort, efforts, setEffort, canPlan, plan, setPlan, canFullAccess, fullAccess, fullAccessByProvider, setProviderFullAccess, refreshFullAccess } = models
   const hasDial = selected !== null && efforts.length > 0
   const fitsSide = typeof window === 'undefined' || window.innerWidth >= WIDE_MENU_W + SIDE_W + 16
   const hasSide = fitsSide && (hasDial || canFullAccess || options.some((o) => o.info))
-  const { open, setOpen, btnRef, menuRef, pos } = usePopover(WIDE_MENU_W + (hasSide ? SIDE_W : 0), WIDE_MENU_MAX_H, align, `${options.length}:${efforts.length}:${selected?.model}:${hasSide}`)
+  const { open, setOpen, btnRef, menuRef, pos } = usePopover(WIDE_MENU_W + (hasSide ? SIDE_W : 0), WIDE_MENU_MAX_H, align, `${options.length}:${efforts.length}:${selected?.model}:${hasSide}`, tabActive)
   const [hover, setHover] = useState<string | null>(null)
   useEffect(() => {
     if (!open) setHover(null)
     else refreshFullAccess()
   }, [open])
   const accounts = usePlanAccounts()
-  const { groups, items, pick } = modelMenuParts(options, choose)
-  const setupRows = needsSetup.map((h) => setupRowFor(h, setup[h], setUp))
+  const chooseRef = useRef(choose)
+  useEffect(() => {
+    chooseRef.current = choose
+  }, [choose])
+  const { groups, items } = useMemo(() => modelMenuParts(options, () => {}), [options])
+  const pick = useCallback(
+    (id: string) => {
+      const o = options.find((x) => optionId(x) === id)
+      if (o) chooseRef.current({ harness: o.harness, model: o.model })
+    },
+    [options]
+  )
+  const setupRows = useMemo(
+    () => needsSetup.map((h) => setupRowFor(h, setup[h], setUp)),
+    [needsSetup, setup, setUp]
+  )
   const hasModels = items.length > 0 || setupRows.length > 0
   const L = CONFIG.UI_LABELS
   if (!models.loaded) {
@@ -730,10 +761,10 @@ export function AgentSettingsChip({
   if (!selected && !hasModels) return null
   const label = selected ? triggerLabel(options, selected) : 'Set up a model'
   const agentCount = agents && agents.count > 1 ? L.CODE_DRAFT_AGENTS_COUNT.replace('{n}', String(agents.count)) : ''
-  const hoverGroup = hover ? parseGroupHover(hover) : null
-  const hoverOption = hover && !hoverGroup ? options.find((o) => optionId(o) === hover) : undefined
-  const selectedOption = selected ? options.find((o) => optionId(o) === optionId(selected)) : undefined
-  const dial = hasDial && selected && (
+  const hoverGroup = open && hover ? parseGroupHover(hover) : null
+  const hoverOption = open && hover && !hoverGroup ? options.find((o) => optionId(o) === hover) : undefined
+  const selectedOption = open && selected ? options.find((o) => optionId(o) === optionId(selected)) : undefined
+  const dial = open && hasDial && selected && (
     <ThinkingDial
       levels={effortLevels(efforts)}
       value={effort}
@@ -747,7 +778,7 @@ export function AgentSettingsChip({
       <p>{L.CODE_DRAFT_THINKING_NOTE}</p>
     </ThinkingDial>
   )
-  const sideBody = !hasSide ? null
+  const sideBody = !open || !hasSide ? null
     : hoverGroup && isModelHarness(hoverGroup.group) ? <ProviderDetails options={options} group={hoverGroup.group} section={hoverGroup.section} accounts={accounts} />
     : hoverOption ? <ModelDetails option={hoverOption} accounts={accounts} />
     : dial || (selectedOption && <ModelDetails option={selectedOption} accounts={accounts} />)
@@ -755,7 +786,7 @@ export function AgentSettingsChip({
   const sideRaw = sideHarness === 'ollama' ? 'claude' : sideHarness ?? ''
   const sideProvider: FullAccessProvider | null = isFullAccessProvider(sideRaw) ? sideRaw : null
   const sideBackend = sideRaw === 'claude' || sideRaw === 'codex' ? sideRaw : null
-  const permissionsBox = sideProvider && (
+  const permissionsBox = open && sideProvider && (
     <div className="mm-info !flex-none !gap-2 !px-4 !py-3.5">
       {sideBackend && pickedLogin(sideBackend, accounts) && (
         <>
@@ -780,7 +811,7 @@ export function AgentSettingsChip({
       />
     </div>
   )
-  const side = !hasSide ? undefined : (
+  const side = !open || !hasSide ? undefined : (
     <div className="flex flex-1 min-w-0 flex-col gap-2">
       {sideBody}
       {permissionsBox}
@@ -945,8 +976,9 @@ export function AgentPermissionsButton({
 }: {
   models: ReturnType<typeof useAgentModels>
 }): JSX.Element | null {
+  const tabActive = useTabActive()
   const { selected, canFullAccess, fullAccess, setFullAccess, refreshFullAccess } = models
-  const { open, setOpen, btnRef, menuRef, pos } = usePopover(PERM_MENU_W, PERM_MENU_MAX_H, 'left', selected?.harness ?? '')
+  const { open, setOpen, btnRef, menuRef, pos } = usePopover(PERM_MENU_W, PERM_MENU_MAX_H, 'left', selected?.harness ?? '', tabActive)
   useEffect(() => {
     if (open) refreshFullAccess()
   }, [open])

@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { memo } from 'react'
 import { HardDrive, Sparkles, Zap } from 'lucide-react'
 import { MouseGlyph } from './mouse-glyph'
 
@@ -154,7 +154,7 @@ function OpenRouterMark({ size }: { size: number }): React.ReactElement {
   )
 }
 
-export function ProviderIcon({
+export const ProviderIcon = memo(function ProviderIcon({
   id,
   size = 22
 }: {
@@ -177,7 +177,7 @@ export function ProviderIcon({
   if (id === 'mlx') return <Zap size={size} strokeWidth={2} aria-hidden />
   if (id === 'openrouter') return <OpenRouterMark size={size} />
   return <HardDrive size={size} strokeWidth={2} aria-hidden />
-}
+})
 
 // Slug prefix → provider icon. Derived from the OpenRouter slug so a new catalog
 // row never needs a second hand-maintained map — just needs its prefix listed here

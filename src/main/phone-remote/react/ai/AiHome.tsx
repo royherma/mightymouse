@@ -25,6 +25,109 @@ import { TALK_LABELS } from '@shared/talk'
 export const IN_IOS_APP = capabilities.shell === 'native' || PREVIEW_MODE
 export const CAN_GO_BACK = nativeBridge.canHideDeck() || PREVIEW_MODE
 
+const CONVERSATION_EMOJIS_KEY = 'mm-remote-conversation-emojis'
+const TERMINAL_DEFAULT_KEY = 'mm-remote-terminal-default'
+const TERMINAL_OVERRIDES_KEY = 'mm-remote-terminal-overrides'
+
+export function getShowConversationEmojis(): boolean {
+  try {
+    return localStorage.getItem(CONVERSATION_EMOJIS_KEY) !== 'off'
+  } catch {
+    return true
+  }
+}
+
+export function setShowConversationEmojis(on: boolean): void {
+  try {
+    localStorage.setItem(CONVERSATION_EMOJIS_KEY, on ? 'on' : 'off')
+  } catch {
+    // Storage unavailable; event still updates live components in this tab.
+  }
+  window.dispatchEvent(new Event(CONVERSATION_EMOJIS_KEY))
+}
+
+export function useShowConversationEmojis(): boolean {
+  const [on, setOn] = useState(getShowConversationEmojis)
+  useEffect(() => {
+    const sync = (): void => setOn(getShowConversationEmojis())
+    window.addEventListener(CONVERSATION_EMOJIS_KEY, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(CONVERSATION_EMOJIS_KEY, sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+  return on
+}
+
+export function getTerminalModeDefault(): boolean {
+  try {
+    return localStorage.getItem(TERMINAL_DEFAULT_KEY) === 'on'
+  } catch {
+    return false
+  }
+}
+
+export function setTerminalModeDefault(on: boolean): void {
+  try {
+    localStorage.setItem(TERMINAL_DEFAULT_KEY, on ? 'on' : 'off')
+  } catch {
+    // Storage unavailable; event still updates live components in this tab.
+  }
+  window.dispatchEvent(new Event(TERMINAL_DEFAULT_KEY))
+}
+
+export function useTerminalModeDefault(): boolean {
+  const [on, setOn] = useState(getTerminalModeDefault)
+  useEffect(() => {
+    const sync = (): void => setOn(getTerminalModeDefault())
+    window.addEventListener(TERMINAL_DEFAULT_KEY, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(TERMINAL_DEFAULT_KEY, sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+  return on
+}
+
+function readTerminalOverrides(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(TERMINAL_OVERRIDES_KEY)
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
+  } catch {
+    return {}
+  }
+}
+
+export function setConversationTerminalMode(key: string, value: boolean | null): void {
+  try {
+    const next = readTerminalOverrides()
+    if (value === null) delete next[key]
+    else next[key] = value
+    localStorage.setItem(TERMINAL_OVERRIDES_KEY, JSON.stringify(next))
+  } catch {
+    // Storage unavailable; event still updates live components in this tab.
+  }
+  window.dispatchEvent(new Event(TERMINAL_OVERRIDES_KEY))
+}
+
+export function useConversationTerminalMode(key: string | null): boolean {
+  const fallback = useTerminalModeDefault()
+  const [overrides, setOverrides] = useState<Record<string, boolean>>(readTerminalOverrides)
+  useEffect(() => {
+    const sync = (): void => setOverrides(readTerminalOverrides())
+    window.addEventListener(TERMINAL_OVERRIDES_KEY, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(TERMINAL_OVERRIDES_KEY, sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+  if (!key) return fallback
+  return key in overrides ? overrides[key] : fallback
+}
+
 export type AiMode = 'code' | 'chat'
 
 const ARM_MS = 3000
@@ -342,6 +445,7 @@ export function ModelPicker(props: {
   onPick: (id: string) => void
   onFavorite: (id: string, on: boolean) => void
   onEffort: (id: string, effort: string) => void
+  onAccount?: (backend: string, id: string) => void
   onThink: (on: boolean) => void
   onClose: () => void
 }): React.JSX.Element {
@@ -387,6 +491,7 @@ export function ModelPicker(props: {
             models={props.models}
             label={current?.label ?? ''}
             onEffort={(id, effort) => { hapticTick(); props.onEffort(id, effort) }}
+            onAccount={props.onAccount ? (backend, id) => { hapticTick(); props.onAccount!(backend, id) } : undefined}
             onThink={(on) => { hapticTick(); props.onThink(on) }}
           />
           {starred.length > 0 && (
@@ -425,6 +530,7 @@ function SessionRows(props: {
   query?: string
 }): React.JSX.Element {
   const now = Date.now()
+  const showEmojis = useShowConversationEmojis()
   return (
     <div className="aiList">
       {props.rows.map(({ session, row, group, activeAt }) => {
@@ -438,6 +544,7 @@ function SessionRows(props: {
             <div className="aiRowText">
               <b>
                 {props.isPinned(session) ? '📌 ' : ''}
+                {showEmojis && session.emojis ? `${session.emojis} ` : ''}
                 <HighlightText text={title} query={props.query} />
               </b>
               <span>

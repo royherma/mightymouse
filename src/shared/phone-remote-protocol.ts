@@ -260,6 +260,8 @@ export type MirrorStopCause =
 export type ModelScope = 'chat' | 'code'
 export type ModelOptionWire = { id: string; label: string; icon: string; efforts?: string[]; thinks?: boolean }
 
+export type PlanAccountWire = { id: string; label: string }
+
 export type PhoneRemoteMessage =
   | { type: 'move'; dx: number; dy: number }
   | { type: 'tap' }
@@ -453,6 +455,7 @@ export type PhoneRemoteMessage =
   | { type: 'modelsSet'; scope: ModelScope; id: string }
   | { type: 'modelsFavorite'; scope: ModelScope; id: string; on: boolean }
   | { type: 'modelsEffort'; id: string; effort: string }
+  | { type: 'modelsAccount'; backend: string; id: string }
   | { type: 'modelsThink'; on: boolean }
   // Code agent relay: answer a pending
   // notify/ask/approve/show card from the phone's Code sheet.
@@ -510,7 +513,7 @@ export type PhoneRemoteMessage =
     }
   | { type: 'relayProjects' }
   | { type: 'relayProjectIdeas'; projectId: string; mode?: 'cached' | 'generate' | 'refresh' }
-  | { type: 'relaySessionTranscript'; label: string }
+  | { type: 'relaySessionTranscript'; label: string; sinceRev?: string }
   | { type: 'relayMediaGet'; label: string; at: number; item: number }
   | { type: 'relaySessionInfo'; label: string }
   | { type: 'pulseGet'; label: string }
@@ -845,7 +848,7 @@ export type PhoneRemoteEvent =
   | { type: 'chatChunk'; sessionId: string; phase?: string; detail?: string; chunk?: string }
   | { type: 'chatTurnDone'; sessionId: string; ok: boolean; reply: string }
   | { type: 'chatSessionChanged'; sessionId: string }
-  | { type: 'models'; scope: ModelScope; current: string; options: ModelOptionWire[]; favorites?: string[]; effort?: Record<string, string>; think?: boolean }
+  | { type: 'models'; scope: ModelScope; current: string; options: ModelOptionWire[]; favorites?: string[]; effort?: Record<string, string>; accounts?: Record<string, PlanAccountWire[]>; accountPicks?: Record<string, string>; think?: boolean }
   /** The phase a running session is on right now, for the thread LIST.
    *  Separate from `chatChunk` because that one is gated to the open thread by
    *  design (a background run must not bleed into the thread on screen), and
@@ -928,7 +931,7 @@ export type PhoneRemoteEvent =
    *  subject. An empty array is a valid answer -- the card keeps the canned
    *  three, which is why nothing here reports a failure. */
   | { type: 'relaySuggestions'; label: string; tldr: string; suggestions: Suggestion[] }
-  | { type: 'relaySessionStarted'; requestId: string; ok: boolean; reason?: string; startedAt?: number }
+  | { type: 'relaySessionStarted'; requestId: string; ok: boolean; reason?: string; startedAt?: number; pane?: string }
   | { type: 'relayProjectList'; projects: RelayProjectWire[] }
   | { type: 'relayNoteDone'; id: string; ok: boolean; text?: string; reason?: string }
   | { type: 'relayIdeas'; projectId: string; ideas: ProjectIdea[]; at?: number; stale?: boolean }
@@ -938,6 +941,8 @@ export type PhoneRemoteEvent =
       label: string
       turns: { role: AgentTranscriptTurn['role']; at: number; text: string; recap?: string; media?: number; videos?: number[]; undo?: TurnUndoState }[]
       reason?: 'no-session' | 'no-transcript'
+      rev?: string
+      unchanged?: true
     }
   | { type: 'relayMedia'; label: string; at: number; item: number; dataUrl?: string }
   | { type: 'pulseState'; label: string; state: PulseState }

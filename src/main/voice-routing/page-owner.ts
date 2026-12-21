@@ -4,6 +4,8 @@ import { open } from 'fs/promises'
 import { homedir } from 'os'
 import { dirname, join, sep } from 'path'
 import type { AgentSink } from './agent-sinks'
+import { codexRolloutPath } from '../agent-relay/codex-threads'
+import { codexTranscriptPath } from '../agent-relay/session-transcript'
 
 export interface PageOwner {
   sinkId: string
@@ -76,6 +78,9 @@ function transcriptPath(session: AgentSink['session']): string {
   if (!session.sessionId) return ''
   const agy = join(AGY_TRANSCRIPTS, session.sessionId, '.system_generated', 'logs', 'transcript.jsonl')
   if (existsSync(agy)) return agy
+  const isCodex = (session.facts?.agent ?? '').toLowerCase().includes('codex')
+  const codex = isCodex ? codexRolloutPath(session.sessionId) || codexTranscriptPath(homedir(), session.sessionId) : ''
+  if (codex && existsSync(codex)) return codex
   if (!session.cwd) return ''
   return join(CLAUDE_TRANSCRIPTS, session.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${session.sessionId}.jsonl`)
 }
@@ -98,7 +103,13 @@ function lastMentionAt(tail: string, needle: RegExp): number {
   const lines = tail.split('\n')
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]
-    const isAgentTurn = line.includes('"type":"assistant"') || line.includes('"source":"MODEL"')
+    const isAgentTurn =
+      line.includes('"type":"assistant"') ||
+      line.includes('"source":"MODEL"') ||
+      line.includes('"role":"assistant"') ||
+      line.includes('"type":"agent_message"') ||
+      line.includes('"type":"function_call"') ||
+      line.includes('"type":"custom_tool_call"')
     if (!isAgentTurn || !needle.test(line)) continue
     const at = Date.parse(/"(?:timestamp|created_at)":"([^"]+)"/.exec(line)?.[1] ?? '')
     return Number.isNaN(at) ? 0 : at

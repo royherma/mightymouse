@@ -4,11 +4,13 @@ import {
   useCallback,
   useEffect,
   useState,
+  useSyncExternalStore,
   type ReactElement,
   type ReactNode
 } from 'react'
 import { AlertTriangle, FileText, FolderOpen, Save } from 'lucide-react'
 import type { FileReadResult } from '../../../shared/types'
+import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
 import { Button } from './Button'
 import { Markdown } from './Markdown'
 import { MediaBrowser, useConversationMedia } from './media-viewer'
@@ -31,19 +33,22 @@ const OPEN_ARRAY_LIMIT = 20
 function JsonNode({
   name,
   value,
-  depth
+  depth,
+  redact
 }: {
   name?: string
   value: unknown
   depth: number
+  redact: boolean
 }): ReactElement {
   const label = name !== undefined && <span className="file-json-key">{name}: </span>
   if (value === null || typeof value !== 'object') {
     const kind = value === null ? 'null' : typeof value
+    const shown = redact && typeof value === 'string' ? redactForStream(value) : value
     return (
       <div className="file-json-leaf">
         {label}
-        <span className={`file-json-${kind}`}>{JSON.stringify(value)}</span>
+        <span className={`file-json-${kind}`}>{JSON.stringify(shown)}</span>
       </div>
     )
   }
@@ -58,13 +63,23 @@ function JsonNode({
         <span className="file-json-count">{summary}</span>
       </summary>
       {entries.map(([k, v]) => (
-        <JsonNode key={k} name={k} value={v} depth={depth + 1} />
+        <JsonNode key={k} name={k} value={v} depth={depth + 1} redact={redact} />
       ))}
     </details>
   )
 }
 
-function Preview({ kind, path, text }: { kind: Kind; path: string; text: string }): ReactElement {
+function Preview({
+  kind,
+  path,
+  text,
+  redact
+}: {
+  kind: Kind
+  path: string
+  text: string
+  redact: boolean
+}): ReactElement {
   if (kind === 'markdown')
     return (
       <div className="file-view-doc">
@@ -79,12 +94,12 @@ function Preview({ kind, path, text }: { kind: Kind; path: string; text: string 
           <p className="file-view-warn">
             <AlertTriangle size={13} /> Not valid JSON: {error}
           </p>
-          <pre className="file-view-raw">{text}</pre>
+          <pre className="file-view-raw">{redact ? redactForStream(text) : text}</pre>
         </div>
       )
     return (
       <div className="file-view-doc file-json">
-        <JsonNode value={value} depth={0} />
+        <JsonNode value={value} depth={0} redact={redact} />
       </div>
     )
   }
@@ -96,7 +111,7 @@ function Preview({ kind, path, text }: { kind: Kind; path: string; text: string 
           <thead>
             <tr>
               {head?.map((h, i) => (
-                <th key={i}>{h}</th>
+                <th key={i}>{redact ? redactForStream(h) : h}</th>
               ))}
             </tr>
           </thead>
@@ -104,7 +119,7 @@ function Preview({ kind, path, text }: { kind: Kind; path: string; text: string 
             {rows.map((r, i) => (
               <tr key={i}>
                 {r.map((c, j) => (
-                  <td key={j}>{c}</td>
+                  <td key={j}>{redact ? redactForStream(c) : c}</td>
                 ))}
               </tr>
             ))}
@@ -118,7 +133,7 @@ function Preview({ kind, path, text }: { kind: Kind; path: string; text: string 
       </div>
     )
   }
-  return <pre className="file-view-raw">{text}</pre>
+  return <pre className="file-view-raw">{redact ? redactForStream(text) : text}</pre>
 }
 
 function Message({ children, path }: { children: ReactNode; path: string }): ReactElement {
@@ -144,6 +159,7 @@ export function FileView(props: {
   onPath?: (path: string) => void
 }): ReactElement {
   const { tabKey, path, mode, onMode, onDirty, pageViewId } = props
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const conversationMedia = useConversationMedia()
   const kind = fileKind(path)
   const media = kind === 'image' || kind === 'video'
@@ -256,17 +272,17 @@ export function FileView(props: {
         />
       </Suspense>
     )
-  else body = <Preview kind={kind} path={path} text={text} />
+  else body = <Preview kind={kind} path={path} text={text} redact={redact} />
 
   const folder = path.slice(0, path.lastIndexOf('/'))
   return (
     <div className="file-view">
       <div className="side-browser-bar file-view-bar">
         <FileText size={13} className="file-view-icon" />
-        <span className="file-view-name" title={path}>
+        <span className="file-view-name" title={redact ? redactForStream(path) : path}>
           {fileName(path)}
         </span>
-        <span className="file-view-folder" title={folder}>
+        <span className="file-view-folder" title={redact ? redactForStream(folder) : folder}>
           {folder.split('/').slice(-2).join('/')}
         </span>
         {canPreview && (

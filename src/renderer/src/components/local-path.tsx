@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement, typ
 import { createPortal } from 'react-dom'
 import { FileText, FolderOpen, Image } from 'lucide-react'
 import { useMediaViewer } from './media-viewer'
+import { HoverOpenPill, useHoverOpen, useHoverOpenLinks } from './hover-open-link'
 import { hasRail, openFileInRail } from '../hooks/useRailMode'
 import { useStreamText } from '../streamer-mode'
 import type { FileReadResult } from '../../../shared/types'
@@ -228,20 +229,40 @@ export function LocalPathLink(props: {
   onOpen?: () => void
 }): ReactElement {
   const { anchor, show, hide, keep, dismiss } = useHoverCard()
+  const [hoverOpenLinks] = useHoverOpenLinks()
+  const hoverOpen = useHoverOpen(hoverOpenLinks)
   const inRail = (): boolean => !props.onOpen && hasRail() && isFilePath(props.path)
-  const open = (e: React.MouseEvent): void => {
-    dismiss()
+  const openPath = (external: boolean): void => {
     if (props.onOpen) props.onOpen()
-    else if (!inRail() || e.metaKey || !openFileInRail(props.path)) void window.api.openPath(props.path)
+    else if (!inRail() || external || !openFileInRail(props.path)) void window.api.openPath(props.path)
+  }
+  const open = (e: React.MouseEvent): void => {
+    hoverOpen.cancel()
+    dismiss()
+    openPath(e.metaKey)
   }
   return (
     <>
       <a
         href={props.path}
         className={`local-path ${props.className ?? ''}`}
-        onMouseEnter={(e) => show(e.currentTarget)}
-        onMouseLeave={hide}
-        onFocus={(e) => show(e.currentTarget)}
+        onMouseEnter={(e) => {
+          if (hoverOpenLinks) {
+            hoverOpen.enter(props.path, e.currentTarget.getBoundingClientRect(), () => openPath(false), {
+              variant: 'app',
+              kind: 'path'
+            })
+          } else {
+            show(e.currentTarget)
+          }
+        }}
+        onMouseLeave={() => {
+          hoverOpen.leave()
+          hide()
+        }}
+        onFocus={(e) => {
+          if (!hoverOpenLinks) show(e.currentTarget)
+        }}
         onBlur={hide}
         onClick={(e) => {
           e.preventDefault()
@@ -262,6 +283,7 @@ export function LocalPathLink(props: {
           />,
           document.body
         )}
+      <HoverOpenPill state={hoverOpen.state} />
     </>
   )
 }

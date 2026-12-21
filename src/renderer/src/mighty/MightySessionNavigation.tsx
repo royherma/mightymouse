@@ -1,4 +1,4 @@
-import { JSX, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { JSX, memo, ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus, Trash2, Check, MoreHorizontal, Pin, PinOff, Archive, ArchiveRestore, Loader2, Sparkles } from 'lucide-react'
 import { Button } from '../components/Button'
@@ -11,7 +11,7 @@ import { type ChatOpenState } from './pane-selection'
 import { sessionRowTone, type PaneOpenColorId } from './pane-colors'
 import { CONFIG } from '../../../shared/config'
 import { type Snippet } from '../../../shared/fuzzy'
-import { MODELS } from '../SettingsApp'
+import { MODELS } from '../components/settings/settings-consts'
 import { useModelCatalog } from '../components/ModelPicker'
 import type { MightySession, MightyProject, BackendId } from '../../../shared/types'
 import { SESSION_DRAG_TYPE } from '../../../shared/canvas'
@@ -45,7 +45,7 @@ export function SnippetLine({
   )
 }
 
-export function SessionRow({
+export const SessionRow = memo(function SessionRow({
   s,
   openState,
   openColor,
@@ -242,7 +242,7 @@ export function SessionRow({
       </div>
     </div>
   )
-}
+})
 
 // Create/rename/edit-defaults modal for a Project. `project.id === ''` means
 // "not yet created" — Save calls upsert with a fresh id; onDelete is only wired

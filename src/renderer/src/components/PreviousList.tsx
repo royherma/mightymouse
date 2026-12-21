@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import { Bell, Check, Clock, CornerDownLeft, Eye, EyeOff, Undo2, X } from 'lucide-react'
 import {
   cardSummary,
@@ -53,11 +54,17 @@ function questionText(request: RelayRequestWire): { question: string; detail: st
 }
 
 function useMinuteNow(): number {
+  const tabActive = useTabActive()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
+    if (!tabActive) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
     const tick = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(tick)
-  }, [])
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+    }
+  }, [tabActive])
   return now
 }
 

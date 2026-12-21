@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto'
 import { join } from 'path'
 import { CONFIG } from '../shared/config'
 import { CHANNELS } from '../shared/ipc'
+import { buildSideBrowserBlurScript } from '../shared/broadcast-patterns'
 import type {
   SideBrowserBounds,
   SideBrowserCommand,
@@ -363,6 +364,9 @@ function open(owner: BrowserWindow, address: string): SideBrowserTabState {
     update()
   })
   wc.on('context-menu', (_e, params) => showContextMenu(id, tab, params))
+  wc.on('dom-ready', () => {
+    if (sideBrowserBroadcastOn) applyBroadcastBlur(wc, true)
+  })
   wc.on('did-stop-loading', update)
   watchSiteMods(wc, update)
   wc.on('did-navigate', () => {
@@ -890,4 +894,21 @@ export function registerSideBrowserHandlers(): void {
     agentUrlTaken = agentUrlByUser ? null : url
     return url
   })
+}
+
+let sideBrowserBroadcastOn = false
+let sideBrowserBlurStyle: 'auto' | 'soft' | 'strong' | 'fake' = 'auto'
+
+function applyBroadcastBlur(wc: Electron.WebContents, on: boolean): void {
+  if (wc.isDestroyed()) return
+  void wc.executeJavaScript(buildSideBrowserBlurScript(on, sideBrowserBlurStyle), true).catch(() => {})
+}
+
+export function syncSideBrowserBroadcastBlur(
+  on: boolean,
+  style?: 'auto' | 'soft' | 'strong' | 'fake'
+): void {
+  sideBrowserBroadcastOn = on
+  if (style) sideBrowserBlurStyle = style
+  for (const tab of tabs.values()) applyBroadcastBlur(tab.view.webContents, on)
 }

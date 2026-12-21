@@ -348,7 +348,7 @@ async function act(
 
   const needsFront = decision.kind !== 'click' && !OPENS_SOMETHING.includes(decision.kind)
   if (needsFront && !seen.frontIsTarget && seen.bundleId !== '') {
-    context.activateApp(seen.bundleId)
+    await context.activateApp(seen.bundleId)
     await wait(CONFIG.COMPUTER_USE.SETTLE_MS)
   }
 

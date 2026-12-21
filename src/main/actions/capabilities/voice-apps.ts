@@ -160,7 +160,7 @@ export function stripTaskPrefix(transcript: string, appName: string): string {
   const stripLead = (s: string): string =>
     s
       .replace(
-        /^(?:(?:please\s+)?(?:tell|ask|have|get|let)\s+(?:it|him|her|them)\s+(?:to\s+)?|to\s+)/i,
+        /^(?:(?:please\s+)?(?:tell|ask|have|get|let)\s+(?:it|him|her|them)\s+(?:to(?:\s+|$))?|to(?:\s+|$))/i,
         ''
       )
       .trim()

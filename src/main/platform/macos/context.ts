@@ -159,15 +159,33 @@ export async function captureFinderSelection(): Promise<string[]> {
  * geometry is 22,589 bytes as PNG and 27,025 as JPG, so the denied-permission
  * case still lands far above 1024 (both measured 2026-08-22, not assumed).
  */
-export function captureScreenshot(): Promise<string | null> {
+export function captureScreenshot(
+  target?: number | { displayIndex?: number; bounds?: { x: number; y: number; width: number; height: number } }
+): Promise<string | null> {
   return new Promise((resolve) => {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
     const shotPath = join(PATHS.TMP, `rewrite-ctx-${stamp}.jpg`)
+    const bounds = typeof target === 'object' && target !== null ? target.bounds : undefined
+    const displayIndex = typeof target === 'number' ? target : target?.displayIndex
+    let targetFlag = ''
+    if (
+      bounds &&
+      Number.isFinite(bounds.x) &&
+      Number.isFinite(bounds.y) &&
+      Number.isFinite(bounds.width) &&
+      Number.isFinite(bounds.height) &&
+      bounds.width > 0 &&
+      bounds.height > 0
+    ) {
+      targetFlag = ` -R"${Math.round(bounds.x)},${Math.round(bounds.y)},${Math.round(bounds.width)},${Math.round(bounds.height)}"`
+    } else if (typeof displayIndex === 'number' && Number.isInteger(displayIndex) && displayIndex >= 1) {
+      targetFlag = ` -D ${displayIndex}`
+    }
     // Two commands because they split the work: `screencapture` cannot resize
     // and `sips` cannot capture. `-Z` scales the LONG edge either orientation,
     // so one number covers portrait and landscape displays.
     const cmd =
-      `"${CONFIG.SCREENCAPTURE_PATH}" -x -t jpg "${shotPath}" && ` +
+      `"${CONFIG.SCREENCAPTURE_PATH}" -x${targetFlag} -t jpg "${shotPath}" && ` +
       `sips -Z ${CONFIG.SCREENSHOT_MAX_EDGE} -s formatOptions ${CONFIG.SCREENSHOT_JPG_QUALITY} "${shotPath}"`
 
     exec(cmd, (err) => {

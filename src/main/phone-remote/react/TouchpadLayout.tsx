@@ -71,7 +71,6 @@ import type { ChatSessionSummary, ChatStep, OpenChatThread } from './chat-steps'
 import AiRoot, { type CodeProps } from './ai/AiRoot'
 import { ScreenView } from './ai/ScreenView'
 import MacLookView from './MacLookView'
-import type { AiSession } from './ai/use-ai-session'
 import { nativeBridge, subscribeNativeIntent } from './native-bridge'
 import DeckControlIsland, { readIslandOpen, writeIslandOpen } from './DeckControlIsland'
 import { type SessionMicProps, type SessionPeekOutcome } from './SessionList'
@@ -88,8 +87,8 @@ import FloatingPasteButton from './FloatingPasteButton'
 import { floatingBarVisible, type KeyboardMode } from './keyboard-state'
 import { useFreeViewport, FREE_VIEWPORT_MARGIN_PX } from './useFreeViewport'
 import ZoomBar from './ZoomBar'
-import MacCursor from './MacCursor'
-import CursorTrail from './CursorTrail'
+import { TrackpadOverlay } from './CursorTrail'
+import type { TrackpadOverlayStore } from './hooks/use-trackpad'
 import { MicWaveform } from './MicWaveform'
 import { useNotchPath, NOTCH_PATH_ID, NOTCH_PATH_B_ID } from './useNotchPath'
 import { isImageSkin, isLightPinnedSkin, readsAsImageSkin, stepSkin } from './skins'
@@ -184,7 +183,6 @@ const SPLIT_CONCEPTS: Record<
 }
 
 export default function TouchpadLayout(props: {
-  ai: AiSession
   status: string
   connState: ConnState
   colorScheme: PhoneRemoteColorScheme
@@ -306,7 +304,7 @@ export default function TouchpadLayout(props: {
   chatThread: OpenChatThread | null
   chatBusy: boolean
   chatSteps: ChatStep[]
-  chatStreamed: string
+  chatSessionIdRef: RefObject<string | undefined>
   chatDictating: boolean
   chatDraftPatch: string | null
   onChatMicDown: () => void
@@ -426,9 +424,6 @@ export default function TouchpadLayout(props: {
   trackpadRef: RefObject<HTMLDivElement | null>
   touchDotActive: boolean
   firstSteps: FirstStepsState | null
-  /** One entry per finger on the pad, so a multi-finger gesture shows it sees
-   *  every finger and not just the one driving the cursor. */
-  touchDots: { id: number; x: number; y: number }[]
   micRef: RefObject<HTMLButtonElement | null>
   toast: string
   toastShown: boolean
@@ -483,7 +478,7 @@ export default function TouchpadLayout(props: {
   /** The scroll rail: same claim/summon shape as the ring, opposite edge.
    *  `send` is only needed here -- the rail fires `scroll` messages directly
    *  from its own drag/rate-zone listeners, with no round trip through App. */
-  send: (msg: PhoneRemoteMessage) => void
+  send: (msg: PhoneRemoteMessage) => boolean
   bus: SocketBus
   sendBinary: (data: ArrayBuffer) => boolean
   railClaimRef: RefObject<boolean>
@@ -509,15 +504,8 @@ export default function TouchpadLayout(props: {
   onSystemVolumeChange: (volume: number) => void
   onRequestSystemVolume: () => void
   onCameraChange: (value: boolean) => void
-  // Pointer position in touchpad-local px (the finger's own spot on the
-  // phone, not a translated Mac coordinate). Null until a finger has landed.
-  cursorPos: { x: number; y: number } | null
-  cursorVisible: boolean
-  // Comet trail behind the pointer, oldest point first.
-  trail: { id: number; x: number; y: number; bornAt: number }[]
-  // Frame clock driving each dot's age-based fade.
-  trailNow: number
   cursorStyle: { size: number; fill: string; outline: string; animated: boolean }
+  trackpadOverlay: TrackpadOverlayStore
 }): React.JSX.Element {
   const {
     status,
@@ -603,7 +591,6 @@ export default function TouchpadLayout(props: {
     referralError,
     inviteState,
     onSendInvite,
-    ai,
     talkOpen,
     openTalk,
     closeTalk,
@@ -613,13 +600,13 @@ export default function TouchpadLayout(props: {
     chatThread,
     chatBusy,
     chatSteps,
+    chatSessionIdRef,
     chatDictating,
     chatDraftPatch,
     onChatMicDown,
     onChatMicUp,
     onChatDraftConsumed,
     renderMarkup,
-    chatStreamed,
     onToggleChat,
     onCloseChat,
     onChatOpenSession,
@@ -718,7 +705,6 @@ export default function TouchpadLayout(props: {
     trackpadRef,
     touchDotActive,
     firstSteps,
-    touchDots,
     micRef,
     toast,
     toastShown,
@@ -775,11 +761,8 @@ export default function TouchpadLayout(props: {
     onSystemVolumeChange,
     onRequestSystemVolume,
     onCameraChange,
-    cursorPos,
-    cursorVisible,
     cursorStyle,
-    trail,
-    trailNow
+    trackpadOverlay
   } = props
 
   // Centers the switcher in what's actually free. The obstruction is whichever
@@ -1516,7 +1499,9 @@ export default function TouchpadLayout(props: {
       {advanced && (
         <AiRoot
           code={codeProps}
-          ai={ai}
+          bus={bus}
+          sendBinary={sendBinary}
+          chatSessionIdRef={chatSessionIdRef}
           onOpenCode={onToggleCode}
           alertsAsk={alertsAsk}
           onOpenNotes={() => setHistoryOpen(() => true)}
@@ -1534,7 +1519,6 @@ export default function TouchpadLayout(props: {
             thread: chatThread,
             busy: chatBusy,
             steps: chatSteps,
-            streamed: chatStreamed,
             onEnter: onToggleChat,
             onExit: onCloseChat,
             onOpenSession: onChatOpenSession,
@@ -1927,30 +1911,12 @@ export default function TouchpadLayout(props: {
               </div>
             </div>
           )}
-          {/* One dot per finger. Keyed by the browser's touch identifier so a
-              finger keeps its own node across moves -- keying by index would
-              hand a lifted finger's node to a surviving one and make the dot
-              jump across the pad instead of the other simply disappearing. */}
-          {touchDots.map((d, i) => (
-            <div
-              key={d.id}
-              className={`touchDot${touchDotActive ? ' active' : ''}${i > 0 ? ' secondary' : ''}`}
-              style={{ left: d.x, top: d.y }}
-            />
-          ))}
-          {/* Pointer drawn where the FINGER is on this phone -- same
-              touchpad-local px the touch dot uses, no translation from the
-              Mac's screen coordinates. */}
-          {/* Trail first so the pointer paints over its own tail. */}
-          {showCursor && <CursorTrail points={trail} now={trailNow} />}
-          {showCursor && cursorPos && (
-            <MacCursor
-              x={cursorPos.x}
-              y={cursorPos.y}
-              visible={cursorVisible}
-              style={cursorStyle}
-            />
-          )}
+          <TrackpadOverlay
+            store={trackpadOverlay}
+            touchDotActive={touchDotActive}
+            showCursor={showCursor}
+            cursorStyle={cursorStyle}
+          />
         </div>
 
         {/* The arc's HIT area, and a card-level sibling for the same reason the

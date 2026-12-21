@@ -18,11 +18,11 @@
  * answer with one of its names or `unknown` -- it never invents a verb, because
  * the answer is looked up in VERBS and an unrecognised string fails closed.
  */
+import { execFile } from 'child_process'
 import { randomUUID } from 'crypto'
-import { context } from './platform'
+import { context, system } from './platform'
 import { devLog } from '../shared/env'
 import { askMac } from './mac-answer'
-import { setSystemVolume, getSystemVolume } from './platform/macos/system-volume'
 import { proposeActions, runProposal, expireProposals } from './actions/engine'
 import {
   startChatGptVoice,
@@ -61,6 +61,18 @@ function ok(spoken: string): IntentActionResult {
   return { ok: true, spoken, meta: BLANK_META }
 }
 
+function execFileAsync(
+  file: string,
+  args: string[],
+  timeout: number
+): Promise<{ ok: boolean; stdout: string }> {
+  return new Promise((resolve) => {
+    execFile(file, args, { timeout, encoding: 'utf8' }, (err, stdout) => {
+      resolve({ ok: !err, stdout: stdout ?? '' })
+    })
+  })
+}
+
 const BLANK_META: RoutedActionMeta = {
   action: 'say',
   kind: 'routed',
@@ -90,11 +102,9 @@ export const VERBS: Record<string, Verb> = {
     run: async (arg) => {
       const bundleId = await resolveBundleId(arg)
       if (!bundleId) return { ok: false, reason: 'named-app-missing' }
-      const fronted = context.activateApp(bundleId)
-      const { spawnSync } = await import('child_process')
-      // `open -b` even when already fronted: it launches a closed app AND gives a running app with no window a window.
-      const r = spawnSync('open', ['-b', bundleId], { timeout: 5000, encoding: 'utf8' })
-      return fronted || r.status === 0
+      const fronted = await context.activateApp(bundleId)
+      const r = await execFileAsync('open', ['-b', bundleId], 5000)
+      return fronted || r.ok
         ? ok(`Opened ${arg}.`)
         : { ok: false, reason: 'named-app-missing' }
     }
@@ -104,40 +114,29 @@ export const VERBS: Record<string, Verb> = {
     arg: 'the target volume as an integer 0-100 (mute is 0, "all the way up" is 100)',
     run: async (arg) => {
       const volume = volumeFrom(arg)
-      await setSystemVolume(volume)
+      await system.setSystemVolume(volume)
       // Read back rather than echo the request: some outputs (AirPlay, a DAC)
       // ignore the set, and reporting the number we asked for would be a lie.
-      const now = getSystemVolume()
+      const now = await system.getSystemVolume()
       return ok(volume === 0 ? 'Muted your Mac.' : `Volume is at ${now?.volume ?? volume}.`)
     }
   },
   sleep: {
     when: 'sleep, lock or put the Mac to sleep',
     run: async () => {
-      // `sleep` on the Mac has no undo and no confirmation, so it is the one
-      // verb where a misheard sentence costs the user real work. The model is
-      // told to prefer unknown when unsure (see PROMPT) rather than guess here.
-      const { spawnSync } = await import('child_process')
-      const r = spawnSync('osascript', ['-e', 'tell application "System Events" to sleep'], {
-        timeout: 3000,
-        encoding: 'utf8'
-      })
-      return r.status === 0 ? ok('Putting your Mac to sleep.') : { ok: false, reason: 'failed' }
+      const r = await execFileAsync('osascript', ['-e', 'tell application "System Events" to sleep'], 3000)
+      return r.ok ? ok('Putting your Mac to sleep.') : { ok: false, reason: 'failed' }
     }
   }
 }
 
-/** Resolve a spoken app name to a bundle id via Launch Services. Spoken names
- *  are not bundle ids and never will be, so this is the seam that makes
- *  "open Spotify" work without a hardcoded table of every Mac app. */
 async function resolveBundleId(name: string): Promise<string | null> {
-  const { spawnSync } = await import('child_process')
-  const r = spawnSync(
+  const r = await execFileAsync(
     'osascript',
     ['-e', `id of application "${name.replace(/"/g, '')}"`],
-    { timeout: 3000, encoding: 'utf8' }
+    3000
   )
-  if (r.status !== 0) return null
+  if (!r.ok) return null
   const id = r.stdout.trim()
   return id === '' ? null : id
 }

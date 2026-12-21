@@ -39,6 +39,9 @@ export function CustomDomainBar({ siteName }: { siteName: string }): JSX.Element
   if (!state) return null
 
   const siteRoutes = state.routes.filter((r) => r.site_name === siteName)
+  const waiting = new Set(
+    state.domains.filter((d) => d.status === 'pending_approval').map((d) => d.domain)
+  )
 
   const runSearch = async (): Promise<void> => {
     const q = query.trim().toLowerCase()
@@ -122,10 +125,14 @@ export function CustomDomainBar({ siteName }: { siteName: string }): JSX.Element
           <Button
             variant="bare"
             className="infra-publish-link"
+            data-broadcast-sensitive=""
             onClick={() => void window.api.openExternal(`https://${r.host}`)}
           >
             {r.host}
           </Button>
+          {waiting.has(r.domain) && (
+            <span className="infra-publish-suffix">Ready within 12 hours</span>
+          )}
           <Button
             variant="ghost"
             disabled={!!busy}

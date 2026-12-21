@@ -198,6 +198,20 @@ private struct ChatWebView: UIViewRepresentable {
             Task { @MainActor in self.onLoaded() }
         }
 
+        #if DEBUG
+        func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodHTTPBasic,
+               challenge.protectionSpace.host == AppConfig.portalChatURL.host,
+               let pass = AppConfig.stagingGatePass,
+               challenge.previousFailureCount == 0 {
+                completionHandler(.useCredential, URLCredential(user: "mm", password: pass, persistence: .forSession))
+                return
+            }
+            completionHandler(.performDefaultHandling, nil)
+        }
+        #endif
+
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
             let body = message.body as? [String: Any]
             switch body?["type"] as? String {

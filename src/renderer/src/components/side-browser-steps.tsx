@@ -20,6 +20,7 @@ import {
 import { useEffect, useRef, useState, type JSX } from 'react'
 import type { AgentStepEvent, AgentStepVerb } from '@shared/types'
 import { Button } from './Button'
+import { useTabActive } from '../hooks/useInterval'
 
 const IDLE_COLLAPSE_MS = 10_000
 const HIDE_AFTER_MS = 60_000
@@ -58,12 +59,17 @@ function useAgentSteps(): { steps: AgentStepEvent[]; now: number; touchedAt: num
       }),
     []
   )
+  const tabActive = useTabActive()
   const any = feed.steps.length > 0
   useEffect(() => {
-    if (!any) return
+    if (!any || !tabActive) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
     const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [any])
+    return () => {
+      clearTimeout(kick)
+      clearInterval(timer)
+    }
+  }, [any, tabActive])
   return { steps: feed.steps, now, touchedAt: feed.touchedAt }
 }
 

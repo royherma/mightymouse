@@ -26,7 +26,7 @@ import { useIsAdmin } from '../hooks/useIsAdmin'
  */
 
 import { EMPTY_TRAIL, claimStepKey, parseTrail, trailBack, trailForward, trailMove, type AgentsTrail } from './agents-trail'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, CSSProperties, MouseEvent as ReactMouseEvent } from 'react'
 import {
   AlertTriangle,
@@ -137,6 +137,7 @@ import type {
 } from '../../../shared/types'
 import { homeChats, pickSendRoute, useOneApp } from '../mighty/one-app'
 import { ALL_SESSIONS_TABLE, AgentProjectList, groupByProject, type AgentGroup } from './AgentProjectList'
+import { dispatchThreadFind } from '../hooks/useThreadFind'
 import { isScriptedRun, mightyProjectForCwd } from '../../../shared/relay-sessions'
 import { AgentDraftPane, type AgentDraft } from './AgentDraftPane'
 import { useTerminalView } from './ViewModeMenu'
@@ -228,7 +229,7 @@ function draftFor(group: AgentGroup): AgentDraft | null {
   }
 }
 
-export function CodePanel(props: {
+export const CodePanel = memo(function CodePanel(props: {
   /** Agents tab only, driven by the window title bar's pane toggles. */
   showAgentList?: boolean
   listSlot?: HTMLElement | null
@@ -423,10 +424,21 @@ export function CodePanel(props: {
   // is the only thing here that moves with the clock. Held at this level now
   // because the ROW is built here, for grouping, rather than inside each card.
   const [now, setNow] = useState(() => Date.now())
+  const nowActive = active || Boolean(listSlot)
   useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(tick)
-  }, [])
+    if (!nowActive) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
+    const onVisible = (): void => {
+      if (!document.hidden) setNow(Date.now())
+    }
+    const tick = setInterval(onVisible, 60_000)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [nowActive])
 
   const ranked = sessionSort === 'priority' && priority.result !== null
   const entries: SessionEntry[] = matching.map((s) => ({
@@ -441,11 +453,6 @@ export function CodePanel(props: {
   const effectiveDensity: SessionDensity =
     density ?? (allSessions.length > SESSION_LIST_THRESHOLD ? 'list' : 'grid')
   const onBoard = effectiveDensity === 'board'
-  const pulses = usePulseFresh(
-    allSessions.flatMap((session) => (session.sessionId ? [session.sessionId] : [])),
-    effectiveDensity === 'list'
-  )
-  const loads = useSessionLoads(true)
   const sessionGroupViews = groupSessions(
     entries,
     sessionGroup,
@@ -634,11 +641,21 @@ export function CodePanel(props: {
   const isDetail = (s: AgentRelaySessionInfo): boolean =>
     s.sessionId === detailLabel || s.label === detailLabel || s.stated === detailLabel || isPaneOf(s, detailLabel)
   const lastDetail = useRef<AgentRelaySessionInfo | null>(null)
-  const listedDetail = detailLabel ? archive.all.find(isDetail) : undefined
+  const listedDetail = detailLabel
+    ? archive.all.find((s) => s.sessionId === detailLabel) ??
+      archive.all.find((s) => isPaneOf(s, detailLabel)) ??
+      archive.all.find((s) => s.label === detailLabel) ??
+      archive.all.find((s) => s.stated === detailLabel)
+    : undefined
   const last = lastDetail.current && isDetail(lastDetail.current) ? lastDetail.current : null
   const sameProcess =
-    !listedDetail && last?.pid !== undefined
-      ? archive.all.find((s) => !s.stale && s.pid === last.pid && s.cwd === last.cwd)
+    !listedDetail && last
+      ? (last.origin?.tmuxPane
+          ? archive.all.find((s) => !s.stale && s.origin?.tmuxPane === last.origin?.tmuxPane)
+          : undefined) ??
+        (last.pid !== undefined
+          ? archive.all.find((s) => !s.stale && s.pid === last.pid && s.cwd === last.cwd)
+          : undefined)
       : undefined
   if (sameProcess) {
     navWhy.current = 'same agent, new session id'
@@ -735,11 +752,17 @@ export function CodePanel(props: {
         onBack={() => openSession(session.sessionId || session.label)}
         headActions={headActions}
         hideViewToggle={headActions !== undefined}
+        active={props.active}
       />
     )
   }
 
   const activeTab: CodeTab = !isAdmin && ADMIN_CODE_TABS.includes(tab) ? 'needs' : tab
+  const pulses = usePulseFresh(
+    allSessions.flatMap((session) => (session.sessionId ? [session.sessionId] : [])),
+    active && activeTab === 'sessions' && effectiveDensity === 'list'
+  )
+  const loads = useSessionLoads(active && (activeTab === 'sessions' || (activeTab === 'agents' && agentTableId !== null)))
   // Sessions tab has no archive toggle, so it must never open stuck on the archived view.
   useEffect(() => {
     if (activeTab === 'sessions') archive.setShowArchived(false)
@@ -1283,10 +1306,13 @@ export function CodePanel(props: {
   useEffect(() => {
     if ((!active && !one) || !actionsSlot) return
     const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented) return
       if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
       if (k === 'n') shortcutsRef.current.startNewSession()
-      else if (k === 'f') shortcutsRef.current.searchSessions()
+      else if (k === 'f') {
+        if (!dispatchThreadFind()) shortcutsRef.current.searchSessions()
+      }
       else return
       e.preventDefault()
     }
@@ -1319,7 +1345,20 @@ export function CodePanel(props: {
       const hit = agentGroups
         .flatMap((g) => g.entries)
         .find((e) => e.session.sessionId === ref || senderMatchKey(e.session.stated ?? e.session.label) === key)
-      if (hit) pickAgentSession(hit.session)
+      if (hit) {
+        pickAgentSession(hit.session)
+        return
+      }
+      if (onOpenAgent) {
+        onOpenAgent(ref)
+        return
+      }
+      onShow?.()
+      setTab('agents')
+      setAgentTableId(null)
+      setAgentFromTable(false)
+      setAgentDraft(null)
+      setDetailLabel(ref)
     }
   })
   useEffect(() => {
@@ -1327,6 +1366,34 @@ export function CodePanel(props: {
     window.addEventListener(OPEN_CODE_EVENT, onOpen)
     return () => window.removeEventListener(OPEN_CODE_EVENT, onOpen)
   }, [])
+
+  const childrenOf = (parent: AgentRelaySessionInfo | undefined): AgentRelaySessionInfo[] => {
+    if (!parent) return []
+    const pid = parent.sessionId
+    const pane = parent.origin?.tmuxPane
+    if (!pid && !pane) return []
+    return archive.sessions.filter(
+      (s) =>
+        s !== parent &&
+        ((pid && s.parentSessionId === pid) || (pane && s.parentPane === pane))
+    )
+  }
+  const parentOf = (child: AgentRelaySessionInfo | undefined): AgentRelaySessionInfo | undefined => {
+    if (!child) return undefined
+    const pid = child.parentSessionId
+    const pane = child.parentPane
+    if (!pid && !pane) return undefined
+    return archive.sessions.find(
+      (s) =>
+        s !== child &&
+        ((pid && s.sessionId === pid) || (pane && s.origin?.tmuxPane === pane))
+    )
+  }
+  const archiveFinishedChildren = (parent: AgentRelaySessionInfo): void => {
+    for (const child of childrenOf(parent)) {
+      if (child.stale) archive.setArchived(child, true)
+    }
+  }
 
   const agentList = (
     <AgentProjectList
@@ -1337,6 +1404,7 @@ export function CodePanel(props: {
       archivedCount={archive.count}
       onToggleArchived={() => { archive.setShowArchived(!archive.showArchived); setDetailLabel(null) }}
       onArchive={(session) => {
+        if (!archive.showArchived) archiveFinishedChildren(session)
         if (archive.setArchived(session, !archive.showArchived) && isDetail(session)) setDetailLabel(null)
       }}
       isPinned={archive.isPinned}
@@ -1768,6 +1836,13 @@ export function CodePanel(props: {
                     ) : projectsPick ? (
                       <SessionDetail
                         session={projectsPick}
+                        // eslint-disable-next-line react-hooks/refs
+                        parentSession={parentOf(projectsPick)}
+                        // eslint-disable-next-line react-hooks/refs
+                        subagents={childrenOf(projectsPick)}
+                        onOpenSession={pickAgentSession}
+                        onArchiveFinishedSubagents={() => archiveFinishedChildren(projectsPick)}
+                        active={props.active}
                         history={projectsHistory}
                         onRespond={onRespond}
                         opening={openingFor(projectsPick)}
@@ -1990,6 +2065,13 @@ export function CodePanel(props: {
           // sheet while the list ring (which normalises) still showed a number.
           <SessionDetail
             session={detailSession}
+            // eslint-disable-next-line react-hooks/refs
+            parentSession={parentOf(detailSession)}
+            // eslint-disable-next-line react-hooks/refs
+            subagents={childrenOf(detailSession)}
+            onOpenSession={pickAgentSession}
+            onArchiveFinishedSubagents={() => archiveFinishedChildren(detailSession)}
+            active={props.active}
             // Everything this agent has sent, newest first -- both lists, since
             // a session's story is its answered cards as much as its open ones.
             history={[...pending, ...previous]
@@ -2400,7 +2482,7 @@ export function CodePanel(props: {
       )}
     </div>
   )
-}
+})
 
 /** One agent, as a card — the hover row is scanned, this one is READ. All of it
  *  comes from `sessionRow`, so the two surfaces agree on every name. */

@@ -97,6 +97,27 @@ function loadMighty(win: BrowserWindow, query: Record<string, string>): void {
 // the app's standalone windows.
 
 let mightyWindow: BrowserWindow | null = null
+let isQuitting = false
+let hiddenTeardownTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearHiddenTeardown(): void {
+  if (!hiddenTeardownTimer) return
+  clearTimeout(hiddenTeardownTimer)
+  hiddenTeardownTimer = null
+}
+
+function scheduleHiddenTeardown(win: BrowserWindow): void {
+  clearHiddenTeardown()
+  hiddenTeardownTimer = setTimeout(() => {
+    hiddenTeardownTimer = null
+    if (mightyWindow === win && !win.isDestroyed() && !win.isVisible()) win.destroy()
+  }, CONFIG.MIGHTY.HIDDEN_TEARDOWN_MS)
+}
+
+export function markMightyQuitting(): void {
+  isQuitting = true
+  clearHiddenTeardown()
+}
 
 // startFresh: expand from an EMPTY panel → open Mighty on a new empty chat instead
 // of resuming its last session. A non-empty panel leaves Mighty resuming as usual.
@@ -130,6 +151,7 @@ export function showMightyWindow(
       mightyWindow.webContents.send(CHANNELS.mediaFocusFolder, focusCapture)
     else if (sessionId) mightyWindow.webContents.send(CHANNELS.mightyOpenSession, sessionId)
     else if (startFresh) mightyWindow.webContents.send(CHANNELS.mightyStartFresh, projectId)
+    clearHiddenTeardown()
     mightyWindow.show()
     mightyWindow.focus()
     return
@@ -232,9 +254,17 @@ export function showMightyWindow(
   const win = mightyWindow
   win.on('resized', () => saveBounds(win))
   win.on('moved', () => saveBounds(win))
+  win.on('show', clearHiddenTeardown)
 
-  mightyWindow.on('close', () => saveBounds(win))
-  mightyWindow.on('closed', () => {
+  win.on('close', (event) => {
+    saveBounds(win)
+    if (isQuitting) return
+    event.preventDefault()
+    win.hide()
+    scheduleHiddenTeardown(win)
+  })
+  win.on('closed', () => {
+    clearHiddenTeardown()
     mightyWindow = null
   })
 }
@@ -280,6 +310,7 @@ export function setMightyZoomLevel(level: number): void {
 export function hideMightyWindow(): void {
   if (mightyWindow && !mightyWindow.isDestroyed()) {
     mightyWindow.hide()
+    scheduleHiddenTeardown(mightyWindow)
   }
 }
 

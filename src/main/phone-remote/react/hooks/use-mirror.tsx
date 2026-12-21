@@ -14,7 +14,7 @@ import type { AppContext } from '@shared/app-context'
 import type { HostCapabilities } from '@shared/phone-remote-protocol'
 import { setNavTraceObserver, setNavTraceSink } from '../nav-trace'
 import { setWidthProbeSink, probeGlobalCards } from '../width-probe'
-import { bumpNavTick } from '../debug-layout'
+import { bumpNavTick, useDebugLayout } from '../debug-layout'
 import { formatCapReset, type RemoteCapState } from '@shared/phone-remote-limits'
 import { micSourceForMirror } from '../hands-free-rules'
 import { useCursorless, hostTag, isCursorless } from '../cursorless-host'
@@ -58,6 +58,7 @@ declare global {
 }
 
 const RECONNECT_BANNER_DELAY_MS = 2500
+const GLOBAL_WIDTH_PROBE_MS = 2000
 
 import {
   MIRROR_MODE_DEFAULT,
@@ -73,7 +74,6 @@ import { useMirrorPane } from './use-mirror-pane'
 import { useMirrorGestures } from './use-mirror-gestures'
 import { useMirrorDebugSinks } from './use-mirror-debug-sinks'
 import { mirrorStatsOverlayEnabled } from '../mirror-stats-flag'
-import { useAiSession } from '../ai/use-ai-session'
 import { useScreenShareLayout } from '../screen-share-layout'
 import { readLastTab, writeLastTab } from '../last-tab-pref'
 
@@ -115,7 +115,7 @@ export function useMirror({ onReady }: AppProps = {}) {
   } = useConnection()
   const bus = useMemo(() => createSocketBus(), [])
   useEffect(() => onMessage((msg) => bus.dispatch(msg)), [onMessage])
-  const ai = useAiSession({ bus, send, sendBinary })
+  const debugLayout = useDebugLayout()
   const [status, setStatus] = useState('Connecting…')
   // Mirrors the hook's state into the free-text status line the rest of the
   // app reads (mic states etc. also write it) -- connState.kind is the source
@@ -439,18 +439,19 @@ export function useMirror({ onReady }: AppProps = {}) {
       const src = document.querySelector<HTMLScriptElement>('script[type=module]')?.src ?? '?'
       remoteLogRef.current(`boot bundle=${src.split('/').pop()}`)
     }, 4000)
-    // Whole-document sweep on a timer: the SessionList-local probe measured a
-    // display:none mount while the screen showed live cards, so the sweep runs
-    // regardless of which component thinks it owns the visible list.
-    const globalProbe = window.setInterval(() => probeGlobalCards(), 2000)
     return () => {
       setNavTraceSink(null)
       setNavTraceObserver(null)
       setWidthProbeSink(null)
       window.clearTimeout(bootLog)
-      window.clearInterval(globalProbe)
     }
   }, [])
+
+  useEffect(() => {
+    if (!debugLayout) return undefined
+    const globalProbe = window.setInterval(() => probeGlobalCards(), GLOBAL_WIDTH_PROBE_MS)
+    return () => window.clearInterval(globalProbe)
+  }, [debugLayout])
 
   // Which BUNDLE the device is actually running, stated once per connection.
   // The page is pre-built and mobile Safari caches it hard, so a stale bundle
@@ -1769,7 +1770,7 @@ export function useMirror({ onReady }: AppProps = {}) {
     chatThread,
     chatBusy,
     chatSteps,
-    chatStreamed,
+    chatSessionIdRef,
     chatDraftPatch,
     onChatMicDown,
     onChatMicUp,
@@ -1861,12 +1862,8 @@ export function useMirror({ onReady }: AppProps = {}) {
     onCursorAnimatedChange,
     trackpadRef,
     touchDotActive,
-    touchDots,
-    cursorPos,
-    cursorVisible,
     cursorStyle,
-    trail,
-    trailNow
+    trackpadOverlay
   } = useTrackpad({
     bus,
     send,
@@ -2105,7 +2102,6 @@ export function useMirror({ onReady }: AppProps = {}) {
   )
 
   const sharedLayoutProps = {
-    ai,
     status: recordingElapsed ? `${status} ${recordingElapsed}` : status,
     connState,
     appSwitchOpen,
@@ -2193,7 +2189,7 @@ export function useMirror({ onReady }: AppProps = {}) {
     chatThread,
     chatBusy,
     chatSteps,
-    chatStreamed,
+    chatSessionIdRef,
     chatDictating,
     chatDraftPatch,
     onChatMicDown,
@@ -2298,7 +2294,6 @@ export function useMirror({ onReady }: AppProps = {}) {
     trackpadRef,
     touchDotActive,
     firstSteps,
-    touchDots,
     micRef,
     // A live run's toast reads the phase off the same step list the expanded
     // card renders, so the collapsed and open views can't tell different
@@ -2366,11 +2361,8 @@ export function useMirror({ onReady }: AppProps = {}) {
     systemVolume,
     onSystemVolumeChange,
     onRequestSystemVolume,
-    cursorPos,
-    cursorVisible,
     cursorStyle,
-    trail,
-    trailNow
+    trackpadOverlay
   }
 
   return {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import {
   Archive,
   ArchiveRestore,
@@ -119,7 +120,9 @@ export function FactoryPanel({
     if (match) setScope(match.id)
   }
 
+  const tabActive = useTabActive()
   useEffect(() => {
+    if (!tabActive) return
     let active = true
     const pull = (): void => {
       void window.api.factoryGet().then(
@@ -140,6 +143,7 @@ export function FactoryPanel({
     }
     pull()
     const timer = window.setInterval(() => {
+      if (document.hidden) return
       setStale(true)
       pull()
     }, FACTORY.uiPollMs)
@@ -147,7 +151,7 @@ export function FactoryPanel({
       active = false
       window.clearInterval(timer)
     }
-  }, [])
+  }, [tabActive])
 
   useEffect(() => {
     if (!focusTaskId) return

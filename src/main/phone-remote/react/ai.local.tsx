@@ -568,6 +568,8 @@ function Harness(): React.JSX.Element {
               onWatch: NOOP,
               onZoom: NOOP,
               onRaw: NOOP,
+              terminalMode: false,
+              onTerminalMode: NOOP,
               showSteps: false,
               onSteps: NOOP,
               pinned: false,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import { ScrollText } from 'lucide-react'
 import {
   factoryAgentName,
@@ -20,11 +21,12 @@ const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 type Read = { id: string; status: 'loading' | 'failed' | 'ready'; entries: FactoryTranscriptEntry[] }
 
 function useRunTranscript(attempt: FactoryAttempt | undefined, talks: boolean): Read {
+  const tabActive = useTabActive()
   const id = attempt?.id ?? ''
   const live = attempt?.state === 'started'
   const [read, setRead] = useState<Read>({ id, status: 'loading', entries: [] })
   useEffect(() => {
-    if (!id || !talks) return
+    if (!id || !talks || !tabActive) return
     let alive = true
     const load = (): void => {
       void window.api.factoryTranscript(id).then(
@@ -38,12 +40,12 @@ function useRunTranscript(attempt: FactoryAttempt | undefined, talks: boolean): 
     }
     load()
     if (!live) return () => void (alive = false)
-    const timer = window.setInterval(load, 2_000)
+    const timer = window.setInterval(() => { if (!document.hidden) load() }, 2_000)
     return () => {
       alive = false
       window.clearInterval(timer)
     }
-  }, [id, live, talks])
+  }, [id, live, talks, tabActive])
   return read.id === id ? read : { id, status: 'loading', entries: [] }
 }
 

@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const frontmost = vi.hoisted(() => ({ id: 'com.cmuxterm.app' }))
 const calls = vi.hoisted(() => ({
-  cmuxPane: vi.fn(() => true),
-  cmuxTerminal: vi.fn(() => true),
-  cmuxTab: vi.fn(() => true),
-  chromeTab: vi.fn(() => true)
+  cmuxPane: vi.fn(async () => true),
+  cmuxTerminal: vi.fn(async () => true),
+  cmuxTab: vi.fn(async () => true),
+  chromeTab: vi.fn(async () => true)
 }))
 
 vi.mock('../frontmost-watch', () => ({
@@ -13,7 +13,7 @@ vi.mock('../frontmost-watch', () => ({
   currentForeignFrontmostBundleId: () => frontmost.id
 }))
 vi.mock('../app-switcher-list', () => ({
-  listSwitchableApps: () => [{ bundleId: 'com.apple.finder', name: 'Finder', iconPngBase64: 'icon' }]
+  listSwitchableAppsAsync: async () => [{ bundleId: 'com.apple.finder', name: 'Finder', iconPngBase64: 'icon' }]
 }))
 vi.mock('./osa', () => ({ runOsa: () => null, runOsaAsync: async () => null, FIELD_SEP: '\u0001\u0002' }))
 vi.mock('./cmux', () => ({
@@ -26,7 +26,7 @@ vi.mock('./chrome', () => ({
   readChrome: async () => ({ items: [], groups: [], activeGroupId: '', tmuxZoomed: null }),
   readActiveTab: async () => null,
   activateChromeTab: calls.chromeTab,
-  activateChromeProfile: vi.fn(() => true)
+  activateChromeProfile: vi.fn(async () => true)
 }))
 vi.mock('./cursor', () => ({ readCursor: vi.fn(), activateCursorWindow: vi.fn() }))
 
@@ -38,35 +38,35 @@ beforeEach(() => {
 })
 
 describe('ids arriving from the phone before they reach a script or tmux', () => {
-  it('passes a real tmux pane id through', () => {
-    expect(activateAppPane('%47')).toBe(true)
+  it('passes a real tmux pane id through', async () => {
+    expect(await activateAppPane('%47')).toBe(true)
     expect(calls.cmuxPane).toHaveBeenCalledWith('%47')
   })
 
-  it.each(['%47; tmux kill-server', '47', '%', '%1234567890', '%4\n7', ''])('refuses pane id %j', (id) => {
-    expect(activateAppPane(id)).toBe(false)
+  it.each(['%47; tmux kill-server', '47', '%', '%1234567890', '%4\n7', ''])('refuses pane id %j', async (id) => {
+    expect(await activateAppPane(id)).toBe(false)
     expect(calls.cmuxPane).not.toHaveBeenCalled()
   })
 
-  it.each(['tab\nend tell', 'a\u0000b', 'x\u007f', '', 'x'.repeat(129)])('refuses item and group id %j', (id) => {
-    expect(activateAppItem(id)).toBe(false)
-    expect(activateAppGroup(id)).toBe(false)
+  it.each(['tab\nend tell', 'a\u0000b', 'x\u007f', '', 'x'.repeat(129)])('refuses item and group id %j', async (id) => {
+    expect(await activateAppItem(id)).toBe(false)
+    expect(await activateAppGroup(id)).toBe(false)
     expect(calls.cmuxTerminal).not.toHaveBeenCalled()
     expect(calls.cmuxTab).not.toHaveBeenCalled()
   })
 
-  it('routes a plausible id to the frontmost app adapter only', () => {
+  it('routes a plausible id to the frontmost app adapter only', async () => {
     frontmost.id = 'com.google.Chrome'
-    expect(activateAppItem('3')).toBe(true)
+    expect(await activateAppItem('3')).toBe(true)
     expect(calls.chromeTab).toHaveBeenCalledWith('chrome', '3')
     expect(calls.cmuxTerminal).not.toHaveBeenCalled()
   })
 
-  it('has nothing to activate in an app without an adapter, or a pane in a browser', () => {
+  it('has nothing to activate in an app without an adapter, or a pane in a browser', async () => {
     frontmost.id = 'com.apple.finder'
-    expect(activateAppItem('1')).toBe(false)
+    expect(await activateAppItem('1')).toBe(false)
     frontmost.id = 'com.google.Chrome'
-    expect(activateAppPane('%1')).toBe(false)
+    expect(await activateAppPane('%1')).toBe(false)
   })
 })
 

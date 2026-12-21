@@ -15,9 +15,13 @@ vi.mock('../../store/paths', async () => {
 })
 vi.mock('../../store/prefs', () => ({ PREFS: { getIncognito: () => env.incognito } }))
 vi.mock('../../platform', () => ({
-  captureContext: async () => ({ frontApp: 'Google Chrome', windowTitle: 'Bank', browserURL: 'https://bank.example' })
+  captureContext: async () => ({ frontApp: 'Google Chrome', windowTitle: 'Bank', browserURL: 'https://bank.example' }),
+  context: { onFrontmostAppChange: () => () => {} }
 }))
-vi.mock('../private-window', () => ({ isPrivateContext: async () => env.private }))
+vi.mock('../private-window', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../private-window')>()
+  return { ...actual, isPrivateContext: async () => env.private }
+})
 vi.mock('../uiohook-manager', () => ({
   isAvailable: () => true,
   acquire: () => () => {},

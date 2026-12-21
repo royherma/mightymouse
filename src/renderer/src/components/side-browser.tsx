@@ -9,9 +9,16 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type JSX,
   type ReactNode
 } from 'react'
+import {
+  isSecretRedactionOn,
+  isSensitiveBrowserPlace,
+  redactForStream,
+  subscribeStreamer
+} from '../streamer-mode'
 import {
   ArrowLeft,
   ArrowRight,
@@ -70,6 +77,7 @@ import {
   RAIL_PANEL,
   RAIL_BROWSER_EVENT,
   fileUrl,
+  takePreloadedTab,
   takeRailTabRequest,
   takeRailUrl,
   type RailMode,
@@ -665,6 +673,7 @@ export function SideBrowser({
   const [tasking, setTasking] = useState(false)
   const [chatting, setChatting] = useState(false)
   const [chatMin, setChatMin] = useState(false)
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const pageRef = useRef<BrowserPage | undefined>(undefined)
   const pageNow = useCallback(() => pageRef.current, [])
   const closeChat = useCallback(() => {
@@ -781,7 +790,8 @@ export function SideBrowser({
       if (!tab || tab.viewId || !needsView(tab) || opening.current.has(tab.key)) continue
       const key = tab.key
       opening.current.add(key)
-      void window.api.sideBrowser.open(tab.url).then((state) => {
+      const openingTab = takePreloadedTab(tab.url) ?? window.api.sideBrowser.open(tab.url)
+      void openingTab.then((state) => {
         opening.current.delete(key)
         if (!state) return
         const owner = [...stores.entries()].find(([, s]) => s.tabs.some((t) => t.key === key))
@@ -1155,7 +1165,7 @@ export function SideBrowser({
                 role="tab"
                 aria-selected={tab.key === store.active}
                 className="side-browser-tab-main"
-                title={tab.url}
+                title={redact ? redactForStream(tab.url) : tab.url}
                 onClick={() => {
                   setFinding(false)
                   update((prev) => ({ ...prev, active: tab.key }))
@@ -1169,7 +1179,9 @@ export function SideBrowser({
                 ) : (
                   <Globe size={12} className="side-browser-favicon" />
                 )}
-                <span className="side-browser-tab-title">{tabLabel(tab)}</span>
+                <span className="side-browser-tab-title">
+                  {redact ? redactForStream(tabLabel(tab)) : tabLabel(tab)}
+                </span>
               </Button>
               <Button
                 variant="bare"
@@ -1235,14 +1247,14 @@ export function SideBrowser({
           >
             <input
               ref={addressRef}
-              value={draft ?? shownUrl}
+              value={draft ?? (redact ? redactForStream(shownUrl) : shownUrl)}
               placeholder="Search or type a URL"
               spellCheck={false}
               autoFocus={draft === ''}
               onFocus={(e) => {
                 setFocused(true)
                 setSel(-1)
-                setDraft(e.currentTarget.value)
+                setDraft(shownUrl)
                 e.currentTarget.select()
               }}
               onChange={(e) => {
@@ -1267,24 +1279,36 @@ export function SideBrowser({
             {active?.loading && <span className="side-browser-loading" />}
             {focused && suggestions.length > 0 && (
               <ul className="side-browser-suggest" role="listbox">
-                {suggestions.map((s, i) => (
-                  <li key={s.url} role="option" aria-selected={i === sel}>
-                    <Button
-                      variant="bare"
-                      className="side-browser-suggest-row"
-                      data-on={i === sel ? '' : undefined}
-                      onMouseDown={(e) => {
-                        e.preventDefault()
-                        go(s.url)
-                      }}
-                      onMouseEnter={() => setSel(i)}
+                {suggestions.map((s, i) => {
+                  const sensitive = redact && isSensitiveBrowserPlace(s.url, s.title)
+                  return (
+                    <li
+                      key={s.url}
+                      role="option"
+                      aria-selected={i === sel}
+                      data-broadcast-sensitive={sensitive ? '' : undefined}
                     >
-                      <SuggestionFavicon src={s.favicon} />
-                      <span className="side-browser-suggest-title">{s.title || hostOf(s.url)}</span>
-                      <span className="side-browser-suggest-url">{prettyUrl(s.url)}</span>
-                    </Button>
-                  </li>
-                ))}
+                      <Button
+                        variant="bare"
+                        className="side-browser-suggest-row"
+                        data-on={i === sel ? '' : undefined}
+                        onMouseDown={(e) => {
+                          e.preventDefault()
+                          go(s.url)
+                        }}
+                        onMouseEnter={() => setSel(i)}
+                      >
+                        <SuggestionFavicon src={s.favicon} />
+                        <span className="side-browser-suggest-title">
+                          {redact ? redactForStream(s.title || hostOf(s.url)) : s.title || hostOf(s.url)}
+                        </span>
+                        <span className="side-browser-suggest-url">
+                          {redact ? redactForStream(prettyUrl(s.url)) : prettyUrl(s.url)}
+                        </span>
+                      </Button>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </form>
@@ -1433,31 +1457,38 @@ export function SideBrowser({
             <>
               <p className="side-browser-top-label">Recent</p>
               <div className="side-browser-recent">
-                {places.recent.map((s) => (
-                  <div key={s.url} className="side-browser-place">
-                    <Button
-                      variant="bare"
-                      className="side-browser-suggest-row side-browser-recent-row"
-                      title={s.url}
-                      onClick={() => go(s.url)}
+                {places.recent.map((s) => {
+                  const sensitive = redact && isSensitiveBrowserPlace(s.url, s.title)
+                  return (
+                    <div
+                      key={s.url}
+                      className="side-browser-place"
+                      data-broadcast-sensitive={sensitive ? '' : undefined}
                     >
-                      <SuggestionFavicon src={s.favicon} />
-                      <span className="side-browser-suggest-title">
-                        {s.title || shortPath(s.url)}
-                      </span>
-                      <span className="side-browser-suggest-url">{hostOf(s.url)}</span>
-                    </Button>
-                    <Button
-                      variant="bare"
-                      className="side-browser-place-remove"
-                      aria-label={`Remove ${s.title || shortPath(s.url)} from Recent`}
-                      title="Remove from Recent"
-                      onClick={() => places.forget('recent', s.url)}
-                    >
-                      <X size={11} />
-                    </Button>
-                  </div>
-                ))}
+                      <Button
+                        variant="bare"
+                        className="side-browser-suggest-row side-browser-recent-row"
+                        title={sensitive ? undefined : s.url}
+                        onClick={() => go(s.url)}
+                      >
+                        <SuggestionFavicon src={s.favicon} />
+                        <span className="side-browser-suggest-title">
+                          {s.title || shortPath(s.url)}
+                        </span>
+                        <span className="side-browser-suggest-url">{hostOf(s.url)}</span>
+                      </Button>
+                      <Button
+                        variant="bare"
+                        className="side-browser-place-remove"
+                        aria-label={`Remove ${s.title || shortPath(s.url)} from Recent`}
+                        title="Remove from Recent"
+                        onClick={() => places.forget('recent', s.url)}
+                      >
+                        <X size={11} />
+                      </Button>
+                    </div>
+                  )
+                })}
               </div>
             </>
           )}
@@ -1465,29 +1496,36 @@ export function SideBrowser({
             <>
               <p className="side-browser-top-label">Frequently visited</p>
               <div className="side-browser-top-grid">
-                {places.top.map((s) => (
-                  <div key={s.url} className="side-browser-place">
-                    <Button
-                      variant="bare"
-                      className="side-browser-top-tile"
-                      title={s.url}
-                      onClick={() => go(s.url)}
+                {places.top.map((s) => {
+                  const sensitive = redact && isSensitiveBrowserPlace(s.url, s.title)
+                  return (
+                    <div
+                      key={s.url}
+                      className="side-browser-place"
+                      data-broadcast-sensitive={sensitive ? '' : undefined}
                     >
-                      <SuggestionFavicon src={s.favicon} />
-                      <span className="side-browser-top-name">{hostOf(s.url)}</span>
-                    </Button>
-                    <Button
-                      variant="bare"
-                      className="side-browser-place-remove"
-                      data-corner
-                      aria-label={`Remove ${hostOf(s.url)} from Frequently visited`}
-                      title="Remove from Frequently visited"
-                      onClick={() => places.forget('top', s.url)}
-                    >
-                      <X size={11} />
-                    </Button>
-                  </div>
-                ))}
+                      <Button
+                        variant="bare"
+                        className="side-browser-top-tile"
+                        title={sensitive ? undefined : s.url}
+                        onClick={() => go(s.url)}
+                      >
+                        <SuggestionFavicon src={s.favicon} />
+                        <span className="side-browser-top-name">{hostOf(s.url)}</span>
+                      </Button>
+                      <Button
+                        variant="bare"
+                        className="side-browser-place-remove"
+                        data-corner
+                        aria-label={`Remove ${hostOf(s.url)} from Frequently visited`}
+                        title="Remove from Frequently visited"
+                        onClick={() => places.forget('top', s.url)}
+                      >
+                        <X size={11} />
+                      </Button>
+                    </div>
+                  )
+                })}
               </div>
             </>
           )}
@@ -1501,9 +1539,12 @@ export function SideBrowser({
       ) : active.error && !activePath ? (
         <div className="side-browser-empty">
           <p>
-            Couldn&apos;t open <strong>{hostOf(active.url)}</strong>
+            Couldn&apos;t open{' '}
+            <strong>{redact ? redactForStream(hostOf(active.url)) : hostOf(active.url)}</strong>
           </p>
-          <p className="side-browser-error">{active.error}</p>
+          <p className="side-browser-error">
+            {redact ? redactForStream(active.error) : active.error}
+          </p>
           <Button
             variant="ghost"
             onClick={() =>

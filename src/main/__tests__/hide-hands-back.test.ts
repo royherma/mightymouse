@@ -20,7 +20,7 @@ vi.mock('../store/actions', () => ({ ACTIONS: { load: () => [] } }))
 vi.mock('../store/prefs', () => ({ PREFS: {} }))
 vi.mock('../platform/macos/frontmost-watch', () => ({ currentForeignFrontmostBundleId: () => 'com.google.Chrome' }))
 vi.mock('../platform/macos/activate-app', () => ({
-  activateApp: (id: string) => {
+  activateAppSync: (id: string) => {
     calls.push(`activate ${id}`)
     return true
   }

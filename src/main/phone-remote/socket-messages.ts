@@ -11,7 +11,7 @@ import {
   relayViewerZoomRequest,
   relayViewerPan
 } from './viewer-state'
-import { sendToPhone } from './server-runtime'
+import { replyOnSocket, sendToPhone } from './server-runtime'
 import type { PhoneRemoteCallbacks } from './server-runtime'
 
 /**
@@ -152,7 +152,7 @@ export function handleSocketMessage(
       // displaces is what makes a dropped clip readable in the log.
       if (pending.audioId) {
         devLog.warn(
-          `[phone-remote] audioMeta ${pending.audioId} superseded — its blob never arrived`
+          `[phone-remote] audioMeta ${pending.audioId} superseded - its blob never arrived`
         )
       }
       pending.audioDurationMs = msg.durationMs
@@ -230,7 +230,7 @@ export function handleSocketMessage(
     }
     // revokeActiveDevice() deletes the CONTROLLER's credential, whoever sent this.
     if (msg.type === 'unpairSelf' && !port.isControllerInput()) return
-    callbacks.onMessage?.(msg, port.labelForSocket(ws))
+    callbacks.onMessage?.(msg, port.labelForSocket(ws), replyOnSocket(ws))
   } catch (err) {
     devLog.warn('Phone Remote: malformed message', err)
   }

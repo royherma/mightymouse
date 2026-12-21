@@ -25,6 +25,7 @@ swiftc \
   -framework Vision \
   -framework AppKit \
   -framework Foundation \
+  -framework NaturalLanguage \
   Ocr.swift \
   -o ocr
 

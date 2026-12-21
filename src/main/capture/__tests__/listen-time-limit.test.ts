@@ -47,7 +47,7 @@ vi.mock('../listen-recorder', () => ({
 vi.mock('../hands-free', () => ({ startHandsFree: vi.fn(), stopHandsFree: vi.fn(), isHandsFreeActive: () => false, handsFreeHudId: () => null }))
 vi.mock('../smart-dictation', () => ({ runSmartDictation: vi.fn() }))
 vi.mock('../capture-actions', () => ({ logCapture: () => ({ folder: '/tmp/x' }) }))
-vi.mock('../../platform', () => ({ pasteText: h.pasteText }))
+vi.mock('../../platform', () => ({ pasteText: h.pasteText, context: { userFacingFrontmostBundleId: () => '' } }))
 vi.mock('../../first-run-window', () => ({ sendToFirstRunRenderer: h.noop }))
 vi.mock('../../hud-window', () => ({
   startHud: h.noop, updateHud: h.noop, doneHud: h.noop, failHud: h.noop, dismissHud: h.noop, armHudCancel: h.noop,

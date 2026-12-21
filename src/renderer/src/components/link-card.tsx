@@ -4,6 +4,7 @@ import { Globe } from 'lucide-react'
 import type { LinkPreview } from '../../../shared/types'
 import { currentLinkTarget, hasRail, linkMenu, openWeb } from '../hooks/useRailMode'
 import { cardPlacement, useHoverCard } from './local-path'
+import { HoverOpenPill, useHoverOpen, useHoverOpenLinks } from './hover-open-link'
 import './link-card.css'
 
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>()"'`\]]+/g
@@ -125,7 +126,10 @@ function HoverPreview(props: {
 
 export function WebLink(props: { href: string; children: ReactNode; short?: boolean }): ReactElement {
   const { anchor, show, hide, keep, dismiss } = useHoverCard()
+  const [hoverOpenLinks] = useHoverOpenLinks()
+  const hoverOpen = useHoverOpen(hoverOpenLinks)
   const open = (e: React.MouseEvent): void => {
+    hoverOpen.cancel()
     dismiss()
     void openWeb(props.href, e.metaKey)
   }
@@ -134,15 +138,29 @@ export function WebLink(props: { href: string; children: ReactNode; short?: bool
       <a
         href={props.href}
         className={props.short ? 'link-chip' : undefined}
-        onMouseEnter={(e) => show(e.currentTarget)}
-        onMouseLeave={hide}
-        onFocus={(e) => show(e.currentTarget)}
+        onMouseEnter={(e) => {
+          if (hoverOpenLinks) {
+            hoverOpen.enter(props.href, e.currentTarget.getBoundingClientRect(), () => {
+              void openWeb(props.href, false)
+            })
+          } else {
+            show(e.currentTarget)
+          }
+        }}
+        onMouseLeave={() => {
+          hoverOpen.leave()
+          hide()
+        }}
+        onFocus={(e) => {
+          if (!hoverOpenLinks) show(e.currentTarget)
+        }}
         onBlur={hide}
         onClick={(e) => {
           e.preventDefault()
           open(e)
         }}
         onContextMenu={(e) => {
+          hoverOpen.cancel()
           dismiss()
           void linkMenu(e, props.href)
         }}
@@ -154,6 +172,7 @@ export function WebLink(props: { href: string; children: ReactNode; short?: bool
           <HoverPreview url={props.href} anchor={anchor} onEnter={keep} onLeave={hide} onOpen={open} />,
           document.body
         )}
+      <HoverOpenPill state={hoverOpen.state} />
     </>
   )
 }

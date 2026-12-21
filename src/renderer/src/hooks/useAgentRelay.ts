@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { RelayResponseWire, RelaySnapshotWire } from '../../../shared/phone-remote-protocol'
 import type { AgentRelayStatus, McpClientState } from '../../../shared/types'
 import type { RelayRefusal } from '../../../shared/relay-cards'
@@ -33,17 +33,82 @@ export interface AgentRelayFeed {
 
 const OFF: AgentRelayStatus = { enabled: false, running: false }
 
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], b[i])) return false
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const ao = a as Record<string, unknown>
+  const bo = b as Record<string, unknown>
+  let countA = 0
+  for (const k in ao) {
+    if (ao[k] === undefined) continue
+    countA++
+    if (!deepEqual(ao[k], bo[k])) return false
+  }
+  let countB = 0
+  for (const k in bo) {
+    if (bo[k] !== undefined) countB++
+  }
+  return countA === countB
+}
+
+function sameStatusMeta(prev: AgentRelayStatus, next: AgentRelayStatus): boolean {
+  const po = prev as unknown as Record<string, unknown>
+  const no = next as unknown as Record<string, unknown>
+  let countA = 0
+  for (const k in po) {
+    if (k === 'agentSessions' || po[k] === undefined) continue
+    countA++
+    if (!deepEqual(po[k], no[k])) return false
+  }
+  let countB = 0
+  for (const k in no) {
+    if (k !== 'agentSessions' && no[k] !== undefined) countB++
+  }
+  return countA === countB
+}
+
 function keepUnchanged(prev: AgentRelayStatus, next: AgentRelayStatus): AgentRelayStatus {
-  const before = new Map((prev.agentSessions ?? []).map((s) => [JSON.stringify(s), s]))
-  const agentSessions = next.agentSessions?.map((s) => before.get(JSON.stringify(s)) ?? s)
-  const kept =
-    agentSessions?.length === prev.agentSessions?.length &&
-    agentSessions?.every((s, i) => s === prev.agentSessions?.[i])
-  const merged = { ...next, agentSessions: kept ? prev.agentSessions : agentSessions }
-  return JSON.stringify({ ...prev, agentSessions: 0 }) === JSON.stringify({ ...next, agentSessions: 0 }) &&
-    kept
-    ? prev
-    : merged
+  if (prev === next) return prev
+  const prevList = prev.agentSessions
+  const nextList = next.agentSessions
+  let agentSessions = nextList
+  let kept = prevList === nextList
+  if (!kept && prevList && nextList) {
+    let byKey: Map<string, typeof prevList> | null = null
+    let allKept = prevList.length === nextList.length
+    const reused = new Array(nextList.length)
+    for (let i = 0; i < nextList.length; i++) {
+      const s = nextList[i]
+      const atSame = prevList[i]
+      if (atSame && deepEqual(atSame, s)) {
+        reused[i] = atSame
+        continue
+      }
+      if (!byKey) {
+        byKey = new Map()
+        for (const p of prevList) {
+          const k = p.sessionId ?? p.origin?.tmuxPane ?? p.label
+          const bucket = byKey.get(k)
+          if (bucket) bucket.push(p)
+          else byKey.set(k, [p])
+        }
+      }
+      const k = s.sessionId ?? s.origin?.tmuxPane ?? s.label
+      const match = byKey.get(k)?.find((p) => deepEqual(p, s))
+      reused[i] = match ?? s
+      allKept = false
+    }
+    kept = allKept
+    agentSessions = kept ? prevList : reused
+  }
+  if (kept && sameStatusMeta(prev, next)) return prev
+  return { ...next, agentSessions }
 }
 
 export function useAgentRelay(): AgentRelayFeed {
@@ -63,16 +128,16 @@ export function useAgentRelay(): AgentRelayFeed {
         setKnown(true)
       })
       window.api.agentRelayListClients().then((c) => {
-        if (!cancelled) setClients((prev) => (JSON.stringify(prev) === JSON.stringify(c) ? prev : c))
+        if (!cancelled) setClients((prev) => (deepEqual(prev, c) ? prev : c))
       })
     }
     refreshEnabled()
     window.api.agentRelayGetRequests().then((s) => {
-      if (!cancelled) setSnapshot(s)
+      if (!cancelled) setSnapshot((prev) => (deepEqual(prev, s) ? prev : s))
     })
 
     const off = window.api.onAgentRelayRequestsChanged((next) => {
-      setSnapshot(next)
+      setSnapshot((prev) => (deepEqual(prev, next) ? prev : next))
       setKnown(true)
       // A card can only exist because the relay is running, so its arrival is
       // also the answer to "is it on" — this is what picks up a toggle flipped
@@ -90,15 +155,18 @@ export function useAgentRelay(): AgentRelayFeed {
     // Settings lives in another window, so a toggle there reaches us only when
     // the panel is next shown. Cheap: one IPC per focus.
     window.addEventListener('focus', refreshEnabled)
-    const poll = setInterval(() => {
+    const onVisible = (): void => {
       if (!document.hidden) refreshEnabled()
-    }, 5000)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    const poll = setInterval(onVisible, 5000)
     return () => {
       cancelled = true
       off()
       offStatus()
       clearInterval(poll)
       window.removeEventListener('focus', refreshEnabled)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
 
@@ -137,17 +205,20 @@ export function useAgentRelay(): AgentRelayFeed {
 
   const clearRefusal = useCallback(() => setRefusal(null), [])
 
-  return {
-    enabled,
-    known,
-    status,
-    clients,
-    pending: snapshot.pending,
-    resolved: snapshot.resolved,
-    dismissed: snapshot.dismissed,
-    respond,
-    undismiss,
-    refusal,
-    clearRefusal
-  }
+  return useMemo(
+    () => ({
+      enabled,
+      known,
+      status,
+      clients,
+      pending: snapshot.pending,
+      resolved: snapshot.resolved,
+      dismissed: snapshot.dismissed,
+      respond,
+      undismiss,
+      refusal,
+      clearRefusal
+    }),
+    [enabled, known, status, clients, snapshot, respond, undismiss, refusal, clearRefusal]
+  )
 }

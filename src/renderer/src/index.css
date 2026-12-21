@@ -2814,6 +2814,122 @@ textarea#i::placeholder {
     0 0 0 1px rgba(var(--shadow-rgb), 0.28);
 }
 
+.hud-container.hud-studio {
+  background: linear-gradient(180deg, var(--surface1) 0%, var(--window-bg) 100%);
+  color: var(--on-surface);
+  border-radius: 12px;
+  box-shadow:
+    0 10px 26px rgba(var(--shadow-rgb), 0.42),
+    0 2px 6px rgba(var(--shadow-rgb), 0.28),
+    0 0 0 1px var(--terminal-bg),
+    inset 0 1px 0 var(--border-dark);
+}
+
+.hud-container.hud-studio.clickable:not(.interactive):hover {
+  background: linear-gradient(180deg, var(--surface2) 0%, var(--surface1) 100%);
+  box-shadow:
+    0 12px 30px rgba(var(--shadow-rgb), 0.48),
+    0 2px 6px rgba(var(--shadow-rgb), 0.3),
+    0 0 0 1px var(--accent-border-subtle),
+    inset 0 1px 0 var(--border-dark);
+}
+
+.hud-studio-rec {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--terminal-bg);
+  background: var(--accent);
+  padding: 3px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  line-height: 1.1;
+}
+
+.hud-studio-rec.ok {
+  background: var(--green);
+}
+
+.hud-studio-rec.fail {
+  background: var(--red);
+}
+
+.hud-studio-rec.stopped {
+  background: var(--surface3);
+  color: var(--on-surface);
+}
+
+.hud-studio-rec.transcribing {
+  background: var(--amber);
+  color: var(--terminal-bg);
+  animation: hud-studio-pulse 1s ease-in-out infinite;
+}
+
+.hud-studio-transcribing {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes hud-studio-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.hud-studio-well {
+  background: var(--terminal-bg);
+  border-radius: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 2px 4px rgba(var(--shadow-rgb), 0.65);
+}
+
+.hud-container.hud-studio .hud-timer-wave {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.hud-container.hud-studio .hud-title {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.hud-container.hud-studio .hud-subtitle {
+  opacity: 0.94;
+}
+
+.hud-shell:has(.hud-studio) {
+  --text: var(--on-surface);
+}
+
+.hud-shell:has(.hud-studio) .hud-close,
+.hud-shell:has(.hud-studio) .hud-expand,
+.hud-shell:has(.hud-studio) .hud-route-btn {
+  background: var(--surface2);
+  color: var(--on-surface);
+  box-shadow:
+    0 2px 8px rgba(var(--shadow-rgb), 0.45),
+    0 0 0 1px var(--border-dark);
+}
+
 /* Inline capture preview: a macOS-style screenshot thumbnail or a short looping
    recording clip, shown above the summary on a finished capture card. Fixed 16:10
    frame so both media kinds crop consistently; the card's ResizeObserver grows the
@@ -3453,7 +3569,7 @@ textarea#i::placeholder {
   width: 100%;
   min-height: 100%;
   padding: var(--hud-overhang);
-  padding-left: calc(var(--hud-overhang) + var(--hud-route-room, 0px));
+  padding-right: calc(var(--hud-overhang) + var(--hud-route-room, 0px));
   padding-bottom: calc(var(--hud-overhang) + var(--hud-route-room, 0px));
   box-sizing: border-box;
 }
@@ -3612,7 +3728,7 @@ textarea#i::placeholder {
 .hud-route-btn {
   --hud-route-chip: 22px;
   position: absolute;
-  left: 4px;
+  right: 4px;
   bottom: 4px;
   width: var(--hud-route-chip);
   height: var(--hud-route-chip);
@@ -3626,15 +3742,25 @@ textarea#i::placeholder {
   border-radius: 50%;
   cursor: pointer;
   z-index: 2;
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
   box-shadow:
     0 2px 6px rgba(var(--shadow-rgb), 0.35),
     0 0 0 0.5px rgba(var(--shadow-rgb), 0.18);
-  animation: hud-route-in 0.14s ease-out;
   transition:
+    opacity 0.14s ease,
     background 0.1s,
     color 0.1s,
     box-shadow 0.1s,
-    transform 0.08s;
+    transform 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.hud-shell:hover .hud-route-btn,
+.hud-route-btn:focus-visible,
+.hud-route-btn:disabled {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
 }
 .hud-route-btn .spinner {
   width: 11px;

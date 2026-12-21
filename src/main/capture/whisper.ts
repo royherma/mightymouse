@@ -184,6 +184,27 @@ export async function transcribeDraft(wavPath: string, outBase: string): Promise
   return res.ok ? (res.text ?? '').trim() : ''
 }
 
+export async function transcribeDraftBuffer(wavBytes: Buffer): Promise<string> {
+  if (!isParakeetServerReady()) return ''
+  const lang = SETTINGS.get().whisperLang || CONFIG.WHISPER_LANG
+  if (!parakeetEligible(lang)) return ''
+  try {
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array(wavBytes)]), 'audio.wav')
+    form.append('language', lang)
+    const res = await fetch(`${parakeetServerUrl}/v1/audio/transcriptions`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(5_000)
+    })
+    if (!res.ok) return ''
+    const body = (await res.json()) as { text?: string }
+    return (body.text ?? '').trim()
+  } catch {
+    return ''
+  }
+}
+
 export async function transcribe(wavPath: string, outBase: string): Promise<TranscribeResult> {
   const res = await transcribeVerbatim(wavPath, outBase)
   if (!res.ok || !res.text) return res
@@ -204,6 +225,10 @@ async function transcribeVerbatim(wavPath: string, outBase: string): Promise<Tra
     let fast = isParakeetServerReady()
       ? await transcribeViaServer(wavPath, outBase, lang)
       : await transcribeWithParakeet(engine, wavPath, outBase)
+    // HTTP 200 with empty text means silence/noise, not a server crash — skip the 2s CLI + Whisper fallback cascade.
+    if (!fast.ok && fast.error === 'server produced no text') {
+      return { ok: false, tookMs: fast.tookMs, engine: 'parakeet', error: 'empty transcript' }
+    }
     if (!fast.ok && isParakeetServerReady()) {
       console.error(`[transcribe] parakeet server failed, retrying on the CLI: ${fast.error}`)
       fast = await transcribeWithParakeet(engine, wavPath, outBase)

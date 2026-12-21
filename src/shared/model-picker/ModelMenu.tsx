@@ -1,4 +1,4 @@
-import { createContext, JSX, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, JSX, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Brain, Check, ChevronDown, Download, Star } from 'lucide-react'
 import { Button, type ButtonVariant } from '../ui/Button'
@@ -8,7 +8,7 @@ import './model-picker.css'
 const MENU_GAP = 4
 const MENU_MARGIN = 8
 
-export const PickerIcon = createContext<(props: { id: ProviderIconId; size?: number }) => React.ReactElement>(BaseProviderIcon)
+export const PickerIcon = createContext<React.ComponentType<{ id: ProviderIconId; size?: number }>>(BaseProviderIcon)
 
 const MENU_MAX_H = 320
 const MENU_W = 220
@@ -46,7 +46,7 @@ export interface MenuSetupRow {
   onClick: () => void
 }
 
-export function usePopover(width: number, maxH: number, align: 'left' | 'right', remeasure: unknown): {
+export function usePopover(width: number, maxH: number, align: 'left' | 'right', remeasure: unknown, active = true): {
   open: boolean
   setOpen: (fn: (v: boolean) => boolean) => void
   btnRef: React.RefObject<HTMLButtonElement | null>
@@ -54,6 +54,7 @@ export function usePopover(width: number, maxH: number, align: 'left' | 'right',
   pos: { top: number; left: number; maxHeight: number; width: number }
 } {
   const [open, setOpenState] = useState(false)
+  if (!active && open) setOpenState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ top: 0, left: 0, maxHeight: maxH, width })
@@ -150,35 +151,37 @@ function writeIdSet(key: string, ids: Set<string>): void {
   }
 }
 
-function MenuRow({ item, on, onPick, onHover, fav }: {
+const MenuRow = memo(function MenuRow({ item, on, onPick, onHover, favOn, onToggleFav }: {
   item: MenuItem
   on: boolean
   onPick: (id: string) => void
   onHover?: (id: string) => void
-  fav?: { on: boolean; toggle: (id: string) => void }
+  favOn?: boolean
+  onToggleFav?: (id: string) => void
 }): JSX.Element {
   const row = <MenuRowButton item={item} on={on} onPick={onPick} onHover={onHover} />
-  if (!fav || item.hero) return row
-  const label = fav.on ? `Remove ${item.label} from favorites` : `Add ${item.label} to favorites`
+  if (!onToggleFav || item.hero) return row
+  const starred = favOn === true
+  const label = starred ? `Remove ${item.label} from favorites` : `Add ${item.label} to favorites`
   return (
     <div className="mm-pick-favwrap">
       {row}
       <Button
         variant="bare"
         className="mm-pick-star"
-        data-on={fav.on || undefined}
-        aria-pressed={fav.on}
+        data-on={starred || undefined}
+        aria-pressed={starred}
         aria-label={label}
-        title={fav.on ? 'Remove from favorites' : 'Add to favorites'}
-        onClick={() => fav.toggle(item.id)}
+        title={starred ? 'Remove from favorites' : 'Add to favorites'}
+        onClick={() => onToggleFav(item.id)}
       >
-        <Star size={13} strokeWidth={2} fill={fav.on ? 'currentColor' : 'none'} />
+        <Star size={13} strokeWidth={2} fill={starred ? 'currentColor' : 'none'} />
       </Button>
     </div>
   )
-}
+})
 
-function MenuRowButton({ item, on, onPick, onHover }: { item: MenuItem; on: boolean; onPick: (id: string) => void; onHover?: (id: string) => void }): JSX.Element {
+const MenuRowButton = memo(function MenuRowButton({ item, on, onPick, onHover }: { item: MenuItem; on: boolean; onPick: (id: string) => void; onHover?: (id: string) => void }): JSX.Element {
   const ProviderIcon = useContext(PickerIcon)
   return (
     <Button
@@ -200,9 +203,9 @@ function MenuRowButton({ item, on, onPick, onHover }: { item: MenuItem; on: bool
       {on && <span className="mm-pick-check"><Check size={10} strokeWidth={3.5} /></span>}
     </Button>
   )
-}
+})
 
-export function MenuList({
+export const MenuList = memo(function MenuList({
   groups,
   items,
   selectedId,
@@ -227,35 +230,61 @@ export function MenuList({
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(() => readIdSet(COLLAPSED_KEY))
   const [localFavorites, setLocalFavorites] = useState(() => readIdSet(FAVORITES_KEY))
-  const favorites = sharedFavorites ? new Set(sharedFavorites) : localFavorites
+  const favorites = useMemo(
+    () => (sharedFavorites ? new Set(sharedFavorites) : localFavorites),
+    [sharedFavorites, localFavorites]
+  )
+  const favoritesRef = useRef(favorites)
+  const onFavoriteRef = useRef(onFavorite)
+  useEffect(() => {
+    favoritesRef.current = favorites
+    onFavoriteRef.current = onFavorite
+  }, [favorites, onFavorite])
   const q = query.trim().toLowerCase()
   const searching = q !== ''
-  const toggle = (key: string): void => {
-    const next = new Set(collapsed)
-    if (!next.delete(key)) next.add(key)
-    setCollapsed(next)
-    writeIdSet(COLLAPSED_KEY, next)
-  }
-  const toggleFavorite = (id: string): void => {
-    if (onFavorite) return onFavorite(id, !favorites.has(id))
-    const next = new Set(favorites)
+  const toggle = useCallback((key: string): void => {
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(key)) next.add(key)
+      writeIdSet(COLLAPSED_KEY, next)
+      return next
+    })
+  }, [])
+  const toggleFavorite = useCallback((id: string): void => {
+    const cur = favoritesRef.current
+    if (onFavoriteRef.current) return onFavoriteRef.current(id, !cur.has(id))
+    const next = new Set(cur)
     if (!next.delete(id)) next.add(id)
     setLocalFavorites(next)
     writeIdSet(FAVORITES_KEY, next)
-  }
-  const favFor = (id: string): { on: boolean; toggle: (id: string) => void } => ({ on: favorites.has(id), toggle: toggleFavorite })
+  }, [])
   useEffect(() => () => onHover?.(null), [onHover])
-  const groupName = (key: string): string => groups.find((g) => g.key === key)?.name ?? key
-  const shown =
-    q === ''
-      ? items
-      : items.filter((o) => !o.hero && `${groupName(o.group)} ${o.label} ${o.id}`.toLowerCase().includes(q))
-  const favoriteItems = searching ? [] : items.filter((o) => !o.hero && favorites.has(o.id))
-  const grouped = favoriteItems.length ? shown.filter((o) => !favoriteItems.includes(o)) : shown
-  const shownGroups = groups.filter((g) => grouped.some((o) => o.group === g.key))
+  const { shown, favoriteItems, shownGroups, groupBuckets } = useMemo(() => {
+    const groupNames = new Map(groups.map((g) => [g.key, g.name]))
+    const nextShown =
+      q === ''
+        ? items
+        : items.filter((o) => !o.hero && `${groupNames.get(o.group) ?? o.group} ${o.label} ${o.id}`.toLowerCase().includes(q))
+    const nextFavs = searching ? [] : items.filter((o) => !o.hero && favorites.has(o.id))
+    const favSet = nextFavs.length ? new Set(nextFavs) : null
+    const grouped = favSet ? nextShown.filter((o) => !favSet.has(o)) : nextShown
+    const buckets = new Map<string, MenuItem[]>()
+    for (const o of grouped) {
+      const list = buckets.get(o.group)
+      if (list) list.push(o)
+      else buckets.set(o.group, [o])
+    }
+    return {
+      shown: nextShown,
+      favoriteItems: nextFavs,
+      shownGroups: groups.filter((g) => buckets.has(g.key)),
+      groupBuckets: buckets
+    }
+  }, [groups, items, q, searching, favorites])
   const favoritesOpen = !collapsed.has(FAVORITES_GROUP)
-  const setupShown = setupRows.filter(
-    (r) => q === '' || `${r.name} ${r.key} local`.toLowerCase().includes(q)
+  const setupShown = useMemo(
+    () => setupRows.filter((r) => q === '' || `${r.name} ${r.key} local`.toLowerCase().includes(q)),
+    [setupRows, q]
   )
 
   return (
@@ -285,13 +314,13 @@ export function MenuList({
             </div>
             {favoritesOpen && (
               <div className="mm-pick-grid">
-                {favoriteItems.map((o) => <MenuRow key={`fav:${o.id}`} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} fav={favFor(o.id)} />)}
+                {favoriteItems.map((o) => <MenuRow key={`fav:${o.id}`} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} favOn={favorites.has(o.id)} onToggleFav={toggleFavorite} />)}
               </div>
             )}
           </div>
         )}
         {shownGroups.map((g) => {
-          const rows = grouped.filter((o) => o.group === g.key)
+          const rows = groupBuckets.get(g.key) ?? []
           const rest = rows.filter((o) => !o.hero)
           return (
             <div key={g.key}>
@@ -323,7 +352,7 @@ export function MenuList({
                         )}
                         {open && (
                           <div className="mm-pick-grid">
-                            {inSection.map((o) => <MenuRow key={o.id} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} fav={favFor(o.id)} />)}
+                            {inSection.map((o) => <MenuRow key={o.id} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} favOn={favorites.has(o.id)} onToggleFav={toggleFavorite} />)}
                           </div>
                         )}
                       </div>
@@ -360,7 +389,7 @@ export function MenuList({
       </div>
     </>
   )
-}
+})
 
 export function PickerPop({ menuRef, pos, role, ariaLabel, children, side }: {
   menuRef: React.RefObject<HTMLDivElement | null>
@@ -410,6 +439,7 @@ export interface ModelMenuProps {
   onHover?: (id: string | null) => void
   favorites?: string[]
   onFavorite?: (id: string, on: boolean) => void
+  active?: boolean
 }
 
 export function ModelMenu({
@@ -430,18 +460,29 @@ export function ModelMenu({
   side,
   onHover,
   favorites,
-  onFavorite
+  onFavorite,
+  active = true
 }: ModelMenuProps): JSX.Element {
   const { open, setOpen, btnRef, menuRef, pos } = usePopover(
     (wide ? WIDE_MENU_W : MENU_W) + (side ? SIDE_W : 0),
     wide ? WIDE_MENU_MAX_H : MENU_MAX_H,
     align,
-    `${items.length}:${selectedId}`
+    `${items.length}:${selectedId}`,
+    active
   )
-  const pick = (id: string): void => {
-    if (!items.find((i) => i.id === id)?.thinks) setOpen(() => false)
-    onPick(id)
-  }
+  const itemsRef = useRef(items)
+  const onPickRef = useRef(onPick)
+  useEffect(() => {
+    itemsRef.current = items
+    onPickRef.current = onPick
+  }, [items, onPick])
+  const pick = useCallback(
+    (id: string): void => {
+      if (!itemsRef.current.find((i) => i.id === id)?.thinks) setOpen(() => false)
+      onPickRef.current(id)
+    },
+    [setOpen]
+  )
 
   return (
     <>

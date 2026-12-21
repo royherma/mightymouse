@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import type { ReactNode, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Lock, Maximize2, MessageSquare, Plus, Shapes, SquareTerminal, Unlock, X } from 'lucide-react'
@@ -114,6 +115,7 @@ function useFitHeight(ref: React.RefObject<HTMLDivElement | null>): number | und
 }
 
 function useEmptyKeys(sessions: AgentRelaySessionInfo[]): Set<string> | null {
+  const tabActive = useTabActive()
   const [empty, setEmpty] = useState<Map<string, boolean>>(new Map())
   const unknownKey = sessions
     .filter((s) => !plainlyUsed(s))
@@ -122,13 +124,14 @@ function useEmptyKeys(sessions: AgentRelaySessionInfo[]): Set<string> | null {
   const latest = useRef(sessions)
   latest.current = sessions
   useEffect(() => {
+    if (!tabActive) return
     let live = true
     const check = (): void => {
       const toCheck = latest.current.filter((s) => !plainlyUsed(s))
       void Promise.all(
         toCheck.map((s) =>
-          window.api.agentRelaySessionTranscript(transcriptRef(s)).then(
-            (turns) => [paneKey(s), turns.length === 0] as const,
+          window.api.agentRelaySessionTranscriptHeader(transcriptRef(s)).then(
+            (header) => [paneKey(s), !header.hasTurns] as const,
             () => [paneKey(s), false] as const
           )
         )
@@ -137,12 +140,12 @@ function useEmptyKeys(sessions: AgentRelaySessionInfo[]): Set<string> | null {
       })
     }
     check()
-    const timer = setInterval(check, FRESH_RECHECK_MS)
+    const timer = setInterval(() => { if (!document.hidden) check() }, FRESH_RECHECK_MS)
     return () => {
       live = false
       clearInterval(timer)
     }
-  }, [unknownKey])
+  }, [unknownKey, tabActive])
   if (sessions.some((s) => !plainlyUsed(s) && !empty.has(paneKey(s)))) return null
   return new Set([...empty].filter(([, isEmpty]) => isEmpty).map(([key]) => key))
 }

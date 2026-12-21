@@ -6,6 +6,7 @@
  */
 import { screen } from 'electron'
 import { CONFIG } from '../../shared/config'
+import { devLog } from '../../shared/env'
 import { PREFS } from '../store/prefs'
 import { input, context } from '../platform'
 import { sendToPhone } from '../phone-remote/server'
@@ -456,23 +457,28 @@ export function handlePasteClipboard(): void {
 export function handleAppActivateItem(msg: Msg<'appActivateItem'>): void {
   if (!phoneMayControlMac()) return
   if (typeof msg.itemId !== 'string' || !msg.itemId) return
-  context.activateAppItem(msg.itemId)
-  sendAppContext()
+  void context
+    .activateAppItem(msg.itemId)
+    .then(() => sendAppContext())
+    .catch((err) => devLog.warn('[phone-remote] activateAppItem failed:', err))
 }
 
 export function handleAppActivateGroup(msg: Msg<'appActivateGroup'>): void {
   if (!phoneMayControlMac()) return
   if (typeof msg.groupId !== 'string' || !msg.groupId) return
-  context.activateAppGroup(msg.groupId)
-  sendAppContext()
+  void context
+    .activateAppGroup(msg.groupId)
+    .then(() => sendAppContext())
+    .catch((err) => devLog.warn('[phone-remote] activateAppGroup failed:', err))
 }
 
 export function handleAppActivatePane(msg: Msg<'appActivatePane'>): void {
   if (!phoneMayControlMac()) return
   if (typeof msg.paneId !== 'string' || !msg.paneId) return
-  // The shape gate lives in activateAppPane, where the id meets a shell argument.
-  context.activateAppPane(msg.paneId)
-  sendAppContext()
+  void context
+    .activateAppPane(msg.paneId)
+    .then(() => sendAppContext())
+    .catch((err) => devLog.warn('[phone-remote] activateAppPane failed:', err))
 }
 
 export function handlePressKey(msg: Msg<'pressKey'>): void {

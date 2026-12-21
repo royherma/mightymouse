@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import { AlertCircle, CheckCircle2, ChevronLeft, FolderOpen, Loader2, Wrench } from 'lucide-react'
 import {
   factoryAgentName,
@@ -40,9 +41,11 @@ export function FactoryTranscript({
   const [error, setError] = useState('')
   const list = useRef<HTMLOListElement>(null)
   const pinned = useRef(true)
+  const tabActive = useTabActive()
   const attempt = attempts.find((item) => item.id === id)
   const live = attempt?.state === 'started'
   useEffect(() => {
+    if (!tabActive) return
     let alive = true
     const load = (): void => {
       void window.api
@@ -54,12 +57,12 @@ export function FactoryTranscript({
     }
     load()
     if (!live) return () => void (alive = false)
-    const timer = window.setInterval(load, 2_000)
+    const timer = window.setInterval(() => { if (!document.hidden) load() }, 2_000)
     return () => {
       alive = false
       window.clearInterval(timer)
     }
-  }, [id, live])
+  }, [id, live, tabActive])
   useLayoutEffect(() => {
     const el = list.current
     if (el && pinned.current) el.scrollTop = el.scrollHeight

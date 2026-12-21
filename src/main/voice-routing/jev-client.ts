@@ -114,55 +114,99 @@ function buildSinkCriteria(sinks: readonly JevSink[]): Record<string, string> {
 /** Prefix on the per-project fan-out question keys, so they can be found in
  *  the response by exact match without colliding with `target`/`helper`/etc. */
 const AGENT_QUESTION_PREFIX = 'agents_in_'
+const MAX_FANOUT_AGENTS_PER_PROJECT = 12
+const STOP_WORDS = new Set([
+  'that', 'this', 'with', 'from', 'have', 'just', 'like', 'more', 'some', 'what',
+  'when', 'your', 'about', 'here', 'there', 'could', 'would', 'should', 'make',
+  'also', 'well', 'very', 'much', 'into', 'only', 'then', 'than', 'them', 'they',
+  'been', 'were', 'will', 'cant', 'dont', 'sorry', 'please', 'thanks', 'google', 'chrome'
+])
 
 function agentQuestionKey(slug: string): string {
   return `${AGENT_QUESTION_PREFIX}${slug}`
 }
 
-/** Speculative Fan-Out (docs.typesafe.ai/patterns/fan-out): "all questions are
- *  evaluated in parallel, so adding more questions to a call typically doesn't
- *  add any latency" — the opposite of the hierarchical_classification cookbook's
- *  beam search, which asks a project, waits, then asks a second call about the
- *  winner (up to 4 calls, blowing the 4s budget here). Instead this adds ONE
- *  `project` Choice plus one `agents_in_<slug>` Choice PER PROJECT to the SAME
- *  request Jev already answers for target/helper/send_now/is_note. Every
- *  per-project branch gets answered whether or not it wins; the code below
- *  reads only the winning project's branch and throws the rest away — that
- *  waste is the whole point of the pattern, since it buys zero extra latency
- *  for a full order of magnitude fewer sinks than fit in one flat list
- *  (measured: 74 agents = 3,254 tokens total either way, fan-out just avoids
- *  ranking 74 candidates against each other in one question). */
-function buildAgentFanOutQuestions(agentSinks: readonly AgentSink[]): Record<string, unknown> {
+function queryTokens(text: string): string[] {
+  const words = text.toLowerCase().match(/[a-z0-9_-]{4,}/g) ?? []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const w of words) {
+    if (STOP_WORDS.has(w) || seen.has(w)) continue
+    seen.add(w)
+    out.push(w)
+  }
+  return out
+}
+
+function selectProjectCandidates(
+  sinks: readonly AgentSink[],
+  tokens: readonly string[],
+  ownerSinkId: string
+): AgentSink[] {
+  if (sinks.length <= MAX_FANOUT_AGENTS_PER_PROJECT) return [...sinks]
+  return sinks
+    .map((sink, idx) => {
+      let score = sink.id === ownerSinkId ? 1000 : 0
+      if (tokens.length > 0) {
+        const hay = `${sink.label} ${sink.description}`.toLowerCase()
+        for (const t of tokens) {
+          if (hay.includes(t)) score += 10
+        }
+      }
+      return { sink, idx, score }
+    })
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, MAX_FANOUT_AGENTS_PER_PROJECT)
+    .map((x) => x.sink)
+}
+
+function scaleProbabilities(probs: Record<string, number>, factor: number): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(probs)) out[k] = v * factor
+  return out
+}
+
+function buildAgentFanOutQuestions(
+  agentSinks: readonly AgentSink[],
+  queryText = '',
+  ownerSinkId = ''
+): Record<string, unknown> {
   if (agentSinks.length === 0) return {}
 
   const groups = groupAgentSinksByProject(agentSinks)
-  // One project: no fan-out value, ranking its agents directly is the same
-  // number of questions as fanning out to a single branch.
   if (groups.length <= 1) return {}
 
+  const tokens = queryTokens(queryText)
   const projectCriteria: Record<string, string> = {}
-  for (const group of groups) projectCriteria[group.slug] = group.description
+  for (const group of groups) {
+    const ownsPage = ownerSinkId !== '' && group.sinks.some((s) => s.id === ownerSinkId)
+    projectCriteria[group.slug] = ownsPage
+      ? `[OWNS PAGE ON SCREEN] ${group.description}`
+      : group.description
+  }
 
   const questions: Record<string, unknown> = {
     project: {
       type: 'choice',
       instructions:
         'Which project does this dictated text concern. Match it to the project whose stated ' +
-        'work is what the text is actually about, not merely the most recently touched one.',
+        'work is what the text is actually about, or the project marked [OWNS PAGE ON SCREEN] ' +
+        'when the user refers to what is on screen ("here", "this page", "this UI").',
       criteria: projectCriteria
     }
   }
 
   for (const group of groups) {
+    const candidates = selectProjectCandidates(group.sinks, tokens, ownerSinkId)
     questions[agentQuestionKey(group.slug)] = {
       type: 'choice',
       instructions:
         'Which running agent in this project should handle this dictated text. Match the concrete ' +
-        'subject (feature, bug, UI element, file, or recent talk/screen) to an agent working on ' +
-        'that exact subject. Use recency (working right now / active just now) only as a tiebreaker ' +
+        'subject (feature, bug, UI element, file, or the agent marked [ON SCREEN RIGHT NOW] when ' +
+        'the user says "here" or refers to what is on screen). Use recency only as a tiebreaker ' +
         'when subjects match or the text has no specific subject - never pick an unrelated active ' +
-        'agent over one whose topic matches the text.',
-      criteria: buildSinkCriteria(group.sinks)
+        'agent over one whose topic matches the text or owns the page on screen.',
+      criteria: buildSinkCriteria(candidates)
     }
   }
 
@@ -211,22 +255,23 @@ export async function rankSinks(
   screenLine: string,
   extra?: { state: Record<string, unknown>; questions: Record<string, unknown> },
   momentum?: RecentContextSnapshot,
-  screenshotPaths?: readonly string[]
+  screenshotPaths?: readonly string[],
+  pageOwner?: { sinkId: string; phrase: string } | null
 ): Promise<JevRanking | null> {
   if (transcript.trim() === '') return null
   const hasExtraQuestions = extra !== undefined && Object.keys(extra.questions).length > 0
   if (sinks.length === 0 && helperSinks.length === 0 && !hasExtraQuestions) return null
 
-  // Split the second column: agents fan out into a project question plus one
-  // per-project agent question (buildAgentFanOutQuestions); skills stay on the
-  // flat `helper` question they always used. When there's only one project (or
-  // none), the fan-out is pointless and agentSinks fall back into the same flat
-  // `helper` question as skills, unchanged from before this feature.
+  const ownerSinkId = pageOwner?.sinkId ?? ''
   const agentSinks = helperSinks.filter((s): s is AgentSink => isAgentSinkId(s.id)) as AgentSink[]
   const nonAgentHelperSinks = helperSinks.filter((s) => !isAgentSinkId(s.id))
-  const agentFanOutQuestions = buildAgentFanOutQuestions(agentSinks)
+  const agentFanOutQuestions = buildAgentFanOutQuestions(agentSinks, `${transcript} ${screenLine}`, ownerSinkId)
   const fanOutActive = Object.keys(agentFanOutQuestions).length > 0
   const flatHelperSinks = fanOutActive ? nonAgentHelperSinks : helperSinks
+  const askDestinationKind = fanOutActive && flatHelperSinks.length > 0
+  const ownerSink = ownerSinkId ? helperSinks.find((h) => h.id === ownerSinkId) : undefined
+  const ownerStateLine =
+    ownerSink && pageOwner ? `${ownerSink.label} (${ownerSink.id}): ${pageOwner.phrase}` : ''
 
   const body = {
     model: JEV_MODEL,
@@ -234,16 +279,11 @@ export async function rankSinks(
       payload: transcript,
       payload_kind: 'voice_transcript',
       frontmost_sink_id: frontmostSinkId,
-      // What the user was looking at while dictating. Free-form state, not a
-      // question: dictation drops its subject ("update this UI"), and the page
-      // in front is usually what that subject was.
       ...(screenLine === '' ? {} : { on_screen: screenLine }),
+      ...(ownerStateLine === '' ? {} : { on_screen_owner: ownerStateLine }),
       ...(momentum && momentum.recentTalks.length > 0 ? { recent_talks: momentum.recentTalks } : {}),
       ...(momentum && momentum.recentScreens.length > 0 ? { recent_screens: momentum.recentScreens } : {}),
       sinks: sinks.map((s) => ({ id: s.id, label: s.label, description: s.description })),
-      // Helpers are NOT repeated here: the fan-out questions below already carry
-      // every agent's id and description in their criteria, and the duplicate
-      // copy was 38KB of the 81KB body that 413'd at the proxy.
       ...(extra?.state ?? {})
     },
     questions: {
@@ -314,9 +354,25 @@ export async function rankSinks(
             }
           }
         : {}),
-      // Speculative Fan-Out: a `project` Choice plus one `agents_in_<slug>`
-      // Choice per project, all answered in this same request. See
-      // buildAgentFanOutQuestions for why this beats one flat agent list.
+      ...(askDestinationKind
+        ? {
+            destination_kind: {
+              type: 'choice',
+              instructions:
+                'Should this dictated text go to an existing running coding agent, or to a skill / fresh new agent. ' +
+                'Choose existing_agent whenever the user is giving feedback, requesting a UI or feature change, or ' +
+                'following up on a page/app on screen or ongoing work - even when looking at a web app in Chrome ' +
+                '(asking to change a web app you are viewing is an existing_agent task, NOT a browser automation skill). ' +
+                'Choose skill_or_new ONLY when the user wants a specific one-shot skill or a brand-new unrelated task.',
+              criteria: {
+                existing_agent:
+                  'Continue a running coding agent that already has context on the project or the page on screen.',
+                skill_or_new:
+                  'Run a specific one-shot skill, or start a brand-new agent for an unrelated task.'
+              }
+            }
+          }
+        : {}),
       ...agentFanOutQuestions,
       ...(extra?.questions ?? {})
     }
@@ -326,6 +382,7 @@ export async function rankSinks(
     const geminiStateText = [
       `Dictated text: ${transcript}`,
       screenLine ? `On screen: ${screenLine}` : '',
+      ownerStateLine ? `Page owner on screen: ${ownerStateLine}` : '',
       momentum && momentum.recentTalks.length > 0
         ? `Recent talks:\n${momentum.recentTalks.join('\n')}`
         : '',
@@ -369,20 +426,30 @@ export async function rankSinks(
       ? flatHelperChoice
       : ''
 
-    // Resolve the fan-out (winning project -> its agent question) when it was
-    // asked, and merge its answer into the SAME flat shape route-voice.ts
-    // already reads — the fan-out is invisible past this function.
     const fanOut = fanOutActive
       ? resolveAgentFanOut(answers, agentSinks)
       : { helperSinkId: '', probabilities: {} as Record<string, number>, confidence: 0, projectConfidence: 0 }
-    // The fan-out wins when it actually named an agent; otherwise fall back to
-    // the flat helper question (skills, or agents when fan-out wasn't active).
-    const fanOutWon = fanOutActive && fanOut.helperSinkId !== ''
+
+    const kindAnswer = answers['destination_kind'] as ChoiceAnswer | undefined
+    const kindChoice = typeof kindAnswer?.choice === 'string' ? kindAnswer.choice : ''
+    const kindProbs = coerceProbabilities(kindAnswer?.probabilities)
+    const hasKindSplit =
+      askDestinationKind && (kindChoice === 'existing_agent' || kindChoice === 'skill_or_new')
+    const fanOutWon =
+      fanOutActive &&
+      fanOut.helperSinkId !== '' &&
+      (!hasKindSplit || kindChoice !== 'skill_or_new' || flatHelperSinkId === '')
 
     const flatHelperProbs = coerceProbabilities(helper?.probabilities)
+    const pAgent = kindProbs['existing_agent'] ?? (kindChoice === 'existing_agent' ? 1 : 0)
+    const pOther = kindProbs['skill_or_new'] ?? (kindChoice === 'skill_or_new' ? 1 : 0)
+    const canScale = hasKindSplit && pAgent + pOther > 0
+    const scaledFanOutProbs = canScale ? scaleProbabilities(fanOut.probabilities, pAgent) : fanOut.probabilities
+    const scaledFlatProbs = canScale ? scaleProbabilities(flatHelperProbs, pOther) : flatHelperProbs
+
     const helperSinkId = fanOutWon ? fanOut.helperSinkId : flatHelperSinkId
     const helperProbabilities = fanOutActive
-      ? { ...flatHelperProbs, ...fanOut.probabilities }
+      ? { ...scaledFlatProbs, ...scaledFanOutProbs }
       : flatHelperProbs
     const helperConfidence = fanOutWon ? fanOut.confidence : pickConfidence(helper)
 
@@ -394,7 +461,13 @@ export async function rankSinks(
     const top1 = activeProbs[0] ?? 0
     const top2 = activeProbs[1] ?? 0
     const hasClearTarget = coerceNoul(answers['has_clear_target'])
-    const sendConfidence = sinks.length === 0 && fanOutWon ? Math.min(confidence, fanOut.projectConfidence) : confidence
+    const kindConfidence = hasKindSplit ? pickConfidence(kindAnswer) || 1 : 1
+    const sendConfidence =
+      sinks.length === 0 && fanOutWon
+        ? Math.min(confidence, fanOut.projectConfidence, kindConfidence)
+        : sinks.length === 0 && hasKindSplit
+          ? Math.min(confidence, kindConfidence)
+          : confidence
     const autoSendEligible =
       sendConfidence >= JEV_AUTO_SEND_FLOOR &&
       top1 - top2 >= JEV_AUTO_SEND_GAP &&

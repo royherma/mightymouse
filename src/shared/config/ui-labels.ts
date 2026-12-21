@@ -702,6 +702,13 @@ export const buildUiLabels = (appName: string) => ({
   // Capture HUD / Dynamic Island: "capture" is our word, not the user's.
   CAPTURE_HUD: 'Show a recording card',
   CAPTURE_HUD_HINT: 'A small card appears while recording, so you can see it is running.',
+  CAPTURE_HUD_POSITION: 'Where it appears',
+  CAPTURE_HUD_POSITION_LABELS: {
+    'top-left': 'Top left',
+    'top-right': 'Top right',
+    'bottom-left': 'Bottom left',
+    'bottom-right': 'Bottom right'
+  } as const,
   DYNAMIC_ISLAND_HINT: 'Show what it is doing near the notch, like a live activity.',
   CONVERSATION_EMOJIS: 'Conversation emojis',
   CONVERSATION_EMOJIS_HINT: 'Show 1 to 3 bespoke emojis next to each conversation so you can spot it at a glance.',

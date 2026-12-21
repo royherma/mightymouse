@@ -5,9 +5,13 @@ import { isSecretRedactionOn, maskScreenSecrets, redactForStream, screenSecretRa
 import { Button } from './Button'
 import { findPaths, isFilePath } from './local-path'
 import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
+import { useTabActive } from '../hooks/useInterval'
 import { PLACEHOLDER, pictureSpans, type Picture } from './agent-screen-pictures'
 import { classifyScreenLines, findInlineHighlights, type InlineHighlight } from './agent-screen-highlights'
 import { MediaPlayer } from './MediaPlayer'
+import { HoverOpenPill, useHoverOpen, useHoverOpenLinks } from './hover-open-link'
+import { ThreadFindBar } from './ThreadFindBar'
+import { THREAD_FIND_EVENT } from '../hooks/useThreadFind'
 import { TERM_ZOOM_EVENT } from '../mighty/pane-zoom'
 import type { ZoomKey } from '../../../shared/types'
 import './AgentScreen.css'
@@ -147,6 +151,15 @@ function rememberFitted(ref: string, ok: boolean): void {
   if (LAST_FITTED.size > LAST_SCREENS_MAX) LAST_FITTED.delete(LAST_FITTED.keys().next().value!)
 }
 type Link = { start: number; end: number; href: string; kind: 'url' | 'path' }
+type CachedLine = { pen: Pen; spans: React.ReactNode[] }
+type LineCache = { cwd?: string; pictures: ReadonlyMap<number, Picture>; byKey: Map<string, CachedLine> }
+const LINE_CACHES = new Map<string, LineCache>()
+
+function rememberLines(ref: string, cache: LineCache): void {
+  LINE_CACHES.delete(ref)
+  LINE_CACHES.set(ref, cache)
+  if (LINE_CACHES.size > LAST_SCREENS_MAX) LINE_CACHES.delete(LINE_CACHES.keys().next().value!)
+}
 
 const URL_PATTERN = /https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}]/g
 
@@ -164,12 +177,34 @@ function findLinks(plain: string, cwd?: string): Link[] {
   return links
 }
 
+type FindMatch = { start: number; end: number; active: boolean }
+type PaneFindState = { matches: { line: number; col: number; len: number }[]; history: number; rows: number }
+
+function findLineMatches(
+  text: string,
+  needle: string,
+  activeCol: number | undefined
+): FindMatch[] {
+  if (!needle) return []
+  const lower = text.toLowerCase()
+  const out: FindMatch[] = []
+  let from = 0
+  while (from < lower.length) {
+    const idx = lower.indexOf(needle, from)
+    if (idx === -1) break
+    out.push({ start: idx, end: idx + needle.length, active: activeCol === idx })
+    from = idx + needle.length
+  }
+  return out
+}
+
 function lineSpans(
   runs: Run[],
   links: Link[],
   pictures: ReadonlyMap<number, Picture>,
   highlights: readonly InlineHighlight[],
-  blurRanges: readonly [number, number][]
+  blurRanges: readonly [number, number][],
+  findMatches: readonly FindMatch[]
 ): React.ReactNode[] {
   const out: React.ReactNode[] = []
   let at = 0
@@ -185,11 +220,13 @@ function lineSpans(
       const link = links.find((l) => pos >= l.start && pos < l.end)
       const hl = link ? undefined : highlights.find((h) => pos >= h.start && pos < h.end)
       const blur = blurRanges.find(([s, e]) => pos >= s && pos < e)
+      const hit = findMatches.find((m) => pos >= m.start && pos < m.end)
       const nextStop = Math.min(
         Infinity,
         ...(link ? [link.end] : links.filter((l) => l.start > pos).map((l) => l.start)),
         ...(hl ? [hl.end] : highlights.filter((h) => h.start > pos).map((h) => h.start)),
-        ...(blur ? [blur[1]] : blurRanges.filter(([s]) => s > pos).map(([s]) => s))
+        ...(blur ? [blur[1]] : blurRanges.filter(([s]) => s > pos).map(([s]) => s)),
+        ...(hit ? [hit.end] : findMatches.filter((m) => m.start > pos).map((m) => m.start))
       )
       const to = Math.min(run.text.length, nextStop - at)
       out.push(
@@ -201,6 +238,7 @@ function lineSpans(
           data-hl-inline={hl?.kind}
           data-hl-tone={hl?.tone}
           data-secret-blur={blur ? '' : undefined}
+          data-find-match={hit ? (hit.active ? 'active' : 'hit') : undefined}
         >
           {run.text.slice(from, to)}
         </span>
@@ -349,6 +387,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
   sessionRef: string
   fill?: boolean
   cwd?: string
+  active?: boolean
   onHide?: () => void
 }): React.JSX.Element | null {
   const [screen, setScreen] = useState<Screen | null>(() => LAST_SCREENS.get(props.sessionRef) ?? null)
@@ -356,6 +395,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const [player, setPlayer] = useState<{ path: string; kind: 'audio' | 'video' } | null>(null)
   const [back, setBack] = useState(0)
   const [cmdHeld, setCmdHeld] = useState(false)
+  const [hoverOpenLinks] = useHoverOpenLinks()
+  const hoverOpen = useHoverOpen(Boolean(props.fill && hoverOpenLinks))
   const [dropping, setDropping] = useState(false)
   const [fitted, setFitted] = useState<boolean | null>(() => LAST_FITTED.get(props.sessionRef) ?? null)
   const backRef = useRef(0)
@@ -372,7 +413,13 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const sending = useRef(false)
   const controllingRef = useRef(false)
   const refresh = useRef<() => void>(() => {})
+  const wrapRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findFocusSignal, setFindFocusSignal] = useState(0)
+  const [findResult, setFindResult] = useState<PaneFindState | null>(null)
+  const [findIndex, setFindIndex] = useState(0)
   const asked = useRef<{ cols: number; rows: number; tries: number } | null>(null)
   const refit = useRef<(force?: boolean) => void>(() => {})
   const glassRef = useRef<HTMLDivElement>(null)
@@ -382,7 +429,11 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const viewRef = useRef(view)
   viewRef.current = view
 
+  const tabActive = useTabActive()
+  const active = props.active !== false && tabActive
+
   useEffect(() => {
+    if (!active) return
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
     setScreen(LAST_SCREENS.get(props.sessionRef) ?? null)
@@ -398,8 +449,11 @@ export const AgentScreen = memo(function AgentScreen(props: {
     let busy = false
     let again = false
     let streamed = false
+    let lastTick = 0
+    let paced: ReturnType<typeof setTimeout> | undefined
     const tick = async (): Promise<void> => {
       clearTimeout(timer)
+      lastTick = Date.now()
       if (busy) {
         again = true
         return
@@ -446,7 +500,13 @@ export const AgentScreen = memo(function AgentScreen(props: {
       if (want) void tick()
     }
     const offChanged = window.api.onAgentRelaySessionScreenChanged((ref) => {
-      if (ref === props.sessionRef) void tick()
+      if (ref !== props.sessionRef || paced) return
+      const wait = controllingRef.current ? 0 : lastTick + CONFIG.AGENT_RELAY.PANE_SCREEN_WATCH_FRAME_MS - Date.now()
+      if (wait <= 0) void tick()
+      else paced = setTimeout(() => {
+        paced = undefined
+        void tick()
+      }, wait)
     })
     document.addEventListener('visibilitychange', syncWatch)
     syncWatch()
@@ -454,11 +514,12 @@ export const AgentScreen = memo(function AgentScreen(props: {
     return () => {
       alive = false
       clearTimeout(timer)
+      clearTimeout(paced)
       offChanged()
       document.removeEventListener('visibilitychange', syncWatch)
       syncWatch()
     }
-  }, [props.sessionRef])
+  }, [props.sessionRef, active])
 
   const showZoom = (text: string | null = null): void => {
     setBadge(text)
@@ -473,6 +534,105 @@ export const AgentScreen = memo(function AgentScreen(props: {
     backRef.current = next
     setBack(next)
     refresh.current()
+  }
+
+  const jumpToMatch = useCallback((res: PaneFindState, idx: number): void => {
+    const match = res.matches[idx]
+    if (!match || res.history <= 0) return
+    const viewStart = res.history - backRef.current
+    const viewEnd = viewStart + res.rows - 1
+    if (match.line >= viewStart && match.line <= viewEnd) return
+    const targetBack = Math.max(0, Math.min(res.history, res.history + Math.floor(res.rows / 2) - match.line))
+    backRef.current = targetBack
+    setBack(targetBack)
+    refresh.current()
+  }, [])
+
+  useEffect(() => {
+    setFindOpen(false)
+    setFindQuery('')
+    setFindResult(null)
+    setFindIndex(0)
+  }, [props.sessionRef])
+
+  useEffect(() => {
+    const wrap = wrapRef.current
+    if (!props.fill || !wrap) return
+    const onFind = (): void => {
+      setFindOpen(true)
+      setFindFocusSignal((n) => n + 1)
+    }
+    wrap.addEventListener(THREAD_FIND_EVENT, onFind)
+    return () => wrap.removeEventListener(THREAD_FIND_EVENT, onFind)
+  }, [props.fill, hasScreen])
+
+  useEffect(() => {
+    if (!findOpen) return
+    const needle = findQuery.trim().toLowerCase()
+    if (!needle) {
+      setFindResult(null)
+      setFindIndex(0)
+      return
+    }
+    let alive = true
+    const timer = setTimeout(() => {
+      const searchVisible = (): PaneFindState | null => {
+        const s = screenRef.current
+        if (!s) return null
+        const plainLines = s.text.split('\n').map((l) => l.replace(ESCAPE, ''))
+        const matches: { line: number; col: number; len: number }[] = []
+        const base = (s.history ?? 0) - backRef.current
+        plainLines.forEach((line, i) => {
+          const lower = line.toLowerCase()
+          let from = 0
+          while (from < lower.length) {
+            const idx = lower.indexOf(needle, from)
+            if (idx === -1) break
+            matches.push({ line: base + i, col: idx, len: needle.length })
+            from = idx + needle.length
+          }
+        })
+        return { matches, history: s.history ?? 0, rows: s.rows }
+      }
+      const req =
+        typeof window.api.agentRelaySessionFind === 'function'
+          ? window.api.agentRelaySessionFind(props.sessionRef, findQuery).catch(() => null)
+          : Promise.resolve(null)
+      void req.then((remote) => {
+        if (!alive) return
+        const res = remote ?? searchVisible()
+        if (!res) return
+        setFindResult(res)
+        if (res.matches.length === 0) {
+          setFindIndex(0)
+          return
+        }
+        const viewStart = res.history - backRef.current
+        const viewEnd = viewStart + res.rows - 1
+        const inView = res.matches.findIndex((m) => m.line >= viewStart && m.line <= viewEnd)
+        const startIdx = inView >= 0 ? inView : res.matches.length - 1
+        setFindIndex(startIdx)
+        jumpToMatch(res, startIdx)
+      })
+    }, 80)
+    return () => {
+      alive = false
+      clearTimeout(timer)
+    }
+  }, [findOpen, findQuery, props.sessionRef, jumpToMatch])
+
+  const stepFind = (delta: number): void => {
+    if (!findResult || findResult.matches.length === 0) return
+    const next = (findIndex + delta + findResult.matches.length) % findResult.matches.length
+    setFindIndex(next)
+    jumpToMatch(findResult, next)
+  }
+
+  const closeFind = (): void => {
+    setFindOpen(false)
+    setFindResult(null)
+    setFindIndex(0)
+    boxRef.current?.focus()
   }
 
   useEffect(() => {
@@ -646,6 +806,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
   }
 
   const onKeyDown = (e: React.KeyboardEvent): void => {
+    hoverOpen.cancel()
     if (!controlling) {
       if (e.key === 'Enter') {
         e.preventDefault()
@@ -670,6 +831,12 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const linkAt = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('[data-href]') : null
 
+  const openTerminalLink = (linkKind: string | undefined, href: string, external: boolean): void => {
+    const kind = external ? null : mediaKind(linkKind, href)
+    if (kind) setPlayer({ path: href, kind })
+    else openLink(linkKind, href, external)
+  }
+
   const onDrop = (e: React.DragEvent): void => {
     if (!props.fill) return
     e.preventDefault()
@@ -682,6 +849,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
   }
 
   const onPointerDown = (e: React.PointerEvent): void => {
+    hoverOpen.cancel()
     if (view.scale === 1 || e.button !== 0) return
     drag.current = { x: e.clientX, y: e.clientY, view }
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -690,19 +858,40 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const onPointerMove = (e: React.PointerEvent): void => {
     const start = drag.current
     const glass = glassRef.current
-    if (!start || !glass) return
-    setView(
-      clampView(
-        { ...start.view, x: start.view.x + e.clientX - start.x, y: start.view.y + e.clientY - start.y },
-        glass.offsetWidth,
-        glass.offsetHeight
+    if (start && glass) {
+      setView(
+        clampView(
+          { ...start.view, x: start.view.x + e.clientX - start.x, y: start.view.y + e.clientY - start.y },
+          glass.offsetWidth,
+          glass.offsetHeight
+        )
       )
-    )
+      return
+    }
+    if (!props.fill || !hoverOpenLinks) return
+    if (e.buttons !== 0) {
+      hoverOpen.cancel()
+      return
+    }
+    const link = linkAt(e.target)
+    if (link?.dataset.href) {
+      const href = link.dataset.href
+      const kind = link.dataset.link
+      hoverOpen.enter(href, link.getBoundingClientRect(), () => openTerminalLink(kind, href, false), {
+        variant: 'terminal',
+        kind: kind === 'path' ? 'path' : 'url'
+      })
+    } else {
+      hoverOpen.leave()
+    }
   }
 
   const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const screenText = screen?.text
   const screenCols = screen?.cols ?? 0
+  const findNeedle = findOpen ? findQuery.trim().toLowerCase() : ''
+  const activeFindMatch = findOpen && findResult ? findResult.matches[findIndex] : undefined
+  const findHistory = findResult?.history ?? screen?.history ?? 0
   const lines = useMemo(() => {
     if (screenText === undefined) return null
     let pen: Pen = {}
@@ -713,10 +902,28 @@ export const AgentScreen = memo(function AgentScreen(props: {
     }
     const blurPerLine = redact ? screenSecretRanges(plain, screenCols) : null
     const lineHighlights = classifyScreenLines(plain)
+    const cached = LINE_CACHES.get(props.sessionRef)
+    const prev = cached && cached.cwd === props.cwd && cached.pictures === pictures ? cached.byKey : null
+    const next = new Map<string, CachedLine>()
+    rememberLines(props.sessionRef, { cwd: props.cwd, pictures, byKey: next })
     return screenText.split('\n').map((line, i) => {
+      const hl = lineHighlights[i]
+      const blur = blurPerLine?.[i] ?? []
+      const absLine = findHistory - back + i
+      const activeCol = activeFindMatch && activeFindMatch.line === absLine ? activeFindMatch.col : undefined
+      const cacheKey = `${JSON.stringify(pen)}\u0000${hl ? `${hl.kind}|${hl.tone}|${hl.edge}` : ''}\u0000${blur.join(',')}\u0000${findNeedle}\u0000${activeCol ?? ''}\u0000${line}`
+      const hit = next.get(cacheKey) ?? prev?.get(cacheKey)
+      if (hit) {
+        next.set(cacheKey, hit)
+        pen = hit.pen
+        return (
+          <div key={i} className="agent-screen-line" data-hl-kind={hl?.kind} data-hl-tone={hl?.tone} data-hl-edge={hl?.edge}>
+            {hit.spans}
+          </div>
+        )
+      }
       const parsed = parseAnsi(line, pen)
       pen = parsed.pen
-      const hl = lineHighlights[i]
       let runs = parsed.runs
       if (hl) {
         runs = parsed.runs.slice()
@@ -727,25 +934,45 @@ export const AgentScreen = memo(function AgentScreen(props: {
         }
       }
       const text = runs.map((run) => run.text).join('')
-      const links = findLinks(text, props.cwd)
-      const inlineHighlights = findInlineHighlights(text)
+      const spans = lineSpans(
+        runs,
+        findLinks(text, props.cwd),
+        pictures,
+        findInlineHighlights(text),
+        blur,
+        findLineMatches(text, findNeedle, activeCol)
+      )
+      next.set(cacheKey, { pen, spans })
       return (
-        <div
-          key={i}
-          className="agent-screen-line"
-          data-hl-kind={hl?.kind}
-          data-hl-tone={hl?.tone}
-          data-hl-edge={hl?.edge}
-        >
-          {lineSpans(runs, links, pictures, inlineHighlights, blurPerLine?.[i] ?? [])}
+        <div key={i} className="agent-screen-line" data-hl-kind={hl?.kind} data-hl-tone={hl?.tone} data-hl-edge={hl?.edge}>
+          {spans}
         </div>
       )
     })
-  }, [screenText, screenCols, props.fill, props.cwd, redact, pictures])
+  }, [screenText, screenCols, props.fill, props.cwd, props.sessionRef, redact, pictures, findNeedle, activeFindMatch, findHistory, back])
   if (!screen) return null
 
   return (
-    <div className="agent-screen-wrap" data-fill={props.fill || undefined} data-scaled={(props.fill && fitted === false) || undefined}>
+    <div
+      ref={wrapRef}
+      className="agent-screen-wrap"
+      data-fill={props.fill || undefined}
+      data-scaled={(props.fill && fitted === false) || undefined}
+      data-thread-find={props.fill || undefined}
+    >
+      {props.fill && (
+        <ThreadFindBar
+          open={findOpen}
+          query={findQuery}
+          onQueryChange={setFindQuery}
+          total={findResult?.matches.length ?? 0}
+          activeIndex={findIndex}
+          onNext={() => stepFind(1)}
+          onPrev={() => stepFind(-1)}
+          onClose={closeFind}
+          focusSignal={findFocusSignal}
+        />
+      )}
       <div
         ref={boxRef}
         className="agent-screen"
@@ -755,6 +982,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
         data-controlling={controlling || undefined}
         data-zoomed={view.scale > 1 || undefined}
         data-cmd={cmdHeld || undefined}
+        data-hover-open={(props.fill && hoverOpenLinks) || undefined}
         data-term-zoom={props.fill || undefined}
         data-hl-on={props.fill || undefined}
         data-dropping={dropping || undefined}
@@ -768,14 +996,14 @@ export const AgentScreen = memo(function AgentScreen(props: {
         onBlur={() => setMode(false)}
         onKeyDown={onKeyDown}
         onClick={(e) => {
+          hoverOpen.cancel()
           const link = e.metaKey ? linkAt(e.target) : null
           if (!link?.dataset.href) return
           e.preventDefault()
-          const kind = e.shiftKey ? null : mediaKind(link.dataset.link, link.dataset.href)
-          if (kind) setPlayer({ path: link.dataset.href, kind })
-          else openLink(link.dataset.link, link.dataset.href, e.shiftKey)
+          openTerminalLink(link.dataset.link, link.dataset.href, e.shiftKey)
         }}
         onContextMenu={(e) => {
+          hoverOpen.cancel()
           const link = linkAt(e.target)
           if (link?.dataset.link === 'url' && link.dataset.href) void linkMenu(e, link.dataset.href)
         }}
@@ -792,6 +1020,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
         onDrop={onDrop}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
+        onPointerLeave={hoverOpen.leave}
+        onWheel={hoverOpen.leave}
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
         style={{ '--cols': screen.cols, '--rows': screen.rows, '--fill-font': `${fontPx}px` } as React.CSSProperties}
@@ -819,6 +1049,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
             Back to live
           </Button>
         )}
+        <HoverOpenPill state={hoverOpen.state} />
       </div>
       {player && (
         <div className="agent-screen-player" data-kind={player.kind}>

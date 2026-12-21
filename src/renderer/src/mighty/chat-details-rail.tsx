@@ -8,7 +8,7 @@ import { findPaths, isFilePath, isMediaPath } from '../components/local-path'
 import { useSharedFlag } from '../components/ViewModeMenu'
 import { Switch } from '../components/Switch'
 import { Button } from '../components/Button'
-import { useInterval } from '../hooks/useInterval'
+import { useInterval, useTabActive } from '../hooks/useInterval'
 import { useIsAdmin } from '../hooks/useIsAdmin'
 import '../components/AgentScreen.css'
 import { ProviderIcon, type ProviderIconId } from '../components/ProviderIcon'
@@ -81,28 +81,30 @@ const TERMINAL_POLL_MS = 1000
 const TERMINAL_PINNED_PX = 24
 
 function ChatTerminal(props: { sessionId: string; running: boolean; turnKey: string }): React.JSX.Element {
+  const tabActive = useTabActive()
   const [shown, setShown] = useSharedFlag(CHAT_TERMINAL_SHOWN_KEY, false)
   const [text, setText] = useState<string | null>(null)
   const boxRef = useRef<HTMLPreElement>(null)
   const pinned = useRef(true)
 
   useEffect(() => {
-    if (!shown) return
+    if (!shown || !tabActive) return
     let alive = true
-    const load = (): void =>
+    const load = (): void => {
       void window.api.mighty
         .runTerminal(props.sessionId)
         .catch(() => '')
         .then((next) => {
           if (alive) setText(next)
         })
+    }
     load()
-    const timer = props.running ? setInterval(load, TERMINAL_POLL_MS) : undefined
+    const timer = props.running ? setInterval(() => { if (!document.hidden) load() }, TERMINAL_POLL_MS) : undefined
     return () => {
       alive = false
       clearInterval(timer)
     }
-  }, [shown, props.sessionId, props.running, props.turnKey])
+  }, [shown, props.sessionId, props.running, props.turnKey, tabActive])
 
   useLayoutEffect(() => {
     const box = boxRef.current
@@ -190,9 +192,15 @@ export function ChatDetails(props: {
   const toggle = (key: keyof typeof open): void => setOpen((prev) => ({ ...prev, [key]: !prev[key] }))
   const [showSteps, setShowSteps] = useChatShowSteps()
   const [showTiming, setShowTiming] = useShowTiming()
+  const tabActive = useTabActive()
   const isAdmin = useIsAdmin()
   const [now, setNow] = useState(() => Date.now())
-  useInterval(() => setNow(Date.now()), 30_000)
+  useEffect(() => {
+    if (!tabActive) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
+    return () => clearTimeout(kick)
+  }, [tabActive])
+  useInterval(() => setNow(Date.now()), tabActive ? 30_000 : null)
 
   const replied = [...turns].reverse().find((t) => t.a.trim() !== '')
   const lastSent = turns.at(-1)

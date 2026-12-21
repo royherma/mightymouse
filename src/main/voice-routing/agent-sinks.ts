@@ -10,6 +10,9 @@
 // paste path needs waitForFrontmost to guard against.
 import { liveAgentSessions, type AgentSession } from '../agent-relay/mcp/http-listener'
 import { providerFacts } from '../agent-relay/provider-state'
+import { codexRolloutPath } from '../agent-relay/codex-threads'
+import { codexTranscriptPath } from '../agent-relay/session-transcript'
+import { sessionAiTitle } from '../agent-relay/project-ideas'
 import type { JevSink } from './jev-client'
 import { repoRootOf } from './page-owner'
 import { rowName } from '../ipc/agent-relay'
@@ -40,11 +43,19 @@ function readTailSync(path: string): string {
 
 function latestReplySnippet(session: AgentSession): string {
   if (!session.sessionId) return ''
+  const isCodex = (session.facts?.agent ?? '').toLowerCase().includes('codex')
   const agyPath = join(AGY_BRAIN_DIR, session.sessionId, '.system_generated', 'logs', 'transcript.jsonl')
+  const codexPath = isCodex ? codexRolloutPath(session.sessionId) || codexTranscriptPath(homedir(), session.sessionId) : ''
   const claudePath = session.cwd
     ? join(CLAUDE_PROJECTS_DIR, session.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${session.sessionId}.jsonl`)
     : ''
-  const file = existsSync(agyPath) ? agyPath : claudePath && existsSync(claudePath) ? claudePath : ''
+  const file = existsSync(agyPath)
+    ? agyPath
+    : codexPath && existsSync(codexPath)
+      ? codexPath
+      : claudePath && existsSync(claudePath)
+        ? claudePath
+        : ''
   if (!file) return ''
   try {
     const mtime = statSync(file).mtimeMs
@@ -54,13 +65,20 @@ function latestReplySnippet(session: AgentSession): string {
     let found = ''
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i]
-      if (!line.includes('"PLANNER_RESPONSE"') && !line.includes('"type":"assistant"')) continue
+      if (
+        !line.includes('"PLANNER_RESPONSE"') &&
+        !line.includes('"type":"assistant"') &&
+        !line.includes('"role":"assistant"')
+      ) {
+        continue
+      }
       try {
         const row = JSON.parse(line) as {
           source?: string
           type?: string
           content?: string
           message?: { content?: Array<{ type?: string; text?: string }> | string }
+          payload?: { role?: string; content?: Array<{ type?: string; text?: string }> | string }
         }
         let text = ''
         if (row.source === 'MODEL' && typeof row.content === 'string') {
@@ -71,6 +89,15 @@ function latestReplySnippet(session: AgentSession): string {
           else if (Array.isArray(mc)) {
             text = mc
               .filter((p) => p.type === 'text' && typeof p.text === 'string')
+              .map((p) => p.text)
+              .join(' ')
+          }
+        } else if (row.type === 'response_item' && row.payload?.role === 'assistant') {
+          const pc = row.payload.content
+          if (typeof pc === 'string') text = pc
+          else if (Array.isArray(pc)) {
+            text = pc
+              .filter((p) => (p.type === 'output_text' || p.type === 'text') && typeof p.text === 'string')
               .map((p) => p.text)
               .join(' ')
           }
@@ -185,6 +212,7 @@ const MAX_IDLE_MS = 2 * 60 * 60_000
  *  and a plain terminal both look like this — so age alone never cuts it. Only a
  *  session that HAS a turn history, and whose last turn is past the cutoff, goes. */
 function isStale(session: AgentSession): boolean {
+  if (session.staleSince !== undefined) return true
   if (session.busySince !== undefined) return false
   const last = session.lastActivityAt ?? session.lastTurnEndedAt
   if (last === undefined) return false
@@ -233,6 +261,13 @@ function projectSlug(project: string): string {
  *  discards every branch except the one it picked. Description is short: agent
  *  count plus what's actually happening, matching what a description budget of
  *  ~129 tokens for 7 projects bought in the real relay snapshot. */
+function resolvedTitle(session: AgentSession): string | undefined {
+  return (
+    providerFacts(session, homedir())?.title ||
+    (session.cwd && session.sessionId ? sessionAiTitle(session.cwd, session.sessionId) : undefined)
+  )
+}
+
 function agentTopic(session: AgentSession, providerTitle?: string): string {
   const parts: string[] = []
   const tldr = session.tldr?.trim() ?? ''
@@ -265,7 +300,7 @@ export function groupAgentSinksByProject(sinks: readonly AgentSink[]): ProjectAg
     const seen = new Set<string>()
     const subjects: string[] = []
     for (const s of projectSinks) {
-      const topic = agentTopic(s.session, providerFacts(s.session, homedir())?.title)
+      const topic = agentTopic(s.session, resolvedTitle(s.session))
       if (!topic || seen.has(topic)) continue
       seen.add(topic)
       subjects.push(topic.slice(0, 90))
@@ -335,7 +370,7 @@ export function collectAgentSinks(options: { includeStale?: boolean } = {}): Age
     .sort((a, b) => recencyRank(b) - recencyRank(a) || recencyTimestamp(b) - recencyTimestamp(a))
     .slice(0, MAX_AGENT_SINKS)
     .map((session) => {
-      const providerTitle = providerFacts(session, homedir())?.title
+      const providerTitle = resolvedTitle(session)
       const subject = agentTopic(session, providerTitle)
       const where = locationPhrase(session)
       const activity = activityPhrase(session)
@@ -355,7 +390,8 @@ export function collectAgentSinks(options: { includeStale?: boolean } = {}): Age
 
 function displayLabel(session: AgentSession, providerTitle?: string): string {
   const name = readableName(rowName(session, providerTitle)) || session.tldr?.trim()
-  if (!name) return session.label
   const dash = session.label.indexOf(' - ')
-  return `${dash > 0 ? session.label.slice(0, dash) : session.label} - ${name}`
+  const prefix = dash > 0 ? session.label.slice(0, dash) : session.label
+  if (!name) return session.label
+  return `${prefix} - ${name}`
 }

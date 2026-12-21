@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { CONFIG } from '@shared/config'
 
 // A macOS-style pointer drawn under the finger on the phone's touchpad
@@ -17,7 +18,7 @@ import { CONFIG } from '@shared/config'
 const BASE_WIDTH = 14
 const BASE_HEIGHT = 22
 
-export default function MacCursor(props: {
+const MacCursor = memo(function MacCursor(props: {
   /** Position within the touchpad, in pad-local px (same space as the touch
    *  dot) -- the finger's own spot on this phone. */
   x: number
@@ -55,4 +56,6 @@ export default function MacCursor(props: {
       </svg>
     </div>
   )
-}
+})
+
+export default MacCursor

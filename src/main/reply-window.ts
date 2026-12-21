@@ -3,6 +3,7 @@ import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import { chrome } from './platform'
 import { hideHandingBack } from './panel-window'
+import { SETTINGS } from './store/settings'
 import { CONFIG } from '../shared/config'
 import { CHANNELS } from '../shared/ipc'
 import type { ReplyWindowAim, ReplyWindowSeeing } from '../shared/types'
@@ -15,8 +16,6 @@ const EDGE_GAP = 16
 const AIM_WAIT_MS = 400
 
 let replyWindow: BrowserWindow | null = null
-// set when the user closes it; going back to a browser must not bring it back until the hotkey does
-let dismissed = false
 
 function cursorArea(): Electron.Rectangle {
   return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -100,7 +99,7 @@ export function replyWindowFocused(): boolean {
 }
 
 export function hideReplyWindow(): void {
-  dismissed = true
+  setDismissed(true)
   const win = getReplyWindow()
   if (win) hideHandingBack(win)
 }
@@ -123,7 +122,7 @@ export function followFrontApp(showHere: boolean, firstAim: () => ReplyWindowAim
     if (open?.isVisible()) open.hide()
     return
   }
-  if (dismissed) return
+  if (SETTINGS.get().replyWindowDismissed) return
   if (open) {
     if (!open.isVisible()) {
       moveToCursorScreen(open)
@@ -144,8 +143,13 @@ export function showReplyWindow(ref: string): void {
   void import('./reply-focus').then(({ focusOrder }) => aimWindow({ ref, order: focusOrder() }))
 }
 
+function setDismissed(on: boolean): void {
+  if ((SETTINGS.get().replyWindowDismissed ?? false) === on) return
+  SETTINGS.set({ replyWindowDismissed: on })
+}
+
 function aimWindow(aim: ReplyWindowAim): void {
-  dismissed = false
+  setDismissed(false)
   const open = getReplyWindow()
   const win = open ?? buildWindow()
   replyWindow = win

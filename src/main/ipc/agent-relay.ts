@@ -5,7 +5,7 @@
  * just the glue Settings talks to, mirroring registerPhoneRemoteHandlers()'s
  * toggle shape one level down in complexity (no QR, no pairing).
  */
-import { runningDelegates } from '../agent-relay/mcp/delegate-tools'
+import { parentOfSession, runningDelegates } from '../agent-relay/mcp/delegate-tools'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import {
   computeSessionPriority,
@@ -94,6 +94,7 @@ import {
   setAgentSessionBusy,
   renameAgentSession,
   setAgentSessionTldr,
+  markLaunchedPaneBusy,
   registerLaunchedSession,
   type AgentSession
 } from '../agent-relay/mcp/http-listener'
@@ -147,6 +148,7 @@ import { endAgentDriving } from '../side-browser'
 import {
   answerStartup,
   capturePaneScreen,
+  findInPaneScreen,
   peekStartup,
   sendPaneKeys,
   sendPickerAnswer,
@@ -174,6 +176,7 @@ import {
   type NewAgentSink
 } from '../voice-routing/new-agent-sink'
 import { checklistProgress, readSessionChecklist } from '../agent-relay/session-checklist'
+import { onModelListsChanged } from '../voice-routing/cli-model-list'
 import {
   agentModelsState,
   agentReasoningEfforts,
@@ -188,12 +191,14 @@ import {
   setUpAgentProvider
 } from '../voice-routing/agent-models'
 import {
+  EMPTY_TRANSCRIPT_HEADER,
   readRunningHelpers,
   readSessionTools,
   readSessionTouched,
   readSessionUsage,
   sessionAccountHome,
   readSessionTranscript,
+  readSessionTranscriptHeader,
   claudeTranscriptPaths
 } from '../agent-relay/session-transcript'
 import { affectsRecordAbove } from '../infra/scan'
@@ -317,13 +322,14 @@ export function currentStatus(): AgentRelayStatus {
     const hostApp = cachedHostApp(hostBundleId)
     const project = mightyProjectForCwd(s.cwd, openProjects)
     const provider = providerFacts(s, homedir())
+    const parent = parentOfSession(s)
     return {
       label: s.label,
       project: project
         ? {
             name: project.name,
             icon: project.icon,
-            imageBase64: projectImageBase64(project.imagePath)
+            imageBase64: projectImageBase64(project.imagePath, onOriginResolved)
           }
         : undefined,
       // A shim too old to send its own name still has one published on this
@@ -368,7 +374,10 @@ export function currentStatus(): AgentRelayStatus {
       // Straight off the session like `busySince`: the agent declares how far
       // along IT is, so this needs no sender-name join and cannot be blanked
       // by a card the detail sheet fails to match.
-      progress: s.progress ?? checklistProgress(s.sessionId)
+      progress: s.progress ?? checklistProgress(s.sessionId),
+      parentSessionId: parent?.parentSessionId,
+      parentPane: parent?.parentPane,
+      delegateTaskId: parent?.delegateTaskId
     }
   })
   const remembered = withRememberedSessions(rows)
@@ -461,12 +470,35 @@ export function importAgentSessionArchive(entries: unknown): void {
   broadcastStatus()
 }
 
-export function broadcastStatus(): void {
+let statusTimer: ReturnType<typeof setTimeout> | null = null
+let statusDirty = false
+
+function emitStatus(): void {
   const status = currentStatus()
   sendToPanelRenderer(CHANNELS.agentRelayStatusChanged, status)
   sendToMightyWindows(CHANNELS.agentRelayStatusChanged, status)
   sendToCompanion(CHANNELS.agentRelayStatusChanged, status)
   sendToPhone({ type: 'relayStatus', status })
+}
+
+function scheduleStatusCooldown(): void {
+  statusTimer = setTimeout(() => {
+    statusTimer = null
+    if (!statusDirty) return
+    statusDirty = false
+    scheduleStatusCooldown()
+    emitStatus()
+  }, CONFIG.AGENT_RELAY.STATUS_BROADCAST_DEBOUNCE_MS)
+  statusTimer.unref?.()
+}
+
+export function broadcastStatus(): void {
+  if (statusTimer) {
+    statusDirty = true
+    return
+  }
+  scheduleStatusCooldown()
+  emitStatus()
 }
 
 /** Cards go to both surfaces for the same reason the status does: sending only
@@ -772,6 +804,7 @@ export async function startCodeSession(
     }
     return { ok: true as const, pane: started.pane }
   }
+  if (started.pane !== '' && message !== '') markLaunchedPaneBusy(started.pane)
   recordOpeningTurn({ pane: started.pane, cwd }, said, files)
   if (forked)
     showAgentInCodeTab({
@@ -1247,11 +1280,11 @@ export function registerAgentRelayHandlers(): void {
   ipcMain.handle(CHANNELS.repoGitPull, (_e, ref: string) => repoGitPull(ref))
   ipcMain.handle(CHANNELS.repoGitOpenPull, (_e, ref: string) => repoGitOpenPull(ref))
   ipcMain.handle(CHANNELS.repoGitMerge, (_e, ref: string) => repoGitMerge(ref))
-  ipcMain.handle(CHANNELS.repoTurnUndo, (_e, ref: string, turnAt: number) => {
+  ipcMain.handle(CHANNELS.repoTurnUndo, async (_e, ref: string, turnAt: number) => {
     const session =
       typeof ref === 'string' ? (resolveSessionRef(ref) ?? rememberedSession(ref)) : undefined
     if (!session || !Number.isFinite(turnAt)) return { ok: false, error: 'This session is gone.' }
-    return toggleTurnUndo(session, turnAt, Object.keys(readSessionTouched(session).edits))
+    return toggleTurnUndo(session, turnAt, Object.keys((await readSessionTouched(session)).edits))
   })
 
   ipcMain.handle(CHANNELS.agentRelaySessionSent, (_e, ref: string) => {
@@ -1273,6 +1306,14 @@ export function registerAgentRelayHandlers(): void {
     const lines = Number.isFinite(back) ? Number(back) : 0
     return session && session.staleSince === undefined
       ? capturePaneScreen(session.origin, lines)
+      : null
+  })
+
+  ipcMain.handle(CHANNELS.agentRelaySessionFind, (_e, ref: string, query: string) => {
+    if (typeof ref !== 'string' || ref === '' || typeof query !== 'string' || query.trim() === '') return null
+    const session = resolveSessionRef(ref)
+    return session && session.staleSince === undefined
+      ? findInPaneScreen(session.origin, query)
       : null
   })
 
@@ -1379,7 +1420,7 @@ export function registerAgentRelayHandlers(): void {
   ipcMain.handle(CHANNELS.agentRelaySessionUsage, async (_e, ref: string) => {
     if (typeof ref !== 'string' || ref === '') return null
     const session = resolveSessionRef(ref) ?? codexThreadFor(ref) ?? rememberedSession(ref)
-    const usage = session ? readSessionUsage(session) : null
+    const usage = session ? await readSessionUsage(session) : null
     const home = session && usage ? sessionAccountHome(session) : null
     const account = home ? await planAccountFor(home.backend, home.dir) : null
     return usage && account
@@ -1400,9 +1441,15 @@ export function registerAgentRelayHandlers(): void {
       const found = session?.cwd ? await affectsRecordAbove(session.cwd) : null
       if (!session?.cwd || !found) return NO_AFFECTS
       const where = { root: found.root, cwd: session.cwd }
-      return sessionAffects(readSessionTouched(session), where, found.record, session.affects)
+      return sessionAffects(await readSessionTouched(session), where, found.record, session.affects)
     }
   )
+
+  ipcMain.handle(CHANNELS.agentRelaySessionTranscriptHeader, (_e, ref: string) => {
+    if (typeof ref !== 'string' || ref === '') return EMPTY_TRANSCRIPT_HEADER
+    const session = resolveSessionRef(ref) ?? codexThreadFor(ref) ?? rememberedSession(ref)
+    return session ? readSessionTranscriptHeader(session) : EMPTY_TRANSCRIPT_HEADER
+  })
 
   // Ends the session. Same lookup-by-name discipline as the reply above -- the
   // renderer names a row, main resolves it -- and it answers as soon as the
@@ -1470,6 +1517,11 @@ export function registerAgentRelayHandlers(): void {
   )
 
   ipcMain.handle(CHANNELS.codeAgentModels, () => agentModelsState())
+  onModelListsChanged(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(CHANNELS.codeAgentModelsChanged)
+    }
+  })
 
   ipcMain.handle(CHANNELS.codeSetUpAgentProvider, (event, harness: unknown) => {
     if (!isModelHarness(harness)) return { ok: false }

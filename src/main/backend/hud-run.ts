@@ -102,6 +102,8 @@ function markFirstRunSucceeded(mode: AppMode, backend: string): void {
   trackChecklistStep('first_run')
 }
 
+const SETUP_FIX_RE = /^[^\n]+ (?:in|from) Settings(?:\.| → [^\n]+)$/
+
 /**
  * Prefer the real failure reason (e.g. BinaryNotFoundError's "claude CLI not
  * found. Install it or set its path in Settings.") over a generic exit-code
@@ -113,7 +115,7 @@ function markFirstRunSucceeded(mode: AppMode, backend: string): void {
  */
 function friendlyExitMessage(stdErr: string, fallback: string): string {
   const trimmed = stdErr.trim()
-  return trimmed.endsWith(' in Settings.') ? trimmed : fallback
+  return SETUP_FIX_RE.test(trimmed) ? trimmed : fallback
 }
 
 const RATE_LIMIT_RE = /\b429\b|rate.?limit|too many requests|quota exceeded/i
@@ -133,16 +135,28 @@ const RATE_LIMIT_RE = /\b429\b|rate.?limit|too many requests|quota exceeded/i
  */
 function classifyRunFailure(
   backend: BackendId,
-  stdErr: string
+  stdErr: string,
+  exitCode?: number
 ): { reason: RunFailReason; message: string } | null {
   const trimmed = stdErr.trim()
-  if (trimmed === '') return null
   const adapter = BACKENDS[backend]
-  if (adapter.parseAuth && !adapter.parseAuth(trimmed, true).loggedIn) {
+  if (trimmed !== '' && adapter.parseAuth && !adapter.parseAuth(trimmed, true).loggedIn) {
     return { reason: 'signed_out', message: adapter.loginAdvice ?? 'Not signed in.' }
   }
-  if (RATE_LIMIT_RE.test(trimmed)) {
+  if (exitCode === 401 || exitCode === 403) {
+    return { reason: 'signed_out', message: adapter.loginAdvice ?? 'Sign in again to continue.' }
+  }
+  if (exitCode === 429 || (trimmed !== '' && RATE_LIMIT_RE.test(trimmed))) {
     return { reason: 'rate_limited', message: 'Rate limited. Wait a bit and try again.' }
+  }
+  if (exitCode === 413) {
+    return { reason: 'error', message: 'Too much text or attachments for one request. Trim it and try again.' }
+  }
+  if (exitCode !== undefined && exitCode >= 500 && exitCode < 600) {
+    return { reason: 'error', message: 'The AI service is temporarily unavailable. Try again in a moment.' }
+  }
+  if (exitCode === -1 && adapter.transport === 'http' && !SETUP_FIX_RE.test(trimmed)) {
+    return { reason: 'error', message: "Couldn't reach the AI service. Check your connection and try again." }
   }
   return null
 }
@@ -717,7 +731,7 @@ function runActTurn(opts: HudRunOptions): void {
           exit_code: exitCode,
           error: isStopped ? 'stopped by user' : isTimeout ? 'timed out' : 'claude exit nonzero'
         })
-        const classified = isStopped || isTimeout ? null : classifyRunFailure(backend, stdErr)
+        const classified = isStopped || isTimeout ? null : classifyRunFailure(backend, stdErr, exitCode)
         const actReason: RunFailReason = isStopped
           ? 'stopped'
           : isTimeout
@@ -1276,7 +1290,7 @@ function runAskOrRewriteTurn(opts: HudRunOptions): void {
         // User-initiated stop: neutral copy, and NOT logged as a backend error —
         // otherwise every deliberate stop pollutes the error dashboard.
         const isStopped = exitCode === EXIT_STOPPED
-        const classified = isStopped || isTimeout ? null : classifyRunFailure(backend, stdErr)
+        const classified = isStopped || isTimeout ? null : classifyRunFailure(backend, stdErr, exitCode)
         const errorMsg = isStopped
           ? 'Stopped.'
           : isTimeout

@@ -21,6 +21,7 @@ import { isAgentMarkerEnv, resolveBinary } from '../platform'
 import { cmuxPath } from '../agent-relay/origin-resolver'
 import { devLog } from '../../shared/env'
 import { projectIdentityPhrase, type AgentSink } from './agent-sinks'
+import { scheduleHibernateIdleSessions } from './session-hibernate'
 import type { JevSink } from './jev-client'
 import type { AgentHarness, MightyProject } from '../../shared/types'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
@@ -362,8 +363,11 @@ export async function startNewAgent(
   // instead — with `-l` (literal) and NO Enter, because this window is a shell
   // prompt: submitting would run the dictation as a command. The words sit
   // there as an editable line, which is the point of choosing Terminal.
-  if (binary === '' && paneId !== '') {
-    await typeIntoPane(tmux, paneId, text, sink.cwd)
+  if (binary === '') {
+    await run(tmux, ['set-option', '-t', session, '@mm_keep', '1'], sink.cwd)
+    if (paneId !== '') await typeIntoPane(tmux, paneId, text, sink.cwd)
+  } else {
+    scheduleHibernateIdleSessions('spawn')
   }
 
   if (opts?.reveal === false) {

@@ -6,7 +6,12 @@ const h = vi.hoisted(() => {
   const state = {
     calls: [] as Call[],
     reply: ((): string | Error => '') as (c: Call) => string | Error,
-    computerUse: [] as Array<{ goal: string; bundleId: string; recentApps: string[] }>
+    computerUse: [] as Array<{ goal: string; bundleId: string; recentApps: string[] }>,
+    capturedDisplays: [] as Array<unknown>,
+    displays: [
+      { id: 1, bounds: { x: 0, y: 0, width: 1512, height: 982 }, workArea: { x: 0, y: 0, width: 1512, height: 860 }, size: { width: 1512, height: 982 } },
+      { id: 2, bounds: { x: 1512, y: 0, width: 2560, height: 1440 }, workArea: { x: 1512, y: 0, width: 2560, height: 1400 }, size: { width: 2560, height: 1440 } }
+    ]
   }
   const execFile = Object.assign(() => {}, {
     [Symbol.for('nodejs.util.promisify.custom')]: async (cmd: string, args: string[]) => {
@@ -23,7 +28,28 @@ const h = vi.hoisted(() => {
 vi.mock('node:child_process', () => ({ execFile: h.execFile }))
 vi.mock('electron', () => ({
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
-  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1512, height: 860 } }) }
+  screen: {
+    getPrimaryDisplay: () => h.state.displays[0],
+    getAllDisplays: () => h.state.displays,
+    getDisplayNearestPoint: (p: { x: number; y: number }) =>
+      h.state.displays.find((d) => p.x >= d.bounds.x && p.x < d.bounds.x + d.bounds.width) ?? h.state.displays[0]
+  }
+}))
+vi.mock('../../../platform', () => ({
+  captureScreenshot: async (target?: unknown) => {
+    h.state.capturedDisplays.push(target)
+    return null
+  }
+}))
+vi.mock('../../../actions/computer-use/observe', () => ({
+  observeScreen: async () => ({
+    appName: 'Google Chrome',
+    windowTitle: 'Acme · Collective',
+    urlHost: 'admin.shopify.com',
+    pressables: [],
+    fields: []
+  }),
+  describeItem: () => ''
 }))
 vi.mock('../../../actions/computer-use/agent-cursor', () => ({ flashAgentCursor: () => 0 }))
 vi.mock('../../../actions/computer-use/loop', () => ({
@@ -49,6 +75,11 @@ afterAll(() => Object.defineProperty(process, 'platform', { value: realPlatform 
 beforeEach(() => {
   h.state.calls = []
   h.state.computerUse = []
+  h.state.capturedDisplays = []
+  h.state.displays = [
+    { id: 1, bounds: { x: 0, y: 0, width: 1512, height: 982 }, workArea: { x: 0, y: 0, width: 1512, height: 860 }, size: { width: 1512, height: 982 } },
+    { id: 2, bounds: { x: 1512, y: 0, width: 2560, height: 1440 }, workArea: { x: 1512, y: 0, width: 2560, height: 1400 }, size: { width: 2560, height: 1440 } }
+  ]
   h.state.reply = () => ''
 })
 
@@ -199,5 +230,51 @@ describe('screen_do', () => {
     await run('screen_do', { goal: 'new note', app: 'Notes' })
     expect(osa()[0].args.at(-1)).toBe('Notes')
     expect(h.state.computerUse[0].bundleId).toBe('')
+  })
+})
+
+describe('screen_read multi-display', () => {
+  it('auto-detects the external monitor and passes exact display bounds when the front window sits on display 2', async () => {
+    h.state.reply = (c) => (scriptOf(c).includes('position of front window') ? '1600,100,1400,900' : '')
+    const r = await run('screen_read', {})
+    expect(r.isError).toBe(false)
+    expect(h.state.capturedDisplays).toEqual([
+      { displayIndex: 2, bounds: { x: 1512, y: 0, width: 2560, height: 1440 } }
+    ])
+    expect(text(r)).toContain('Display: 2 of 2 (1:1512x982(primary), 2:2560x1440)')
+  })
+
+  it('respects an explicit display number without querying window position', async () => {
+    const r = await run('screen_read', { display: 2 })
+    expect(r.isError).toBe(false)
+    expect(h.state.capturedDisplays).toEqual([
+      { displayIndex: 2, bounds: { x: 1512, y: 0, width: 2560, height: 1440 } }
+    ])
+    expect(osa()).toHaveLength(0)
+    expect(text(r)).toContain('Display: 2 of 2')
+  })
+
+  it('handles 5 monitors including negative-coordinate left and portrait displays', async () => {
+    h.state.displays = [
+      { id: 1, bounds: { x: 0, y: 0, width: 1728, height: 1117 }, workArea: { x: 0, y: 0, width: 1728, height: 1080 }, size: { width: 1728, height: 1117 } },
+      { id: 2, bounds: { x: -1920, y: 0, width: 1920, height: 1080 }, workArea: { x: -1920, y: 0, width: 1920, height: 1050 }, size: { width: 1920, height: 1080 } },
+      { id: 3, bounds: { x: 1728, y: 0, width: 2560, height: 1440 }, workArea: { x: 1728, y: 0, width: 2560, height: 1400 }, size: { width: 2560, height: 1440 } },
+      { id: 4, bounds: { x: 4288, y: -200, width: 1080, height: 1920 }, workArea: { x: 4288, y: -200, width: 1080, height: 1880 }, size: { width: 1080, height: 1920 } },
+      { id: 5, bounds: { x: 0, y: -1440, width: 2560, height: 1440 }, workArea: { x: 0, y: -1440, width: 2560, height: 1400 }, size: { width: 2560, height: 1440 } }
+    ]
+    h.state.reply = (c) => (scriptOf(c).includes('position of front window') ? '-1800,50,1400,900' : '')
+    const r = await run('screen_read', {})
+    expect(r.isError).toBe(false)
+    expect(h.state.capturedDisplays).toEqual([
+      { displayIndex: 2, bounds: { x: -1920, y: 0, width: 1920, height: 1080 } }
+    ])
+    expect(text(r)).toContain('Display: 2 of 5')
+  })
+
+  it('returns a clear error listing connected displays when requested display is out of range', async () => {
+    const r = await run('screen_read', { display: 5 })
+    expect(r.isError).toBe(true)
+    expect(text(r)).toBe('Display 5 not found. Connected displays: 1:1512x982(primary), 2:2560x1440.')
+    expect(h.state.capturedDisplays).toEqual([])
   })
 })

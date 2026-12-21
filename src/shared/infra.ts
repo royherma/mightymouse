@@ -208,7 +208,7 @@ export interface PublishedSite {
 export interface UserDomain {
   domain: string
   source: 'managed' | 'byo' | 'sandbox'
-  status: 'provisioning' | 'active' | 'pending_dns' | 'failed' | 'transferred'
+  status: 'pending_approval' | 'provisioning' | 'active' | 'pending_dns' | 'failed' | 'transferred'
   included_free: boolean
   cost_cents: number
   email_forward_to: string | null

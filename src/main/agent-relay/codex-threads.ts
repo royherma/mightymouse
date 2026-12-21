@@ -222,6 +222,14 @@ export function codexThreadFor(ref: string): AgentSession | undefined {
   return rows.find((r) => r.sessionId === ref || r.label === ref)
 }
 
+export function codexRolloutPath(sessionId: string): string {
+  if (!sessionId) return ''
+  for (const [path, entry] of files) {
+    if (entry.row?.sessionId === sessionId) return path
+  }
+  return ''
+}
+
 const PANE_RETRY_MS = 5000
 const paneThreads = new Map<string, { id: string; at: number }>()
 let threadPanes = new Map<string, { tmuxPane: string; tmuxSocket?: string }>()

@@ -1,4 +1,4 @@
-import { JSX, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, JSX, memo, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SquareTerminal } from 'lucide-react'
 import { SessionDetail } from '../components/session-detail'
 import { BrowserPageContext } from '../components/session-thread'
@@ -7,6 +7,7 @@ import { StartingAgent, startedSession } from '../components/starting-agent'
 import { Button } from '../components/Button'
 import { Row } from '../components/Layout'
 import type { AgentRelayFeed } from '../hooks/useAgentRelay'
+import { useTabActive } from '../hooks/useInterval'
 import { titleUnderlineTone, type PaneOpenColorId } from './pane-colors'
 import { relayStatusLine, sessionRef } from '../../../shared/relay-status'
 import { CONFIG } from '../../../shared/config'
@@ -24,6 +25,17 @@ export type CodeAgentRelay = Pick<
   'status' | 'clients' | 'pending' | 'resolved' | 'dismissed' | 'respond'
 >
 
+const EMPTY_RELAY: CodeAgentRelay = {
+  status: { enabled: false, running: false },
+  clients: [],
+  pending: [],
+  resolved: [],
+  dismissed: [],
+  respond: () => {}
+}
+
+export const CodeAgentRelayContext = createContext<CodeAgentRelay>(EMPTY_RELAY)
+
 type Starting = { since: number; pane?: string; message?: string }
 
 function findSession(
@@ -33,10 +45,10 @@ function findSession(
   return names.find((s) => s.sessionId === label || s.label === label || s.stated === label)
 }
 
-export function CodeAgentPane({
+export const CodeAgentPane = memo(function CodeAgentPane({
   label,
   cwd,
-  relay,
+  relay: relayProp,
   projects,
   slotColor,
   headerAddAction,
@@ -52,7 +64,7 @@ export function CodeAgentPane({
 }: {
   label?: string
   cwd?: string
-  relay: CodeAgentRelay
+  relay?: CodeAgentRelay
   projects: MightyProject[]
   slotColor: PaneOpenColorId | null
   headerAddAction?: ReactNode
@@ -75,6 +87,9 @@ export function CodeAgentPane({
   ) => JSX.Element
   bare?: boolean
 }): JSX.Element {
+  const relayCtx = useContext(CodeAgentRelayContext)
+  const relay = relayProp ?? relayCtx
+  const tabActive = useTabActive()
   const names = useMemo(
     () => relayStatusLine(relay.status, relay.clients).names,
     [relay.status, relay.clients]
@@ -104,10 +119,14 @@ export function CodeAgentPane({
   useEffect(() => () => { startTokenRef.current++ }, [])
 
   useEffect(() => {
-    if (!starting) return
+    if (!starting || !tabActive) return
+    const kick = setTimeout(() => setNow(Date.now()), 0)
     const tick = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(tick)
-  }, [starting])
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+    }
+  }, [starting, tabActive])
 
   useEffect(() => {
     if (!starting || !cwd) return
@@ -256,4 +275,4 @@ export function CodeAgentPane({
       <div className="flex-1 min-h-0 flex flex-col">{body()}</div>
     </div>
   )
-}
+})

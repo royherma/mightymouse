@@ -1,4 +1,4 @@
-import { JSX, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { JSX, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { WindowFrame } from './WindowFrame'
 import { Row } from './components/Layout'
 import { Button } from './components/Button'
@@ -6,14 +6,15 @@ import { UpdateNudge } from './components/UpdateNudge'
 import { StreamerStage } from './components/StreamerStage'
 import { ViewModeMenu } from './components/ViewModeMenu'
 import { CodePanel, codeViewTitle } from './components/CodePanel'
+import { dispatchThreadFind } from './hooks/useThreadFind'
 import { useAgentRelay } from './hooks/useAgentRelay'
+import { TabActiveProvider } from './hooks/useInterval'
 import { RAIL_BROWSER_EVENT, requestRailTab, useCloseKey, useRailHost } from './hooks/useRailMode'
 import { VOICE_NOTES_REQUEST, NOTE_CHAT_REQUEST, type HistoryHandoff } from './mighty/mighty-shared'
 import { useIsAdmin } from './hooks/useIsAdmin'
 import type { GridRequest } from './mighty/NerdWorkspace'
 import { CONFIG } from '../../shared/config'
-import { MediaLibraryBody, type TypeFilter } from './MediaLibraryApp'
-import CanvasApp from './CanvasApp'
+import type { TypeFilter } from './MediaLibraryApp'
 import { SideBrowser } from './components/side-browser'
 import { getRailFocus, setRailFocus, useRailFocus, useRailResize } from './hooks/useRailResize'
 import { isCodeTab } from '../../shared/types'
@@ -43,15 +44,21 @@ import {
   subscribeStreamer,
   toggleBroadcastMode
 } from './streamer-mode'
-import { JobsTab, MadeTab } from './mighty/MightySecondaryTabs'
-import SettingsApp from './SettingsApp'
 import { PaneToggleGroup } from './mighty/MightyConversationView'
 import { ChatTab } from './mighty/MightyChatTab'
+import { CodeAgentRelayContext } from './mighty/CodeAgentPane'
 import { OneAppProvider, useOneAppSwitch } from './mighty/one-app'
 import { MightySidebar, type SidebarMode } from './mighty/MightySidebar'
 import { RecoveredRecordingSheet } from './mighty/RecoveredRecordingSheet'
 import { usePaneZoomKeys } from './mighty/pane-zoom'
 import './mighty/desktop-comfort.css'
+
+const MediaLibraryBody = lazy(() => import('./MediaLibraryApp').then((m) => ({ default: m.MediaLibraryBody })))
+const CanvasApp = lazy(() => import('./CanvasApp'))
+const JobsTab = lazy(() => import('./mighty/MightySecondaryTabs').then((m) => ({ default: m.JobsTab })))
+const MadeTab = lazy(() => import('./mighty/MightySecondaryTabs').then((m) => ({ default: m.MadeTab })))
+const SettingsApp = lazy(() => import('./SettingsApp'))
+
 export default function MightyApp(): JSX.Element {
   const [tab, setTab] = useState<Tab>(readLastTab)
   useEffect(() => rememberTab(tab), [tab])
@@ -244,6 +251,14 @@ export default function MightyApp(): JSX.Element {
     setCodeGrid(false)
     setTab('code')
   }, [])
+  const clearHistoryHandoff = useCallback(() => setHistoryHandoff(null), [])
+  const openAgentInCodeGrid = useCallback(
+    (label: string) => {
+      setTab('code')
+      openAgentInGrid(label)
+    },
+    [openAgentInGrid]
+  )
 
   const toggleSidebar = useCallback(() => {
     setShowList((prev) => {
@@ -343,6 +358,11 @@ export default function MightyApp(): JSX.Element {
         return
       }
       if (!e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return
+      if (e.key.toLowerCase() === 'f') {
+        if (e.defaultPrevented) return
+        if (dispatchThreadFind()) e.preventDefault()
+        return
+      }
       if (e.code === 'Backslash') {
         e.preventDefault()
         toggleSidebar()
@@ -382,6 +402,9 @@ export default function MightyApp(): JSX.Element {
   const redactedCount = useSyncExternalStore(subscribeStreamer, getRedactedSecretCount, getRedactedSecretCount)
   const titleProject =
     tab === 'chat' ? chatProject : tab === 'code' && (codeTab ?? 'agents') === 'agents' ? codeProject : undefined
+  const chatActive = tab === 'chat' || gridOnCode
+  const codeActive = tab === 'code' && !gridOnCode
+  const bubbaActive = tab === 'bubba'
 
   return (
     <OneAppProvider on={oneApp}>
@@ -508,105 +531,111 @@ export default function MightyApp(): JSX.Element {
             {/* ChatTab stays mounted across tab switches (just hidden) so a live
           conversation and its own state survive a trip through History/Jobs/Made —
           switching tabs shouldn't reset an in-progress chat. */}
-            <div className={tab === 'chat' || gridOnCode ? 'mighty-chat-host' : 'hidden'}>
-              <ChatTab
-                name={name}
-                nameFormat={tabNameFormat}
-                handoff={historyHandoff}
-                onHandoffConsumed={() => setHistoryHandoff(null)}
-                showRail={showRail}
-                setShowList={setShowList}
-                projectsRevision={projectsRevision}
-                actionsSlot={chatOwnsSidebar ? actionsSlot : null}
-                listSlot={chatOwnsSidebar ? listSlot : null}
-                onShowChat={showChat}
-                visible={tab === 'chat'}
-                chatMode={chatOwnsSidebar && tab !== 'settings' && tab !== 'bubba'}
-                allMode={inAll}
-                nerdMode={nerdMode}
-                onNerdMode={setNerdMode}
-                relay={relay}
-                gridRequest={gridRequest}
-                onAgentsOnScreen={setAgentsOnScreen}
-                onProjectInView={setChatProject}
-              />
+            <div className={chatActive ? 'mighty-chat-host' : 'hidden'}>
+              <TabActiveProvider active={chatActive}>
+                <CodeAgentRelayContext.Provider value={relay}>
+                  <ChatTab
+                    name={name}
+                    nameFormat={tabNameFormat}
+                    handoff={historyHandoff}
+                    onHandoffConsumed={clearHistoryHandoff}
+                    showRail={showRail}
+                    setShowList={setShowList}
+                    projectsRevision={projectsRevision}
+                    actionsSlot={chatOwnsSidebar ? actionsSlot : null}
+                    listSlot={chatOwnsSidebar ? listSlot : null}
+                    onShowChat={showChat}
+                    visible={tab === 'chat'}
+                    chatMode={chatOwnsSidebar && tab !== 'settings' && tab !== 'bubba'}
+                    allMode={inAll}
+                    nerdMode={nerdMode}
+                    onNerdMode={setNerdMode}
+                    gridRequest={gridRequest}
+                    onAgentsOnScreen={setAgentsOnScreen}
+                    onProjectInView={setChatProject}
+                  />
+                </CodeAgentRelayContext.Provider>
+              </TabActiveProvider>
             </div>
             {codeOpened && (
-              <div className={tab === 'code' && !gridOnCode ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} style={{ height: bodyHeight }}>
-                <CodePanel
-                  showAgentList={showList}
-                  listSlot={inAll ? agentsSlot : codeOwnsSidebar ? listSlot : null}
-                  listHeading={inAll ? CONFIG.UI_LABELS.SIDEBAR_AGENTS : undefined}
-                  actionsSlot={codeOwnsSidebar ? actionsSlot : null}
-                  onOpenCount={setOpenSessions}
-                  onProjectInView={setCodeProject}
-                  active={tab === 'code'}
-                  showAgentRail={showAgentRail}
-                  onToggleAgentRail={toggleAgentRail}
-                  initialTab={codeTab}
-                  tabsInSidebar
-                  onTabChange={setCodeTab}
-                  onShow={showCode}
-                  onOpenAgent={inAll ? openAgentInChat : nerdMode ? (label) => {
-                    setTab('code')
-                    openAgentInGrid(label)
-                  } : undefined}
-                  onOpenSix={openSixOnCode}
-                  agentsOnScreen={nerdMode ? agentsOnScreen : undefined}
-                  known={relay.known}
-                  pending={relay.pending}
-                  resolved={relay.resolved}
-                  dismissed={relay.dismissed}
-                  onRespond={relay.respond}
-                  onUndismiss={relay.undismiss}
-                  variant="tab"
-                  status={relay.status}
-                  clients={relay.clients}
-                  refusal={relay.refusal}
-                  onClearRefusal={relay.clearRefusal}
-                />
+              <div className={codeActive ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} style={{ height: bodyHeight }}>
+                <TabActiveProvider active={codeActive}>
+                  <CodePanel
+                    showAgentList={showList}
+                    listSlot={inAll ? agentsSlot : codeOwnsSidebar ? listSlot : null}
+                    listHeading={inAll ? CONFIG.UI_LABELS.SIDEBAR_AGENTS : undefined}
+                    actionsSlot={codeOwnsSidebar ? actionsSlot : null}
+                    onOpenCount={setOpenSessions}
+                    onProjectInView={setCodeProject}
+                    active={codeActive}
+                    showAgentRail={showAgentRail}
+                    onToggleAgentRail={toggleAgentRail}
+                    initialTab={codeTab}
+                    tabsInSidebar
+                    onTabChange={setCodeTab}
+                    onShow={showCode}
+                    onOpenAgent={inAll ? openAgentInChat : nerdMode ? openAgentInCodeGrid : undefined}
+                    onOpenSix={openSixOnCode}
+                    agentsOnScreen={nerdMode ? agentsOnScreen : undefined}
+                    known={relay.known}
+                    pending={relay.pending}
+                    resolved={relay.resolved}
+                    dismissed={relay.dismissed}
+                    onRespond={relay.respond}
+                    onUndismiss={relay.undismiss}
+                    variant="tab"
+                    status={relay.status}
+                    clients={relay.clients}
+                    refusal={relay.refusal}
+                    onClearRefusal={relay.clearRefusal}
+                  />
+                </TabActiveProvider>
               </div>
             )}
             {bubbaOpened && (
-              <div className={tab === 'bubba' ? 'flex min-h-0 flex-1' : 'hidden'} style={{ height: bodyHeight }}>
-                <BubbaTab active={tab === 'bubba'} showBrowser={bubbaRail} />
+              <div className={bubbaActive ? 'flex min-h-0 flex-1' : 'hidden'} style={{ height: bodyHeight }}>
+                <TabActiveProvider active={bubbaActive}>
+                  <BubbaTab active={bubbaActive} showBrowser={bubbaRail} />
+                </TabActiveProvider>
               </div>
             )}
-            {tab === 'jobs' && <JobsTab name={name} />}
-            {tab === 'made' && <MadeTab name={name} />}
-            {tab === 'library' && (
-              <div className="flex flex-col" style={{ height: bodyHeight }}>
-                <div className="flex gap-1 px-5 pt-3">
-                  <Button variant={showMade ? 'ghost' : 'secondary'} onClick={() => setShowMade(false)}>
-                    {CONFIG.UI_LABELS.LIBRARY_VIEW_MEDIA}
-                  </Button>
-                  <Button variant={showMade ? 'secondary' : 'ghost'} onClick={() => setShowMade(true)}>
-                    {CONFIG.UI_LABELS.LIBRARY_VIEW_MADE}
-                  </Button>
-                </div>
-                {showMade ? (
-                  <div className="min-h-0 flex-1 overflow-y-auto">
-                    <MadeTab name={name} />
+            <Suspense fallback={null}>
+              {tab === 'jobs' && <JobsTab name={name} />}
+              {tab === 'made' && <MadeTab name={name} />}
+              {tab === 'library' && (
+                <div className="flex flex-col" style={{ height: bodyHeight }}>
+                  <div className="flex gap-1 px-5 pt-3">
+                    <Button variant={showMade ? 'ghost' : 'secondary'} onClick={() => setShowMade(false)}>
+                      {CONFIG.UI_LABELS.LIBRARY_VIEW_MEDIA}
+                    </Button>
+                    <Button variant={showMade ? 'secondary' : 'ghost'} onClick={() => setShowMade(true)}>
+                      {CONFIG.UI_LABELS.LIBRARY_VIEW_MADE}
+                    </Button>
                   </div>
-                ) : (
-                  <MediaLibraryBody
-                    focusRequest={libraryFocusReq}
-                    typeRequest={libraryTypeReq}
-                    onStartChat={(item) => {
-                      setTab('chat')
-                      NOTE_CHAT_REQUEST.request(item.transcript ?? '')
-                    }}
-                    style={{ flex: 1, minHeight: 0 }}
-                  />
-                )}
-              </div>
-            )}
-            {tab === 'settings' && (
-              <SettingsApp
-                onBack={simple ? undefined : () => setTab(mode)}
-                chat={settingsHooks}
-              />
-            )}
+                  {showMade ? (
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                      <MadeTab name={name} />
+                    </div>
+                  ) : (
+                    <MediaLibraryBody
+                      focusRequest={libraryFocusReq}
+                      typeRequest={libraryTypeReq}
+                      onStartChat={(item) => {
+                        setTab('chat')
+                        NOTE_CHAT_REQUEST.request(item.transcript ?? '')
+                      }}
+                      style={{ flex: 1, minHeight: 0 }}
+                    />
+                  )}
+                </div>
+              )}
+              {tab === 'settings' && (
+                <SettingsApp
+                  onBack={simple ? undefined : () => setTab(mode)}
+                  chat={settingsHooks}
+                />
+              )}
+            </Suspense>
           </div>
         </div>
       </WindowFrame>
@@ -614,7 +643,7 @@ export default function MightyApp(): JSX.Element {
   )
 }
 
-function BubbaTab({
+const BubbaTab = memo(function BubbaTab({
   active,
   showBrowser
 }: {
@@ -626,7 +655,9 @@ function BubbaTab({
   return (
     <div ref={layoutRef} className="mighty-chat-layout flex min-h-0 min-w-0 flex-1">
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden" style={{ transform: 'translateZ(0)' }}>
-        <CanvasApp active={active} />
+        <Suspense fallback={null}>
+          <CanvasApp active={active} />
+        </Suspense>
       </div>
       {showBrowser && <div {...railResize.gripProps} />}
       {showBrowser && (
@@ -641,4 +672,4 @@ function BubbaTab({
       )}
     </div>
   )
-}
+})

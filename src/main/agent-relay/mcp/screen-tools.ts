@@ -14,9 +14,79 @@ const SCREEN_READ_JPEG_QUALITY = 78
 
 const BOT_FLASH_HIDE_MS = 5_000
 
-function flashBotActivity(args: unknown, action: string): void {
+function orderedDisplays(): Electron.Display[] {
   try {
-    const b = electronScreen.getPrimaryDisplay().workArea
+    const primary = electronScreen.getPrimaryDisplay()
+    const all = typeof electronScreen.getAllDisplays === 'function' ? electronScreen.getAllDisplays() : [primary]
+    if (all.length <= 1) return [primary]
+    return [primary, ...all.filter((d) => d.id !== primary.id)]
+  } catch {
+    return []
+  }
+}
+
+async function detectWindowDisplayIndex(appName?: string): Promise<number | undefined> {
+  const displays = orderedDisplays()
+  if (displays.length <= 1) return 1
+  if (process.platform === 'darwin') {
+    const script = appName
+      ? `on run argv
+  tell application "System Events"
+    tell process (item 1 of argv)
+      set p to position of front window
+      set s to size of front window
+      return ((item 1 of p) as text) & "," & ((item 2 of p) as text) & "," & ((item 1 of s) as text) & "," & ((item 2 of s) as text)
+    end tell
+  end tell
+end run`
+      : `tell application "System Events"
+  set fp to first application process whose frontmost is true
+  tell fp
+    set p to position of front window
+    set s to size of front window
+    return ((item 1 of p) as text) & "," & ((item 2 of p) as text) & "," & ((item 1 of s) as text) & "," & ((item 2 of s) as text)
+  end tell
+end tell`
+    const raw = await runOsascript(script, appName ? [appName] : []).catch(() => '')
+    const parts = raw.split(',').map((n) => Number(n.trim()))
+    if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+      const cx = Math.round(parts[0] + parts[2] / 2)
+      const cy = Math.round(parts[1] + parts[3] / 2)
+      if (typeof electronScreen.getDisplayNearestPoint === 'function') {
+        const hit = electronScreen.getDisplayNearestPoint({ x: cx, y: cy })
+        const idx = displays.findIndex((d) => d.id === hit.id)
+        if (idx >= 0) return idx + 1
+      }
+      const idx = displays.findIndex((d) => {
+        const b = d.bounds ?? d.workArea
+        return cx >= b.x && cx < b.x + b.width && cy >= b.y && cy < b.y + b.height
+      })
+      if (idx >= 0) return idx + 1
+    }
+  }
+  try {
+    if (
+      typeof electronScreen.getCursorScreenPoint === 'function' &&
+      typeof electronScreen.getDisplayNearestPoint === 'function'
+    ) {
+      const hit = electronScreen.getDisplayNearestPoint(electronScreen.getCursorScreenPoint())
+      const idx = displays.findIndex((d) => d.id === hit.id)
+      if (idx >= 0) return idx + 1
+    }
+  } catch {
+    // Fall back to primary display.
+  }
+  return 1
+}
+
+function flashBotActivity(args: unknown, action: string, displayIndex?: number): void {
+  try {
+    const displays = orderedDisplays()
+    const picked =
+      displayIndex && displayIndex >= 1 && displayIndex <= displays.length
+        ? displays[displayIndex - 1]
+        : electronScreen.getPrimaryDisplay()
+    const b = picked.workArea
     const rawFrom = (args as { from?: unknown } | null)?.from
     const bot = (typeof rawFrom === 'string' && rawFrom.trim()) || 'Cloud bot'
     flashAgentCursor(
@@ -281,33 +351,51 @@ const screenDoHandler: VerbHandler<{ goal: z.ZodString; app: z.ZodOptional<z.Zod
   }
 }
 
-const screenReadHandler: VerbHandler<{ app: z.ZodOptional<z.ZodString> }> = {
+const screenReadHandler: VerbHandler<{
+  app: z.ZodOptional<z.ZodString>
+  display: z.ZodOptional<z.ZodNumber>
+}> = {
   description:
     "Read and visually inspect what is currently on the user's screen (works with Chrome, Safari, Arc, Brave, " +
-    'Edge, Firefox, or any desktop app). Optionally pass `app` to bring that app to the front first. ' +
-    'Returns a screenshot image plus the front window title, URL host, and visible buttons/fields. Read-only: never clicks or submits.',
-  inputSchema: { app: z.string().min(1).max(120).optional() },
+    'Edge, Firefox, or any desktop app across primary and external monitors). Optionally pass `app` to bring that app ' +
+    'to the front first, or `display` (1 = primary, 2 = external, etc.; auto-detects the front window display when omitted). ' +
+    'Returns a screenshot image plus the front window title, URL host, display info, and visible buttons/fields. Read-only: never clicks or submits.',
+  inputSchema: {
+    app: z.string().min(1).max(120).optional(),
+    display: z.number().int().min(1).max(16).optional()
+  },
   async run(args) {
     const appName = args.app?.trim()
     let bundleId = ''
+    let realApp = appName ?? ''
     if (appName && process.platform === 'darwin') {
       const matched = matchBrowsers(appName)[0]
-      const realApp = matched?.appName ?? appName
+      realApp = matched?.appName ?? appName
       bundleId = matched?.bundleId ?? ''
-      flashBotActivity(args, `reading ${realApp}`)
       await runOsascript('on run argv\ntell application (item 1 of argv) to activate\nend run', [
         realApp
       ]).catch(() => {})
       await new Promise((r) => setTimeout(r, 350))
-    } else {
-      flashBotActivity(args, 'reading screen')
     }
+    const displays = orderedDisplays()
+    if (args.display && displays.length > 0 && args.display > displays.length) {
+      const list = displays
+        .map((d, i) => `${i + 1}:${d.size?.width ?? d.workArea.width}x${d.size?.height ?? d.workArea.height}${i === 0 ? '(primary)' : ''}`)
+        .join(', ')
+      return textResult(`Display ${args.display} not found. Connected displays: ${list}.`, true)
+    }
+    const displayIndex =
+      args.display ?? (await detectWindowDisplayIndex(realApp || undefined)) ?? 1
+    const targetDisplay = displays[displayIndex - 1]
+    flashBotActivity(args, realApp ? `reading ${realApp}` : 'reading screen', displayIndex)
     const [{ captureScreenshot }, { observeScreen, describeItem }] = await Promise.all([
       import('../../platform'),
       import('../../actions/computer-use/observe')
     ])
     const [shotPath, obs] = await Promise.all([
-      captureScreenshot().catch(() => null),
+      captureScreenshot(
+        targetDisplay?.bounds ? { displayIndex, bounds: targetDisplay.bounds } : { displayIndex }
+      ).catch(() => null),
       observeScreen('inspect screen', bundleId ? [bundleId] : []).catch(() => null)
     ])
 
@@ -316,12 +404,20 @@ const screenReadHandler: VerbHandler<{ app: z.ZodOptional<z.ZodString> }> = {
       lines.push(`App: ${obs.appName || appName || 'unknown'}`)
       if (obs.windowTitle) lines.push(`Window: ${obs.windowTitle}`)
       if (obs.urlHost) lines.push(`Host: ${obs.urlHost}`)
+      if (displays.length > 1 || args.display) {
+        const list = displays
+          .map((d, i) => `${i + 1}:${d.size?.width ?? d.workArea.width}x${d.size?.height ?? d.workArea.height}${i === 0 ? '(primary)' : ''}`)
+          .join(', ')
+        lines.push(`Display: ${displayIndex} of ${Math.max(displays.length, displayIndex)}${list ? ` (${list})` : ''}`)
+      }
       if (obs.pressables.length > 0) {
         lines.push(`Buttons/links: ${obs.pressables.slice(0, 25).map(describeItem).join(' | ')}`)
       }
       if (obs.fields.length > 0) {
         lines.push(`Fields: ${obs.fields.slice(0, 15).map(describeItem).join(' | ')}`)
       }
+    } else if (displays.length > 1 || args.display) {
+      lines.push(`Display: ${displayIndex} of ${Math.max(displays.length, displayIndex)}`)
     }
 
     const content: VerbToolResult['content'] = [

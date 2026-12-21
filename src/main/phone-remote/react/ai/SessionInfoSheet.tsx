@@ -14,14 +14,15 @@ import {
   MonitorPlay,
   Pin,
   PinOff,
-  SquarePen
+  SquarePen,
+  SquareTerminal
 } from 'lucide-react'
 import type { AgentRelaySessionInfo, ChangeScope } from '@shared/types'
 import { isOriginResolvable, sessionRow } from '@shared/relay-status'
 import { InfoCard, InfoRow, SessionInfoBody } from '@shared/session-info'
 import { Button } from '@shared/ui/Button'
 import { ChangedFiles } from '@shared/ui/ChangedFiles'
-import { Avatar } from './AiHome'
+import { Avatar, useShowConversationEmojis } from './AiHome'
 import { hapticTick } from '../haptics'
 import { Sheet } from './Sheet'
 import type { SessionGitOp } from '@shared/phone-remote-protocol'
@@ -34,6 +35,8 @@ export interface SessionInfoActions {
   onZoom?: (label: string, on: boolean) => void
   zoomed?: boolean
   onRaw?: () => void
+  terminalMode: boolean
+  onTerminalMode: () => void
   showSteps: boolean
   onSteps: () => void
   pinned: boolean
@@ -195,6 +198,7 @@ function Tile(props: {
   onClick: () => void
   disabled?: boolean
   danger?: boolean
+  active?: boolean
 }): React.JSX.Element {
   return (
     <Button
@@ -202,6 +206,7 @@ function Tile(props: {
       className="aiTile"
       disabled={props.disabled}
       data-danger={props.danger ? '' : undefined}
+      data-active={props.active ? '' : undefined}
       onClick={props.onClick}
     >
       <i>{props.icon}</i>
@@ -214,6 +219,8 @@ export function ChatInfoSheet(props: {
   title: string
   messages: number
   busy: boolean
+  terminalMode: boolean
+  onTerminalMode: () => void
   showSteps: boolean
   onSteps: () => void
   onNewChat: () => void
@@ -231,6 +238,15 @@ export function ChatInfoSheet(props: {
         </div>
       </div>
       <div className="aiTiles">
+        <Tile
+          icon={<SquareTerminal size={18} />}
+          label={props.terminalMode ? 'Chat view' : 'Terminal'}
+          active={props.terminalMode}
+          onClick={() => {
+            hapticTick()
+            props.onTerminalMode()
+          }}
+        />
         <Tile
           icon={<ListTree size={18} />}
           label={props.showSteps ? 'Hide work' : 'Show work'}
@@ -266,6 +282,7 @@ export function SessionInfoSheet(props: {
   const { session, info, actions, onRequestInfo, git } = props
   const [archiveArmed, setArchiveArmed] = useState(false)
   const [confirmingMerge, setConfirmingMerge] = useState(false)
+  const showEmojis = useShowConversationEmojis()
   const now = Date.now()
   const row = sessionRow(session, now)
 
@@ -295,7 +312,7 @@ export function SessionInfoSheet(props: {
         row={row}
         info={info}
         now={now}
-        title={row.name ?? row.repo ?? session.label}
+        title={`${showEmojis && session.emojis ? `${session.emojis} ` : ''}${row.name ?? row.repo ?? session.label}`}
         mark={<Avatar project={session.project} size={52} />}
         state={row.state_text}
         actions={
@@ -321,6 +338,12 @@ export function SessionInfoSheet(props: {
                 onClick={() => act(() => actions.onZoom?.(session.label, !actions.zoomed))}
               />
             )}
+            <Tile
+              icon={<SquareTerminal size={18} />}
+              label={actions.terminalMode ? 'Chat view' : 'Terminal'}
+              active={actions.terminalMode}
+              onClick={() => act(actions.onTerminalMode)}
+            />
             <Tile
               icon={<ListTree size={18} />}
               label={actions.showSteps ? 'Hide work' : 'Show work'}

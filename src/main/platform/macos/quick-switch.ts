@@ -14,7 +14,7 @@
 // "bring app N-back to the front" is just an index into that same list.
 
 import { activateApp } from './activate-app'
-import { listSwitchableApps, type SwitchableApp } from './app-switcher-list'
+import { listSwitchableAppsAsync, type SwitchableApp } from './app-switcher-list'
 import { devLog } from '../../../shared/env'
 
 /**
@@ -109,7 +109,7 @@ export async function quickSwitchApps(steps: number): Promise<SwitchableApp | un
     ? Math.min(QUICK_SWITCH_MAX_STEPS, Math.max(1, Math.floor(steps)))
     : 1
 
-  const apps = listSwitchableApps()
+  const apps = await listSwitchableAppsAsync()
   if (apps.length === 0) {
     devLog.warn('[quick-switch] no switchable apps found')
     return undefined
@@ -133,7 +133,7 @@ export async function quickSwitchApps(steps: number): Promise<SwitchableApp | un
       `-> "${target.name}" of ${apps.length}`
   )
 
-  if (!activateApp(target.bundleId)) return undefined
+  if (!(await activateApp(target.bundleId))) return undefined
   lastActivatedBundleId = target.bundleId
   return target
 }

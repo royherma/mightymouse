@@ -4,6 +4,7 @@ import type { ChangeScope, ChangeSet, RepoGitState, RepoPull } from '../../../sh
 import { ChangedFiles } from '../../../shared/ui/ChangedFiles'
 import { Button } from './Button'
 import { Spinner } from './Spinner'
+import { useTabActive } from '../hooks/useInterval'
 
 const COMMIT_ASK =
   'Commit only the files you changed in this session: git add each one by name (never -A or .), then commit with one line saying what changed. Do not push.'
@@ -39,6 +40,7 @@ function plural(n: number): string {
 
 export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?: () => Promise<string | null> }): React.JSX.Element | null {
   const { sessionRef } = props
+  const tabActive = useTabActive()
   const [state, setState] = useState<RepoGitState | null>(null)
   const [run, setRun] = useState<Run>({ kind: 'idle' })
   const [confirming, setConfirming] = useState(false)
@@ -60,10 +62,13 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
 
   const watching = run.kind === 'committing'
   useEffect(() => {
+    if (!tabActive) return
     void refresh()
-    const id = setInterval(() => void refresh(), watching ? WATCH_POLL_MS : IDLE_POLL_MS)
+    const id = setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, watching ? WATCH_POLL_MS : IDLE_POLL_MS)
     return () => clearInterval(id)
-  }, [refresh, watching])
+  }, [refresh, watching, tabActive])
 
   const [pull, setPull] = useState<RepoPull | null>(null)
   const [changes, setChanges] = useState<ChangeSet | null | 'loading' | 'error'>(null)
@@ -72,10 +77,13 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
     setPull(await window.api.repoGitPull(sessionRef).catch(() => null))
   }, [sessionRef])
   useEffect(() => {
+    if (!tabActive) return
     void refreshPull()
-    const id = setInterval(() => void refreshPull(), PULL_POLL_MS)
+    const id = setInterval(() => {
+      if (!document.hidden) void refreshPull()
+    }, PULL_POLL_MS)
     return () => clearInterval(id)
-  }, [refreshPull])
+  }, [refreshPull, tabActive])
 
   const settled = run.kind === 'committed' || run.kind === 'pushed' || run.kind === 'opened' || run.kind === 'merged' || run.kind === 'forked'
   useEffect(() => {

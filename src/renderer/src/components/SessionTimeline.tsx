@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import type { JSX, KeyboardEvent } from 'react'
 import type { AgentRelaySessionInfo, AgentTranscriptTurn } from '../../../shared/types'
 import './SessionTimeline.css'
@@ -21,11 +22,13 @@ type Dot = { at: number; role: 'you' | 'agent'; text: string }
 const laneKey = (s: AgentRelaySessionInfo): string => s.sessionId ?? (s.origin?.tmuxPane || s.label)
 
 function useTurns(sessions: AgentRelaySessionInfo[]): Map<string, Dot[]> {
+  const tabActive = useTabActive()
   const [turns, setTurns] = useState<Map<string, Dot[]>>(new Map())
   const latest = useRef(sessions)
   latest.current = sessions
   const keys = sessions.map(laneKey).join('|')
   useEffect(() => {
+    if (!tabActive) return
     let live = true
     const load = (): void => {
       void Promise.all(
@@ -46,12 +49,12 @@ function useTurns(sessions: AgentRelaySessionInfo[]): Map<string, Dot[]> {
       })
     }
     load()
-    const timer = setInterval(load, POLL_MS)
+    const timer = setInterval(() => { if (!document.hidden) load() }, POLL_MS)
     return () => {
       live = false
       clearInterval(timer)
     }
-  }, [keys])
+  }, [keys, tabActive])
   return turns
 }
 

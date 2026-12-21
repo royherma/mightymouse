@@ -5,6 +5,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { resolveBinary } from '../platform'
 import type { CheckpointResult, TurnUndoState } from '../../shared/types'
+import { CONFIG } from '../../shared/config'
 
 const exec = promisify(execFile)
 const ROOT = 'refs/mightymouse/checkpoints'
@@ -20,6 +21,15 @@ export type CheckpointSession = { sessionId?: string; cwd?: string; busySince?: 
 type Saved = { at: number[]; undone: Map<number, string> }
 const cache = new Map<string, Saved>()
 const queues = new Map<string, Promise<unknown>>()
+const checkpointRevs = new Map<string, number>()
+
+function bumpCheckpointRev(sid: string): void {
+  checkpointRevs.set(sid, (checkpointRevs.get(sid) ?? 0) + 1)
+}
+
+export function checkpointRev(session: CheckpointSession): number {
+  return session.sessionId ? (checkpointRevs.get(safeId(session.sessionId)) ?? 0) : 0
+}
 
 function env(indexFile?: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { ...process.env, ...IDENTITY }
@@ -45,9 +55,15 @@ function serial<T>(key: string, job: () => Promise<T>): Promise<T> {
   return next
 }
 
+const roots = new Map<string, { root: Promise<string | undefined>; at: number }>()
+
 async function repoRoot(cwd: string | undefined): Promise<string | undefined> {
   if (!cwd || !existsSync(cwd)) return undefined
-  return git(cwd, ['rev-parse', '--show-toplevel']).catch(() => undefined)
+  const hit = roots.get(cwd)
+  if (hit && Date.now() - hit.at < CONFIG.AGENT_RELAY.REPO_ROOT_CACHE_MS) return hit.root
+  const root = git(cwd, ['rev-parse', '--show-toplevel']).catch(() => undefined)
+  roots.set(cwd, { root, at: Date.now() })
+  return root
 }
 
 async function withTempIndex<T>(root: string, seedFromRepo: boolean, job: (indexFile: string) => Promise<T>): Promise<T> {
@@ -109,6 +125,7 @@ export async function saveCheckpoint(session: CheckpointSession, at = Date.now()
     // New work after an undo makes the old "put back" a way to destroy it.
     for (const turnAt of saved.undone.keys()) await git(root, ['update-ref', '-d', `${ROOT}/${sid}/undone/${turnAt}`])
     saved.undone.clear()
+    bumpCheckpointRev(sid)
     while (saved.at.length > KEEP) {
       const old = saved.at.shift()
       await git(root, ['update-ref', '-d', `${ROOT}/${sid}/${old}`]).catch(() => undefined)
@@ -146,7 +163,7 @@ export async function withUndoStates<T extends { role: string; at: number }>(ses
 
 export async function turnUndoStates(session: CheckpointSession, turnAts: number[]): Promise<Map<number, TurnUndoState>> {
   const out = new Map<number, TurnUndoState>()
-  if (!session.sessionId) return out
+  if (!session.sessionId || turnAts.length === 0) return out
   const root = await repoRoot(session.cwd)
   if (!root) return out
   const saved = await load(root, safeId(session.sessionId))
@@ -219,6 +236,7 @@ export async function toggleTurnUndo(session: CheckpointSession, turnAt: number,
         const files = await restore(root, backup, await snapshot(root), only)
         await git(root, ['update-ref', '-d', `${ROOT}/${sid}/undone/${turnAt}`])
         saved.undone.delete(turnAt)
+        bumpCheckpointRev(sid)
         return { ok: true, state: 'undo', files }
       }
       const at = nearest(saved, turnAt)
@@ -233,6 +251,7 @@ export async function toggleTurnUndo(session: CheckpointSession, turnAt: number,
       saved.undone.clear()
       await git(root, ['update-ref', `${ROOT}/${sid}/undone/${turnAt}`, keep])
       saved.undone.set(turnAt, keep)
+      bumpCheckpointRev(sid)
       return { ok: true, state: 'putBack', files }
     } catch (error) {
       const raw = (error as { stderr?: string }).stderr || String(error)

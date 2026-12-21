@@ -28,6 +28,7 @@ import { registerHideoutIpc } from '../hideout'
 import { registerSideBrowserHandlers } from '../side-browser'
 import { registerFilesHandlers } from '../files-ipc'
 import { registerBrowserTaskHandlers } from '../browser-task/form-fill'
+import { registerLiveDirectorHandlers } from './live-director'
 import { HISTORY } from '../store/history'
 import { isPanelVisible, sendToPanelRenderer } from '../panel-window'
 import { CHANNELS } from '../../shared/ipc'
@@ -100,4 +101,5 @@ export function registerIpcHandlers(): void {
   registerSideBrowserHandlers()
   registerFilesHandlers()
   registerBrowserTaskHandlers()
+  registerLiveDirectorHandlers()
 }

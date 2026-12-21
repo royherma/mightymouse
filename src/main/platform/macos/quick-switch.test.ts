@@ -5,11 +5,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // for the MRU app list and the native activation call so these tests can
 // exercise the CLAMPING and SERIALIZATION logic without touching real apps.
 
-const activateApp = vi.hoisted(() => vi.fn(() => true))
-const listSwitchableApps = vi.hoisted(() => vi.fn())
+const activateApp = vi.hoisted(() => vi.fn(async () => true))
+const listSwitchableAppsAsync = vi.hoisted(() => vi.fn())
 
 vi.mock('./activate-app', () => ({ activateApp }))
-vi.mock('./app-switcher-list', () => ({ listSwitchableApps }))
+vi.mock('./app-switcher-list', () => ({ listSwitchableAppsAsync }))
 vi.mock('../../../shared/env', () => ({
   devLog: { log: vi.fn(), warn: vi.fn(), error: vi.fn() }
 }))
@@ -44,9 +44,9 @@ function bundleIdsSent(): string[] {
 
 beforeEach(() => {
   activateApp.mockClear()
-  activateApp.mockReturnValue(true)
-  listSwitchableApps.mockReset()
-  listSwitchableApps.mockReturnValue(fakeApps(10))
+  activateApp.mockResolvedValue(true)
+  listSwitchableAppsAsync.mockReset()
+  listSwitchableAppsAsync.mockResolvedValue(fakeApps(10))
   // Each test starts with no "current app" memory, as on a fresh launch.
   resetQuickSwitchAnchor()
 })
@@ -73,14 +73,14 @@ describe('quickSwitchApps', () => {
   })
 
   it('never targets the app it is already on', async () => {
-    listSwitchableApps.mockReturnValue(fakeApps(3))
+    listSwitchableAppsAsync.mockResolvedValue(fakeApps(3))
     for (let i = 0; i < 6; i++) await quickSwitchApps(1)
     const sent = bundleIdsSent()
     for (let i = 1; i < sent.length; i++) expect(sent[i]).not.toBe(sent[i - 1])
   })
 
   it('wraps past the end of the list back to the start', async () => {
-    listSwitchableApps.mockReturnValue(fakeApps(3))
+    listSwitchableAppsAsync.mockResolvedValue(fakeApps(3))
     for (let i = 0; i < 4; i++) await quickSwitchApps(1)
     expect(bundleIdsSent()).toEqual([
       'com.example.app1',
@@ -91,7 +91,7 @@ describe('quickSwitchApps', () => {
   })
 
   it('laps the list when steps exceeds its length, rather than sticking at the end', async () => {
-    listSwitchableApps.mockReturnValue(fakeApps(3))
+    listSwitchableAppsAsync.mockResolvedValue(fakeApps(3))
     await quickSwitchApps(5)
     expect(bundleIdsSent()).toEqual(['com.example.app2'])
   })
@@ -100,7 +100,7 @@ describe('quickSwitchApps', () => {
     await quickSwitchApps(1)
     expect(bundleIdsSent()).toEqual(['com.example.app1'])
     // app1 is gone from the list -> anchor no longer found -> walk from index 0.
-    listSwitchableApps.mockReturnValue([fakeApps(10)[0], ...fakeApps(10).slice(2)])
+    listSwitchableAppsAsync.mockResolvedValue([fakeApps(10)[0], ...fakeApps(10).slice(2)])
     await quickSwitchApps(1)
     expect(bundleIdsSent()[1]).toBe('com.example.app2')
   })
@@ -129,7 +129,7 @@ describe('quickSwitchApps', () => {
   })
 
   it('does not advance the anchor when activation fails', async () => {
-    activateApp.mockReturnValueOnce(false)
+    activateApp.mockResolvedValueOnce(false)
     await expect(quickSwitchApps(1)).resolves.toBeUndefined()
     // The failed target must not become "where we are" -- otherwise one failed
     // activate silently skips an app on the next tap.
@@ -138,7 +138,7 @@ describe('quickSwitchApps', () => {
   })
 
   it('resolves undefined and does not call activateApp when the list is empty', async () => {
-    listSwitchableApps.mockReturnValue([])
+    listSwitchableAppsAsync.mockResolvedValue([])
     await expect(quickSwitchApps(1)).resolves.toBeUndefined()
     expect(activateApp).not.toHaveBeenCalled()
   })
@@ -188,7 +188,7 @@ describe('getQuickSwitchAnchor', () => {
     await quickSwitchApps(1)
     const anchor = getQuickSwitchAnchor()
 
-    activateApp.mockReturnValueOnce(false)
+    activateApp.mockResolvedValueOnce(false)
     expect(await quickSwitchApps(1)).toBeUndefined()
     expect(getQuickSwitchAnchor()).toBe(anchor)
   })

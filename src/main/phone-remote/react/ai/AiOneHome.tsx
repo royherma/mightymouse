@@ -26,11 +26,14 @@ import {
   SearchField,
   groupOf,
   useHeldRows,
+  useShowConversationEmojis,
   type HomeMemory,
   type Row
 } from './AiHome'
 
 const L = CONFIG.UI_LABELS
+const EVERYTHING_PAGE = 40
+const EVERYTHING_PREFETCH_PX = 200
 
 /** One row of the merged list: an agent or a chat, newest first. */
 type Item =
@@ -45,6 +48,7 @@ function ItemRows(props: {
   onOpenChat: (id: string) => void
   query?: string
 }): React.JSX.Element {
+  const showEmojis = useShowConversationEmojis()
   return (
     <div className="aiList">
       {props.items.map((item) => {
@@ -81,6 +85,7 @@ function ItemRows(props: {
             <div className="aiRowText">
               <b>
                 {item.pinned ? '📌 ' : ''}
+                {showEmojis && session.emojis ? `${session.emojis} ` : ''}
                 <HighlightText text={row.tldr ?? group} query={props.query} />
               </b>
               <span>{[L.ONE_APP_PHONE_ROW_AGENT, row.tldr ? group : null, stateText].filter(Boolean).join(' · ')}</span>
@@ -126,14 +131,35 @@ function EverythingSheet(props: {
   onClose: () => void
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(EVERYTHING_PAGE)
+  const moreRef = useRef<HTMLDivElement | null>(null)
   const q = query.trim()
-  const shown = q
-    ? props.items
-        .map((item) => ({ item, score: itemScore(item, q) }))
-        .filter((entry) => entry.score > 0)
-        .sort((a, b) => b.score - a.score || b.item.at - a.item.at)
-        .map((entry) => entry.item)
-    : props.items
+  const shown = useMemo(
+    () =>
+      q
+        ? props.items
+            .map((item) => ({ item, score: itemScore(item, q) }))
+            .filter((entry) => entry.score > 0)
+            .sort((a, b) => b.score - a.score || b.item.at - a.item.at)
+            .map((entry) => entry.item)
+        : props.items,
+    [props.items, q]
+  )
+  const hasMore = shown.length > limit
+  useEffect(() => {
+    const el = moreRef.current
+    if (!hasMore || !el || typeof IntersectionObserver === 'undefined') return
+    const root = el.closest('.aiSheet')
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setLimit((n) => n + EVERYTHING_PAGE)
+      },
+      { root, rootMargin: `0px 0px ${EVERYTHING_PREFETCH_PX}px 0px` }
+    )
+    io.observe(el)
+    return () => io.disconnect()
+  }, [hasMore, limit])
+  const visible = useMemo(() => shown.slice(0, limit), [shown, limit])
   const close = (fn: () => void) => (): void => {
     props.onClose()
     fn()
@@ -141,7 +167,14 @@ function EverythingSheet(props: {
   return (
     <Sheet label={L.ONE_APP_PHONE_EVERYTHING} onClose={props.onClose}>
       <h1>{L.ONE_APP_PHONE_EVERYTHING}</h1>
-      <SearchField value={query} onChange={setQuery} placeholder={L.ONE_APP_SEARCH} />
+      <SearchField
+        value={query}
+        onChange={(next) => {
+          setQuery(next)
+          setLimit(EVERYTHING_PAGE)
+        }}
+        placeholder={L.ONE_APP_SEARCH}
+      />
       {props.onTalk && !query.trim() && (
         <div className="aiList">
           <Button variant="bare" type="button" className="aiRow" onClick={close(props.onTalk)}>
@@ -174,20 +207,27 @@ function EverythingSheet(props: {
       {shown.length === 0 ? (
         <div className="aiEmpty">{query.trim() ? 'Nothing matches' : 'Nothing yet'}</div>
       ) : (
-        <ItemRows
-          items={shown}
-          now={props.now}
-          waitingFor={props.waitingFor}
-          query={q || undefined}
-          onOpenSession={(label) => {
-            props.onClose()
-            props.onOpenSession(label)
-          }}
-          onOpenChat={(id) => {
-            props.onClose()
-            props.onOpenChat(id)
-          }}
-        />
+        <>
+          <ItemRows
+            items={visible}
+            now={props.now}
+            waitingFor={props.waitingFor}
+            query={q || undefined}
+            onOpenSession={(label) => {
+              props.onClose()
+              props.onOpenSession(label)
+            }}
+            onOpenChat={(id) => {
+              props.onClose()
+              props.onOpenChat(id)
+            }}
+          />
+          {hasMore && (
+            <div ref={moreRef}>
+              <MoreButton hidden={shown.length - limit} onClick={() => setLimit((n) => n + EVERYTHING_PAGE)} />
+            </div>
+          )}
+        </>
       )}
     </Sheet>
   )

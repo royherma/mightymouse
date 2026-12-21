@@ -12,6 +12,10 @@ import { CONFIG } from '../../../shared/config'
 import type { AgentOrigin } from '../../../shared/types'
 import type { Suggestion } from '../../../shared/swipe-suggest'
 import { devLog } from '../../../shared/env'
+import {
+  scheduleHibernateIdleSessions,
+  setHibernateSessionProvider
+} from '../../voice-routing/session-hibernate'
 import { AGENT_SESSIONS } from '../../store/agent-sessions'
 import { buildAgentRelayMcpServer } from './build-server'
 import { TLDR_MAX, SESSION_ID_MIN_PREFIX } from './session-tldr-file'
@@ -327,7 +331,28 @@ export function registerLaunchedSession(input: {
   onSessionsChanged?.()
 }
 
+const PENDING_BUSY_TTL_MS = 60_000
+const pendingBusyPanes = new Map<string, number>()
+
+export function markLaunchedPaneBusy(pane: string): void {
+  if (!pane) return
+  const now = Date.now()
+  for (const [k, at] of pendingBusyPanes) {
+    if (now - at > PENDING_BUSY_TTL_MS) pendingBusyPanes.delete(k)
+  }
+  pendingBusyPanes.set(pane, now)
+}
+
+function takePendingBusyPane(pane: string | undefined): number | undefined {
+  if (!pane) return undefined
+  const at = pendingBusyPanes.get(pane)
+  if (at === undefined) return undefined
+  pendingBusyPanes.delete(pane)
+  return Date.now() - at <= PENDING_BUSY_TTL_MS ? at : undefined
+}
+
 export function forgetLaunchedPane(pane: string): void {
+  pendingBusyPanes.delete(pane)
   if (sessions.delete(`${LAUNCHED_PREFIX}${pane}`)) onSessionsChanged?.()
 }
 
@@ -339,6 +364,7 @@ export function hasRegisteredShim(pane: string): boolean {
 }
 
 function reapStale(): void {
+  scheduleHibernateIdleSessions('sweep')
   const cutoff = Date.now() - GRACE_MS
   let changed = false
   for (const [key, session] of sessions) {
@@ -500,6 +526,8 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
 
   let launchedSessionId: string | undefined
   let launchedSince: number | undefined
+  let launchedBusySince: number | undefined
+  let launchedActivityAt: number | undefined
   for (const [k, s] of sessions) {
     if (
       isLaunchedKey(k) &&
@@ -508,6 +536,8 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     ) {
       if (!sessionId && s.sessionId) launchedSessionId = s.sessionId
       launchedSince = s.since
+      launchedBusySince = s.busySince
+      launchedActivityAt = s.lastActivityAt
       sessions.delete(k)
     }
   }
@@ -524,10 +554,16 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   // the old row to fade out next to the new one rendered as a duplicate.
   const interimAgyId = facts?.agentPid ? `agy-${facts.agentPid}` : undefined
   let interimSince: number | undefined
+  let interimBusySince: number | undefined
+  let interimActivityAt: number | undefined
   for (const [k, s] of sessions) {
     const replacedInterim =
       !!interimAgyId && resolvedSessionId !== interimAgyId && s.sessionId === interimAgyId
-    if (replacedInterim) interimSince = s.since
+    if (replacedInterim) {
+      interimSince = s.since
+      interimBusySince = s.busySince
+      interimActivityAt = s.lastActivityAt
+    }
     if (
       replacedInterim ||
       ((s.staleSince !== undefined || closing.has(k)) && reclaimKeyFor(s) === reclaimKey)
@@ -543,6 +579,9 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   if (known === undefined) AGENT_SESSIONS.started()
   const since = known ?? Date.now()
   rememberSessionStart(reclaimKey, since)
+  const pendingBusyAt = takePendingBusyPane(origin?.tmuxPane)
+  const busySince = interimBusySince ?? launchedBusySince ?? pendingBusyAt
+  const lastActivityAt = interimActivityAt ?? launchedActivityAt ?? pendingBusyAt
 
   sessions.set(key, {
     // A reconnect carrying a NEW identity is a rename, not a fresh session, so
@@ -557,6 +596,8 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     facts,
     origin,
     attempts,
+    busySince,
+    lastActivityAt,
     // The header wins: it is what the shim just read off disk, so an agent that
     // re-declared while the app was down comes back saying the new thing. The
     // reclaimed value only covers a blip too short for any of that to happen.
@@ -1100,6 +1141,7 @@ export async function startAgentRelayMcp(
       // An orphaned shim never closes its socket, so nothing else would ever
       // fire the check that removes it -- reapStale otherwise only runs when
       // some OTHER session connects or drops.
+      setHibernateSessionProvider(listedAgentSessions)
       sweep = setInterval(reapStale, SWEEP_MS)
       sweep.unref()
       const bound = server.address()

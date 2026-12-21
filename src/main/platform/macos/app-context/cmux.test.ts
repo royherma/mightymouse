@@ -26,7 +26,18 @@ vi.mock('fs', () => ({
 
 const spawnSync = vi.fn<(cmd: string, args: string[]) => Record<string, unknown>>()
 vi.mock('child_process', () => ({
-  spawnSync: (cmd: string, args: string[]) => spawnSync(cmd, args)
+  execFile: (
+    cmd: string,
+    args: string[],
+    _opts: unknown,
+    cb: (err: Error | null, stdout: string, stderr: string) => void
+  ) => {
+    const r = spawnSync(cmd, args) ?? { status: 0, stdout: '', stderr: '' }
+    const err =
+      (r.error as Error | undefined) ??
+      (r.status !== undefined && r.status !== 0 ? new Error(`status ${String(r.status)}`) : null)
+    cb(err, String(r.stdout ?? ''), String(r.stderr ?? ''))
+  }
 }))
 
 const resolveBinary = vi.fn<() => string | null>()

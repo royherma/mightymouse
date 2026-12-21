@@ -25,3 +25,26 @@ describe('voice-apps prompt parsing', () => {
     expect(hit?.label).toBe('Sending to Skydive')
   })
 })
+
+describe('voice-apps task left for Skydive after the lead-in is gone', () => {
+  it.each([
+    ['use Skydive to open Calculator', 'open Calculator'],
+    ['start Skydive and draw something on AutoDraw', 'draw something on AutoDraw'],
+    ['ask Skydive to check my email', 'check my email'],
+    ['draw a cat with Skydive', 'draw a cat'],
+    ['Skydive, please have it summarize this page', 'summarize this page'],
+    ['open Skydive and let them pick a color', 'pick a color'],
+    ['please tell it to book a flight', 'book a flight']
+  ])('%j becomes %j', (said, task) => {
+    expect(stripTaskPrefix(said, 'Skydive')).toBe(task)
+  })
+
+  it('a lead-in cut off before the task gives back the whole transcript', () => {
+    expect(stripTaskPrefix('tell it to', 'Skydive')).toBe('tell it to')
+    expect(stripTaskPrefix('Open Skydive and tell it to', 'Skydive')).toBe('Open Skydive and tell it to')
+  })
+
+  it('does not eat a task that only starts with the letters of "to"', () => {
+    expect(stripTaskPrefix('Skydive, tomorrow book a flight', 'Skydive')).toBe('tomorrow book a flight')
+  })
+})

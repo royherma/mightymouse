@@ -11,7 +11,7 @@ import {
   type AppContextGroup,
   type AppContextReading
 } from '../../../../shared/app-context'
-import { FIELD_SEP, runOsa, runOsaAsync } from './osa'
+import { FIELD_SEP, runOsaAsync } from './osa'
 
 /** AppleScript's `name of window`, split from its AXMain flag. */
 const WINDOW_FIELDS = 2
@@ -86,11 +86,10 @@ function activeWindowId(raw: string): string {
 /** Raise a window by the index the read handed out. AX exposes no stable window
  *  id, so this carries the same index risk chrome.ts does for tab indices —
  *  */
-export function activateCursorWindow(id: string): boolean {
+export async function activateCursorWindow(id: string): Promise<boolean> {
   const index = Number.parseInt(id, 10)
-  // Rejected before interpolation: `id` arrives off the wire.
   if (!Number.isInteger(index) || index < 1) return false
-  const out = runOsa(`tell application "System Events"
+  const out = await runOsaAsync(`tell application "System Events"
       if not (exists process "Cursor") then return "no"
       tell process "Cursor"
         if (count of windows) < ${index} then return "no"

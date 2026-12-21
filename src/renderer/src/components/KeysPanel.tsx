@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { JSX } from 'react'
+import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
 import {
   AlertTriangle,
   Check,
@@ -111,6 +112,7 @@ function scopeLabel(scope: KeyScope, projects: MightyProject[]): string {
 }
 
 export function KeysPanel({ variant = 'flyout' }: { variant?: 'flyout' | 'tab' }): JSX.Element {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const [projects, setProjects] = useState<MightyProject[]>([])
   const [maps, setMaps] = useState<ProjectKeyMap[] | null>(null)
   const [scope, setScope] = useState<KeyScope>('global')
@@ -290,9 +292,9 @@ export function KeysPanel({ variant = 'flyout' }: { variant?: 'flyout' | 'tab' }
         </div>
 
         {map?.errors.map((e) => (
-          <div key={e} className="keys-error-line">
+          <div key={e} className="keys-error-line" data-broadcast-sensitive="">
             <AlertTriangle size={12} strokeWidth={2.5} />
-            {e}
+            {redact ? redactForStream(e) : e}
           </div>
         ))}
 
@@ -316,12 +318,13 @@ export function KeysPanel({ variant = 'flyout' }: { variant?: 'flyout' | 'tab' }
                   <div key={need.name} className="keys-row keys-row-missing">
                     <KeyProviderIcon provider={need.provider} size={16} />
                     <span className="keys-row-main">
-                      <span className="keys-row-name">{need.name}</span>
+                      <span className="keys-row-name" data-broadcast-sensitive="">{need.name}</span>
                       {routeChips(need.routes)}
                       {need.evidence[0] && (
                         <Button
                           variant="bare"
                           className="keys-evidence"
+                          data-broadcast-sensitive=""
                           onClick={() => void window.api.openPath(evidencePath(need.evidence[0], map.repoFolder))}
                           title={L.CODE_KEYS_EVIDENCE_REVEAL}
                         >
@@ -349,7 +352,7 @@ export function KeysPanel({ variant = 'flyout' }: { variant?: 'flyout' | 'tab' }
                   <div key={need.name} className="keys-row">
                     <KeyProviderIcon provider={need.provider} size={16} />
                     <span className="keys-row-main">
-                      <span className="keys-row-name">{need.name}</span>
+                      <span className="keys-row-name" data-broadcast-sensitive="">{need.name}</span>
                       {routeChips(need.routes)}
                       {need.satisfiedByCli ? (
                         <span className="keys-row-note">{L.CODE_KEYS_OPTIONAL_CLI}</span>
@@ -358,6 +361,7 @@ export function KeysPanel({ variant = 'flyout' }: { variant?: 'flyout' | 'tab' }
                           <Button
                             variant="bare"
                             className="keys-evidence"
+                            data-broadcast-sensitive=""
                             onClick={() =>
                               void window.api.openPath(evidencePath(need.evidence[0], map.repoFolder))
                             }
@@ -408,10 +412,14 @@ export function KeysPanel({ variant = 'flyout' }: { variant?: 'flyout' | 'tab' }
                 {cloud.map((bucket) => (
                   <div key={`${bucket.host}:${bucket.target}`} className="keys-cloud-card">
                     <KeyProviderIcon provider={bucket.host} size={16} />
-                    <span className="keys-cloud-target" title={bucket.target}>
+                    <span
+                      className="keys-cloud-target"
+                      data-broadcast-sensitive=""
+                      title={redact ? redactForStream(bucket.target) : bucket.target}
+                    >
                       {bucket.label ?? bucket.target}
                     </span>
-                    <span className="keys-cloud-names">
+                    <span className="keys-cloud-names" data-broadcast-sensitive="">
                       {bucket.names.map((n) => (
                         <span key={n} className="keys-cloud-chip">
                           {n}
@@ -515,6 +523,7 @@ function KeyRow({
   onRemove: () => void
   unhide?: boolean
 }): JSX.Element {
+  const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const expiry = daysUntil(record.expiresAt)
   const { tip, setTip, hoverProps } = useTooltip()
   return (
@@ -522,14 +531,17 @@ function KeyRow({
       <span className="keys-status-dot" style={{ background: STATUS_COLOR[record.status] }} />
       <KeyProviderIcon provider={record.provider} size={16} />
       <span className="keys-row-main">
-        <span className="keys-row-name">{record.name}</span>
+        <span className="keys-row-name" data-broadcast-sensitive="">{record.name}</span>
         <span className="keys-row-provider">{providerLabel(record.provider)}</span>
         {routeChips(record.routes)}
-        <span className="keys-source-badge" title={record.sourcePath}>
+        <span
+          className="keys-source-badge"
+          title={redact && record.sourcePath ? redactForStream(record.sourcePath) : record.sourcePath}
+        >
           {SOURCE_LABEL[record.source]}
         </span>
         {record.length > 0 && (
-          <span className="keys-shape">
+          <span className="keys-shape" data-broadcast-sensitive="">
             {record.shape} ({record.length})
           </span>
         )}
@@ -548,11 +560,15 @@ function KeyRow({
           </span>
         ) : null}
         {twin && (
-          <span className="keys-expiry" data-tone="amber">
+          <span className="keys-expiry" data-tone="amber" data-broadcast-sensitive="">
             {L.CODE_KEYS_LOOKS_LIKE} {twin}
           </span>
         )}
-        {record.lastDetail && <span className="keys-last-detail">{record.lastDetail}</span>}
+        {record.lastDetail && (
+          <span className="keys-last-detail" data-broadcast-sensitive="">
+            {redact ? redactForStream(record.lastDetail) : record.lastDetail}
+          </span>
+        )}
       </span>
       {editing ? (
         <KeyRowEditor record={record} projects={projects} onDone={onCancelEdit} />
@@ -725,6 +741,7 @@ function KeyRowEditor({
       <input
         type="text"
         placeholder={L.CODE_KEYS_ADD_NOTE}
+        data-broadcast-sensitive=""
         value={note}
         onChange={(e) => setNote(e.target.value)}
       />

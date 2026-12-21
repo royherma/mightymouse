@@ -21,6 +21,7 @@ import { shortWhen } from './session-facts'
 import { AttachBar, AttachButton } from './AttachBar'
 import { useRememberedText } from '../hooks/useRememberedText'
 import { useAttachments, useComposerInbox, usePasteToComposer } from '../hooks/useAttachments'
+import { useTabActive } from '../hooks/useInterval'
 import { Button } from './Button'
 import { CopyButton, ICON_SIZE } from './CopyButton'
 import { TalkButton, TalkSendButton } from './TalkButton'
@@ -30,6 +31,8 @@ import { useSlashMenu } from './composer-slash-menu'
 import { ProjectIdeas } from './ProjectIdeas'
 import { AGENT_QUICK_START_PROMPTS } from '../mighty/mighty-shared'
 import { droppedText } from './agent-screen'
+import { ThreadFindBar } from './ThreadFindBar'
+import { useDomThreadFind } from '../hooks/useThreadFind'
 import { AgentMark } from './AgentMark'
 import './AgentProjects.css'
 import './session-thread.css'
@@ -203,18 +206,10 @@ type AutoPick = {
   stop: () => void
 }
 
-function useAutoPick(first: string | undefined, key: string, busy: boolean, send: (text: string) => void): AutoPick {
-  const [secs, setSecsState] = useState(readAutoPickSecs)
-  const [stoppedKey, setStoppedKey] = useState('')
-  const [sentKey, setSentKey] = useState('')
-  const [clock, setClock] = useState({ id: '', start: 0, now: 0 })
-  const sendRef = useRef(send)
+function useAutoPickSecs(): number {
+  const [secs, setSecs] = useState(readAutoPickSecs)
   useEffect(() => {
-    sendRef.current = send
-  })
-
-  useEffect(() => {
-    const sync = (): void => setSecsState(readAutoPickSecs())
+    const sync = (): void => setSecs(readAutoPickSecs())
     window.addEventListener(AUTO_PICK_KEY, sync)
     window.addEventListener('storage', sync)
     return () => {
@@ -222,6 +217,23 @@ function useAutoPick(first: string | undefined, key: string, busy: boolean, send
       window.removeEventListener('storage', sync)
     }
   }, [])
+  return secs
+}
+
+function useAutoPick(first: string | undefined, key: string, busy: boolean, send: (text: string) => void): AutoPick {
+  const tabActive = useTabActive()
+  const storedSecs = useAutoPickSecs()
+  const [fallbackSecs, setFallbackSecs] = useState<number | null>(null)
+  const secs = fallbackSecs ?? storedSecs
+  const [stoppedKey, setStoppedKey] = useState('')
+  const [sentKey, setSentKey] = useState('')
+  const [clock, setClock] = useState({ id: '', start: 0, now: 0 })
+  const armedStartRef = useRef<{ id: string; start: number }>({ id: '', start: 0 })
+  const sendRef = useRef(send)
+  useEffect(() => {
+    sendRef.current = send
+  })
+
   if (busy && stoppedKey !== key) setStoppedKey(key)
 
   const totalMs = secs * 1000
@@ -230,25 +242,33 @@ function useAutoPick(first: string | undefined, key: string, busy: boolean, send
   useEffect(() => {
     if (!active || !first) return
     const start = Date.now()
-    const kick = setTimeout(() => setClock({ id: armedId, start, now: start }), 0)
-    const tick = setInterval(() => setClock({ id: armedId, start, now: Date.now() }), 250)
+    armedStartRef.current = { id: armedId, start }
     const fire = setTimeout(() => {
       setSentKey(key)
       sendRef.current(first)
     }, totalMs)
     return () => {
-      clearTimeout(kick)
-      clearInterval(tick)
       clearTimeout(fire)
     }
   }, [active, first, key, totalMs, armedId])
 
+  useEffect(() => {
+    if (!active || !first || !tabActive) return
+    const start = armedStartRef.current.id === armedId ? armedStartRef.current.start : Date.now()
+    const kick = setTimeout(() => setClock({ id: armedId, start, now: Date.now() }), 0)
+    const tick = setInterval(() => setClock({ id: armedId, start, now: Date.now() }), 250)
+    return () => {
+      clearTimeout(kick)
+      clearInterval(tick)
+    }
+  }, [active, first, armedId, tabActive])
+
   const setSecs = (next: number): void => {
-    setSecsState(next)
     try {
       localStorage.setItem(AUTO_PICK_KEY, String(next))
+      setFallbackSecs(null)
     } catch {
-      // localStorage unavailable - the timer just doesn't outlive the window.
+      setFallbackSecs(next)
     }
     window.dispatchEvent(new Event(AUTO_PICK_KEY))
   }
@@ -520,28 +540,30 @@ export function FloatingRecap({ text, onSize }: { text: string; onSize: (px: num
 }
 
 function useRunningHelpers(sessionRef: string, active: boolean): AgentHelper[] {
+  const tabActive = useTabActive()
   const [helpers, setHelpers] = useState<AgentHelper[]>([])
   useEffect(() => {
     if (!active) {
       setHelpers([])
       return
     }
+    if (!tabActive) return
     let live = true
     const load = (): void => {
       void window.api.agentRelaySessionHelpers(sessionRef).then(
         (next) => {
-          if (live) setHelpers(next)
+          if (live) setHelpers((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
         },
         () => undefined
       )
     }
     load()
-    const poll = setInterval(load, CONFIG.AGENT_RELAY.THREAD_POLL_MS)
+    const poll = setInterval(() => { if (!document.hidden) load() }, CONFIG.AGENT_RELAY.THREAD_POLL_MS)
     return () => {
       live = false
       clearInterval(poll)
     }
-  }, [sessionRef, active])
+  }, [sessionRef, active, tabActive])
   return helpers
 }
 
@@ -639,6 +661,8 @@ export function SessionThread(props: {
   fillTerminal?: (text: string) => void
   pasteTerminal?: (text: string) => void
   hidePulse?: boolean
+  onKeepPollingChange?: (on: boolean) => void
+  onTranscriptRefresh?: (turns: AgentTranscriptTurn[]) => void
 }): React.JSX.Element {
   const {
     session,
@@ -656,12 +680,18 @@ export function SessionThread(props: {
     onResume,
     fillTerminal,
     pasteTerminal,
-    hidePulse
+    hidePulse,
+    onKeepPollingChange,
+    onTranscriptRefresh
   } = props
   const booting = starting !== undefined && session.sessionId === undefined
   const replyWhyId = useId()
 
   const [draft, setDraft] = useRememberedText(`reply:${sessionRef}`)
+  const draftRef = useRef(draft)
+  useLayoutEffect(() => {
+    draftRef.current = draft
+  }, [draft])
   const [predictedReply, setPredictedReply] = useState<string | undefined>(undefined)
   const [draftEvidence, setDraftEvidence] = useState<AgentTranscriptTurn | undefined>(undefined)
   const [sendFailed, setSendFailed] = useState(false)
@@ -678,19 +708,28 @@ export function SessionThread(props: {
   // A reply mints no card, so main's store is the only record it happened --
   // and for the same reason nothing pushes when it lands, hence the poll.
   const att = useAttachments(`reply:${sessionRef}`)
+  const tabActive = useTabActive()
   const [sent, setSent] = useState<{ text: string; at: number; files?: string[] }[]>([])
+  const inFlight = useRef(new Set<number>())
   useEffect(() => {
+    if (!tabActive) return
     let live = true
     const load = (): void => {
       void window.api.agentRelaySessionSent(sessionRef).then((turns) => {
         // An empty answer never clears the screen: a ref that just flipped from
         // label to id reads empty for one poll while main re-keys the store.
-        if (live && turns.length > 0) setSent(turns)
+        if (!live || turns.length === 0) return
+        setSent((prev) => {
+          const known = new Set(turns.map((t) => agentMessageKey(t.text)))
+          const mine = prev.filter((t) => inFlight.current.has(t.at) && !known.has(agentMessageKey(t.text)))
+          const next = mine.length ? [...turns, ...mine] : turns
+          return JSON.stringify(prev) === JSON.stringify(next) ? prev : next
+        })
       })
     }
     load()
     const poll = setInterval(
-      load,
+      () => { if (!document.hidden) load() },
       working ? CONFIG.AGENT_RELAY.THREAD_POLL_BUSY_MS : CONFIG.AGENT_RELAY.THREAD_POLL_MS
     )
     return () => {
@@ -699,7 +738,7 @@ export function SessionThread(props: {
     }
     // NOT `history.length`: restarting on a card drops whatever was typed
     // between polls back off the screen until the next read puts it back.
-  }, [sessionRef, working])
+  }, [sessionRef, working, tabActive])
 
   // The same message reaches us twice -- once from main's store as it is typed,
   // then again off the agent's own transcript once the CLI has written it down.
@@ -821,16 +860,40 @@ export function SessionThread(props: {
   const canReply = (!ended && sessionCanReply(session)) || (viaResume && !resumed)
 
   const resumeAnswered = resumed !== undefined && turns.some((t) => t.at > resumed.at && t.kind === 'said' && t.role === 'agent')
+  const autoPickOn = useAutoPickSecs() > 0
+  const keepPolling = Boolean(resumed && viaResume && !resumeAnswered) || autoPickOn
+  useEffect(() => {
+    onKeepPollingChange?.(keepPolling)
+    return () => onKeepPollingChange?.(false)
+  }, [onKeepPollingChange, keepPolling])
   useEffect(() => {
     if (!resumed || !viaResume || resumeAnswered) return
-    const stalled = setTimeout(() => {
+    let live = true
+    const fail = (): void => {
+      if (!live) return
       setResumed(undefined)
       setSent((prev) => prev.filter((t) => t.at !== resumed.at))
       setDraft(resumed.text)
       setResumeFailed(CONFIG.UI_LABELS.CODE_SESSION_RESUME_STALLED)
+    }
+    const stalled = setTimeout(() => {
+      void window.api
+        .agentRelaySessionTranscript(sessionRef)
+        .then((fresh) => {
+          if (!live) return
+          if (fresh.some((t) => t.at > resumed.at && t.role === 'agent')) {
+            onTranscriptRefresh?.(fresh)
+            return
+          }
+          fail()
+        })
+        .catch(fail)
     }, CONFIG.AGENT_RELAY.RESUME_START_TIMEOUT_MS)
-    return () => clearTimeout(stalled)
-  }, [resumed, viaResume, resumeAnswered, setDraft])
+    return () => {
+      live = false
+      clearTimeout(stalled)
+    }
+  }, [resumed, viaResume, resumeAnswered, sessionRef, setDraft, onTranscriptRefresh])
 
   useLayoutEffect(() => {
     const el = inputRef.current
@@ -862,7 +925,7 @@ export function SessionThread(props: {
   const sendingRef = useRef(false)
   const browserPage = useContext(BrowserPageContext)
   const replyScreen = useContext(ReplyScreenContext)
-  // Clears only once main confirms delivery: `ok:false` would silently eat the text.
+  // Clears at once; `ok:false` puts the text back so a failed send never eats it.
   const [asSubagent, setAsSubagent] = useState(false)
   const submit = async (override?: string): Promise<boolean> => {
     const typed = (override ?? draft).trim()
@@ -898,25 +961,30 @@ export function SessionThread(props: {
       }
       setResumed({ text, at: sentAt })
     }
+    const typedDraft = override ?? draft
+    setDraft('')
+    inFlight.current.add(sentAt)
+    setSent((prev) => [...prev, { text, at: sentAt, files: paths }])
     const result = viaResume ? { ok: true } : await window.api.agentRelaySessionReply(
       sessionRef,
       text,
       paths,
       draftEvidence,
       browserPage?.()
-    ).finally(() => { sendingRef.current = false })
+    ).catch(() => ({ ok: false as const })).finally(() => {
+      sendingRef.current = false
+      inFlight.current.delete(sentAt)
+    })
     if (!result.ok) {
+      setSent((prev) => prev.filter((t) => t.at !== sentAt))
+      setDraft(draftRef.current || typedDraft)
       setSendFailed(true)
       return false
     }
-    setDraft('')
     setDraftEvidence(undefined)
     att.clear()
     replyScreen?.clear()
     setAsSubagent(false)
-    // Painted here rather than waiting for the poll: a message that takes two
-    // seconds to appear reads as one that was swallowed.
-    setSent((prev) => [...prev, { text, at: sentAt, files: paths }])
     return true
   }
   const sendWithDraft = (prompt: string): Promise<boolean> => {
@@ -941,12 +1009,17 @@ export function SessionThread(props: {
     setDraftEvidence(undefined)
     inputRef.current?.focus()
   }
+  const threadRef = useRef<HTMLDivElement>(null)
+  const find = useDomThreadFind(threadRef, turnsRef, sessionRef)
   const projectName = session.cwd?.split('/').filter(Boolean).pop() ?? session.label
   const showStop = thinking && canReply && !draft.trim() && att.attachments.length === 0
 
   return (
     <div
-      className="session-detail-thread"
+      ref={threadRef}
+      tabIndex={-1}
+      data-thread-find=""
+      className="session-detail-thread outline-none"
       data-dropping={dropping && (canReply || pasteTerminal) ? '' : undefined}
       onDragOver={(e) => {
         if (!(canReply || pasteTerminal) || !e.dataTransfer.types.includes('Files')) return
@@ -968,6 +1041,7 @@ export function SessionThread(props: {
         } else if (canReply) att.drop(e)
       }}
     >
+      <ThreadFindBar {...find} />
       {hidePulse ? null : (
         <SessionPulse
           sessionRef={sessionRef}

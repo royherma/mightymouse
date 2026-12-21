@@ -51,6 +51,12 @@ enum AppConfig {
             .flatMap({ $0.hasPrefix("$(") || $0.isEmpty ? nil : $0 }) else { return nil }
         return ("test-admin@staging.local", password)
     }
+
+    static var stagingGatePass: String? {
+        guard supabaseRef == "nyfzsxuslvceajlxmvry" else { return nil }
+        return (Bundle.main.object(forInfoDictionaryKey: "MMStagingGatePass") as? String)
+            .flatMap { $0.hasPrefix("$(") || $0.isEmpty ? nil : $0 }
+    }
     #endif
 
     /// Mirrors `CONFIG.PHONE_REMOTE.PORT`. Only the first guess — the server

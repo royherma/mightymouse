@@ -1,4 +1,7 @@
+import { memo, useEffect, useState, useSyncExternalStore } from 'react'
 import { CONFIG } from '@shared/config'
+import MacCursor from './MacCursor'
+import type { TrackpadOverlayStore, TrailPoint } from './hooks/use-trackpad'
 
 // Comet trail behind the touchpad pointer: one dot per sampled touch point,
 // tapering in size and opacity from the finger backwards so a drag reads as a
@@ -10,9 +13,48 @@ import { CONFIG } from '@shared/config'
 // an SVG overlay would need its own sizing/viewBox kept in sync with the pad,
 // which is exactly the kind of duplicated geometry that drifts.
 
-type TrailPoint = { id: number; x: number; y: number; bornAt: number }
+export const TrackpadOverlay = memo(function TrackpadOverlay(props: {
+  store: TrackpadOverlayStore
+  touchDotActive: boolean
+  showCursor: boolean
+  cursorStyle: { size: number; fill: string; outline: string; animated: boolean }
+}): React.JSX.Element {
+  const { store, touchDotActive, showCursor, cursorStyle } = props
+  const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  const [trailNow, setTrailNow] = useState(0)
+  const hasTrail = showCursor && snap.trail.length > 0
 
-export default function CursorTrail(props: {
+  useEffect(() => {
+    if (!hasTrail) return undefined
+    let raf = 0
+    const tick = (): void => {
+      const t0 = performance.now()
+      setTrailNow(t0)
+      store.pruneTrail(t0 - CONFIG.PHONE_REMOTE.TRAIL_POINT_TTL_MS)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [hasTrail, store])
+
+  return (
+    <>
+      {snap.touchDots.map((d, i) => (
+        <div
+          key={d.id}
+          className={`touchDot${touchDotActive ? ' active' : ''}${i > 0 ? ' secondary' : ''}`}
+          style={{ left: d.x, top: d.y }}
+        />
+      ))}
+      {showCursor && <CursorTrail points={snap.trail} now={trailNow} />}
+      {showCursor && snap.cursorPos && (
+        <MacCursor x={snap.cursorPos.x} y={snap.cursorPos.y} visible={snap.cursorVisible} style={cursorStyle} />
+      )}
+    </>
+  )
+})
+
+const CursorTrail = memo(function CursorTrail(props: {
   points: TrailPoint[]
   /** Frame clock (performance.now()) driving each dot's age-based fade. */
   now: number
@@ -76,4 +118,6 @@ export default function CursorTrail(props: {
       })}
     </div>
   )
-}
+})
+
+export default CursorTrail

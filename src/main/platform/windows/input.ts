@@ -293,7 +293,8 @@ export function createWindowsInput(toPhysical: PointMapper): InputApi {
     runInput,
     inputBinPath: unsupported('inputBinPath'),
     shotCommand: unsupported('shotCommand'),
-    captureScreenWithoutUs: () => Promise.resolve(false),
+    captureScreenWithoutUs: (_outPath: string, _maxWidth: number, _displayId?: number) =>
+      Promise.resolve(false),
     clickSpaceWidth: () => 0,
     uiBinPath: unsupported('uiBinPath'),
     detectHostKeyboardType: () => Promise.resolve('ansi'),

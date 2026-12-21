@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import { Check, Pencil, RefreshCw, X } from 'lucide-react'
 import { COORDINATION, type CoordinationSnapshot } from '../../../shared/coordination'
 import type { AgentRelaySessionInfo } from '../../../shared/types'
@@ -151,7 +152,9 @@ export function CoordinationPanel({
     setNow(Date.now())
   }, [loadFactory])
 
+  const tabActive = useTabActive()
   useEffect(() => {
+    if (!tabActive) return
     let active = true
     let running = false
     const poll = async (): Promise<void> => {
@@ -177,7 +180,7 @@ export function CoordinationPanel({
       active = false
       clearInterval(timer)
     }
-  }, [loadFactory])
+  }, [loadFactory, tabActive])
 
   const roster = useMemo(
     () =>

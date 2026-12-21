@@ -134,7 +134,7 @@ export interface PhoneRemoteCallbacks {
   /** `label` names the socket the message arrived on -- glasses and phone are
    *  both live at once, and a module-global written only at controller connect
    *  relabelled the viewer's own lines as the phone's. */
-  onMessage?: (msg: PhoneRemoteMessage, label: string) => void
+  onMessage?: (msg: PhoneRemoteMessage, label: string, reply?: (event: PhoneRemoteEvent) => void) => void
   onAudio?: (
     data: Buffer,
     durationMs: number,
@@ -399,7 +399,15 @@ export async function startPhoneRemoteServer(
   // Drop stale rate-limit entries periodically -- the maps otherwise only ever
   // grow for as long as the server (tunnel-reachable, long-lived) is up.
   rateLimitSweepTimer = setInterval(sweepRateLimitBuckets, RATE_LIMIT_WINDOW_MS)
-  wss = new WebSocketServer({ server })
+  wss = new WebSocketServer({
+    server,
+    perMessageDeflate: {
+      threshold: CONFIG.PHONE_REMOTE.WS_DEFLATE_THRESHOLD_BYTES,
+      zlibDeflateOptions: { level: CONFIG.PHONE_REMOTE.WS_DEFLATE_LEVEL },
+      clientNoContextTakeover: true,
+      serverNoContextTakeover: true
+    }
+  })
 
   wss.on('connection', (ws, req) =>
     admitSocket(ws, req, {
@@ -699,6 +707,14 @@ function swapControl(asking: WebSocket): void {
   publishViewerState()
 }
 
+export function replyOnSocket(ws: WebSocket): (event: PhoneRemoteEvent) => void {
+  return (event) => {
+    if (ws.readyState !== WebSocket.OPEN) return
+    const out = event.type === 'layoutPrefs' ? withWornSkinLabel(event) : event
+    ws.send(JSON.stringify(out))
+  }
+}
+
 export function sendToPhone(event: PhoneRemoteEvent): void {
   const out = event.type === 'layoutPrefs' ? withWornSkinLabel(event) : event
   const payload = JSON.stringify(out)
@@ -745,5 +761,5 @@ export function sendBinaryToPhone(kind: PipBinaryKind, payload: Buffer): void {
   const tagged = Buffer.allocUnsafe(payload.length + 1)
   tagged[0] = kind
   payload.copy(tagged, 1)
-  target.send(tagged)
+  target.send(tagged, { compress: false })
 }

@@ -4,11 +4,19 @@ import { statSync } from 'fs'
 import { join } from 'path'
 import { is } from '@electron-toolkit/utils'
 import { CHANNELS } from '../shared/ipc'
-import { HUD_MODE, HUD_CAPTURE, HUD_ROUTE_ROOM } from '../shared/types'
+import {
+  HUD_MODE,
+  HUD_CAPTURE,
+  HUD_ROUTE_ROOM,
+  DEFAULT_HUD_POSITION,
+  isHudPosition
+} from '../shared/types'
 import type {
   HudInitPayload,
   HudMode,
   HudCapture,
+  HudPosition,
+  HudAnchor,
   HudActionKind,
   HudDonePayload,
   HudUpdatePayload,
@@ -18,6 +26,7 @@ import type {
 import { markTest } from '../shared/relay-cards'
 import { interviewView } from '../shared/relay-interview'
 import { PREFS } from './store/prefs'
+import { SETTINGS } from './store/settings'
 import { HISTORY } from './store/history'
 import { playSound } from './sound-window'
 import { isPhoneRun, sendToPhone } from './phone-remote/server'
@@ -94,40 +103,122 @@ const CHIP_GUTTER = 13
 const activeHuds: Map<string, HudCard> = new Map()
 const hudOrder: string[] = []
 
-// Stack cards top-down, each sitting below the cumulative height of the ones
-// above it (cards can be taller once they show buttons / an inline result).
-function relayoutHuds(): void {
-  const display = screen.getPrimaryDisplay()
-  // workArea (NOT bounds) excludes the menu bar; bounds.y is 0 = under the menu bar.
-  // A non-activating (showInactive) card sits exactly where we place it — macOS no
-  // longer nudges it down — so anchoring to bounds.y clipped it behind the menu bar.
-  const bounds = display.workArea
-  const rightEdge = bounds.x + bounds.width - MARGIN_RIGHT
+const HUD_GRID_STEPS = 5
 
-  let y = bounds.y + MARGIN_TOP
+function hudPosition(): HudPosition {
+  const p = SETTINGS.get().hudPosition
+  return isHudPosition(p) ? p : DEFAULT_HUD_POSITION
+}
+
+function hudAnchor(): HudAnchor {
+  const saved = SETTINGS.get().hudAnchor
+  if (
+    saved &&
+    typeof saved.rx === 'number' &&
+    typeof saved.ry === 'number' &&
+    Number.isFinite(saved.rx) &&
+    Number.isFinite(saved.ry)
+  ) {
+    return {
+      rx: Math.max(0, Math.min(1, saved.rx)),
+      ry: Math.max(0, Math.min(1, saved.ry))
+    }
+  }
+  const pos = hudPosition()
+  return {
+    rx: pos === 'top-left' || pos === 'bottom-left' ? 0 : 1,
+    ry: pos === 'bottom-left' || pos === 'bottom-right' ? 1 : 0
+  }
+}
+
+function snapGrid(v: number): number {
+  const clamped = Math.max(0, Math.min(1, v))
+  return Math.round(clamped * HUD_GRID_STEPS) / HUD_GRID_STEPS
+}
+
+function cardOrigin(
+  bounds: Electron.Rectangle,
+  cardW: number,
+  cardH: number,
+  anchor: HudAnchor
+): { left: number; top: number } {
+  const spanX = Math.max(0, bounds.width - MARGIN_RIGHT * 2 - cardW)
+  const spanY = Math.max(0, bounds.height - MARGIN_TOP * 2 - cardH)
+  return {
+    left: bounds.x + MARGIN_RIGHT + Math.round(anchor.rx * spanX),
+    top: bounds.y + MARGIN_TOP + Math.round(anchor.ry * spanY)
+  }
+}
+
+export function relayoutHuds(): void {
+  const display = screen.getPrimaryDisplay()
+  const bounds = display.workArea
+  const anchor = hudAnchor()
+  const stackUp = anchor.ry >= 0.6
+
+  let offsetY = 0
   hudOrder.forEach((id) => {
     const card = activeHuds.get(id)
     if (card && !card.window.isDestroyed()) {
-      // Each card right-aligns to the same edge, so narrower cards (a live
-      // recording) hug the right rather than stretching to the full width.
-      // width/height are the CARD's; the window adds CHIP_GUTTER on ALL FOUR
-      // sides (chips on the top/right, shadow room on every side), so x/y shift
-      // back by it to keep the card itself on the same edge.
       const room = card.routeRoom ? HUD_ROUTE_ROOM : 0
+      const base = cardOrigin(bounds, card.width, card.height, anchor)
+      const x = Math.floor(base.left) - CHIP_GUTTER - (anchor.rx > 0.5 ? room : 0)
+      const rawTop = stackUp ? base.top - offsetY - room : base.top + offsetY
+      const clampedTop = Math.max(
+        bounds.y + MARGIN_TOP,
+        Math.min(bounds.y + bounds.height - MARGIN_TOP - card.height - room, rawTop)
+      )
       card.window.setBounds({
-        x: Math.floor(rightEdge - card.width) - CHIP_GUTTER - room,
-        y: Math.floor(y) - CHIP_GUTTER,
+        x,
+        y: Math.floor(clampedTop) - CHIP_GUTTER,
         width: card.width + CHIP_GUTTER * 2 + room,
         height: card.height + CHIP_GUTTER * 2 + room
       })
-      y += card.height + GAP + room
+      offsetY += card.height + GAP + room
     }
   })
 }
 
+export function moveHudCard(runId: string, dx: number, dy: number): void {
+  const card = activeHuds.get(runId)
+  if (!card || card.window.isDestroyed()) return
+  const bounds = screen.getPrimaryDisplay().workArea
+  const cur = card.window.getBounds()
+  const room = card.routeRoom ? HUD_ROUTE_ROOM : 0
+  const minX = bounds.x + MARGIN_RIGHT - CHIP_GUTTER - room
+  const maxX = bounds.x + bounds.width - MARGIN_RIGHT - cur.width + CHIP_GUTTER
+  const minY = bounds.y + MARGIN_TOP - CHIP_GUTTER
+  const maxY = bounds.y + bounds.height - MARGIN_TOP - cur.height + CHIP_GUTTER
+  const nextX = Math.max(minX, Math.min(maxX, cur.x + Math.round(dx)))
+  const nextY = Math.max(minY, Math.min(maxY, cur.y + Math.round(dy)))
+  card.window.setBounds({ x: nextX, y: nextY, width: cur.width, height: cur.height })
+}
+
+export function snapHudCard(runId: string): void {
+  const card = activeHuds.get(runId)
+  if (!card || card.window.isDestroyed()) return
+  const bounds = screen.getPrimaryDisplay().workArea
+  const cur = card.window.getBounds()
+  const room = card.routeRoom ? HUD_ROUTE_ROOM : 0
+  const cardLeft = cur.x + CHIP_GUTTER + (cur.x > bounds.x + bounds.width / 2 ? room : 0)
+  const cardTop = cur.y + CHIP_GUTTER
+  const spanX = Math.max(1, bounds.width - MARGIN_RIGHT * 2 - card.width)
+  const spanY = Math.max(1, bounds.height - MARGIN_TOP * 2 - card.height)
+  const rx = snapGrid((cardLeft - (bounds.x + MARGIN_RIGHT)) / spanX)
+  const ry = snapGrid((cardTop - (bounds.y + MARGIN_TOP)) / spanY)
+  const nearestCorner: HudPosition =
+    ry >= 0.5 ? (rx < 0.5 ? 'bottom-left' : 'bottom-right') : rx < 0.5 ? 'top-left' : 'top-right'
+  SETTINGS.set({ hudAnchor: { rx, ry }, hudPosition: nearestCorner })
+  relayoutHuds()
+}
+
 export function hudStackLeftEdge(): number {
   const bounds = screen.getPrimaryDisplay().workArea
-  return bounds.x + bounds.width - MARGIN_RIGHT - CARD_W
+  const anchor = hudAnchor()
+  if (anchor.rx < 0.5) {
+    return bounds.x + MARGIN_RIGHT + Math.round(anchor.rx * Math.max(0, bounds.width - MARGIN_RIGHT * 2 - CARD_W)) + CARD_W
+  }
+  return bounds.x + MARGIN_RIGHT + Math.round(anchor.rx * Math.max(0, bounds.width - MARGIN_RIGHT * 2 - CARD_W))
 }
 
 // Grow/shrink a card's height and reflow the stack so cards below it move down.
@@ -363,9 +454,9 @@ export function startHud(
   // workArea excludes the menu bar (see relayoutHuds) — anchoring to bounds.y=0 put
   // the card under the menu bar and clipped it once cards stopped activating.
   const bounds = display.workArea
-  // Initial position; relayoutHuds() at the end sets the exact stacked bounds.
-  const x = Math.floor(bounds.x + bounds.width - initialW - MARGIN_RIGHT) - CHIP_GUTTER
-  const y = bounds.y + MARGIN_TOP - CHIP_GUTTER
+  const initOrigin = cardOrigin(bounds, initialW, CARD_H, hudAnchor())
+  const x = Math.floor(initOrigin.left) - CHIP_GUTTER
+  const y = Math.floor(initOrigin.top) - CHIP_GUTTER
 
   // The run's true start: the passed override (panel→HUD detach — continue the
   // existing run's clock) or now (a fresh card). The renderer reads `elapsedMs`

@@ -34,6 +34,7 @@ func fail(_ message: String) -> Never {
 var outPath: String?
 var excludedPids: Set<pid_t> = []
 var maxWidth: Int?
+var targetDisplayId: CGDirectDisplayID?
 
 var argv = Array(CommandLine.arguments.dropFirst())
 var i = 0
@@ -50,6 +51,12 @@ while i < argv.count {
             fail("--max-width needs a positive number")
         }
         maxWidth = w
+        i += 2
+    } else if arg == "--display-id" {
+        guard i + 1 < argv.count, let did = UInt32(argv[i + 1]) else {
+            fail("--display-id needs a numeric display id")
+        }
+        targetDisplayId = did
         i += 2
     } else if outPath == nil {
         outPath = arg
@@ -99,7 +106,11 @@ Task {
         let content = try await SCShareableContent.excludingDesktopWindows(
             false, onScreenWindowsOnly: true
         )
-        guard let display = content.displays.first else {
+        guard
+            let display = (targetDisplayId.flatMap { id in
+                content.displays.first { $0.displayID == id }
+            }) ?? content.displays.first
+        else {
             fail("no display available")
         }
 

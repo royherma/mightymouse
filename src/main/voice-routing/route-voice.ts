@@ -5,6 +5,7 @@
 // failure falls back to the behaviour that shipped before this feature: the
 // transcript is already on the clipboard and (unless routing took over) already
 // pasted, so the worst case is the user pastes it themselves.
+import { screen as electronScreen } from 'electron'
 import { PREFS } from '../store/prefs'
 import { MIGHTY } from '../store/mighty'
 import { appendRoutingDecision, recentPickCounts } from './routing-log'
@@ -18,7 +19,7 @@ import { readScreenContext, forRanking, forDelivery, type ScreenContext } from '
 import { recordRecentScreen, snapshotRecentContext } from './recent-context'
 import { findPageOwner, type PageOwner } from './page-owner'
 import { devLog } from '../../shared/env'
-import { warmJev, canDecide } from '../actions/decide-transport'
+import { warmJev, canDecide, takeDecideFailure } from '../actions/decide-transport'
 import { canGeminiDecide } from './gemini-decision'
 import { captureScreenshot } from '../platform'
 import { prepareActions, resolveActions } from '../actions/engine'
@@ -70,6 +71,7 @@ export interface VoiceRoute {
   latencyMs: number
   actionCard: ActionCardPayload | null
   picks: Record<string, number>
+  rankingNote?: string
 }
 
 /** Sort sinks by Jev's probability and keep the top few. Sinks Jev gave no
@@ -121,7 +123,9 @@ function olderAgents(offered: readonly HelperSink[]): RankedHelper[] {
 
 function withPageOwner(helpers: JevSink[], owner: PageOwner | null): JevSink[] {
   if (!owner) return helpers
-  return helpers.map((h) => (h.id === owner.sinkId ? { ...h, description: `${h.description} ${owner.phrase}` } : h))
+  return helpers.map((h) =>
+    h.id === owner.sinkId ? { ...h, description: `[ON SCREEN RIGHT NOW: ${owner.phrase}] ${h.description}` } : h
+  )
 }
 
 const PICK_HINT_MIN = 2
@@ -139,6 +143,18 @@ function withPickHints(helpers: readonly HelperSink[], picks: Record<string, num
  * no way to reach Jev (not signed in), or Jev could not answer — the
  * caller then does nothing different from what it did before this feature existed.
  */
+function cursorDisplayTargets(): Array<{ bounds: { x: number; y: number; width: number; height: number } }> {
+  try {
+    if (typeof electronScreen?.getCursorScreenPoint !== 'function') return []
+    const pt = electronScreen.getCursorScreenPoint()
+    const active = electronScreen.getDisplayNearestPoint(pt)
+    const others = electronScreen.getAllDisplays().filter((d) => d.id !== active.id)
+    return [active, ...others].slice(0, 2).map((d) => ({ bounds: d.bounds }))
+  } catch {
+    return []
+  }
+}
+
 export async function routeVoiceNote(
   runId: string,
   transcript: string,
@@ -152,7 +168,8 @@ export async function routeVoiceNote(
   const useGemini = canGeminiDecide()
   if (!useGemini) warmJev()
 
-  if (!useGemini && !(await canDecide())) {
+  const signedIn = useGemini || (await canDecide())
+  if (!signedIn && !force) {
     devLog.warn('[routing] enabled but not signed in; skipping')
     return null
   }
@@ -175,13 +192,24 @@ export async function routeVoiceNote(
   if (useApps && sinks.length === 0) return null
 
   const wantEndShot = !fromHistory && useGemini && (captureEndShot || !startScreenshotPath)
-  const [screen, endShot] = await Promise.all([
+  const displayTargets = wantEndShot ? cursorDisplayTargets() : []
+  const captureEndShots = async (): Promise<string[]> => {
+    if (!wantEndShot) return []
+    if (displayTargets.length === 0) {
+      const s = await captureScreenshot().catch(() => null)
+      return s ? [s] : []
+    }
+    const targets = startScreenshotPath ? displayTargets.slice(0, 1) : displayTargets
+    const shots = await Promise.all(targets.map((t) => captureScreenshot(t).catch(() => null)))
+    return shots.filter((s): s is string => Boolean(s))
+  }
+  const [screen, endShots] = await Promise.all([
     fromHistory ? Promise.resolve(null) : useApps ? Promise.resolve(screenFromSinks) : readScreenContext(),
-    wantEndShot ? captureScreenshot().catch(() => null) : Promise.resolve(null)
+    captureEndShots()
   ])
   if (screen) recordRecentScreen(screen)
   const tScreen = Date.now()
-  const decisionShots = [startScreenshotPath, endShot ?? ''].filter((p) => p !== '')
+  const decisionShots = [...endShots, startScreenshotPath].filter((p) => p !== '')
 
   const agentHelpers = helpers.filter((h): h is AgentSink => h.kind === 'agent')
   const [prepared, owner] = await Promise.all([
@@ -191,20 +219,53 @@ export async function routeVoiceNote(
   const tActions = Date.now()
 
   const picks = recentPickCounts()
-  const ranking = await rankSinks(
-    transcript,
-    sinks,
-    withPageOwner(withPickHints(helpers, picks), owner),
-    frontmostSinkId,
-    forRanking(screen),
-    prepared ? { state: prepared.state, questions: prepared.questions } : undefined,
-    fromHistory ? undefined : snapshotRecentContext(),
-    fromHistory ? undefined : decisionShots
-  )
+  const ranking = signedIn
+    ? await rankSinks(
+        transcript,
+        sinks,
+        withPageOwner(withPickHints(helpers, picks), owner),
+        frontmostSinkId,
+        forRanking(screen),
+        prepared ? { state: prepared.state, questions: prepared.questions } : undefined,
+        fromHistory ? undefined : snapshotRecentContext(),
+        fromHistory ? undefined : decisionShots,
+        owner
+      )
+    : null
   console.log(
     `[route] ${runId} sinks+screen=${tScreen - t0}ms actions=${tActions - tScreen}ms jev=${Date.now() - tActions}ms`
   )
-  if (!ranking) return null
+  if (!ranking) {
+    const failure = signedIn
+      ? (typeof takeDecideFailure === 'function' ? takeDecideFailure() : '')
+      : 'Sign in to match automatically.'
+    if (helpers.length > 0 || sinks.length > 0) {
+      const sortedHelpers: RankedHelper[] = [...helpers]
+        .sort((a, b) => (picks[b.id] ?? 0) - (picks[a.id] ?? 0))
+        .map((sink) => ({ sink, percent: 0 }))
+      const fallbackRanked: RankedSink[] = sinks.map((sink) => ({ sink, percent: 0 }))
+      return {
+        runId,
+        transcript,
+        ranked: fallbackRanked,
+        rankedHelpers: [...sortedHelpers, ...olderAgents(helpers)],
+        suggestedHelperId: '',
+        suggestedSinkId: '',
+        confidence: 0,
+        submitNow: false,
+        autoSendEligible: false,
+        confident: false,
+        screenshotPath: '',
+        picks,
+        screenHeader: forDelivery(screen),
+        screen,
+        latencyMs: Date.now() - t0,
+        actionCard: null,
+        rankingNote: failure || "Couldn't rank automatically."
+      }
+    }
+    return null
+  }
 
   const actionCard = prepared
     ? resolveActions(prepared, ranking.answers, {
@@ -219,14 +280,19 @@ export async function routeVoiceNote(
   // mention a screenshot, so paying it up front froze the card for nothing.
   const lastShot = ranking.wantsScreenshot && !fromHistory ? findLastScreenshot() : null
 
-  // Both lists ship WHOLE. The card shows the top few collapsed and expands
-  // to the rest on hover, so cutting here would make that impossible.
   const ranked = rankByProbability(sinks, ranking)
-  const rankedHelpers = rankHelpers(helpers, ranking)
+  const rawRankedHelpers = rankHelpers(helpers, ranking)
   const jevConfident = ranking.confidence >= JEV_CONFIDENCE_FLOOR
-  // Jev sure of something else = the words named another agent; unsure = the page decides.
   const ownerPick = !jevConfident && owner?.strength === 'used' ? owner.sinkId : ''
   const confident = jevConfident || ownerPick !== ''
+  const suggestedHelperId = jevConfident ? ranking.helperSinkId : ownerPick
+  const rankedHelpers =
+    suggestedHelperId !== ''
+      ? [
+          ...rawRankedHelpers.filter((r) => r.sink.id === suggestedHelperId),
+          ...rawRankedHelpers.filter((r) => r.sink.id !== suggestedHelperId)
+        ]
+      : rawRankedHelpers
 
   // Every option Jev actually ranked, apps and helpers together, highest
   // percent first — this is what makes a bad pick diagnosable afterwards.
@@ -257,7 +323,7 @@ export async function routeVoiceNote(
     transcript,
     ranked,
     rankedHelpers: [...rankedHelpers, ...olderAgents(helpers)],
-    suggestedHelperId: jevConfident ? ranking.helperSinkId : ownerPick,
+    suggestedHelperId,
     suggestedSinkId: confident ? ranking.sinkId : '',
     confidence: ranking.confidence,
     submitNow: ranking.submitNow,

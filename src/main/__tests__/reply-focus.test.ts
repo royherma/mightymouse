@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   tmux: '',
   onFront: null as ((bundleId: string) => void) | null,
   follow: [] as boolean[],
+  aims: [] as Array<{ ref?: string }>,
   switched: [] as string[]
 }))
 
@@ -42,7 +43,10 @@ vi.mock('../store/settings', () => ({
   SETTINGS: { get: () => h.settings, set: (patch: Record<string, unknown>) => Object.assign(h.settings, patch) }
 }))
 vi.mock('../reply-window', () => ({
-  followFrontApp: (showHere: boolean) => h.follow.push(showHere),
+  followFrontApp: (showHere: boolean, aim: () => { ref?: string }) => {
+    h.follow.push(showHere)
+    h.aims.push(aim())
+  },
   switchReplyWindow: (aim: { ref: string }) => {
     h.switched.push(aim.ref)
     return true
@@ -90,6 +94,7 @@ beforeEach(() => {
   h.tmux = ''
   h.onFront = null
   h.follow = []
+  h.aims = []
   h.switched = []
   inFront('')
 })
@@ -222,6 +227,17 @@ describe('startReplyFocusTracking shows the reply window over a browser only whe
     front(CHROME)
     front('com.apple.Safari')
     expect(h.follow).toEqual([false, true])
+  })
+
+  it('right after a restart, with no agent looked at yet, it opens on the newest running agent', async () => {
+    h.live = [
+      { ...session('older', join(h.root, 'proj')), since: 1 },
+      { ...session('newest', join(h.root, 'other')), since: 2 },
+      { label: 'no id yet', since: 3 }
+    ]
+    const front = await track()
+    front(CHROME)
+    expect(h.aims[0].ref).toBe('newest')
   })
 
   it('switching to MightyMouse itself leaves the window as it is', async () => {

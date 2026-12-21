@@ -35,8 +35,7 @@ let currentDisplayId: number | null = null
 // that stuttered typing/scrolling. Both reset on stop / display change to re-sync.
 let lastSent: { x: number; y: number } | null = null
 let cachedOrigin: { x: number; y: number } | null = null
-
-const POLL_MS = 16 // ~60fps
+let lastMoveAt = 0
 
 // Registered at module load, before any overlay exists, so the renderer's mount
 // call can never arrive before the handler. This is the authoritative read of the
@@ -117,28 +116,30 @@ function buildWindow(): BrowserWindow {
   }
 
   win.on('closed', () => {
+    stopPolling()
     cursorWindow = null
   })
 
   return win
 }
 
-function startPolling(): void {
-  if (pollTimer) return
-  pollTimer = setInterval(() => {
-    if (!cursorWindow || cursorWindow.isDestroyed()) return
+function schedulePoll(delayMs: number): void {
+  pollTimer = setTimeout(pollTick, delayMs)
+}
 
-    const pt = screen.getCursorScreenPoint()
+function pollTick(): void {
+  pollTimer = null
+  if (!cursorWindow || cursorWindow.isDestroyed()) return
 
-    // handleCursorSample owns the idle timer (fires a suggestion after IDLE_MS of
-    // stillness), so it MUST run every tick — moved or not. Only the native lookups
-    // + IPC below are movement-gated.
-    handleCursorSample(pt)
+  const pt = screen.getCursorScreenPoint()
 
-    // Cursor parked since last forward → nothing to redraw, skip display lookup,
-    // getBounds() and the cross-process send. This is the hot idle path.
-    if (lastSent && pt.x === lastSent.x && pt.y === lastSent.y) return
+  // handleCursorSample owns the idle-suggestion timer, so it must run every tick, moved or not.
+  handleCursorSample(pt)
+  if (!cursorWindow || cursorWindow.isDestroyed()) return
 
+  const now = Date.now()
+  if (!lastSent || pt.x !== lastSent.x || pt.y !== lastSent.y) {
+    lastMoveAt = now
     const display = screen.getDisplayNearestPoint(pt)
 
     // If the cursor moved to another monitor, move the overlay to cover it and
@@ -161,17 +162,30 @@ function startPolling(): void {
       y: pt.y - cachedOrigin.y
     })
     lastSent = { x: pt.x, y: pt.y }
-  }, POLL_MS)
+  }
+
+  const delayMs =
+    now - lastMoveAt < CONFIG.CURSOR_COMPANION.IDLE_AFTER_MS
+      ? CONFIG.CURSOR_COMPANION.ACTIVE_POLL_MS
+      : CONFIG.CURSOR_COMPANION.IDLE_POLL_MS
+  schedulePoll(delayMs)
+}
+
+function startPolling(): void {
+  if (pollTimer) return
+  lastMoveAt = Date.now()
+  schedulePoll(CONFIG.CURSOR_COMPANION.ACTIVE_POLL_MS)
 }
 
 function stopPolling(): void {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    clearTimeout(pollTimer)
     pollTimer = null
   }
   // Drop the movement cache so the next start forwards a fresh frame immediately.
   lastSent = null
   cachedOrigin = null
+  lastMoveAt = 0
 }
 
 export function startCursorCompanion(): void {

@@ -1,5 +1,10 @@
 export const TRANSCRIPT_FORMAT_KEY = 'transcriptFormat:'
 export const SEND_PHRASES_DEFAULT = 'send it, press enter, hit enter'
+export const SEND_HERE_PHRASES_DEFAULT = 'send it here, paste it here, send here'
+export const START_PHRASES_DEFAULT =
+  'start typing, start dictating, start talking, dictate, type this'
+export const PASTE_PHRASES_DEFAULT = 'paste it'
+export const CANCEL_PHRASES_DEFAULT = 'cancel dictation, cancel recording'
 
 export interface TranscriptFormat {
   id: string
@@ -110,6 +115,29 @@ export function formatTranscript(
   return fired.length ? tidy(out) : out
 }
 
+export function takeEndSendHere(
+  text: string,
+  lang: string,
+  saved: Record<string, boolean> | undefined,
+  phrases = SEND_HERE_PHRASES_DEFAULT
+): { text: string; sendHere: boolean } {
+  for (const f of TRANSCRIPT_FORMATS) {
+    if (!f.endSubmit || !isFormatOn(f, saved) || (f.englishOnly && lang !== 'en')) continue
+    for (const phrase of phrases.split(',')) {
+      const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
+      if (!parts.length) continue
+      const words = parts.join(String.raw`[\s\-]*`)
+      const end = new RegExp(String.raw`,*\s*(?:\b(?:and\s+then|and\s+now|then|and|now),?\s+)?\b${words}[\s,.!?]*$`, 'i')
+      if (!end.test(text)) continue
+      if (TOLD_NOT_TO.test(text.replace(end, ''))) return { text, sendHere: false }
+      const body = tidy(text.replace(end, ''))
+      const lone = TRANSCRIPT_FORMATS.find((g) => g.id === 'lonePeriod')
+      return { text: lone && isFormatOn(lone, saved) ? dropLonePeriod(body) : body, sendHere: true }
+    }
+  }
+  return { text, sendHere: false }
+}
+
 export function takeEndSubmit(
   text: string,
   lang: string,
@@ -142,6 +170,12 @@ const TOLD_NOT_TO = /(?:\b(?:not|never|dont|without)|n['’]t)(?:\s+(?:want|need
 const AUTO_SEND_START =
   /^(?:please\s+)?auto[\s-]?send(?:\s+(?:this|that))?(?:[\s]*[,:-][\s]*|\s+(?!(?:is|was|are|were|has|have|had|does|do|did|can|could|will|would|should|may|might|doesn['’]t|don['’]t|didn['’]t|can['’]t|won['’]t|isn['’]t|wasn['’]t|aren['’]t|button|mode|feature|option|setting|toggle|cue|delay|timer|broke|broken|fails|failed|stopped|keeps)\b))/i
 
+export function hasAutoSendEndCue(text: string): boolean {
+  const trimmed = text.trim()
+  if (!AUTO_SEND_END.test(trimmed)) return false
+  return !TOLD_NOT_TO.test(trimmed.replace(AUTO_SEND_END, ''))
+}
+
 export function takeAutoSendCue(text: string): { text: string; autoSend: boolean } {
   const trimmed = text.trim()
   if (AUTO_SEND_START.test(trimmed)) {
@@ -153,4 +187,32 @@ export function takeAutoSendCue(text: string): { text: string; autoSend: boolean
   if (TOLD_NOT_TO.test(before)) return { text, autoSend: false }
   const cleaned = tidy(before)
   return { text: cleaned || text, autoSend: cleaned.length > 0 }
+}
+
+export function matchStartPhrase(text: string, phrases: string): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  for (const phrase of phrases.split(',')) {
+    const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
+    if (!parts.length) continue
+    const words = parts.join(String.raw`[\s\-]*`)
+    const re = new RegExp(String.raw`(?:^|[\s,.!?])\b${words}\b[\s,.!?]*$`, 'i')
+    if (re.test(trimmed)) return true
+  }
+  return false
+}
+
+export function matchCancelPhrase(text: string, phrases = CANCEL_PHRASES_DEFAULT): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return false
+  for (const phrase of phrases.split(',')) {
+    const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
+    if (!parts.length) continue
+    const words = parts.join(String.raw`[\s\-]*`)
+    const re = new RegExp(String.raw`(?:^|[\s,.!?])\b${words}\b[\s,.!?]*$`, 'i')
+    if (!re.test(trimmed)) continue
+    const before = trimmed.replace(re, '')
+    if (!TOLD_NOT_TO.test(before)) return true
+  }
+  return false
 }

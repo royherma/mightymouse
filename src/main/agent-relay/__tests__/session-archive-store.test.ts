@@ -30,12 +30,14 @@ describe('the saved list of ended agents', () => {
   it('saves named agents and leaves unnamed background runs out', async () => {
     const store = await freshStore([])
     store.withRememberedSessions([named('real', 'Fix login'), unnamed('bg-1'), unnamed('bg-2')])
+    await store.flushSessionArchive()
     expect(savedIds()).toEqual(['real'])
   })
 
   it('drops unnamed runs an older version already saved, on the next save', async () => {
     const store = await freshStore([named('kept', 'Fix login'), unnamed('old-bg-1'), unnamed('old-bg-2')])
     store.withRememberedSessions([named('new', 'New work')])
+    await store.flushSessionArchive()
     expect(savedIds()).toEqual(['kept', 'new'])
   })
 
@@ -44,6 +46,7 @@ describe('the saved list of ended agents', () => {
     store.withRememberedSessions([unnamed('bg-pinned')])
     store.markSession(unnamed('bg-pinned'), { pinned: true })
     store.withRememberedSessions([named('other', 'Other work')])
+    await store.flushSessionArchive()
     expect(savedIds()).toEqual(['bg-pinned', 'other'])
   })
 })

@@ -6,7 +6,7 @@
 // CGEvent keystroke synthesis — this is a plain NSRunningApplication.activate()
 // call, no keystroke simulation involved.
 
-import { spawnSync } from 'child_process'
+import { execFile, spawnSync } from 'child_process'
 import { existsSync } from 'fs'
 import { devLog } from '../../../shared/env'
 import { resolveHelper } from './helpers'
@@ -19,20 +19,42 @@ function resolveBinaryPath(): string {
   return resolveHelper(ACTIVATE_APP_BIN)
 }
 
-/**
- * Bring the running app with the given bundle id to the front. Resolves true
- * on success, false on any failure (binary missing, app not running, timeout).
- * Never throws — a failed activate must not crash the phone-remote session.
- */
-export function activateApp(bundleId: string): boolean {
+function resolveAvailableBin(): string | null {
   const bin = resolveBinaryPath()
   if (!existsSync(bin)) {
     devLog.warn(
       `[activate-app] binary not found at ${bin}. ` +
         `Run: cd native/activate-app && bash build.sh`
     )
-    return false
+    return null
   }
+  return bin
+}
+
+export function activateApp(bundleId: string): Promise<boolean> {
+  const bin = resolveAvailableBin()
+  if (!bin) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    execFile(
+      bin,
+      [bundleId],
+      { timeout: ACTIVATE_APP_TIMEOUT_MS, encoding: 'utf-8' },
+      (err, _stdout, stderr) => {
+        if (err) {
+          if (stderr?.trim()) devLog.warn('[activate-app] failed:', stderr.trim())
+          else devLog.error('[activate-app] spawn error:', err.message)
+          resolve(false)
+          return
+        }
+        resolve(true)
+      }
+    )
+  })
+}
+
+export function activateAppSync(bundleId: string): boolean {
+  const bin = resolveAvailableBin()
+  if (!bin) return false
 
   const result = spawnSync(bin, [bundleId], {
     timeout: ACTIVATE_APP_TIMEOUT_MS,

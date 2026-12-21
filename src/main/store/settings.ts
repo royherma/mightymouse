@@ -2,7 +2,12 @@ import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { PATHS } from './paths'
 import { CONFIG } from '../../shared/config'
 import { APP_THEMES, DEFAULT_APP_THEME, isAppThemeId, type AppThemeId } from '../../shared/config/theme-tokens'
-import { StoredSettings } from '../../shared/types'
+import {
+  DEFAULT_HUD_POSITION,
+  HudPosition,
+  StoredSettings,
+  isHudPosition
+} from '../../shared/types'
 import { resolveBinary } from '../platform'
 
 export type { StoredSettings }
@@ -68,6 +73,11 @@ export const SETTINGS = {
   listenMaxMin(): number {
     const n = this.get().listenMaxMin
     return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0
+  },
+
+  hudPosition(): HudPosition {
+    const p = this.get().hudPosition
+    return isHudPosition(p) ? p : DEFAULT_HUD_POSITION
   },
 
   appTheme(): AppThemeId {

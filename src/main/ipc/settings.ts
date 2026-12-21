@@ -6,6 +6,7 @@
  */
 import { getModelCatalog } from '../model-catalog'
 import { clearAntigravityModelCache } from '../voice-routing/agent-models'
+import { relayoutHuds } from '../hud-window'
 import { broadcastStatus as broadcastAgentRelayStatus } from './agent-relay'
 import { ipcMain } from 'electron'
 import { existsSync } from 'fs'
@@ -37,9 +38,15 @@ import {
   BackendCheck,
   GlobalInstructionsSettings,
   LocalModel,
-  LocalSetupState
+  LocalSetupState,
+  isHudPosition
 } from '../../shared/types'
-import { SEND_PHRASES_DEFAULT, TRANSCRIPT_FORMATS, TRANSCRIPT_FORMAT_KEY, isFormatOn } from '../../shared/transcript-format'
+import {
+  SEND_PHRASES_DEFAULT,
+  TRANSCRIPT_FORMATS,
+  TRANSCRIPT_FORMAT_KEY,
+  isFormatOn
+} from '../../shared/transcript-format'
 import { FULL_ACCESS_PROVIDERS, type FullAccessProvider } from '../../shared/model-sources'
 import { CONFIG } from '../../shared/config'
 import { parakeetCanTranscribe } from '../../shared/whisper-languages'
@@ -111,6 +118,18 @@ import {
   setCompanionInteractive
 } from '../companion-window'
 import { setLiveSession } from '../capture/live-listen'
+import {
+  DEFAULT_SOUND_TRIGGER_THRESHOLD,
+  clearSoundTriggerSamples,
+  loadSoundTriggerSamples,
+  recordSoundTriggerSample
+} from '../capture/sound-trigger'
+import {
+  pauseStartTriggerWatch,
+  resumeStartTriggerWatch,
+  syncStartTriggerWatch
+} from '../capture/start-trigger-watch'
+import { PASTE_PHRASES_DEFAULT, START_PHRASES_DEFAULT } from '../../shared/transcript-format'
 import { closeWebClients } from '../phone-remote/web-client'
 import { scheduleChatSync } from '../web-chat-sync'
 
@@ -170,6 +189,7 @@ async function buildSettingsState(): Promise<SettingsState> {
     appTheme: SETTINGS.appTheme(),
     holdForSmartDictation: s.holdForSmartDictation === true,
     listenMaxMin: SETTINGS.listenMaxMin(),
+    hudPosition: SETTINGS.hudPosition(),
     advancedMode: SETTINGS.advancedMode(),
     webAccess: s.webAccess !== false,
     codeOwnCopy: s.codeOwnCopy === true,
@@ -179,7 +199,14 @@ async function buildSettingsState(): Promise<SettingsState> {
     transcriptFormats: Object.fromEntries(
       TRANSCRIPT_FORMATS.map((f) => [f.id, isFormatOn(f, s.transcriptFormats)])
     ),
-    sendPhrases: s.sendPhrases ?? SEND_PHRASES_DEFAULT
+    sendPhrases: s.sendPhrases ?? SEND_PHRASES_DEFAULT,
+    sendPhraseAutoStop: s.sendPhraseAutoStop === true,
+    startPhraseEnabled: s.startPhraseEnabled === true,
+    startPhrases: s.startPhrases ?? START_PHRASES_DEFAULT,
+    pastePhrases: s.pastePhrases ?? PASTE_PHRASES_DEFAULT,
+    soundTriggerEnabled: s.soundTriggerEnabled === true,
+    soundTriggerThreshold: s.soundTriggerThreshold ?? DEFAULT_SOUND_TRIGGER_THRESHOLD,
+    soundTriggerCount: loadSoundTriggerSamples().length
   }
 }
 
@@ -411,7 +438,10 @@ async function runProbe(backend: BackendId): Promise<BackendTestResult> {
     return {
       ok: cents > 0,
       checks,
-      advice: cents > 0 ? null : `You have used all your usage. Upgrade or add extra usage in Settings → Your ${CONFIG.PRODUCT_NAME} plan.`
+      advice:
+        cents > 0
+          ? null
+          : `You have used all your usage. Upgrade or add extra usage in Settings → Your ${CONFIG.PRODUCT_NAME} plan.`
     }
   }
 
@@ -544,7 +574,9 @@ export function registerSettingsHandlers(): void {
       whisperLang: 'whisperLang',
       videoDevice: 'videoDevice',
       audioDevice: 'audioDevice',
-      sendPhrases: 'sendPhrases'
+      sendPhrases: 'sendPhrases',
+      startPhrases: 'startPhrases',
+      pastePhrases: 'pastePhrases'
     }
     const next: Partial<StoredSettings> = {}
     for (const [key, field] of Object.entries(FIELDS)) {
@@ -561,12 +593,32 @@ export function registerSettingsHandlers(): void {
     if (typeof patch.holdForSmartDictation === 'boolean') {
       next.holdForSmartDictation = patch.holdForSmartDictation
     }
-    if (typeof patch.listenMaxMin === 'number' && patch.listenMaxMin >= 0) next.listenMaxMin = patch.listenMaxMin
+    if (typeof patch.listenMaxMin === 'number' && patch.listenMaxMin >= 0)
+      next.listenMaxMin = patch.listenMaxMin
+    if (isHudPosition(patch.hudPosition)) {
+      next.hudPosition = patch.hudPosition
+      next.hudAnchor = null
+    }
     if (typeof patch.advancedMode === 'boolean') next.advancedMode = patch.advancedMode
     if (typeof patch.webAccess === 'boolean') next.webAccess = patch.webAccess
     if (typeof patch.codeOwnCopy === 'boolean') next.codeOwnCopy = patch.codeOwnCopy
+    if (typeof patch.sendPhraseAutoStop === 'boolean')
+      next.sendPhraseAutoStop = patch.sendPhraseAutoStop
+    if (typeof patch.startPhraseEnabled === 'boolean')
+      next.startPhraseEnabled = patch.startPhraseEnabled
+    if (typeof patch.soundTriggerEnabled === 'boolean')
+      next.soundTriggerEnabled = patch.soundTriggerEnabled
+    if (
+      typeof patch.soundTriggerThreshold === 'number' &&
+      patch.soundTriggerThreshold >= 0.3 &&
+      patch.soundTriggerThreshold <= 0.98
+    ) {
+      next.soundTriggerThreshold = patch.soundTriggerThreshold
+    }
     if (patch.codeFullAccess && typeof patch.codeFullAccess === 'object') {
-      const merged: Partial<Record<FullAccessProvider, boolean>> = { ...SETTINGS.get().codeFullAccess }
+      const merged: Partial<Record<FullAccessProvider, boolean>> = {
+        ...SETTINGS.get().codeFullAccess
+      }
       for (const p of FULL_ACCESS_PROVIDERS) {
         if (typeof patch.codeFullAccess[p] === 'boolean') merged[p] = patch.codeFullAccess[p]
       }
@@ -575,7 +627,11 @@ export function registerSettingsHandlers(): void {
     for (const f of TRANSCRIPT_FORMATS) {
       const on = patch[`${TRANSCRIPT_FORMAT_KEY}${f.id}`]
       if (typeof on === 'boolean') {
-        next.transcriptFormats = { ...SETTINGS.get().transcriptFormats, ...next.transcriptFormats, [f.id]: on }
+        next.transcriptFormats = {
+          ...SETTINGS.get().transcriptFormats,
+          ...next.transcriptFormats,
+          [f.id]: on
+        }
       }
     }
     if (patch.transcribeEngine === 'parakeet' || patch.transcribeEngine === 'whisper') {
@@ -584,11 +640,38 @@ export function registerSettingsHandlers(): void {
     SETTINGS.set(next)
     if (next.webAccess === false) closeWebClients('off')
     if (next.appTheme !== undefined) applyMightyAppearance()
+    if (next.hudPosition !== undefined) relayoutHuds()
+    if (
+      next.startPhraseEnabled !== undefined ||
+      next.startPhrases !== undefined ||
+      next.pastePhrases !== undefined ||
+      next.soundTriggerEnabled !== undefined ||
+      next.soundTriggerThreshold !== undefined ||
+      next.audioDevice !== undefined ||
+      next.whisperLang !== undefined
+    ) {
+      syncStartTriggerWatch()
+    }
     if (next.webAccess !== undefined) scheduleChatSync()
     for (const key of Object.keys(patch)) {
       track(ANALYTICS_EVENT.setting_saved, { key })
     }
     return buildSettingsState()
+  })
+
+  ipcMain.handle(CHANNELS.soundTriggerRecord, async () => {
+    pauseStartTriggerWatch()
+    try {
+      return await recordSoundTriggerSample()
+    } finally {
+      resumeStartTriggerWatch()
+    }
+  })
+
+  ipcMain.handle(CHANNELS.soundTriggerClear, () => {
+    clearSoundTriggerSamples()
+    syncStartTriggerWatch()
+    return { count: 0 }
   })
 
   ipcMain.handle(CHANNELS.settingsDownloadModel, async (_, modelName?: string) => {
@@ -1017,6 +1100,170 @@ export function registerSettingsHandlers(): void {
     return confirmed
   })
 
+  ipcMain.handle(CHANNELS.settingsGetBroadcastDisplayShield, () =>
+    PREFS.getBroadcastDisplayShield()
+  )
+
+  ipcMain.handle(CHANNELS.settingsSetBroadcastDisplayShield, async (_, on: boolean) => {
+    PREFS.setBroadcastDisplayShield(on === true)
+    const confirmed = PREFS.getBroadcastDisplayShield()
+    const { syncBroadcastShield } = await import('../broadcast-shield')
+    syncBroadcastShield(PREFS.getBroadcastMode(), confirmed, PREFS.getBroadcastObsFeed())
+    return confirmed
+  })
+
+  ipcMain.handle(CHANNELS.settingsGetBroadcastAutoDetect, () => PREFS.getBroadcastAutoDetect())
+
+  ipcMain.handle(CHANNELS.settingsSetBroadcastAutoDetect, async (_, on: boolean) => {
+    PREFS.setBroadcastAutoDetect(on === true)
+    const confirmed = PREFS.getBroadcastAutoDetect()
+    const { syncBroadcastAutoDetect } = await import('../broadcast-shield')
+    const { broadcastBroadcastMode } = await import('../index')
+    syncBroadcastAutoDetect(confirmed, (next) => {
+      PREFS.setBroadcastMode(next)
+      broadcastBroadcastMode(next)
+    })
+    return confirmed
+  })
+
+  ipcMain.handle(CHANNELS.settingsGetBroadcastBlurStyle, () => PREFS.getBroadcastBlurStyle())
+
+  ipcMain.handle(
+    CHANNELS.settingsSetBroadcastBlurStyle,
+    async (_, style: 'auto' | 'soft' | 'strong' | 'fake') => {
+      const next =
+        style === 'auto' || style === 'soft' || style === 'strong' || style === 'fake'
+          ? style
+          : 'auto'
+      PREFS.setBroadcastBlurStyle(next)
+      const { setBroadcastBlurStyle } = await import('../broadcast-shield')
+      const { syncSideBrowserBroadcastBlur } = await import('../side-browser')
+      setBroadcastBlurStyle(next)
+      if (PREFS.getBroadcastMode()) syncSideBrowserBroadcastBlur(true, next)
+      return next
+    }
+  )
+
+  ipcMain.handle(CHANNELS.settingsGetBroadcastWhitelist, () => PREFS.getBroadcastWhitelist())
+
+  ipcMain.handle(CHANNELS.settingsSetBroadcastWhitelist, async (_, raw: string) => {
+    PREFS.setBroadcastWhitelist(typeof raw === 'string' ? raw : '')
+    const confirmed = PREFS.getBroadcastWhitelist()
+    const { setBroadcastWhitelist } = await import('../broadcast-shield')
+    setBroadcastWhitelist(confirmed)
+    return confirmed
+  })
+
+  ipcMain.handle(CHANNELS.settingsGetBroadcastObsFeed, () => PREFS.getBroadcastObsFeed())
+
+  ipcMain.handle(CHANNELS.settingsSetBroadcastObsFeed, async (_, on: boolean) => {
+    PREFS.setBroadcastObsFeed(on === true)
+    const confirmed = PREFS.getBroadcastObsFeed()
+    const { syncBroadcastShield } = await import('../broadcast-shield')
+    syncBroadcastShield(PREFS.getBroadcastMode(), PREFS.getBroadcastDisplayShield(), confirmed)
+    return confirmed
+  })
+
+  ipcMain.handle(CHANNELS.settingsGetBroadcastScope, () => PREFS.getBroadcastScope())
+
+  ipcMain.handle(
+    CHANNELS.settingsSetBroadcastScope,
+    async (_, scope: 'sensitive' | 'everywhere') => {
+      const next = scope === 'everywhere' ? 'everywhere' : 'sensitive'
+      PREFS.setBroadcastScope(next)
+      const { setBroadcastScope } = await import('../broadcast-shield')
+      setBroadcastScope(next)
+      return next
+    }
+  )
+
+  ipcMain.handle(CHANNELS.settingsGetBroadcastProtectedSites, () =>
+    PREFS.getBroadcastProtectedSites()
+  )
+
+  ipcMain.handle(CHANNELS.settingsSetBroadcastProtectedSites, async (_, raw: string) => {
+    PREFS.setBroadcastProtectedSites(typeof raw === 'string' ? raw : '')
+    const confirmed = PREFS.getBroadcastProtectedSites()
+    const { setBroadcastProtectedSites } = await import('../broadcast-shield')
+    setBroadcastProtectedSites(confirmed)
+    return confirmed
+  })
+
+  ipcMain.handle(CHANNELS.settingsGetBroadcastScreens, async () => {
+    const { getBroadcastScreensInfo } = await import('../broadcast-shield')
+    return {
+      mode: PREFS.getBroadcastScreenMode(),
+      screens: getBroadcastScreensInfo()
+    }
+  })
+
+  ipcMain.handle(
+    CHANNELS.settingsSetBroadcastScreenMode,
+    async (_, mode: 'shared' | 'per-screen') => {
+      const next = mode === 'per-screen' ? 'per-screen' : 'shared'
+      const {
+        getBroadcastScreenConfigsSnapshot,
+        getBroadcastScreensInfo,
+        setBroadcastScreenConfigs,
+        setBroadcastScreenMode
+      } = await import('../broadcast-shield')
+      if (next === 'per-screen') {
+        const seeded = getBroadcastScreenConfigsSnapshot()
+        PREFS.setBroadcastScreenConfigs(seeded)
+        setBroadcastScreenConfigs(seeded)
+      }
+      PREFS.setBroadcastScreenMode(next)
+      setBroadcastScreenMode(next)
+      return {
+        mode: PREFS.getBroadcastScreenMode(),
+        screens: getBroadcastScreensInfo()
+      }
+    }
+  )
+
+  ipcMain.handle(
+    CHANNELS.settingsSetBroadcastScreenConfig,
+    async (
+      _,
+      patch: {
+        displayId: number
+        scope?: 'off' | 'sensitive' | 'everywhere'
+        blurStyle?: 'auto' | 'soft' | 'strong' | 'fake'
+      }
+    ) => {
+      const {
+        getBroadcastScreenConfigsSnapshot,
+        getBroadcastScreensInfo,
+        setBroadcastScreenConfigs
+      } = await import('../broadcast-shield')
+      const nextConfigs = getBroadcastScreenConfigsSnapshot()
+      const key = String(patch.displayId)
+      const prev = nextConfigs[key] ?? {
+        scope: PREFS.getBroadcastScope(),
+        blurStyle: PREFS.getBroadcastBlurStyle()
+      }
+      nextConfigs[key] = {
+        scope:
+          patch.scope === 'off' || patch.scope === 'everywhere' || patch.scope === 'sensitive'
+            ? patch.scope
+            : prev.scope,
+        blurStyle:
+          patch.blurStyle === 'auto' ||
+          patch.blurStyle === 'soft' ||
+          patch.blurStyle === 'strong' ||
+          patch.blurStyle === 'fake'
+            ? patch.blurStyle
+            : prev.blurStyle
+      }
+      PREFS.setBroadcastScreenConfigs(nextConfigs)
+      setBroadcastScreenConfigs(nextConfigs)
+      return {
+        mode: PREFS.getBroadcastScreenMode(),
+        screens: getBroadcastScreensInfo()
+      }
+    }
+  )
+
   // Wipe history (backs up to ~/MightyMouse/backups/ first). Returns the backup path.
   ipcMain.handle(CHANNELS.settingsClearHistory, async () => {
     track(ANALYTICS_EVENT.setting_saved, { key: 'history_clear' })
@@ -1060,12 +1307,18 @@ export function registerSettingsHandlers(): void {
     return antigravityPlans()
   })
   ipcMain.handle(CHANNELS.planAntigravityAdd, () => addAntigravityAccount())
-  ipcMain.handle(CHANNELS.planAntigravityRemove, (_, id: string) => removeAntigravityAccount(String(id)))
-  ipcMain.handle(CHANNELS.planAntigravityReconnect, (_, id: string) => reconnectAntigravityAccount(String(id)))
+  ipcMain.handle(CHANNELS.planAntigravityRemove, (_, id: string) =>
+    removeAntigravityAccount(String(id))
+  )
+  ipcMain.handle(CHANNELS.planAntigravityReconnect, (_, id: string) =>
+    reconnectAntigravityAccount(String(id))
+  )
   ipcMain.handle(CHANNELS.planLoginsReconnect, (_, id: string) => reconnectPlanLogin(String(id)))
   ipcMain.handle(CHANNELS.planLoginPicks, () => planLoginPicks())
   ipcMain.handle(CHANNELS.planLoginSetPick, (_, backend: string, id: unknown) =>
-    isPlanBackend(backend) && typeof id === 'string' ? setPlanLoginPick(backend, id) : planLoginPicks()
+    isPlanBackend(backend) && typeof id === 'string'
+      ? setPlanLoginPick(backend, id)
+      : planLoginPicks()
   )
 
   ipcMain.handle(CHANNELS.settingsDisconnectBackend, async (_, backend: string) => {

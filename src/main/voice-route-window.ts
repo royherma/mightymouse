@@ -17,8 +17,10 @@ import type {
   VoiceRouteRemovePayload,
   VoiceRouteResultPayload
 } from '../shared/types'
+import { DEFAULT_HUD_POSITION, isHudPosition } from '../shared/types'
 import { hudStackLeftEdge } from './hud-window'
 import { PREFS } from './store/prefs'
+import { SETTINGS } from './store/settings'
 import { chrome, context } from './platform'
 
 // Opening width. 560 was sized for three columns of names side by side, where
@@ -156,8 +158,12 @@ function position(): void {
   const area = screen.getPrimaryDisplay().workArea
   const maxW = area.width - CHIP_GUTTER * 2 - TIP_GUTTER
   const width = Math.min(card.width, maxW)
-  const homeX = hudStackLeftEdge() - BESIDE_GAP - width
-  const homeY = area.y + BESIDE_TOP
+  const rawPos = SETTINGS.get().hudPosition
+  const pos = isHudPosition(rawPos) ? rawPos : DEFAULT_HUD_POSITION
+  const isLeft = pos === 'top-left' || pos === 'bottom-left'
+  const isBottom = pos === 'bottom-left' || pos === 'bottom-right'
+  const homeX = isLeft ? hudStackLeftEdge() + BESIDE_GAP : hudStackLeftEdge() - BESIDE_GAP - width
+  const homeY = isBottom ? area.y + area.height - BESIDE_TOP - card.height : area.y + BESIDE_TOP
   const cardX = clamp(homeX + dragOffset.x, area.x, area.x + area.width - width)
   const cardY = clamp(homeY + dragOffset.y, area.y, area.y + area.height - card.height)
   dragOffset = { x: cardX - homeX, y: cardY - homeY }
@@ -322,7 +328,11 @@ function releaseFocus(win: BrowserWindow): void {
   win.setFocusable(false)
   const back = focusedFrom
   focusedFrom = ''
-  if (back !== '') context.activateApp(back)
+  if (back !== '') {
+    void context
+      .activateApp(back)
+      .catch((err) => console.warn('[voice-route] activateApp failed:', err))
+  }
 }
 
 export function voiceRouteSearchActive(): boolean {

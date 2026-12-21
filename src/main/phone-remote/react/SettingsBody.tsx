@@ -43,6 +43,12 @@ import {
 import { capabilities } from './host-capabilities'
 import { getMicSource, setMicSource } from './mic-source'
 import { getDebugLayoutEnabled, setDebugLayoutEnabled } from './debug-layout'
+import {
+  setShowConversationEmojis,
+  setTerminalModeDefault,
+  useShowConversationEmojis,
+  useTerminalModeDefault
+} from './ai/AiHome'
 import { formatKbTrace } from './keyboard-trace'
 import { copyText } from './clipboard'
 import { PairDeviceForm } from './PairDeviceForm'
@@ -453,6 +459,8 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
   const [haptics, setHaptics] = useState(getHapticsEnabled)
   const [dragHaptics, setDragHaptics] = useState(getDragHapticsEnabled)
   const [debugLayout, setDebugLayout] = useState(getDebugLayoutEnabled)
+  const showConversationEmojis = useShowConversationEmojis()
+  const terminalModeDefault = useTerminalModeDefault()
   const [kbCopied, setKbCopied] = useState<string | null>(null)
   // A plain seeded read: this switch is the pref's ONLY writer now, so nothing
   // can change it behind this sheet's back. It used to need a subscription
@@ -891,6 +899,34 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
         </div>
         <div className="settingHint">
           Format code blocks, lists and bold in chat replies. Shared with your Mac.
+        </div>
+        <div className="row">
+          <span className="label">Conversation emojis</span>
+          <label className="mirrorToggle">
+            <input
+              type="checkbox"
+              checked={showConversationEmojis}
+              onChange={(e) => setShowConversationEmojis(e.target.checked)}
+            />
+            <span className="mirrorToggleTrack" />
+          </label>
+        </div>
+        <div className="settingHint">
+          Show thread emojis in conversation lists and titles.
+        </div>
+        <div className="row">
+          <span className="label">Terminal mode by default</span>
+          <label className="mirrorToggle">
+            <input
+              type="checkbox"
+              checked={terminalModeDefault}
+              onChange={(e) => setTerminalModeDefault(e.target.checked)}
+            />
+            <span className="mirrorToggleTrack" />
+          </label>
+        </div>
+        <div className="settingHint">
+          Open conversations in simple terminal view matching your theme. Override any chat in Details.
         </div>
       </SettingsSection>
 

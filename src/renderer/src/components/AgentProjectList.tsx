@@ -1,6 +1,6 @@
 import { Button } from './Button'
 import { JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Bell, CircleDot, FolderPlus, House, Pencil, Pin, PinOff, Plus, Search, Terminal } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, ChevronDown, ChevronRight, CircleDot, FolderPlus, House, Pencil, Pin, PinOff, Plus, Search, Terminal } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { ProjectGroupHeader, useProjectReorder } from './ProjectIcon'
 import { matchesSession, sessionHaystack, sessionRow } from '../../../shared/relay-status'
@@ -116,7 +116,13 @@ export function AgentWorkingMark({
   if (health !== 'working') return null
   const progress = session.progress
   if (dot && !(typeof progress === 'number' && relayProgressBand(progress))) {
-    return <span className="agent-projects-live" title="Responding…" />
+    return (
+      <span className="agent-projects-live" title="Responding…" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+    )
   }
   if (typeof progress === 'number' && relayProgressBand(progress)) {
     if (compact) {
@@ -177,8 +183,19 @@ export function groupByProject(
       alerts: 0
     })
   }
+  const projectById = new Map<string, MightyProject>()
+  const projectByPane = new Map<string, MightyProject>()
   for (const s of sessions) {
     const project = mightyProjectForCwd(s.cwd, open)
+    if (!project) continue
+    if (s.sessionId) projectById.set(s.sessionId, project)
+    if (s.origin?.tmuxPane) projectByPane.set(s.origin.tmuxPane, project)
+  }
+  for (const s of sessions) {
+    const project =
+      (s.parentSessionId ? projectById.get(s.parentSessionId) : undefined) ??
+      (s.parentPane ? projectByPane.get(s.parentPane) : undefined) ??
+      mightyProjectForCwd(s.cwd, open)
     const id = project?.id ?? UNASSIGNED
     const entry: SessionEntry = { session: s, row: sessionRow(s, now), activity: activityFor(s) }
     const existing = groups.get(id)
@@ -263,6 +280,8 @@ export function AgentProjectList({
   const projectDrag = useProjectReorder((dragged, target, after) => onMoveProject?.(dragged, target, after))
   const sectionShut = folded[FOLD_SECTION] === true
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [expandedMasters, setExpandedMasters] = useState<Record<string, boolean>>({})
+  const [expandedDoneMasters, setExpandedDoneMasters] = useState<Record<string, boolean>>({})
   const [refreshing, setRefreshing] = useState<Record<string, 'name-and-emoji' | 'emoji'>>({})
   const [onlyAlerts, setOnlyAlerts] = useState(false)
   const [onlyRunning, setOnlyRunning] = useState(false)
@@ -344,6 +363,34 @@ export function AgentProjectList({
   const isSelected = (entry: SessionEntry): boolean =>
     keyFor(entry.session) === selectedKey && !(entry.row.health === 'ended' && liveKeys.has(selectedKey))
 
+  const nestByParent = (
+    entries: SessionEntry[]
+  ): { roots: SessionEntry[]; childrenByKey: Map<string, SessionEntry[]> } => {
+    const keyById = new Map<string, string>()
+    const keyByPane = new Map<string, string>()
+    for (const e of entries) {
+      const k = keyFor(e.session)
+      if (e.session.sessionId) keyById.set(e.session.sessionId, k)
+      if (e.session.origin?.tmuxPane) keyByPane.set(e.session.origin.tmuxPane, k)
+    }
+    const childrenByKey = new Map<string, SessionEntry[]>()
+    const roots: SessionEntry[] = []
+    for (const e of entries) {
+      const k = keyFor(e.session)
+      const parentKey =
+        (e.session.parentSessionId ? keyById.get(e.session.parentSessionId) : undefined) ??
+        (e.session.parentPane ? keyByPane.get(e.session.parentPane) : undefined)
+      if (parentKey && parentKey !== k) {
+        const list = childrenByKey.get(parentKey)
+        if (list) list.push(e)
+        else childrenByKey.set(parentKey, [e])
+      } else {
+        roots.push(e)
+      }
+    }
+    return { roots, childrenByKey }
+  }
+
   const groupView = (
     group: AgentGroup
   ): {
@@ -353,18 +400,23 @@ export function AgentProjectList({
     ended: SessionEntry[]
     endedShown: boolean
     shown: SessionEntry[]
+    childrenByKey: Map<string, SessionEntry[]>
   } => {
     const shut = folded[group.id] === true
     const showAll = expanded[group.id] === true
-    const live = folding ? group.entries.filter((e) => e.row.health !== 'ended') : group.entries
-    const ended = folding ? group.entries.filter((e) => e.row.health === 'ended') : []
-    const endedShown =
-      endedOpen[group.id] ?? ended.some(isSelected)
+    const { roots, childrenByKey } = nestByParent(group.entries)
+    const hasLiveChild = (e: SessionEntry): boolean =>
+      childrenByKey.get(keyFor(e.session))?.some((c) => c.row.health !== 'ended') ?? false
+    const live = folding ? roots.filter((e) => e.row.health !== 'ended' || hasLiveChild(e)) : roots
+    const ended = folding ? roots.filter((e) => !live.includes(e)) : []
+    const hasSelected = (e: SessionEntry): boolean =>
+      isSelected(e) || (childrenByKey.get(keyFor(e.session))?.some(isSelected) ?? false)
+    const endedShown = endedOpen[group.id] ?? ended.some(hasSelected)
     const top = showAll ? live : live.slice(0, CAP)
-    const selectedLive = !showAll ? live.find(isSelected) : undefined
+    const selectedLive = !showAll ? live.find(hasSelected) : undefined
     const shown =
       selectedLive && !top.includes(selectedLive) ? [...top, selectedLive] : top
-    return { shut, showAll, live, ended, endedShown, shown }
+    return { shut, showAll, live, ended, endedShown, shown, childrenByKey }
   }
   const hotkeyOrder = [
     ...pinnedEntries,
@@ -409,21 +461,40 @@ export function AgentProjectList({
   }, [showSelected])
   const commandHeld = useCommandHeld(showSelected)
 
-  const renderEntry = (entry: SessionEntry): JSX.Element => {
+  const renderEntry = (entry: SessionEntry, children: SessionEntry[] = [], isChild = false): JSX.Element => {
     const session = entry.session
     const iconsFrom = groups.find((g) => g.showSubprojectIcons && g.entries.includes(entry))
     const key = keyFor(session)
     const row = entry.row
     const name = row.name ?? row.tldr ?? row.agent ?? row.repo ?? ''
     const responding = respondingWithoutNumber(session, row.health)
-    const slot = commandHeld ? hotkeyOrder.indexOf(entry) : -1
+    const slot = !isChild && commandHeld ? hotkeyOrder.indexOf(entry) : -1
+    const liveChildren = children.filter((c) => c.row.health !== 'ended')
+    const endedChildren = children.filter((c) => c.row.health === 'ended')
+    const childAlerts = children.filter(sessionHasAlert).length
+    const masterOpen =
+      children.length > 0 &&
+      (expandedMasters[key] ?? (children.some(isSelected) || (onlyAlerts && childAlerts > 0)))
+    const showEndedChildren =
+      endedChildren.length > 0 &&
+      (expandedDoneMasters[key] ?? (liveChildren.length === 0 || endedChildren.some(isSelected)))
+    const pillTone = childAlerts > 0 ? 'alert' : liveChildren.length > 0 ? 'live' : undefined
+    const pillText =
+      childAlerts > 0
+        ? `${childAlerts} needs you`
+        : liveChildren.length > 0
+          ? `${liveChildren.length}/${children.length}`
+          : `${children.length} sub`
     return (
       <div
         key={session.sessionId ?? key}
+        className={isChild ? 'agent-sub-item' : undefined}
+      >
+      <div
         className="agent-session-row-wrap"
         data-rail-project={pinnedHere(entry) ? groups.find((g) => g.entries.includes(entry))?.id : undefined}
-        data-pin={onPin && !archived ? '' : undefined}
-        draggable
+        data-pin={onPin && !archived && !isChild ? '' : undefined}
+        draggable={!isChild}
         onDragStart={(e) =>
           writeCodeDrag(e.dataTransfer, {
             id: session.sessionId ?? session.stated ?? session.label,
@@ -456,13 +527,15 @@ export function AgentProjectList({
         type="button"
         role="treeitem"
         aria-selected={showSelected && isSelected(entry)}
+        aria-expanded={children.length > 0 ? masterOpen : undefined}
         data-active={(showSelected && isSelected(entry)) || (!(row.health === 'ended' && liveKeys.has(key)) && isOnScreen?.(session)) || undefined}
+        data-child={isChild ? '' : undefined}
         className="agent-projects-row"
         aria-label={refreshing[key] ? `${name}, Refreshing…` : responding ? `${name}, Responding…` : undefined}
         title={refreshing[key] ? 'Refreshing…' : responding ? 'Responding…' : undefined}
         onClick={() => onPick(session)}
       >
-        {iconsFrom && <RowSubproject projectId={iconsFrom.id} session={session} />}
+        {iconsFrom && !isChild && <RowSubproject projectId={iconsFrom.id} session={session} />}
         {refreshing[key] ? (
           <span
             className="skeleton inline-block h-3.5 w-6 shrink-0 rounded"
@@ -487,7 +560,30 @@ export function AgentProjectList({
             />
           )}
         </span>
-        {sessionHasAlert(entry) && (
+        {children.length > 0 && (
+          <span
+            role="button"
+            tabIndex={0}
+            className="agent-sub-pill"
+            data-tone={pillTone}
+            title={masterOpen ? 'Hide sub-agents' : 'Show sub-agents'}
+            onClick={(e) => {
+              e.stopPropagation()
+              setExpandedMasters((prev) => ({ ...prev, [key]: !masterOpen }))
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                e.stopPropagation()
+                setExpandedMasters((prev) => ({ ...prev, [key]: !masterOpen }))
+              }
+            }}
+          >
+            {masterOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+            <span>{pillText}</span>
+          </span>
+        )}
+        {(sessionHasAlert(entry) || (!masterOpen && childAlerts > 0)) && (
           <span className="agent-projects-dot" aria-hidden />
         )}
         {session.stale === true && !folding && (
@@ -499,7 +595,7 @@ export function AgentProjectList({
           <AgentWorkingMark session={session} health={row.health} compact dot />
         )}
       </Button>
-      {onPin && !archived && (
+      {onPin && !archived && !isChild && (
         <Button variant="icon" className="agent-session-pin" title={pinnedHere(entry) ? 'Unpin' : 'Pin to top'} aria-label={`${pinnedHere(entry) ? 'Unpin' : 'Pin'} ${name}`} onClick={() => onPin(session)}>
           {pinnedHere(entry) ? <PinOff size={15} /> : <Pin size={15} />}
         </Button>
@@ -508,6 +604,28 @@ export function AgentProjectList({
         <Button variant="icon" className="agent-session-archive" title={archived ? 'Restore session' : 'Archive session'} aria-label={`${archived ? 'Restore' : 'Archive'} ${name}`} onClick={() => onArchive(session)}>
           {archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
         </Button>
+      )}
+      </div>
+      {masterOpen && (
+        <div className="agent-sub-tree" role="group">
+          {liveChildren.map((c) => renderEntry(c, [], true))}
+          {endedChildren.length > 0 && liveChildren.length > 0 && (
+            <Button
+              variant="bare"
+              className="agent-sub-done-toggle"
+              aria-expanded={showEndedChildren}
+              onClick={() => setExpandedDoneMasters((prev) => ({ ...prev, [key]: !showEndedChildren }))}
+            >
+              {showEndedChildren ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+              <span>
+                {endedChildren.length === 1
+                  ? '1 finished sub-agent'
+                  : `${endedChildren.length} finished sub-agents`}
+              </span>
+            </Button>
+          )}
+          {showEndedChildren && endedChildren.map((c) => renderEntry(c, [], true))}
+        </div>
       )}
       </div>
     )
@@ -535,7 +653,7 @@ export function AgentProjectList({
               <Pin size={11} />
               Pinned
             </div>
-            {pinnedEntries.map(renderEntry)}
+            {pinnedEntries.map((e) => renderEntry(e))}
             {one && !only && <div ref={one.slotRef(PINNED_CHATS)} className="-mx-2" />}
           </div>
         </div>
@@ -654,7 +772,7 @@ export function AgentProjectList({
         <div className="px-3 text-sm text-muted text-center py-8">{emptyBody}</div>
       )}
       {!sectionShut && shownGroups.map((group) => {
-        const { shut, showAll, live, ended, endedShown, shown } = groupView(group)
+        const { shut, showAll, live, ended, endedShown, shown, childrenByKey } = groupView(group)
         const full = groups.find((g) => g.id === group.id) ?? group
         const cwd = groupCwd(full)
         const movable = onMoveProject !== undefined && group.id !== UNASSIGNED
@@ -760,7 +878,7 @@ export function AgentProjectList({
             </div>
             {!shut && (
               <>
-                {shown.map(renderEntry)}
+                {shown.map((e) => renderEntry(e, childrenByKey.get(keyFor(e.session)) ?? []))}
                 {one && !only && group.id !== UNASSIGNED && <div ref={one.slotRef(group.id)} className="-mx-2" />}
                 {((live.length === 0 && cwd && onPrepareNewAgent) || live.length > CAP || ended.length > 0) && (
                   <div className="agent-projects-foot">
@@ -795,7 +913,7 @@ export function AgentProjectList({
                 )}
                 {endedShown && (
                   <div data-finished="" className="pl-4">
-                    {ended.map(renderEntry)}
+                    {ended.map((e) => renderEntry(e, childrenByKey.get(keyFor(e.session)) ?? []))}
                   </div>
                 )}
               </>
@@ -827,7 +945,10 @@ const rowTurns = new Map<string, { at: number; turns: Promise<AgentTranscriptTur
 function turnsFor(ref: string): Promise<AgentTranscriptTurn[]> {
   const hit = rowTurns.get(ref)
   if (hit && Date.now() - hit.at < ROW_TURNS_TTL_MS) return hit.turns
-  const turns = window.api.agentRelaySessionTranscript(ref).catch(() => [] as AgentTranscriptTurn[])
+  const turns = window.api.agentRelaySessionTranscriptHeader(ref).then(
+    (header) => header.turns,
+    () => [] as AgentTranscriptTurn[]
+  )
   rowTurns.set(ref, { at: Date.now(), turns })
   return turns
 }

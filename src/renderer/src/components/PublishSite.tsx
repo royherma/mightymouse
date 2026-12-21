@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useTabActive } from '../hooks/useInterval'
 import type { JSX } from 'react'
 import { Check, Loader2 } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
@@ -54,23 +55,33 @@ export function PublishSite({
     }
   }, [projectId])
 
+  const tabActive = useTabActive()
+  const wasActiveRef = useRef(tabActive)
   const waiting = !!state && !state.site && state.pageFolder === null
   const building = waiting && !!build.pane
   useEffect(() => {
+    if (!tabActive) {
+      wasActiveRef.current = false
+      return
+    }
+    const returned = !wasActiveRef.current
+    wasActiveRef.current = true
     if (!waiting) return
     let alive = true
-    const recheck = (): void =>
+    const recheck = (): void => {
       void window.api.infra.site(projectId).then((s) => {
         if (alive) setState((cur) => (cur ? { ...cur, pageFolder: s.pageFolder } : s))
       })
+    }
     window.addEventListener('focus', recheck)
+    if (building || returned) recheck()
     const timer = building ? setInterval(recheck, RECHECK_MS) : null
     return () => {
       alive = false
       window.removeEventListener('focus', recheck)
       if (timer) clearInterval(timer)
     }
-  }, [projectId, waiting, building])
+  }, [projectId, waiting, building, tabActive])
 
   if (!state) return null
 
@@ -156,6 +167,7 @@ export function PublishSite({
           <Button
             variant="bare"
             className="infra-publish-link"
+            data-broadcast-sensitive=""
             onClick={() => void window.api.openExternal(site.url)}
           >
             {site.url.replace('https://', '')}

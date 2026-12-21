@@ -1,4 +1,5 @@
 import { RUN_EVENT } from '../../shared/types'
+import { devLog } from '../../shared/env'
 import type { PhoneRemoteMessage } from '../../shared/phone-remote-protocol'
 import { TALK, TALK_LABELS, talkId, talkText } from '../../shared/talk'
 import { basename } from '../../shared/attachments'
@@ -49,15 +50,18 @@ function recentAsks(): string[] {
 }
 
 export function handleTalkIdeas(): void {
-  const agent = collectAgentSinks()[0]
-  const candidates = [
-    ...recentAsks().slice(0, 1),
-    ...(agent ? [TALK_LABELS.agentIdea.replace('{project}', agent.project)] : []),
-    ...platform.context.listSwitchableApps().flatMap((app) => TALK_LABELS.appIdeas[app.bundleId] ?? []),
-    ...TALK_LABELS.ideas
-  ]
-  const ideas = [...new Set(candidates.filter((idea) => idea !== '' && idea.length <= 60))]
-  sendToPhone({ type: 'talkIdeas', ideas: ideas.slice(0, TALK.IDEAS_MAX) })
+  void (async () => {
+    const agent = collectAgentSinks()[0]
+    const apps = await platform.context.listSwitchableAppsAsync()
+    const candidates = [
+      ...recentAsks().slice(0, 1),
+      ...(agent ? [TALK_LABELS.agentIdea.replace('{project}', agent.project)] : []),
+      ...apps.flatMap((app) => TALK_LABELS.appIdeas[app.bundleId] ?? []),
+      ...TALK_LABELS.ideas
+    ]
+    const ideas = [...new Set(candidates.filter((idea) => idea !== '' && idea.length <= 60))]
+    sendToPhone({ type: 'talkIdeas', ideas: ideas.slice(0, TALK.IDEAS_MAX) })
+  })().catch((err) => devLog.warn('[phone-remote] talkIdeas failed:', err))
 }
 
 export function handleTalkCancel(msg: Msg<'talkCancel'>): void {

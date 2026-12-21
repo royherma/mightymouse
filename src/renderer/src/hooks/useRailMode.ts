@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useReducer } from 'react'
-import { signsInOutsideApp, type LinkTarget } from '../../../shared/types'
+import { signsInOutsideApp, type LinkTarget, type SideBrowserTabState } from '../../../shared/types'
 import { CONFIG } from '../../../shared/config'
 
 export type RailMode = 'details' | 'browser'
@@ -27,6 +27,69 @@ const TOUCH_EVENTS = ['pointerover', 'pointerdown', 'focusin', 'keydown'] as con
 let railHosts = 0
 let pendingUrl: string | null = null
 let pendingNewTab = false
+
+interface RailPreload {
+  url: string
+  promise: Promise<SideBrowserTabState | null>
+  state: SideBrowserTabState | null
+  cancelled: boolean
+  expireTimer: ReturnType<typeof setTimeout>
+}
+
+const PRELOAD_TTL_MS = 5000
+let preloadDelayTimer: ReturnType<typeof setTimeout> | undefined
+let railPreload: RailPreload | null = null
+
+export function cancelRailPreload(): void {
+  clearTimeout(preloadDelayTimer)
+  preloadDelayTimer = undefined
+  if (!railPreload) return
+  const current = railPreload
+  railPreload = null
+  current.cancelled = true
+  clearTimeout(current.expireTimer)
+  if (current.state) void window.api.sideBrowser.close(current.state.id)
+}
+
+export function preloadInRail(url: string): void {
+  if (!railHosts || linkTarget !== 'app' || !/^https?:\/\//i.test(url) || signsInOutsideApp(url)) return
+  if (railPreload?.url === url && !railPreload.cancelled) return
+  cancelRailPreload()
+  preloadDelayTimer = setTimeout(() => {
+    preloadDelayTimer = undefined
+    if (!railHosts || linkTarget !== 'app') return
+    const entry: RailPreload = {
+      url,
+      state: null,
+      cancelled: false,
+      promise: Promise.resolve(null),
+      expireTimer: setTimeout(() => {
+        if (railPreload === entry) cancelRailPreload()
+      }, PRELOAD_TTL_MS)
+    }
+    entry.promise = window.api.sideBrowser
+      .open(url)
+      .then((state) => {
+        if (!state) return null
+        if (entry.cancelled) {
+          void window.api.sideBrowser.close(state.id)
+          return null
+        }
+        entry.state = state
+        return state
+      })
+      .catch(() => null)
+    railPreload = entry
+  }, CONFIG.MIGHTY.HOVER_PRELOAD_DELAY_MS)
+}
+
+export function takePreloadedTab(url: string): Promise<SideBrowserTabState | null> | null {
+  if (!railPreload || railPreload.url !== url || railPreload.cancelled) return null
+  const current = railPreload
+  railPreload = null
+  clearTimeout(current.expireTimer)
+  return current.promise
+}
 
 const MODE_PREFIX = 'mm.sideBrowserMode.'
 const modes = new Map<string, RailMode>()
@@ -156,6 +219,7 @@ refreshLinkTarget().catch(() => undefined)
 
 export async function openWeb(url: string, flip: boolean): Promise<void> {
   const inApp = ((await refreshLinkTarget()) === 'app') !== flip && !signsInOutsideApp(url)
+  if (!inApp) cancelRailPreload()
   if (!inApp || !openInRail(url)) void window.api.openExternal(url)
 }
 

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type JSX, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, useMemo, useRef, useState, type JSX, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Loader2, MessageSquare } from 'lucide-react'
 import { Button } from '../components/Button'
@@ -122,7 +122,7 @@ export function groupChats(
   return groups
 }
 
-export function HomeChats({
+export const HomeChats = memo(function HomeChats({
   one,
   sessions,
   onOpen
@@ -131,13 +131,23 @@ export function HomeChats({
   sessions: MightySession[]
   onOpen: (id: string) => void
 }): JSX.Element {
+  const byProject = useMemo(() => {
+    const map = new Map<string, MightySession[]>()
+    for (const s of sessions) {
+      if (!s.projectId || s.archived || !hasRealExchange(s)) continue
+      const list = map.get(s.projectId)
+      if (list) list.push(s)
+      else map.set(s.projectId, [s])
+    }
+    return map
+  }, [sessions])
   return (
     <>
       {Object.entries(one.slots).map(([slot, el]) => {
         if (!slot.startsWith(HOME_PREFIX)) return null
         const projectId = slot.slice(HOME_PREFIX.length)
-        const chats = sessions.filter((s) => s.projectId === projectId && !s.archived && hasRealExchange(s))
-        if (chats.length === 0) return null
+        const chats = byProject.get(projectId)
+        if (!chats || chats.length === 0) return null
         return createPortal(
           <section className="pb-4">
             <div className="agent-project-group-head px-3 py-2">
@@ -166,4 +176,4 @@ export function HomeChats({
       })}
     </>
   )
-}
+})
