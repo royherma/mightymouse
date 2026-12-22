@@ -150,13 +150,13 @@ export const CONFIG = {
 
   CLAUDE_PATH: '',
   CLAUDE_MODEL: 'opus',
-  CLAUDE_MODEL_FALLBACKS: ['claude-opus-5-5', 'claude-sonnet-5-5'],
+  CLAUDE_MODEL_FALLBACKS: ['claude-opus-5-6', 'claude-sonnet-5-6'],
   CLAUDE_FAST_MODEL: 'sonnet',
-  CLAUDE_FAST_MODEL_FALLBACKS: ['claude-sonnet-5-5'],
+  CLAUDE_FAST_MODEL_FALLBACKS: ['claude-sonnet-5-6'],
   // First entry is the default when the user never picked one.
   VOICE_MODELS: [
-    { id: 'claude-opus-5-5', label: 'Opus 5.5' },
-    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+    { id: 'claude-opus-5-6', label: 'Opus 5.6' },
+    { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
     { id: 'claude-haiku-5-5', label: 'Haiku 5.5' }
   ],
   CODEX_PATH: '',
@@ -164,8 +164,8 @@ export const CONFIG = {
   CODEX_MODEL_FALLBACK: 'codex-default',
   CODEX_REASONING_EFFORT: 'low',
   OPENCODE_PATH: '',
-  OPENCODE_MODEL: 'openrouter/anthropic/claude-sonnet-5.5',
-  OPENROUTER_DEFAULT_MODEL: 'anthropic/claude-sonnet-5.5',
+  OPENCODE_MODEL: 'openrouter/anthropic/claude-sonnet-5.6',
+  OPENROUTER_DEFAULT_MODEL: 'anthropic/claude-sonnet-5.6',
   OPENCODE_FAST_MODEL: 'openrouter/anthropic/claude-fable-5.2',
   // gemini's `auto` model selection was unreliable/slow-to-hang in headless runs
   // during testing — always pass an explicit -m, never leave it empty.
@@ -215,8 +215,8 @@ export const CONFIG = {
   MODEL_CATALOG_FN: 'model-catalog',
   MODEL_CATALOG_REFRESH_MS: 6 * 60 * 60 * 1000,
   MODEL_CATALOG: [
-    { id: 'anthropic/claude-opus-5.5', label: 'Opus 5.5', tier: 'premium' as const },
-    { id: 'anthropic/claude-sonnet-5.5', label: 'Sonnet 5.5', tier: 'mid' as const },
+    { id: 'anthropic/claude-opus-5.6', label: 'Opus 5.6', tier: 'premium' as const },
+    { id: 'anthropic/claude-sonnet-5.6', label: 'Sonnet 5.6', tier: 'mid' as const },
     { id: 'anthropic/claude-fable-5.2', label: 'Fable 5.2', tier: 'premium' as const },
     { id: 'anthropic/claude-haiku-5.5', label: 'Haiku 5.5', tier: 'cheap' as const },
     { id: 'openai/gpt-6.3-astra', label: 'GPT-6.3 Astra', tier: 'premium' as const },

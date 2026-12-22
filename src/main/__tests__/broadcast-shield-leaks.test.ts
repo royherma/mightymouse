@@ -40,7 +40,7 @@ async function start(displays = 1): Promise<void> {
 function browse(url: string): void {
   world.frontBundle = CHROME
   world.url = url
-  vi.advanceTimersByTime(600)
+  vi.advanceTimersByTime(2_500)
 }
 
 /** The real handler out of index.ts, which cannot be imported: it boots the whole app. */
@@ -180,11 +180,11 @@ describe('a still page after a setting changes', () => {
   it('leaving Slack on a second screen for another app does not uncover it', async () => {
     await start(2)
     world.frontBundle = 'com.tinyspeck.slackmacgap'
-    vi.advanceTimersByTime(600)
+    vi.advanceTimersByTime(2_500)
     frame(2, [SECRET])
     expect(boxesOn(2)).toHaveLength(1)
     world.frontBundle = 'com.apple.Maps'
-    vi.advanceTimersByTime(600)
+    vi.advanceTimersByTime(2_500)
     unchangedFrame(2)
     expect(boxesOn(2)).toHaveLength(1)
   })

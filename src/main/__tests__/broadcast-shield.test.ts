@@ -25,7 +25,7 @@ let shield: Shield
 
 const SECRET = row('signed in as dana@customer.example', 400)
 const BAR_Y = 60
-const URL_POLL_MS = 600
+const URL_POLL_MS = 2_500
 
 async function start(displays = 1): Promise<void> {
   vi.resetModules()

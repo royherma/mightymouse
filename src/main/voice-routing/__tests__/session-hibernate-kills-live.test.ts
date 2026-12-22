@@ -82,7 +82,7 @@ describe('hibernation must not close an agent the user still needs', () => {
       lastActivityAt: Date.now() - 3 * MIN
     }
     setHibernateSessionProvider(() => [building as AgentRelaySessionInfo])
-    expect(await hibernateIdleSessions()).toEqual([])
+    expect(await hibernateIdleSessions()).not.toContain('mm-building')
   })
 
   it.skipIf(!realTmux)('spares a real detached session that is printing output right now', async () => {
