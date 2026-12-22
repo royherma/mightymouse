@@ -78,25 +78,22 @@ Each one is a single adapter in [`src/main/backend/adapters.ts`](src/main/backen
 ## On your computer
 
 <p align="center">
+  <img src=".github/assets/desktop-panes.webp" width="880" alt="Six coding agents running side by side in split panes across Claude Opus 5.6, Codex GPT-6.3, Antigravity Gemini, Claude Sonnet 5.6, Cursor and local Ollama, with multi-monitor support">
+</p>
+
+**Six coding agents side by side, across every monitor.** Run 4, 6 or more live agents in split panes inside one window, or open a second window on an external display. Mix Claude, Codex, Antigravity, Cursor, OpenCode and local Ollama in the same grid.
+
+<p align="center">
+  <img src=".github/assets/desktop-streamer-blur.webp" width="880" alt="Broadcast mode automatically blurring Stripe API keys, customer emails and terminal secrets while keeping links clickable, with per-screen and per-site rules">
+</p>
+
+**Hide secrets automatically while you stream or share your screen.** Broadcast mode blurs API keys, emails, DMs, local paths, Stripe and `.env` files live on screen. Set rules per site or per monitor, pick soft blur or fake dummy values, and keep every link clickable.
+
+<p align="center">
   <img src=".github/assets/desktop-code.webp" width="880" alt="A coding agent fixed a checkout bug: the conversation, the three changed files and a Merge button for pull request 128">
 </p>
 
-**One home for your coding agents.** Give each agent its own branch, run them side by side in split panes across your screens, comment directly on any changed line, and open or merge the pull request without leaving the app.
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src=".github/assets/desktop-dial.webp" alt="The model picker with Claude models and a thinking dial set to Medium">
-      <h3>Pick the model and how hard it thinks</h3>
-      <p>Choose Claude, Codex, Antigravity, Cursor, OpenCode or Ollama, then turn the dial from quick to deep. Switch on Plan first and nothing changes until you say go.</p>
-    </td>
-    <td width="50%" valign="top">
-      <img src=".github/assets/desktop-agents.webp" alt="Ten coding agents running side by side across three projects, on Claude, Codex and Cursor">
-      <h3>Every agent on one board</h3>
-      <p>See which agents are working, which handed work back and which need you, across every project. Check your AI plan pace right in the menu bar before you hit a limit.</p>
-    </td>
-  </tr>
-</table>
+**Review every changed line and merge without leaving the app.** Give each agent its own branch, leave inline comments on any line it changed, fork a copy, and open or merge the pull request in one click.
 
 <table>
   <tr>
@@ -115,10 +112,10 @@ Each one is a single adapter in [`src/main/backend/adapters.ts`](src/main/backen
 
 | Also on your computer | What you get |
 | --- | --- |
-| **Hide secrets while you share your screen** | Streamer mode automatically blurs API keys, emails, DMs, Stripe and sensitive sites live on screen, per site or per monitor, while keeping links clickable. |
+| **Pick the model and how hard it thinks** | Choose Claude, Codex, Antigravity, Cursor, OpenCode or Ollama, then turn the dial from quick to deep. Turn on Plan first and nothing changes until you say go. |
+| **Every agent in one list** | See which agents are working, which handed work back and which need you, across every project, in Table, Panes or Timeline view. |
 | **Agents that use your browser** | Let an agent finish real web tasks in the built-in Browser tab using your signed-in sessions, not just edit local files. |
-| **Comment on any line an agent changed** | Leave inline feedback on a diff like a local pull request review, or fork a copy of any conversation. |
-| **Plan usage in your menu bar** | See how fast you are burning your Claude and Codex plans at a glance. |
+| **Plan usage in your menu bar** | See how fast you are burning your Claude and Codex plans at a glance before you hit a limit. |
 | **8 themes and 7 fonts** | Light app with dark panes, dark mode, and saved looks you can switch any time. |
 
 ## Agents that keep going while you're out
