@@ -78,22 +78,25 @@ Each one is a single adapter in [`src/main/backend/adapters.ts`](src/main/backen
 ## On your computer
 
 <p align="center">
-  <img src=".github/assets/desktop-panes.webp" width="880" alt="Six coding agents running side by side in split panes across Claude Opus 5.6, Codex GPT-6.3, Antigravity Gemini, Claude Sonnet 5.6, Cursor and local Ollama, with multi-monitor support">
-</p>
-
-**Six coding agents side by side, across every monitor.** Run 4, 6 or more live agents in split panes inside one window, or open a second window on an external display. Mix Claude, Codex, Antigravity, Cursor, OpenCode and local Ollama in the same grid.
-
-<p align="center">
-  <img src=".github/assets/desktop-streamer-blur.webp" width="880" alt="Broadcast mode automatically blurring Stripe API keys, customer emails and terminal secrets while keeping links clickable, with per-screen and per-site rules">
-</p>
-
-**Hide secrets automatically while you stream or share your screen.** Broadcast mode blurs API keys, emails, DMs, local paths, Stripe and `.env` files live on screen. Set rules per site or per monitor, pick soft blur or fake dummy values, and keep every link clickable.
-
-<p align="center">
   <img src=".github/assets/desktop-code.webp" width="880" alt="A coding agent fixed a checkout bug: the conversation, the three changed files and a Merge button for pull request 128">
 </p>
 
-**Review every changed line and merge without leaving the app.** Give each agent its own branch, leave inline comments on any line it changed, fork a copy, and open or merge the pull request in one click.
+**One home for your coding agents.** Give each agent its own branch, review every changed line, comment inline, and open or merge the pull request without leaving the app.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src=".github/assets/desktop-panes.webp" alt="Four live coding agents running side by side in Panes mode across Claude Opus 5.6, Codex GPT-6.3 and Antigravity Gemini">
+      <h3>Work in multi-pane mode</h3>
+      <p>Run 4, 6 or more live agents side by side in split panes inside one window, or open extra windows on external monitors. Mix Claude, Codex, Antigravity, Cursor, OpenCode and Ollama in the same grid.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/assets/desktop-streamer-blur.webp" alt="Broadcast mode automatically blurring emails, local paths and sensitive details live on screen with the Broadcast and Shield controls">
+      <h3>Built for streamers: hide sensitive data</h3>
+      <p>Broadcast mode automatically blurs API keys, emails, DMs, local paths and Stripe live on screen. Set rules per site or per monitor, pick soft blur or fake dummy values, and keep links clickable.</p>
+    </td>
+  </tr>
+</table>
 
 <table>
   <tr>
