@@ -1,6 +1,6 @@
 import { Button } from './Button'
 import { JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Bell, ChevronDown, ChevronRight, CircleDot, FolderPlus, House, Pencil, Pin, PinOff, Plus, Search, Terminal } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, ChevronDown, ChevronRight, CircleDot, FolderPlus, GripVertical, House, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Terminal } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { ProjectGroupHeader, useProjectReorder } from './ProjectIcon'
 import { matchesSession, sessionHaystack, sessionRow } from '../../../shared/relay-status'
@@ -25,7 +25,7 @@ import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectA
 import { Tooltip, useTooltip } from './Tooltip'
 import { PROJECT_MENU, SESSION_MENU, showMenu } from './sidebar-menus'
 import { FoldChevron } from '../mighty/MightySidebar'
-import { useFolded } from '../hooks/useFolded'
+import { useFolded, useProjectCaps, useShowChats } from '../hooks/useFolded'
 import { ConductorImport } from './ConductorImport'
 import { ARCHIVED_CHATS, LOOSE_CHATS, PINNED_CHATS, useOneApp } from '../mighty/one-app'
 import { AgentImportNotice } from '../mighty/ImportProjectsModal'
@@ -68,6 +68,7 @@ function useCommandHeld(enabled: boolean): boolean {
 }
 
 export const ALL_SESSIONS_TABLE = '__all__'
+export const PINNED_SESSIONS_TABLE = '__pinned__'
 
 export type AgentGroup = {
   id: string
@@ -277,6 +278,9 @@ export function AgentProjectList({
   onPrepareNewAgent?: (group: AgentGroup) => void
 }): JSX.Element {
   const [folded, fold] = useFolded('agents')
+  const [projectCaps, setProjectCap] = useProjectCaps('agents')
+  const resizeRef = useRef<{ id: string; startY: number; startCount: number; maxCount: number; rowHeight: number } | null>(null)
+  const [resizingId, setResizingId] = useState<string | null>(null)
   const projectDrag = useProjectReorder((dragged, target, after) => onMoveProject?.(dragged, target, after))
   const sectionShut = folded[FOLD_SECTION] === true
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -299,6 +303,7 @@ export function AgentProjectList({
   const [showQuiet, setShowQuiet] = useState(false)
   const [query, setQuery] = useState('')
   const one = useOneApp()
+  const [showChats, setShowChats] = useShowChats()
   const setChatView = one?.setView
   useEffect(() => setChatView?.({ query: query.trim(), archived: archived === true }), [setChatView, query, archived])
   useEffect(() => () => setChatView?.({ query: '', archived: false }), [setChatView])
@@ -396,6 +401,7 @@ export function AgentProjectList({
   ): {
     shut: boolean
     showAll: boolean
+    cap: number
     live: SessionEntry[]
     ended: SessionEntry[]
     endedShown: boolean
@@ -404,6 +410,7 @@ export function AgentProjectList({
   } => {
     const shut = folded[group.id] === true
     const showAll = expanded[group.id] === true
+    const cap = projectCaps[group.id] ?? CAP
     const { roots, childrenByKey } = nestByParent(group.entries)
     const hasLiveChild = (e: SessionEntry): boolean =>
       childrenByKey.get(keyFor(e.session))?.some((c) => c.row.health !== 'ended') ?? false
@@ -412,11 +419,11 @@ export function AgentProjectList({
     const hasSelected = (e: SessionEntry): boolean =>
       isSelected(e) || (childrenByKey.get(keyFor(e.session))?.some(isSelected) ?? false)
     const endedShown = endedOpen[group.id] ?? ended.some(hasSelected)
-    const top = showAll ? live : live.slice(0, CAP)
+    const top = showAll ? live : live.slice(0, cap)
     const selectedLive = !showAll ? live.find(hasSelected) : undefined
     const shown =
       selectedLive && !top.includes(selectedLive) ? [...top, selectedLive] : top
-    return { shut, showAll, live, ended, endedShown, shown, childrenByKey }
+    return { shut, showAll, cap, live, ended, endedShown, shown, childrenByKey }
   }
   const hotkeyOrder = [
     ...pinnedEntries,
@@ -438,6 +445,12 @@ export function AgentProjectList({
       const actions = shortcuts.current
       if (key === 'h' || key === 'n') {
         const id = [...document.querySelectorAll<HTMLElement>('[data-rail-project]:hover')].pop()?.dataset.railProject
+        if (key === 'h' && id === PINNED_SESSIONS_TABLE) {
+          e.preventDefault()
+          e.stopPropagation()
+          if (!e.repeat) actions.onOpenTable(PINNED_SESSIONS_TABLE)
+          return
+        }
         const group = id && actions.groups.find((g) => g.id === id)
         if (!group) return
         e.preventDefault()
@@ -648,10 +661,27 @@ export function AgentProjectList({
     <div className="agent-projects-list flex min-h-0 flex-1 flex-col" role="tree">
       {(pinnedEntries.length > 0 || chatsIn(PINNED_CHATS) > 0) && (
         <div className="mb-2 max-h-[40%] shrink-0 overflow-y-auto overflow-x-hidden">
-          <div className="agent-projects-group">
-            <div className="flex items-center gap-1.5 px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
-              <Pin size={11} />
-              Pinned
+          <div className="agent-projects-group" data-rail-project={PINNED_SESSIONS_TABLE}>
+            <div className="group/pinned flex items-center gap-1.5 px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
+              <Button
+                variant="bare"
+                onClick={() => onOpenTable(PINNED_SESSIONS_TABLE)}
+                className="flex items-center gap-1.5 rounded-md text-[11.5px] font-semibold hover:text-on-surface"
+                title={CONFIG.UI_LABELS.CODE_AGENTS_TABLE_OPEN_PINNED}
+              >
+                <Pin size={11} />
+                {CONFIG.UI_LABELS.CODE_AGENTS_TABLE_PINNED_TITLE}
+              </Button>
+              <Button
+                variant="bare"
+                onClick={() => onOpenTable(PINNED_SESSIONS_TABLE)}
+                className="ml-auto grid place-items-center rounded-md p-1 opacity-0 transition-opacity group-hover/pinned:opacity-100 group-focus-within/pinned:opacity-100 hover:text-on-surface"
+                aria-label={CONFIG.UI_LABELS.CODE_AGENTS_TABLE_OPEN_PINNED}
+                aria-keyshortcuts="Meta+H"
+                title={CONFIG.UI_LABELS.CODE_AGENTS_TABLE_OPEN_PINNED}
+              >
+                <House size={13} />
+              </Button>
             </div>
             {pinnedEntries.map((e) => renderEntry(e))}
             {one && !only && <div ref={one.slotRef(PINNED_CHATS)} className="-mx-2" />}
@@ -659,7 +689,7 @@ export function AgentProjectList({
         </div>
       )}
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-      {one && !only && <div ref={one.slotRef(LOOSE_CHATS)} className="-ml-3 -mr-2.5" />}
+      {one && !only && (showChats || query.trim() !== '') && <div ref={one.slotRef(LOOSE_CHATS)} className="-ml-3 -mr-2.5" />}
       <div className="group/head flex items-center px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
         {archived ? (
           <span>Archived sessions</span>
@@ -733,15 +763,27 @@ export function AgentProjectList({
               <Archive size={13} />
             </Button>
           )}
+          {one && !archived && (
+            <Button
+              variant="bare"
+              className="agent-projects-tool grid place-items-center rounded-md p-1"
+              data-on={showChats ? '' : undefined}
+              aria-pressed={showChats}
+              onClick={() => setShowChats(!showChats)}
+              title={showChats ? CONFIG.UI_LABELS.SIDEBAR_HIDE_CHATS : CONFIG.UI_LABELS.SIDEBAR_SHOW_CHATS}
+            >
+              <MessageSquare size={13} />
+            </Button>
+          )}
           {onNewProject && !archived && (
             <Button
               variant="bare"
               onClick={onNewProject}
-              className="grid place-items-center rounded-md p-1 hover:text-on-surface"
+              className="grid place-items-center rounded-md p-1 transition-colors hover:text-on-surface"
               title={CONFIG.UI_LABELS.CODE_AGENTS_NEW_PROJECT}
               aria-label={CONFIG.UI_LABELS.CODE_AGENTS_NEW_PROJECT}
             >
-              <FolderPlus size={15} />
+              <FolderPlus size={14} />
             </Button>
           )}
         </div>
@@ -772,10 +814,11 @@ export function AgentProjectList({
         <div className="px-3 text-sm text-muted text-center py-8">{emptyBody}</div>
       )}
       {!sectionShut && shownGroups.map((group) => {
-        const { shut, showAll, live, ended, endedShown, shown, childrenByKey } = groupView(group)
+        const { shut, showAll, cap, live, ended, endedShown, shown, childrenByKey } = groupView(group)
         const full = groups.find((g) => g.id === group.id) ?? group
         const cwd = groupCwd(full)
         const movable = onMoveProject !== undefined && group.id !== UNASSIGNED
+        const canResize = !shut && live.length > 1
         return (
           <div
             key={group.id}
@@ -787,6 +830,7 @@ export function AgentProjectList({
             <div
               {...(movable ? projectDrag.handleProps(group.id) : {})}
               className="agent-projects-headrow"
+              data-movable={movable ? '' : undefined}
               onContextMenu={(e) =>
                 void showMenu(e, PROJECT_MENU, {
                   cwd,
@@ -804,6 +848,7 @@ export function AgentProjectList({
                 })
               }
             >
+              {movable && <GripVertical size={11} className="agent-projects-grip" aria-hidden />}
               <ProjectGroupHeader
                 name={group.name}
                 count={live.length + chatsIn(group.id)}
@@ -880,7 +925,7 @@ export function AgentProjectList({
               <>
                 {shown.map((e) => renderEntry(e, childrenByKey.get(keyFor(e.session)) ?? []))}
                 {one && !only && group.id !== UNASSIGNED && <div ref={one.slotRef(group.id)} className="-mx-2" />}
-                {((live.length === 0 && cwd && onPrepareNewAgent) || live.length > CAP || ended.length > 0) && (
+                {((live.length === 0 && cwd && onPrepareNewAgent) || live.length > cap || ended.length > 0) && (
                   <div className="agent-projects-foot">
                     {live.length === 0 && cwd && onPrepareNewAgent && (
                       <Button variant="bare" className="agent-projects-more" onClick={() => onPrepareNewAgent(full)}>
@@ -899,7 +944,7 @@ export function AgentProjectList({
                           : `${ended.length} ${CONFIG.UI_LABELS.CODE_AGENTS_FINISHED}`}
                       </Button>
                     )}
-                    {live.length > CAP && (
+                    {live.length > cap && (
                       <Button
                         variant="bare"
                         className="agent-projects-more"
@@ -915,6 +960,58 @@ export function AgentProjectList({
                   <div data-finished="" className="pl-4">
                     {ended.map((e) => renderEntry(e, childrenByKey.get(keyFor(e.session)) ?? []))}
                   </div>
+                )}
+                {canResize && (
+                  <div
+                    role="separator"
+                    aria-orientation="horizontal"
+                    aria-label={`Resize ${group.name} rows`}
+                    title="Drag up or down to resize · Double-click to reset"
+                    className="agent-projects-resize"
+                    data-resizing={resizingId === group.id ? '' : undefined}
+                    onPointerDown={(e) => {
+                      e.preventDefault()
+                      const groupEl = e.currentTarget.closest<HTMLElement>('[data-project]')
+                      const rowEl = groupEl?.querySelector<HTMLElement>('.agent-projects-row')
+                      const rowHeight = Math.max(20, rowEl?.getBoundingClientRect().height ?? 30)
+                      resizeRef.current = {
+                        id: group.id,
+                        startY: e.clientY,
+                        startCount: shown.length,
+                        maxCount: live.length,
+                        rowHeight
+                      }
+                      setResizingId(group.id)
+                      e.currentTarget.setPointerCapture(e.pointerId)
+                    }}
+                    onPointerMove={(e) => {
+                      const drag = resizeRef.current
+                      if (!drag || drag.id !== group.id) return
+                      const delta = Math.round((e.clientY - drag.startY) / drag.rowHeight)
+                      const next = Math.max(1, Math.min(drag.maxCount, drag.startCount + delta))
+                      setExpanded((prev) => (prev[group.id] ? { ...prev, [group.id]: false } : prev))
+                      setProjectCap(group.id, next)
+                    }}
+                    onPointerUp={(e) => {
+                      if (resizeRef.current?.id === group.id) {
+                        resizeRef.current = null
+                        setResizingId(null)
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId)
+                        }
+                      }
+                    }}
+                    onPointerCancel={() => {
+                      if (resizeRef.current?.id === group.id) {
+                        resizeRef.current = null
+                        setResizingId(null)
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      setProjectCap(group.id, null)
+                      setExpanded((prev) => ({ ...prev, [group.id]: false }))
+                    }}
+                  />
                 )}
               </>
             )}

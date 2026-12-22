@@ -126,9 +126,9 @@ export function rememberedSession(ref: string): AgentSession | undefined {
   const named = all.filter((e) => e.session.label === ref || e.session.stated === ref)
   const hit = all.find((e) => e.session.sessionId === ref) ?? (named.length === 1 ? named[0] : undefined)
   if (!hit) return undefined
-  const { label, stated, cwd, sessionId, agent, since, staleSince } = hit.session
+  const { label, stated, tldr, cwd, sessionId, agent, since, staleSince } = hit.session
   const ended = staleSince ?? hit.seenAt ?? since ?? 0
-  return { label, stated, cwd, sessionId, since: since ?? ended, staleSince: ended, facts: { agent } }
+  return { label, stated, tldr, cwd, sessionId, since: since ?? ended, staleSince: ended, facts: { agent } }
 }
 
 export function markSession(session: AgentRelaySessionInfo, change: SessionMark): void {

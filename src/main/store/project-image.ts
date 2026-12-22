@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, statSync, unlinkSync } from 'fs'
 import { homedir } from 'os'
 import { basename, extname, join } from 'path'
 import type { SubprojectInfo } from '../../shared/types'
@@ -29,7 +29,48 @@ const MAX_DIRS = 1500
 const ICON_WORD = /(^|[^a-z])(favicon|apple-touch-icon|app-?icon|icon|logo)([^a-z]|$)/
 const VARIANT_WORD = /(white|black|dark|light|mono|outline|wordmark|text|banner|og|social|on-|background)/
 const NOISE_DIR =
-  /(^|\/)(docs?|diagrams?|screenshots?|thumbs?|stories|references|marketing|tweets?[^/]*|ideation|concepts?|examples?|tests?|fixtures?|registry|ai-report|work|refs?|shots|sets)(\/|$)/
+  /(^|\/)(docs?|diagrams?|screenshots?|thumbs?|stories|references|marketing|tweets?[^/]*|ideation|concepts?|examples?|tests?|fixtures?|registry|ai-report|work|refs?|shots|sets|lookbook|generated)(\/|$)/
+const MAX_ICON_ASPECT = 1.35
+
+function readImageDimensions(abs: string): { w: number; h: number } | null {
+  let fd: number | null = null
+  try {
+    fd = openSync(abs, 'r')
+    const buf = Buffer.alloc(64)
+    const n = readSync(fd, buf, 0, 64, 0)
+    if (n >= 24 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+      return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) }
+    }
+    if (n >= 2 && buf[0] === 0xff && buf[1] === 0xd8) {
+      const full = Buffer.alloc(4096)
+      const len = readSync(fd, full, 0, 4096, 0)
+      let i = 2
+      while (i + 9 < len) {
+        if (full[i] !== 0xff) break
+        const marker = full[i + 1]
+        if (marker >= 0xc0 && marker <= 0xc3) {
+          return { h: full.readUInt16BE(i + 5), w: full.readUInt16BE(i + 7) }
+        }
+        const seg = full.readUInt16BE(i + 2)
+        if (seg < 2) break
+        i += 2 + seg
+      }
+    }
+    return null
+  } catch {
+    return null
+  } finally {
+    if (fd !== null) closeSync(fd)
+  }
+}
+
+function isSquareIcon(abs: string): boolean {
+  const ext = extname(abs).toLowerCase()
+  if (ext !== '.png' && ext !== '.jpg' && ext !== '.jpeg') return true
+  const dim = readImageDimensions(abs)
+  if (!dim || dim.w <= 0 || dim.h <= 0) return true
+  return Math.max(dim.w, dim.h) / Math.min(dim.w, dim.h) <= MAX_ICON_ASPECT
+}
 
 function isImageFile(abs: string): boolean {
   return ALLOWED.has(extname(abs).toLowerCase())
@@ -84,7 +125,10 @@ function bestImage(root: string, slug: string): string | null {
       }
       if (!ent.isFile() || !isImageFile(ent.name)) continue
       const score = scoreImage(childRel, slug)
-      if (score > (best?.score ?? -Infinity)) best = { abs: join(dir, ent.name), score }
+      if (score <= (best?.score ?? -Infinity)) continue
+      const abs = join(dir, ent.name)
+      if (!isSquareIcon(abs)) continue
+      best = { abs, score }
     }
   }
   return best?.abs ?? null
@@ -184,7 +228,17 @@ function cachedProjectImage(cacheId: string): string | undefined {
   if (!existsSync(PATHS.MIGHTY_PROJECT_IMAGES)) return undefined
   const prefix = `${cacheId}.`
   for (const name of readdirSync(PATHS.MIGHTY_PROJECT_IMAGES)) {
-    if (name.startsWith(prefix)) return join(PATHS.MIGHTY_PROJECT_IMAGES, name)
+    if (!name.startsWith(prefix)) continue
+    const abs = join(PATHS.MIGHTY_PROJECT_IMAGES, name)
+    if (!isSquareIcon(abs)) {
+      try {
+        unlinkSync(abs)
+      } catch {
+        // Best-effort cleanup.
+      }
+      return undefined
+    }
+    return abs
   }
   return undefined
 }
@@ -203,7 +257,7 @@ export function discoverSubprojects(projectId: string, repoFolder: string): Subp
   const items: SubprojectInfo[] = []
   for (const ent of entries) {
     if (!ent.isDirectory()) continue
-    if (ent.name.startsWith('.') || WALK_SKIP.has(ent.name)) continue
+    if (ent.name.startsWith('.') || ent.name.startsWith('_') || WALK_SKIP.has(ent.name)) continue
     const folder = join(repoFolder, ent.name)
     const slug = projectSlug(ent.name) || ent.name.toLowerCase().replace(/[^a-z0-9_-]/g, '')
     const cacheId = `sub-${projectId}-${slug}`

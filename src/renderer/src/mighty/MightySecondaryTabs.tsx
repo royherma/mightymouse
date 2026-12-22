@@ -4,6 +4,13 @@ import { Button } from '../components/Button'
 import { Row } from '../components/Layout'
 import { Switch } from '../components/Switch'
 import { useHoverOpenLinks } from '../components/hover-open-link'
+import {
+  useCopyOnSelect,
+  useTerminalMediaMode,
+  useTerminalMediaSize,
+  type TerminalMediaMode,
+  type TerminalMediaSize
+} from './chat-view-flags'
 import { CONFIG } from '../../../shared/config'
 import type { GithubJobEvent, MightyJob, MightyArtifact, MightySchedule, MightySettings, MightyOutputFormat, ChatTabNameFormat, LinkTarget } from '../../../shared/types'
 
@@ -370,6 +377,9 @@ export function ChatPrefs({
 }: Omit<ChatSettingsHooks, 'onProjectsChanged'>): JSX.Element {
   const [settings, setSettings] = useState<MightySettings | null>(null)
   const [hoverOpenLinks, setHoverOpenLinks] = useHoverOpenLinks()
+  const [copyOnSelect, setCopyOnSelect] = useCopyOnSelect()
+  const [terminalMediaMode, setTerminalMediaMode] = useTerminalMediaMode()
+  const [terminalMediaSize, setTerminalMediaSize] = useTerminalMediaSize()
 
   useEffect(() => {
     void (async () => setSettings(await window.api.mighty.getSettings()))()
@@ -463,6 +473,45 @@ export function ChatPrefs({
         </label>
         <span className="block text-muted text-sm">
           Rest your cursor on a link for a second to open it automatically using the setting above.
+        </span>
+      </div>
+
+      <ChatField
+        label="Terminal media previews"
+        help="Show images and videos mentioned by any agent in Terminal mode. Click images to zoom, hover videos to preview, click to play with sound."
+      >
+        <div className="flex gap-2">
+          <select
+            value={terminalMediaMode}
+            onChange={(e) => setTerminalMediaMode(e.target.value as TerminalMediaMode)}
+            className={CHAT_FIELD_CLS}
+          >
+            <option value="inline">Inline under matching lines</option>
+            <option value="docked">Docked bar at bottom</option>
+            <option value="off">Off</option>
+          </select>
+          {terminalMediaMode !== 'off' && (
+            <select
+              value={terminalMediaSize}
+              onChange={(e) => setTerminalMediaSize(e.target.value as TerminalMediaSize)}
+              className={CHAT_FIELD_CLS}
+              aria-label="Terminal media preview size"
+            >
+              <option value="compact">Compact</option>
+              <option value="medium">Medium</option>
+              <option value="large">Large</option>
+            </select>
+          )}
+        </div>
+      </ChatField>
+
+      <div className="space-y-1.5">
+        <label className="flex items-center justify-between gap-3 cursor-pointer">
+          <span className="text-sm font-medium">{CONFIG.UI_LABELS.COPY_ON_SELECT}</span>
+          <Switch on={copyOnSelect} onChange={setCopyOnSelect} />
+        </label>
+        <span className="block text-muted text-sm">
+          {CONFIG.UI_LABELS.COPY_ON_SELECT_HINT}
         </span>
       </div>
 

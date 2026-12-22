@@ -5,9 +5,11 @@ import {
   PLAN_BACKEND_LABEL,
   PLAN_LOGINS,
   isPlanLoginOpen,
+  nextPlanLogin,
   type AntigravityPlan,
   type PlanBackend,
   type PlanLogin,
+  type PlanLoginPicks,
   type PlanWindow,
   type PlanWindowName
 } from '../../../../shared/plan-logins'
@@ -155,6 +157,7 @@ function LoginRow({
 
 export function PlanLogins(): JSX.Element {
   const [logins, setLogins] = useState<PlanLogin[]>([])
+  const [picks, setPicks] = useState<Partial<PlanLoginPicks>>({})
   const [checking, setChecking] = useState(false)
   const [signingIn, setSigningIn] = useState<PlanBackend | null>(null)
   const [reconnecting, setReconnecting] = useState(false)
@@ -167,6 +170,7 @@ export function PlanLogins(): JSX.Element {
   useEffect(() => {
     let cancelled = false
     void window.api.planLoginsList().then((l) => !cancelled && setLogins(l))
+    void window.api.planLoginPicks().then((p) => !cancelled && setPicks(p))
     void window.api.planAntigravity().then((a) => !cancelled && setAgy(a))
     return () => {
       cancelled = true
@@ -213,6 +217,7 @@ export function PlanLogins(): JSX.Element {
     const keep = login.dir === null ? ` You stay signed in to ${PLAN_BACKEND_LABEL[login.backend]} on this computer.` : ''
     if (!window.confirm(`Remove ${login.email}? MightyMouse stops using this account.${keep}`)) return
     setLogins(await window.api.planLoginsRemove(login.id))
+    setPicks(await window.api.planLoginPicks())
   }
 
   const reconnect = async (login: PlanLogin): Promise<void> => {
@@ -275,7 +280,7 @@ export function PlanLogins(): JSX.Element {
       )}
       {PLAN_BACKENDS.map((backend) => {
         const mine = logins.filter((l) => l.backend === backend && !l.paused)
-        const nextId = mine.find((l) => isPlanLoginOpen(l, now))?.id
+        const nextId = nextPlanLogin(mine, picks[backend], now)?.id
         return (
           <div key={backend} className="flex flex-col">
             {mine.map((l) => (

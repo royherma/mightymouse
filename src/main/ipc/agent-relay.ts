@@ -199,6 +199,7 @@ import {
   sessionAccountHome,
   readSessionTranscript,
   readSessionTranscriptHeader,
+  claudeSessionIsRunning,
   claudeTranscriptPaths
 } from '../agent-relay/session-transcript'
 import { affectsRecordAbove } from '../infra/scan'
@@ -213,6 +214,7 @@ import { planTierLabel } from '../../shared/plan-logins'
 import { NO_AFFECTS, sessionAffects, type SessionAffects } from '../../shared/surfaces'
 import {
   codexThreadFor,
+  codexThreadIsOpen,
   codexThreadLivesInApp,
   watchCodexThreads,
   withCodexThreads
@@ -652,6 +654,45 @@ export async function adoptCoordinationHooks(): Promise<void> {
 
 const codeSessionHarness = new Map<string, AgentHarness>()
 const codeSessionCompleted = new Set<string>()
+const waking = new Map<string, ReturnType<typeof startCodeSession>>()
+// 20s: after an app restart, agents still running in tmux take a few seconds to report in; waking sooner starts a second copy.
+const WAKE_AFTER_UPTIME_MS = 20_000
+
+/** Starts an ended conversation again with no message, unless it is already running. */
+export function wakeCodeSession(input: {
+  project: string
+  cwd: string
+  harness: string
+  sessionId: string
+}): ReturnType<typeof startCodeSession> {
+  const { sessionId } = input
+  const already = waking.get(sessionId)
+  if (already) return already
+  const wake = async (): ReturnType<typeof startCodeSession> => {
+    const settle = WAKE_AFTER_UPTIME_MS - process.uptime() * 1000
+    if (settle > 0) await new Promise((resolve) => setTimeout(resolve, settle))
+    const live = liveAgentSessions().find((s) => s.sessionId === sessionId)
+    if (live) return { ok: true as const, pane: live.origin?.tmuxPane ?? '' }
+    if (input.harness === 'codex' && codexThreadLivesInApp(sessionId))
+      return { ok: false as const, reason: CONFIG.UI_LABELS.CODE_SESSION_IN_CHATGPT }
+    const openElsewhere =
+      input.harness === 'codex'
+        ? await codexThreadIsOpen(sessionId)
+        : input.harness === 'claude' && claudeSessionIsRunning(homedir(), sessionId)
+    if (openElsewhere)
+      return { ok: false as const, reason: CONFIG.UI_LABELS.CODE_SESSION_OPEN_ELSEWHERE }
+    return startCodeSession({
+      project: input.project,
+      cwd: input.cwd,
+      harness: input.harness,
+      resume: sessionId,
+      inApp: true
+    })
+  }
+  const run = wake().finally(() => waking.delete(sessionId))
+  waking.set(sessionId, run)
+  return run
+}
 
 export async function startCodeSession(
   input: unknown
@@ -799,7 +840,8 @@ export async function startCodeSession(
         cwd,
         project,
         agent: harness,
-        busy: message !== ''
+        busy: message !== '',
+        named: rememberedSession(resume)
       })
     }
     return { ok: true as const, pane: started.pane }
@@ -1491,6 +1533,9 @@ export function registerAgentRelayHandlers(): void {
   })
 
   ipcMain.handle(CHANNELS.codeStartAgent, (_e, input: unknown) => startCodeSession(input))
+  ipcMain.handle(CHANNELS.codeWakeSession, (_e, input: Parameters<typeof wakeCodeSession>[0]) =>
+    wakeCodeSession(input)
+  )
   ipcMain.handle(CHANNELS.codeRouteTask, (_e, task: unknown, sessions: unknown) =>
     typeof task === 'string' && Array.isArray(sessions)
       ? routeTask(task, sessions as TaskCandidate[])

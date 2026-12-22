@@ -186,6 +186,7 @@ export const terminalThemePref = localPref<TerminalThemeId>('mm-terminal-theme',
 
 export const appFontPref = localPref<AppFontId>('mm-app-font', APP_FONTS, 'system', (id) => {
   root?.style.setProperty('--app-font', APP_FONTS[id].stack)
+  root?.style.setProperty('--sidebar-font', id === 'system' ? 'system-ui' : 'var(--app-font)')
   loadBundled(id)
 })
 

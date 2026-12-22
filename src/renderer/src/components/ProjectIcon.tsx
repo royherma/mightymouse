@@ -93,7 +93,7 @@ export function ProjectGroupHeader({
         ) : (
           <ChevronDown size={13} className="project-group-chevron" />
         )}
-        <ProjectAvatar icon={icon} imagePath={imagePath} size={16} className="rounded-[4px]" />
+        <ProjectAvatar icon={icon} imagePath={imagePath} size={19} className="rounded-[5px]" />
         <span className="min-w-0 flex-1 truncate">{name}</span>
         {count > 0 && <span className="project-group-count shrink-0 text-xs tabular-nums text-muted">{count}</span>}
         {(alertCount > 0 || (onAlertClick && alertFilterOn)) &&

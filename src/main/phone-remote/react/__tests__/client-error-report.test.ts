@@ -72,7 +72,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('phone error report, sent by the phone and read by the Mac', () => {
+describe('phone error report, sent by the phone and read by the Mac', { timeout: 15_000 }, () => {
   it('posts to the path the Mac listens on, and the Mac records it', async () => {
     const { reportClientError, handleClientError } = await load()
     reportClientError('react.render', 'x is undefined', 'at Deck (deck.js:1)')

@@ -4,6 +4,18 @@ import { act, type SetStateAction } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { useRememberedText } from '../useRememberedText'
 
+const store = new Map<string, string>()
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => {
+    store.set(k, v)
+  },
+  removeItem: (k: string) => {
+    store.delete(k)
+  },
+  clear: () => store.clear()
+})
+
 type Box = { text: string; set: (next: SetStateAction<string>) => void }
 
 const mounted: { root: Root; host: HTMLDivElement }[] = []

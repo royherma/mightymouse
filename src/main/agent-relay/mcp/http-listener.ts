@@ -296,6 +296,7 @@ export function registerLaunchedSession(input: {
   project: string
   agent: string
   busy?: boolean
+  named?: Pick<AgentSession, 'label' | 'stated' | 'tldr'>
 }): void {
   if (!input.sessionId || !input.pane) return
   for (const [k, s] of sessions) {
@@ -318,7 +319,9 @@ export function registerLaunchedSession(input: {
   })
   const known = recallSessionStart(reclaimKey)
   sessions.set(`${LAUNCHED_PREFIX}${input.pane}`, {
-    label,
+    label: input.named?.label ?? label,
+    stated: input.named?.stated,
+    tldr: input.named?.tldr,
     since: known ?? now,
     derived: label,
     cwd: input.cwd,
@@ -528,6 +531,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   let launchedSince: number | undefined
   let launchedBusySince: number | undefined
   let launchedActivityAt: number | undefined
+  let launchedNames: Pick<AgentSession, 'stated' | 'tldr'> | undefined
   for (const [k, s] of sessions) {
     if (
       isLaunchedKey(k) &&
@@ -538,6 +542,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
       launchedSince = s.since
       launchedBusySince = s.busySince
       launchedActivityAt = s.lastActivityAt
+      if (!sessionId || s.sessionId === sessionId) launchedNames = s
       sessions.delete(k)
     }
   }
@@ -588,7 +593,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     // the incoming label wins over the reclaimed one -- reclaim exists to keep
     // the `stated` name across the gap, not to pin the old label forever.
     label: derived ?? reclaimed?.label ?? UNNAMED_SESSION,
-    stated: reclaimed?.stated,
+    stated: reclaimed?.stated ?? launchedNames?.stated,
     since,
     derived,
     cwd,
@@ -601,7 +606,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     // The header wins: it is what the shim just read off disk, so an agent that
     // re-declared while the app was down comes back saying the new thing. The
     // reclaimed value only covers a blip too short for any of that to happen.
-    tldr: facts?.tldr ?? reclaimed?.tldr
+    tldr: facts?.tldr ?? reclaimed?.tldr ?? launchedNames?.tldr
   })
 
   // Node closes an idle socket after ~2min by default, which would drop a

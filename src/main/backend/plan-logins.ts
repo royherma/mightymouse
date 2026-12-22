@@ -11,6 +11,7 @@ import {
   PLAN_BACKENDS,
   PLAN_LOGINS,
   isPlanLoginOpen,
+  nextPlanLogin,
   type AntigravityPlan,
   type PlanBackend,
   type PlanLogin,
@@ -35,6 +36,8 @@ const SHARED_CONFIG: Record<PlanBackend, string[]> = {
 const SIGN_IN_ARGS: Record<PlanBackend, string[]> = { claude: ['auth', 'login'], codex: ['login'] }
 const CLAUDE_PROBE_ARGS = ['-p', 'Reply with ok', '--model', 'haiku', '--tools', '', '--output-format', 'stream-json', '--verbose']
 const LIMIT_TEXT = /usage limit|hit your (?:usage )?limit|limit reached/i
+const PLAN_UNAVAILABLE_TEXT =
+  /oauth_not_allowed_for_organization|oauth_org_not_allowed|can't use your claude subscription|plan has ended|payment is past due|billing_error|authentication_error|not logged in|please run \/login/i
 const FIVE_HOUR_MINS = 300
 
 interface Account {
@@ -418,7 +421,7 @@ export function pickedLoginEnv(backend: string, cwd?: string): Record<string, st
 export function pickPlanLogin(backend: string, cwd?: string): { id: string; env: Record<string, string> } | null {
   if (!isPlanBackend(backend)) return null
   const mine = load().filter((l) => l.backend === backend && !l.paused)
-  const pick = mine.find((l) => isPlanLoginOpen(l, Date.now())) ?? mine[0]
+  const pick = nextPlanLogin(mine, planLoginPicks()[backend], Date.now())
   return pick ? { id: pick.id, env: launchEnv(pick, cwd) } : null
 }
 
@@ -434,9 +437,12 @@ export function recordPlanRun(id: string, code: number | null, stdout: string, s
   const claude = login.backend === 'claude' ? parseClaudeLimits(stdout) : null
   const windows = claude?.windows ?? login.windows
   let until = claude?.rejectedUntil ?? null
-  if (until === null && code !== 0 && LIMIT_TEXT.test(`${stdout}\n${stderr}`)) {
+  const combined = `${stdout}\n${stderr}`
+  if (until === null && code !== 0 && LIMIT_TEXT.test(combined)) {
     const full = windows.filter((w) => w.resetsAt > now).map((w) => w.resetsAt)
     until = full.length > 0 ? Math.min(...full) : now + PLAN_LOGINS.LIMIT_FALLBACK_MS
+  } else if (until === null && code !== 0 && PLAN_UNAVAILABLE_TEXT.test(combined)) {
+    until = now + PLAN_LOGINS.LIMIT_FALLBACK_MS
   }
   patch(id, {
     windows,

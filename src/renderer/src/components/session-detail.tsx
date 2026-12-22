@@ -26,6 +26,7 @@ import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
 import { useRailBrowserShortcut, useRailMode } from '../hooks/useRailMode'
 import { useRailResize } from '../hooks/useRailResize'
 import { useTabActive } from '../hooks/useInterval'
+import { useWakeSession } from '../hooks/useWakeSession'
 import { sessionRow, isOriginResolvable, sessionIsWorking, sessionCanReply, agentVendor, nameFromMessage, isPlaceholderName } from '../../../shared/relay-status'
 
 import type {
@@ -265,7 +266,6 @@ export function SessionDetail(props: {
   const canJump = isOriginResolvable(session.origin)
   const canStepIn = Boolean(session.origin?.tmuxPane) && !ended
   const startingTerminal = terminalView && Boolean(starting) && !canStepIn
-  const terminal = (terminalView && canStepIn) || startingTerminal
   const vendor = agentVendor(session.agent)
   const resumeHarness =
     vendor === 'claude' || vendor === 'codex'
@@ -276,8 +276,26 @@ export function SessionDetail(props: {
   const outsideTerminal = !ended && !sessionCanReply(session) && !canJump
   const canResume =
     (ended || (outsideTerminal && !working)) && resumeHarness !== null && Boolean(session.sessionId) && Boolean(session.cwd)
+  // A recent Codex chat is listed from its saved file, so it reads as connected with no agent running.
+  const canWake = canResume && !starting && (ended || resumeHarness === 'codex')
+  const { wake, wakeNow, skipWake } = useWakeSession({
+    sessionId: session.sessionId,
+    wanted: terminalView,
+    canWake,
+    auto: active && !props.archived && !props.hideViewToggle,
+    start: () =>
+      window.api.codeWakeSession({
+        project: folderName,
+        cwd: session.cwd!,
+        harness: resumeHarness!,
+        sessionId: session.sessionId!
+      })
+  })
+  const waking = wake.phase === 'waking'
+  const terminal = (terminalView && canStepIn) || startingTerminal || waking
   const continueSession = async (message: string, paths: string[]): Promise<string | null> => {
     if (!canResume || !resumeHarness || !session.sessionId || !session.cwd) return null
+    skipWake()
     const result = await window.api.codeStartAgent({
       project: folderName,
       cwd: session.cwd,
@@ -436,7 +454,7 @@ export function SessionDetail(props: {
     <AgentContextRail
       head={railSwitch}
       focus={railResize.focus}
-      screen={terminal ? <div className="agent-rail-chat">{thread}</div> : undefined}
+      screen={terminal && !waking ? <div className="agent-rail-chat">{thread}</div> : undefined}
       steps={{ on: showSteps, onChange: setShowSteps }}
       highlightBlocks={{ on: highlightBlocks, onChange: setHighlightsEnabled }}
       hoverOpenLinks={{ on: hoverOpenLinks, onChange: setHoverOpenLinks }}
@@ -503,10 +521,13 @@ export function SessionDetail(props: {
           <span className="code-detail-pos" data-health={row.health} title={row.state_text}>
             {row.state_text}
           </span>
-          {(canStepIn || startingTerminal) && !props.hideViewToggle && (
+          {(canStepIn || startingTerminal || canWake) && !props.hideViewToggle && (
             <Button
               variant="icon"
-              onClick={() => setTerminalView(!terminal)}
+              onClick={() => {
+                setTerminalView(!terminal)
+                if (!terminal && canWake) wakeNow()
+              }}
               title={terminal ? 'Chat view for all agents' : 'Terminal view for all agents'}
               aria-label={terminal ? 'Chat view for all agents' : 'Terminal view for all agents'}
               aria-pressed={terminal}
@@ -540,7 +561,9 @@ export function SessionDetail(props: {
         {terminal ? (
           <div ref={terminalRef} className="session-detail-terminal">
             {canStepIn ? (
-              <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
+              <ConversationMediaProvider value={media}>
+                <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
+              </ConversationMediaProvider>
             ) : (
               <div className="session-detail-terminal-boot">
                 {opening?.text && (
@@ -549,12 +572,22 @@ export function SessionDetail(props: {
                     <span>{opening.text}</span>
                   </div>
                 )}
-                {starting && <StartingAgent {...starting} now={now} />}
+                {starting ? <StartingAgent {...starting} now={now} /> : <StartingAgent project={folderName} since={now} now={now} />}
               </div>
             )}
           </div>
         ) : (
-          thread
+          <>
+            {wake.phase === 'failed' && (
+              <p className="session-detail-empty session-detail-failed" role="alert">
+                {wake.reason}
+                <Button variant="bare" onClick={wakeNow}>
+                  {CONFIG.UI_LABELS.CODE_SESSION_RETRY}
+                </Button>
+              </p>
+            )}
+            {thread}
+          </>
         )}
       </div>
       {withRail && (
@@ -581,7 +614,9 @@ export function SessionDetail(props: {
               Done
             </Button>
           </div>
-          <AgentScreen sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
+          <ConversationMediaProvider value={media}>
+            <AgentScreen sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
+          </ConversationMediaProvider>
         </div>
       )}
     </div>

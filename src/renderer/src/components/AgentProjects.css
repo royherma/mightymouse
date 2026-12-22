@@ -13,6 +13,30 @@
   position: relative;
 }
 
+.agent-projects-headrow[data-movable] {
+  cursor: grab;
+}
+
+.agent-projects-headrow[data-movable]:active {
+  cursor: grabbing;
+}
+
+.agent-projects-grip {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
+  z-index: 1;
+}
+
+.agent-projects-headrow[data-movable]:hover .agent-projects-grip {
+  opacity: 0.65;
+}
+
 .agent-projects-list .agent-projects-headrow .project-group-header {
   flex: 1;
   min-width: 0;
@@ -1103,6 +1127,39 @@ th[aria-sort='descending'] .agent-project-sort {
 
 .agent-projects-group:hover .agent-projects-more[data-hover-only],
 .agent-projects-more[data-hover-only]:focus-visible {
+  opacity: 1;
+}
+
+.agent-projects-resize {
+  position: relative;
+  height: 8px;
+  margin: 0 var(--space3);
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.agent-projects-resize::after {
+  content: '';
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  top: 3px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--surface3);
+  opacity: 0;
+  transition: opacity 0.12s, background-color 0.12s, left 0.12s, right 0.12s;
+}
+
+.agent-projects-group:hover .agent-projects-resize::after {
+  opacity: 0.55;
+}
+
+.agent-projects-resize:hover::after,
+.agent-projects-resize[data-resizing]::after {
+  left: 8%;
+  right: 8%;
+  background: var(--accent);
   opacity: 1;
 }
 

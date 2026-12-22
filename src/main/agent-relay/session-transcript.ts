@@ -71,6 +71,28 @@ export function claudeTranscriptPaths(home: string, cwd: string, sessionId: stri
   )
 }
 
+export function claudeSessionIsRunning(home: string, sessionId: string): boolean {
+  return claudeConfigRoots(home).some((root) => {
+    let names: string[]
+    try {
+      names = readdirSync(join(root, 'sessions'))
+    } catch {
+      return false
+    }
+    return names.some((name) => {
+      if (!/^\d+\.json$/.test(name)) return false
+      try {
+        const row = JSON.parse(readFileSync(join(root, 'sessions', name), 'utf8')) as { sessionId?: unknown }
+        if (row.sessionId !== sessionId) return false
+        process.kill(parseInt(name, 10), 0)
+        return true
+      } catch {
+        return false
+      }
+    })
+  })
+}
+
 // Codex puts the id in the FILENAME under a date dir, so the day must be walked.
 export function codexTranscriptPath(home: string, sessionId: string, days = 14): string {
   if (!home || !sessionId || !SAFE_ID.test(sessionId)) return ''

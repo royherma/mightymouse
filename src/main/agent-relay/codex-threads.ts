@@ -3,6 +3,7 @@ import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync, wat
 import { homedir } from 'os'
 import { basename, dirname, join, relative } from 'path'
 import { resolveBinary } from '../platform'
+import { codexTranscriptPath } from './session-transcript'
 import type { AgentSession } from './mcp/http-listener'
 
 // Codex Desktop runs ONE mightymouse-code shim for every chat, so its chats are read from disk.
@@ -228,6 +229,11 @@ export function codexRolloutPath(sessionId: string): string {
     if (entry.row?.sessionId === sessionId) return path
   }
   return ''
+}
+
+export async function codexThreadIsOpen(id: string, home = homedir()): Promise<boolean> {
+  const path = codexRolloutPath(id) || codexTranscriptPath(home, id)
+  return path !== '' && (await execText('lsof', ['-t', '--', path])).trim() !== ''
 }
 
 const PANE_RETRY_MS = 5000

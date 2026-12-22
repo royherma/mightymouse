@@ -1441,6 +1441,8 @@ const api = {
     plan?: boolean
     ownCopy?: boolean
   }) => ipcRenderer.invoke(CHANNELS.codeStartAgent, input),
+  codeWakeSession: (input: { project: string; cwd: string; harness: string; sessionId: string }) =>
+    ipcRenderer.invoke(CHANNELS.codeWakeSession, input),
   codeRouteTask: (task: string, sessions: { ref: string; title: string; recap?: string }[]) =>
     ipcRenderer.invoke(CHANNELS.codeRouteTask, task, sessions),
   codeConductorWorkspaces: () => ipcRenderer.invoke(CHANNELS.codeConductorWorkspaces),

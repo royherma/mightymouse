@@ -70,7 +70,7 @@ export function SessionPulse(props: {
     if (enabled) void window.api.pulseScoreNow(sessionRef)
   }, [enabled, sessionRef])
 
-  if (!state) return null
+  if (!state || !enabled) return null
   const dot = pulseDot(state.rows[state.rows.length - 1])
 
   return (

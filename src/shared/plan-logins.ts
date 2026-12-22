@@ -54,3 +54,14 @@ export const planTierLabel = (plan: string): string =>
 
 export const isPlanLoginOpen = (l: Pick<PlanLogin, 'limitedUntil' | 'windows'>, now: number): boolean =>
   (l.limitedUntil ?? 0) <= now && !l.windows.some((w) => w.usedPct >= PLAN_LOGINS.FULL_PCT && w.resetsAt > now)
+
+export function nextPlanLogin<T extends Pick<PlanLogin, 'id' | 'limitedUntil' | 'windows'>>(
+  logins: readonly T[],
+  preferredId: string | undefined,
+  now: number
+): T | undefined {
+  const ordered = preferredId
+    ? [...logins.filter((l) => l.id === preferredId), ...logins.filter((l) => l.id !== preferredId)]
+    : logins
+  return ordered.find((l) => isPlanLoginOpen(l, now)) ?? ordered[0]
+}

@@ -9,11 +9,11 @@ import type { FileReadResult } from '../../../shared/types'
 import './local-path.css'
 
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
-const VIDEO = /\.(mp4|mov|webm)$/i
+const VIDEO = /\.(mp4|mov|webm|m4v)$/i
 const ABSOLUTE =
   /(?<![\w/.~-])\/(?:Users|private|tmp|var|opt|Volumes|Applications|Library)\/(?:[\w.@%+~-]+\/)*[\w.@%+~-]+(?::\d+(?::\d+)?)?/g
 const RELATIVE =
-  /(?<![\w/.~:-])(?:[\w@-][\w.@-]*\/)+[\w.@-]+\.[A-Za-z][A-Za-z0-9]{0,7}(?::\d+(?::\d+)?)?/g
+  /(?<![\w/.~:-])(?:\.\/)?(?:\.?[\w@-][\w.@-]*\/)+[\w.@-]+\.[A-Za-z][A-Za-z0-9]{0,7}(?::\d+(?::\d+)?)?/g
 const PREVIEW_BYTES = 65535
 const HIDE_DELAY_MS = 200
 const CARD_MAX_H = 280

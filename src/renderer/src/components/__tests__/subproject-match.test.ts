@@ -86,4 +86,53 @@ describe('matchSubproject', () => {
     expect(matchSubproject(subs, session({ aiTitle: 'moved c++lib headers' }), [])?.name).toBe('c++lib')
     expect(matchSubproject(subs, session({ aiTitle: 'moved cclib headers' }), [])).toBeNull()
   })
+
+  it('a cross-project session mentioning 3+ sub-projects returns null even with a folder path', () => {
+    const subs = [sub('halfare'), sub('acme'), sub('catalog-app'), sub('daybook')]
+    const turns = [
+      turn('checked daybook and acme jobs'),
+      turn(`ran check in ${ROOT}/halfare/status.ts`),
+      turn('catalog-app is healthy')
+    ]
+    expect(matchSubproject(subs, session({ aiTitle: 'Morning Factory Status Check' }), turns)).toBeNull()
+  })
+
+  it('passing bare-text mentions of 2 sub-projects return null instead of picking the last one', () => {
+    const subs = [sub('halfare'), sub('acme')]
+    const turns = [turn('checked halfare and acme skills')]
+    expect(matchSubproject(subs, session({ aiTitle: 'Current model identity' }), turns)).toBeNull()
+  })
+
+  it('underscore dirs and generic words like site/money/videos never match by text', () => {
+    const subs = [sub('_media'), sub('site'), sub('money'), sub('videos')]
+    const turns = [turn('checked the site, money, videos and _media')]
+    expect(matchSubproject(subs, session({ aiTitle: 'Cut jam situation monitor' }), turns)).toBeNull()
+  })
+
+  it('borrowing node_modules from a sibling does not steal the icon from the dominant sub-project', () => {
+    const subs = [sub('labelco'), sub('music-video-lab')]
+    const turns = [
+      turn(`edited ${ROOT}/labelco/server.mjs`),
+      turn(`edited ${ROOT}/labelco/index.html`),
+      turn(`node - ${ROOT}/music-video-lab/node_modules/playwright-core`)
+    ]
+    expect(matchSubproject(subs, session({ aiTitle: 'Nimbus X Demo Videos Strategy' }), turns)?.name).toBe('labelco')
+  })
+
+  it('dominant sub-project wins over a stray mention or unrelated absolute path', () => {
+    const subs = [sub('agora'), sub('ShowAndTell'), sub('tg-events')]
+    const turns = [
+      turn(`read ${ROOT}/agora/data/plan.json`),
+      turn(`edited ${ROOT}/agora/docs/spec.md`),
+      turn('ran ~/Desktop/Development/ShowAndTell/bin/asc GET /v1/apps'),
+      turn('zero tg-events references in agora/apps/')
+    ]
+    expect(matchSubproject(subs, session({ aiTitle: 'MRS Social Approval Next Steps' }), turns)?.name).toBe('agora')
+  })
+
+  it('an absolute path to another repo with the same folder name does not match a local sub-project', () => {
+    const subs = [sub('ShowAndTell')]
+    const turns = [turn('cd ~/Desktop/Development/ShowAndTell && git status')]
+    expect(matchSubproject(subs, session({ aiTitle: 'Restarting make gitymouse' }), turns)).toBeNull()
+  })
 })

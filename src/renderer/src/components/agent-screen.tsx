@@ -1,18 +1,23 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ArrowDown, EyeOff, X } from 'lucide-react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowDown, EyeOff, FolderOpen, X } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { isSecretRedactionOn, maskScreenSecrets, redactForStream, screenSecretRanges, subscribeStreamer } from '../streamer-mode'
 import { Button } from './Button'
-import { findPaths, isFilePath } from './local-path'
+import { CopyButton } from './CopyButton'
+import { findPaths, isFilePath, isMediaPath } from './local-path'
 import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
 import { useTabActive } from '../hooks/useInterval'
 import { PLACEHOLDER, pictureSpans, type Picture } from './agent-screen-pictures'
 import { classifyScreenLines, findInlineHighlights, type InlineHighlight } from './agent-screen-highlights'
+import { findScreenLinks, lightWholeLink, type Link } from './agent-screen-links'
 import { MediaPlayer } from './MediaPlayer'
+import { TerminalDockedMedia, TerminalInlineMedia } from './agent-screen-media'
+import { useMediaViewer } from './media-viewer'
 import { HoverOpenPill, useHoverOpen, useHoverOpenLinks } from './hover-open-link'
 import { ThreadFindBar } from './ThreadFindBar'
 import { THREAD_FIND_EVENT } from '../hooks/useThreadFind'
 import { TERM_ZOOM_EVENT } from '../mighty/pane-zoom'
+import { useCopyOnSelect, useTerminalMediaMode, useTerminalMediaSize, type TerminalMediaSize } from '../mighty/chat-view-flags'
 import type { ZoomKey } from '../../../shared/types'
 import './AgentScreen.css'
 
@@ -150,7 +155,6 @@ function rememberFitted(ref: string, ok: boolean): void {
   LAST_FITTED.set(ref, ok)
   if (LAST_FITTED.size > LAST_SCREENS_MAX) LAST_FITTED.delete(LAST_FITTED.keys().next().value!)
 }
-type Link = { start: number; end: number; href: string; kind: 'url' | 'path' }
 type CachedLine = { pen: Pen; spans: React.ReactNode[] }
 type LineCache = { cwd?: string; pictures: ReadonlyMap<number, Picture>; byKey: Map<string, CachedLine> }
 const LINE_CACHES = new Map<string, LineCache>()
@@ -161,20 +165,85 @@ function rememberLines(ref: string, cache: LineCache): void {
   if (LINE_CACHES.size > LAST_SCREENS_MAX) LINE_CACHES.delete(LINE_CACHES.keys().next().value!)
 }
 
-const URL_PATTERN = /https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}]/g
+const MAX_MEDIA_PER_LINE = 6
+const MEDIA_EXT_HINT = /\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|m4v)\b/i
+const MEDIA_END = /\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|m4v)$/i
+const MEDIA_STRIP_PX: Record<TerminalMediaSize, { inline: number; docked: number }> = {
+  compact: { inline: 112, docked: 92 },
+  medium: { inline: 164, docked: 132 },
+  large: { inline: 212, docked: 168 }
+}
 
-function findLinks(plain: string, cwd?: string): Link[] {
-  const links: Link[] = [...plain.matchAll(URL_PATTERN)].map((m) => ({
-    start: m.index,
-    end: m.index + m[0].length,
-    href: m[0],
-    kind: 'url'
-  }))
-  for (const p of findPaths(plain, cwd)) {
-    if (!links.some((l) => p.start < l.end && p.end > l.start))
-      links.push({ start: p.start, end: p.end, href: p.path, kind: 'path' })
+function mediaStripHeight(size: TerminalMediaSize): number {
+  return MEDIA_STRIP_PX[size].inline
+}
+
+function wrapsPath(joined: string, line: string, next: string, cols: number): boolean {
+  const head = joined.trimEnd().split(/\s/).pop() ?? ''
+  const rest = /^\s*([\w.@%+~/-]+)/.exec(next)?.[1]
+  if (!rest || !head.includes('/') || !/[\w./@%+~-]$/.test(head) || MEDIA_END.test(head)) return false
+  return line.trimEnd().length + rest.length >= cols - 4
+}
+
+function extractScreenMedia(
+  plain: readonly string[],
+  cols: number,
+  cwd: string | undefined,
+  failed: ReadonlySet<string>
+): { byLine: ReadonlyMap<number, readonly string[]>; all: string[] } {
+  const byLine = new Map<number, string[]>()
+  const seen = new Set<string>()
+  const all: string[] = []
+  const wrapThreshold = Math.max(20, cols - 2)
+  const blocks: { start: number; end: number; paths: string[] }[] = []
+
+  let i = 0
+  while (i < plain.length) {
+    let end = i
+    let joined = plain[i]
+    while (
+      end + 1 < plain.length &&
+      ((plain[end].trimEnd().length >= wrapThreshold &&
+        /^[^\s]/.test(plain[end + 1]) &&
+        !MEDIA_END.test(joined.trimEnd())) ||
+        wrapsPath(joined, plain[end], plain[end + 1], cols))
+    ) {
+      end++
+      joined = joined.trimEnd() + plain[end].trimStart()
+    }
+    const paths: string[] = []
+    if (MEDIA_EXT_HINT.test(joined)) {
+      for (const found of findPaths(joined, cwd)) {
+        if (!isMediaPath(found.path) || failed.has(found.path) || seen.has(found.path)) continue
+        seen.add(found.path)
+        all.push(found.path)
+        paths.push(found.path)
+      }
+    }
+    if (paths.length > 0) blocks.push({ start: i, end, paths })
+    i = end + 1
   }
-  return links
+
+  let cluster: { end: number; paths: string[] } | null = null
+  const flush = (): void => {
+    if (cluster && cluster.paths.length > 0) byLine.set(cluster.end, cluster.paths.slice(0, MAX_MEDIA_PER_LINE))
+    cluster = null
+  }
+  for (const b of blocks) {
+    if (cluster) {
+      const gapLines = plain.slice(cluster.end + 1, b.start)
+      const canMerge = gapLines.length <= 1 && gapLines.every((l) => l.trim() === '')
+      if (canMerge) {
+        cluster.end = b.end
+        cluster.paths.push(...b.paths)
+        continue
+      }
+      flush()
+    }
+    cluster = { end: b.end, paths: [...b.paths] }
+  }
+  flush()
+  return { byLine, all }
 }
 
 type FindMatch = { start: number; end: number; active: boolean }
@@ -394,13 +463,37 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const pictures = usePictures(props.sessionRef, screen?.images)
   const [player, setPlayer] = useState<{ path: string; kind: 'audio' | 'video' } | null>(null)
   const [back, setBack] = useState(0)
+  const [prefixLines, setPrefixLines] = useState<string[]>([])
+  const [scrolledUp, setScrolledUp] = useState(false)
   const [cmdHeld, setCmdHeld] = useState(false)
   const [hoverOpenLinks] = useHoverOpenLinks()
+  const [copyOnSelect] = useCopyOnSelect()
+  const [mediaMode] = useTerminalMediaMode()
+  const [mediaSize] = useTerminalMediaSize()
+  const [failedState, setFailedState] = useState<{ ref: string; set: ReadonlySet<string> }>(() => ({
+    ref: props.sessionRef,
+    set: new Set()
+  }))
+  const failedMedia = useMemo(
+    () => (failedState.ref === props.sessionRef ? failedState.set : new Set<string>()),
+    [failedState, props.sessionRef]
+  )
+  const [dockedCollapsed, setDockedCollapsed] = useState(false)
+  const [dockedDismissed, setDockedDismissed] = useState<{ ref: string; key: string | null }>({
+    ref: props.sessionRef,
+    key: null
+  })
+  const dockedDismissedKey = dockedDismissed.ref === props.sessionRef ? dockedDismissed.key : null
   const hoverOpen = useHoverOpen(Boolean(props.fill && hoverOpenLinks))
   const [dropping, setDropping] = useState(false)
   const [fitted, setFitted] = useState<boolean | null>(() => LAST_FITTED.get(props.sessionRef) ?? null)
   const backRef = useRef(0)
   const wheelRest = useRef(0)
+  const scrolledUpRef = useRef(false)
+  const loadingPageRef = useRef(false)
+  const prefixCountRef = useRef(0)
+  const baseHistoryRef = useRef(0)
+  const prependAnchorRef = useRef<number | null>(null)
   const screenRef = useRef<Screen | null>(null)
   screenRef.current = screen
   const [controlling, setControlling] = useState(false)
@@ -425,6 +518,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const glassRef = useRef<HTMLDivElement>(null)
   const zoomTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const drag = useRef<{ x: number; y: number; view: View } | null>(null)
+  const selectingRef = useRef(false)
   const hasScreen = screen !== null
   const viewRef = useRef(view)
   viewRef.current = view
@@ -442,6 +536,11 @@ export const AgentScreen = memo(function AgentScreen(props: {
     setView({ scale: 1, x: 0, y: 0 })
     backRef.current = 0
     setBack(0)
+    scrolledUpRef.current = false
+    setScrolledUp(false)
+    prefixCountRef.current = 0
+    setPrefixLines([])
+    loadingPageRef.current = false
     const selecting = (): boolean => {
       const sel = window.getSelection()
       return !!sel && !sel.isCollapsed && !!boxRef.current?.contains(sel.anchorNode)
@@ -461,10 +560,13 @@ export const AgentScreen = memo(function AgentScreen(props: {
       busy = true
       do {
         again = false
-        if (document.visibilityState === 'visible' && !selecting()) {
+        if (document.visibilityState === 'visible' && !selecting() && !scrolledUpRef.current) {
           const next = await window.api.agentRelaySessionScreen(props.sessionRef, backRef.current).catch(() => null)
           if (!alive) return
-          if (next && backRef.current === 0) rememberScreen(props.sessionRef, next)
+          if (next && backRef.current === 0) {
+            rememberScreen(props.sessionRef, next)
+            baseHistoryRef.current = next.history ?? 0
+          }
           streamed = next?.streamed ?? false
           setScreen((prev) =>
             prev?.text === next?.text &&
@@ -530,11 +632,46 @@ export const AgentScreen = memo(function AgentScreen(props: {
 
   const scrollTo = (lines: number): void => {
     const next = Math.max(0, Math.min(screenRef.current?.history ?? 0, Math.round(lines)))
-    if (next === backRef.current) return
+    if (next === 0) {
+      scrolledUpRef.current = false
+      setScrolledUp(false)
+      prefixCountRef.current = 0
+      setPrefixLines([])
+      const box = boxRef.current
+      if (box) box.scrollTop = box.scrollHeight
+    }
+    if (next === backRef.current) {
+      if (next === 0) refresh.current()
+      return
+    }
     backRef.current = next
     setBack(next)
     refresh.current()
   }
+
+  const loadOlderPage = useCallback(async (): Promise<void> => {
+    if (loadingPageRef.current) return
+    const s = screenRef.current
+    if (!s || s.alt || !props.fill) return
+    const history = baseHistoryRef.current || s.history || 0
+    const loaded = prefixCountRef.current
+    if (loaded >= history) return
+    const want = Math.min(Math.max(20, s.rows), history - loaded)
+    if (want <= 0) return
+    loadingPageRef.current = true
+    try {
+      const page = await window.api.agentRelaySessionScreen(props.sessionRef, loaded + want).catch(() => null)
+      if (!page?.text) return
+      const chunk = page.text.split('\n').slice(0, want)
+      if (chunk.length === 0) return
+      const box = boxRef.current
+      if (box) prependAnchorRef.current = box.scrollHeight
+      prefixCountRef.current = loaded + chunk.length
+      setPrefixLines((prev) => [...chunk, ...prev])
+    } finally {
+      loadingPageRef.current = false
+    }
+  }, [props.fill, props.sessionRef])
 
   const jumpToMatch = useCallback((res: PaneFindState, idx: number): void => {
     const match = res.matches[idx]
@@ -659,6 +796,17 @@ export const AgentScreen = memo(function AgentScreen(props: {
         return
       }
       if (v.scale === 1) {
+        const s = screenRef.current
+        if (!s?.alt) {
+          if (e.deltaY < 0 && box.scrollTop < 320) {
+            if (!scrolledUpRef.current) {
+              scrolledUpRef.current = true
+              setScrolledUp(true)
+            }
+            void loadOlderPage()
+          }
+          return
+        }
         e.preventDefault()
         const fontPx = parseFloat(getComputedStyle(glass).fontSize) || 13
         const linePx = parseFloat(getComputedStyle(glass).lineHeight) || fontPx * 1.2
@@ -666,11 +814,6 @@ export const AgentScreen = memo(function AgentScreen(props: {
         const whole = Math.trunc(wheelRest.current)
         if (whole === 0) return
         wheelRest.current -= whole
-        const s = screenRef.current
-        if (!s?.alt) {
-          scrollTo(backRef.current + whole)
-          return
-        }
         const rect = glass.getBoundingClientRect()
         const col = Math.max(0, Math.min(s.cols - 1, Math.floor((e.clientX - rect.left) / (fontPx * 0.602))))
         const row = Math.max(0, Math.min(s.rows - 1, Math.floor((e.clientY - rect.top) / linePx)))
@@ -686,7 +829,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
     }
     box.addEventListener('wheel', onWheel, { passive: false })
     return () => box.removeEventListener('wheel', onWheel)
-  }, [hasScreen, props.sessionRef])
+  }, [hasScreen, props.sessionRef, loadOlderPage])
 
   useEffect(() => () => clearTimeout(zoomTimer.current), [])
 
@@ -848,8 +991,31 @@ export const AgentScreen = memo(function AgentScreen(props: {
     send({ paste: text })
   }
 
+  useEffect(() => {
+    if (!copyOnSelect) return
+    const onUp = (): void => {
+      if (!selectingRef.current) return
+      selectingRef.current = false
+      requestAnimationFrame(() => {
+        const sel = window.getSelection()
+        if (!sel || sel.isCollapsed) return
+        const box = boxRef.current
+        if (!box || (!box.contains(sel.anchorNode) && !box.contains(sel.focusNode))) return
+        const text = sel.toString()
+        if (!text.trim()) return
+        void navigator.clipboard.writeText(text).then(
+          () => showZoom(CONFIG.UI_LABELS.COPY_ON_SELECT_BADGE),
+          () => {}
+        )
+      })
+    }
+    window.addEventListener('pointerup', onUp)
+    return () => window.removeEventListener('pointerup', onUp)
+  }, [copyOnSelect])
+
   const onPointerDown = (e: React.PointerEvent): void => {
     hoverOpen.cancel()
+    if (e.button === 0 && view.scale === 1) selectingRef.current = true
     if (view.scale === 1 || e.button !== 0) return
     drag.current = { x: e.clientX, y: e.clientY, view }
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -868,12 +1034,13 @@ export const AgentScreen = memo(function AgentScreen(props: {
       )
       return
     }
+    const link = props.fill && e.buttons === 0 ? linkAt(e.target) : null
+    lightWholeLink(boxRef.current, link)
     if (!props.fill || !hoverOpenLinks) return
     if (e.buttons !== 0) {
       hoverOpen.cancel()
       return
     }
-    const link = linkAt(e.target)
     if (link?.dataset.href) {
       const href = link.dataset.href
       const kind = link.dataset.link
@@ -886,70 +1053,156 @@ export const AgentScreen = memo(function AgentScreen(props: {
     }
   }
 
+  const onMediaFail = useCallback(
+    (path: string) => {
+      setFailedState((prev) => {
+        const base = prev.ref === props.sessionRef ? prev.set : new Set<string>()
+        if (base.has(path)) return prev
+        const next = new Set(base)
+        next.add(path)
+        return { ref: props.sessionRef, set: next }
+      })
+    },
+    [props.sessionRef]
+  )
+
+  const onOpenVideo = useCallback((path: string) => {
+    setPlayer({ path, kind: 'video' })
+  }, [])
+
   const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const screenText = screen?.text
   const screenCols = screen?.cols ?? 0
   const findNeedle = findOpen ? findQuery.trim().toLowerCase() : ''
   const activeFindMatch = findOpen && findResult ? findResult.matches[findIndex] : undefined
   const findHistory = findResult?.history ?? screen?.history ?? 0
+
+  const fullScreenText = useMemo(() => {
+    if (screenText === undefined) return undefined
+    if (prefixLines.length === 0) return screenText
+    return `${prefixLines.join('\n')}\n${screenText}`
+  }, [prefixLines, screenText])
+
+  const plainLines = useMemo(
+    () => (fullScreenText === undefined ? null : fullScreenText.split('\n').map((line) => line.replace(ESCAPE, ''))),
+    [fullScreenText]
+  )
+
+  const screenMedia = useMemo(() => {
+    if (!props.fill || mediaMode === 'off' || !plainLines) {
+      return { byLine: new Map<number, readonly string[]>(), all: [] as string[] }
+    }
+    return extractScreenMedia(plainLines, screenCols, props.cwd, failedMedia)
+  }, [props.fill, mediaMode, plainLines, screenCols, props.cwd, failedMedia])
+
+  const { open: openImage, viewer: mediaViewer } = useMediaViewer(screenMedia.all)
+  const openImageRef = useRef(openImage)
+  useEffect(() => {
+    openImageRef.current = openImage
+  }, [openImage])
+  const onOpenImage = useCallback((path: string) => openImageRef.current(path), [])
+  const stripHeightPx = mediaStripHeight(mediaSize)
+  const dockedKey = screenMedia.all.join('|')
+  const showDockedMedia = mediaMode === 'docked' && screenMedia.all.length > 0 && dockedDismissedKey !== dockedKey
+  const hasInlineMedia = mediaMode === 'inline' && screenMedia.byLine.size > 0
+
+  const cursorRow = screen?.cursor ? prefixLines.length + screen.cursor.y : -1
+  const inlineOffsetPx = useMemo(() => {
+    if (!hasInlineMedia || cursorRow < 0) return 0
+    let above = 0
+    for (const lineIdx of screenMedia.byLine.keys()) {
+      if (lineIdx < cursorRow) above += stripHeightPx
+    }
+    return above
+  }, [hasInlineMedia, cursorRow, screenMedia.byLine, stripHeightPx])
+
   const lines = useMemo(() => {
-    if (screenText === undefined) return null
+    if (fullScreenText === undefined || !plainLines) return null
     let pen: Pen = {}
-    const plain = screenText.split('\n').map((line) => line.replace(ESCAPE, ''))
+    const plain = plainLines
     if (!props.fill) {
       const masked = redact ? maskScreenSecrets(plain, screenCols) : null
       return masked ? redactForStream(masked.join('\n')) : plain.join('\n')
     }
     const blurPerLine = redact ? screenSecretRanges(plain, screenCols) : null
     const lineHighlights = classifyScreenLines(plain)
+    const screenLinks = findScreenLinks(plain, screenCols, props.cwd)
     const cached = LINE_CACHES.get(props.sessionRef)
     const prev = cached && cached.cwd === props.cwd && cached.pictures === pictures ? cached.byKey : null
     const next = new Map<string, CachedLine>()
     rememberLines(props.sessionRef, { cwd: props.cwd, pictures, byKey: next })
-    return screenText.split('\n').map((line, i) => {
+    const out: React.ReactNode[] = []
+    fullScreenText.split('\n').forEach((line, i) => {
       const hl = lineHighlights[i]
       const blur = blurPerLine?.[i] ?? []
-      const absLine = findHistory - back + i
+      const absLine = findHistory - back - prefixLines.length + i
       const activeCol = activeFindMatch && activeFindMatch.line === absLine ? activeFindMatch.col : undefined
-      const cacheKey = `${JSON.stringify(pen)}\u0000${hl ? `${hl.kind}|${hl.tone}|${hl.edge}` : ''}\u0000${blur.join(',')}\u0000${findNeedle}\u0000${activeCol ?? ''}\u0000${line}`
+      const cacheKey = `${JSON.stringify(pen)}\u0000${hl ? `${hl.kind}|${hl.tone}|${hl.edge}` : ''}\u0000${blur.join(',')}\u0000${findNeedle}\u0000${activeCol ?? ''}\u0000${screenLinks[i].map((l) => `${l.start}-${l.end}:${l.href}`).join(' ')}\u0000${line}`
       const hit = next.get(cacheKey) ?? prev?.get(cacheKey)
+      let spans: React.ReactNode[]
       if (hit) {
         next.set(cacheKey, hit)
         pen = hit.pen
-        return (
-          <div key={i} className="agent-screen-line" data-hl-kind={hl?.kind} data-hl-tone={hl?.tone} data-hl-edge={hl?.edge}>
-            {hit.spans}
-          </div>
-        )
-      }
-      const parsed = parseAnsi(line, pen)
-      pen = parsed.pen
-      let runs = parsed.runs
-      if (hl) {
-        runs = parsed.runs.slice()
-        while (runs.length > 0 && /^\s*$/.test(runs[runs.length - 1].text)) runs.pop()
-        if (runs.length > 0) {
-          const last = runs[runs.length - 1]
-          runs[runs.length - 1] = { ...last, text: last.text.replace(/\s+$/, '') }
+        spans = hit.spans
+      } else {
+        const parsed = parseAnsi(line, pen)
+        pen = parsed.pen
+        let runs = parsed.runs
+        if (hl) {
+          runs = parsed.runs.slice()
+          while (runs.length > 0 && /^\s*$/.test(runs[runs.length - 1].text)) runs.pop()
+          if (runs.length > 0) {
+            const last = runs[runs.length - 1]
+            runs[runs.length - 1] = { ...last, text: last.text.replace(/\s+$/, '') }
+          }
         }
+        const text = runs.map((run) => run.text).join('')
+        spans = lineSpans(
+          runs,
+          screenLinks[i],
+          pictures,
+          findInlineHighlights(text),
+          blur,
+          findLineMatches(text, findNeedle, activeCol)
+        )
+        next.set(cacheKey, { pen, spans })
       }
-      const text = runs.map((run) => run.text).join('')
-      const spans = lineSpans(
-        runs,
-        findLinks(text, props.cwd),
-        pictures,
-        findInlineHighlights(text),
-        blur,
-        findLineMatches(text, findNeedle, activeCol)
-      )
-      next.set(cacheKey, { pen, spans })
-      return (
+      out.push(
         <div key={i} className="agent-screen-line" data-hl-kind={hl?.kind} data-hl-tone={hl?.tone} data-hl-edge={hl?.edge}>
           {spans}
         </div>
       )
+      const lineMedia = hasInlineMedia ? screenMedia.byLine.get(i) : undefined
+      if (lineMedia) {
+        out.push(
+          <TerminalInlineMedia
+            key={`m-${lineMedia[0]}`}
+            paths={lineMedia}
+            heightPx={stripHeightPx}
+            onOpenImage={onOpenImage}
+            onOpenVideo={onOpenVideo}
+            onFail={onMediaFail}
+          />
+        )
+      }
     })
-  }, [screenText, screenCols, props.fill, props.cwd, props.sessionRef, redact, pictures, findNeedle, activeFindMatch, findHistory, back])
+    return out
+  }, [fullScreenText, plainLines, screenCols, props.fill, props.cwd, props.sessionRef, redact, pictures, findNeedle, activeFindMatch, findHistory, back, prefixLines.length, hasInlineMedia, screenMedia.byLine, stripHeightPx, onOpenImage, onOpenVideo, onMediaFail])
+
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!box || !props.fill) return
+    if (prependAnchorRef.current !== null) {
+      const delta = box.scrollHeight - prependAnchorRef.current
+      prependAnchorRef.current = null
+      if (delta > 0) box.scrollTop += delta
+      return
+    }
+    if (!scrolledUpRef.current) {
+      box.scrollTop = box.scrollHeight
+    }
+  }, [props.fill, prefixLines.length, screenText, hasInlineMedia])
+
   if (!screen) return null
 
   return (
@@ -1020,10 +1273,32 @@ export const AgentScreen = memo(function AgentScreen(props: {
         onDrop={onDrop}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerLeave={hoverOpen.leave}
+        onPointerLeave={() => {
+          lightWholeLink(boxRef.current, null)
+          hoverOpen.leave()
+        }}
         onWheel={hoverOpen.leave}
+        onScroll={(e) => {
+          if (!props.fill || screen?.alt) return
+          const el = e.currentTarget
+          const distFromBottom = el.scrollHeight - el.clientHeight - el.scrollTop
+          const up = distFromBottom > 12
+          if (up !== scrolledUpRef.current) {
+            scrolledUpRef.current = up
+            setScrolledUp(up)
+            if (!up) {
+              prefixCountRef.current = 0
+              setPrefixLines([])
+              refresh.current()
+            }
+          }
+          if (up && el.scrollTop < 320) void loadOlderPage()
+        }}
         onPointerUp={() => (drag.current = null)}
-        onPointerCancel={() => (drag.current = null)}
+        onPointerCancel={() => {
+          drag.current = null
+          selectingRef.current = false
+        }}
         style={{ '--cols': screen.cols, '--rows': screen.rows, '--fill-font': `${fontPx}px` } as React.CSSProperties}
       >
         <span className="agent-screen-zoom" data-shown={zoomShown || undefined} aria-hidden>
@@ -1032,6 +1307,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
         <div
           ref={glassRef}
           className="agent-screen-glass"
+          data-has-inline-media={(hasInlineMedia || prefixLines.length > 0) || undefined}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
         >
           {lines}
@@ -1039,27 +1315,57 @@ export const AgentScreen = memo(function AgentScreen(props: {
             <span
               className="agent-screen-cursor"
               data-live={controlling || undefined}
-              style={{ left: `${screen.cursor.x * 0.602}em`, top: `calc(${screen.cursor.y} * var(--line))` }}
+              style={{
+                left: `${screen.cursor.x * 0.602}em`,
+                top:
+                  inlineOffsetPx > 0
+                    ? `calc(${cursorRow} * var(--line) + ${inlineOffsetPx}px)`
+                    : `calc(${cursorRow} * var(--line))`
+              }}
             />
           )}
         </div>
-        {back > 0 && (
-          <Button variant="bare" className="agent-screen-live" onClick={() => scrollTo(0)}>
-            <ArrowDown size={12} strokeWidth={2.5} />
-            Back to live
-          </Button>
-        )}
         <HoverOpenPill state={hoverOpen.state} />
       </div>
+      {(back > 0 || scrolledUp) && (
+        <Button variant="bare" className="agent-screen-live" onClick={() => scrollTo(0)}>
+          <ArrowDown size={12} />
+          Back to live
+        </Button>
+      )}
+      {showDockedMedia && (
+        <TerminalDockedMedia
+          paths={screenMedia.all}
+          heightPx={MEDIA_STRIP_PX[mediaSize].docked}
+          collapsed={dockedCollapsed}
+          onToggleCollapse={() => setDockedCollapsed((v) => !v)}
+          onDismiss={() => setDockedDismissed({ ref: props.sessionRef, key: dockedKey })}
+          onOpenImage={onOpenImage}
+          onOpenVideo={onOpenVideo}
+          onFail={onMediaFail}
+        />
+      )}
+      {mediaViewer}
       {player && (
         <div className="agent-screen-player" data-kind={player.kind}>
           <div className="agent-screen-player-head">
             <span className="agent-screen-player-name" title={player.path}>
               {player.path.split('/').pop()}
             </span>
-            <Button variant="bare" aria-label="Close player" onClick={() => setPlayer(null)}>
-              <X size={13} strokeWidth={2} />
-            </Button>
+            <span className="agent-screen-player-actions">
+              <Button
+                variant="bare"
+                title="Show in Finder"
+                aria-label="Show in Finder"
+                onClick={() => void window.api.openPath(player.path)}
+              >
+                <FolderOpen size={13} />
+              </Button>
+              <CopyButton text={player.path} label="Copy path" className="agent-screen-player-copy" />
+              <Button variant="bare" aria-label="Close player" onClick={() => setPlayer(null)}>
+                <X size={13} />
+              </Button>
+            </span>
           </div>
           <MediaPlayer key={player.path} src={window.api.mediaUrl(player.path)} path={player.path} kind={player.kind} playRequestId={1} />
         </div>
@@ -1069,12 +1375,14 @@ export const AgentScreen = memo(function AgentScreen(props: {
           <EyeOff size={13} strokeWidth={2} />
         </Button>
       )}
-      {(sendFailed || (props.fill ? back > 0 : controlling)) && (
+      {(sendFailed || (props.fill ? back > 0 || scrolledUp : controlling)) && (
         <p className="agent-screen-hint" data-failed={sendFailed || undefined}>
           {sendFailed
             ? "Couldn't reach this agent. Click outside, then try again."
             : props.fill
-              ? `Scrolled up ${back} lines. Type anything to jump back.`
+              ? back > 0
+                ? `Scrolled up ${back} lines. Type anything to jump back.`
+                : 'Scrolled up. Type anything to jump back.'
               : 'Typing goes to this agent. Click outside to stop.'}
         </p>
       )}

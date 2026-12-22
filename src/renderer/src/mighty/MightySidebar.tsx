@@ -1,6 +1,6 @@
 import { JSX, ReactNode, RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { BarChart3, Check, ChevronDown, ChevronRight, Ellipsis, Orbit, Factory, Inbox, KeyRound, Laptop, Layers, Mic, LayoutGrid, Palette, Rows3, Search, Server, type LucideIcon } from 'lucide-react'
+import { BarChart3, Check, ChevronDown, ChevronRight, Ellipsis, Orbit, Factory, Inbox, KeyRound, Laptop, Layers, MessageSquare, Mic, LayoutGrid, Palette, Rows3, Search, Server, type LucideIcon } from 'lucide-react'
 import { Button } from '../components/Button'
 import { ThemePicker } from '../components/ThemePicker'
 import { usePostUpdateNotice } from '../components/UpdateNudge'
@@ -11,13 +11,14 @@ import { IS_DEV, IS_DEVTEST } from '../../../shared/env'
 import { TALK } from '../../../shared/talk'
 import type { CodeTab } from '../../../shared/types'
 import { useIsAdmin } from '../hooks/useIsAdmin'
+import { useShowChats } from '../hooks/useFolded'
 import { BUBBA_ON, TABS, VOICE_NOTES_REQUEST, type Tab } from './mighty-shared'
 import appIcon from '../assets/app-icon.png'
 
 const BUILD_BADGE =
   CONFIG.BRAND_NAME === CONFIG.PRODUCT_NAME
     ? null
-    : { letter: IS_DEV ? 'D' : 'S', color: IS_DEVTEST ? '#2F6FEB' : '#E5484D' }
+    : { letter: IS_DEV ? 'D' : 'S', color: IS_DEVTEST ? 'var(--blue)' : 'var(--red)' }
 
 export type SidebarMode = 'all' | 'chat' | 'code'
 
@@ -194,6 +195,7 @@ export function MightySidebar({
   const [width, setWidth] = useState<number>(CONFIG.MIGHTY.SIDEBAR.DEFAULT_WIDTH)
   const [dragging, setDragging] = useState(false)
   const isAdmin = useIsAdmin()
+  const [showChats, setShowChats] = useShowChats()
   const [seenViews, setSeenViews] = useState<string[]>(readSeenViews)
   const markSeen = (id: CodeTab): void => {
     if (seenViews.includes(id)) return
@@ -263,7 +265,8 @@ export function MightySidebar({
   const currentMode = modes.find((m) => m.id === mode) ?? modes[0]
   const pendingPill = codePending > 0 && <span className="code-tab-count" style={NEEDS_PILL}>{codePending}</span>
   const moreNav = mode === 'code' ? CODE_MORE : MORE_NAV
-  const allCode = mode === 'all' ? [...CODE_MAIN, ...CODE_SETUP] : []
+  const codeInMore = mode === 'code' || mode === 'all'
+  const moreCode = codeInMore ? [...CODE_MAIN, ...CODE_SETUP] : []
   const [account, setAccount] = useState<{ email: string } | null>(null)
   useEffect(() => {
     void window.api.auth.getSession().then(setAccount)
@@ -348,7 +351,8 @@ export function MightySidebar({
       <SidebarRow
         icon={<Ellipsis size={16} />}
         label={L.SIDEBAR_MORE}
-        active={morePos !== null || moreNav.includes(tab) || allCode.some(onCodeRow)}
+        active={morePos !== null || moreNav.includes(tab) || moreCode.some(onCodeRow)}
+        trailing={codeInMore && codePending > 0 ? pendingPill : undefined}
         onClick={toggleMore}
       />
     </div>
@@ -359,8 +363,8 @@ export function MightySidebar({
       className="mighty-chat-sidebar mighty-sidebar relative flex shrink-0 flex-col"
       style={{ width }}
     >
-      <div className="flex shrink-0 flex-col gap-px pb-1 pl-3 pr-2.5 pt-3.5">
-        <div className="flex items-center gap-2 pb-3.5 pl-1.5 pr-1 pt-0.5">
+      <div className="flex shrink-0 flex-col gap-px pb-1 px-2.5 pt-3">
+        <div className="flex items-center gap-2 pb-3 pl-2 pr-1">
           <Button
             variant="bare"
             onClick={() => actionsRef.current?.querySelector('button')?.click()}
@@ -384,10 +388,21 @@ export function MightySidebar({
                 </span>
               )}
             </span>
-            <span className="min-w-0 flex-1 truncate text-left text-[14px] font-[650] tracking-[-0.01em] text-on-surface">
+            <span className="min-w-0 flex-1 truncate text-left text-[15px] font-[670] tracking-[-0.038em] text-on-surface">
               {CONFIG.PRODUCT_NAME}
             </span>
           </Button>
+          {oneApp && (
+            <Button
+              variant="icon"
+              title={L.SIDEBAR_SEARCH}
+              aria-label={L.SIDEBAR_SEARCH}
+              aria-keyshortcuts="Meta+K"
+              onClick={() => void window.api.navigator.open()}
+            >
+              <Search size={16} />
+            </Button>
+          )}
           {!oneApp && modes.length > 1 && (
             <div ref={modeRef} className="relative shrink-0">
               <Button
@@ -435,36 +450,36 @@ export function MightySidebar({
             </div>
           )}
         </div>
-        <div
-          ref={setActionsEl}
-          className="flex flex-col gap-px"
-        />
-        {searchRow}
-        {mode === 'code' && (
-          <>
-            {CODE_MAIN.map(codeRow)}
-            {bubbaRow}
-            {moreRow}
-            <SidebarSection nested label={L.SIDEBAR_SETUP} />
-            {CODE_SETUP.map(codeRow)}
-          </>
-        )}
+        <div className="mb-1 flex items-center gap-1.5">
+          <div ref={setActionsEl} className="flex min-w-0 flex-1 flex-col gap-px" />
+          {oneApp && moreRow}
+        </div>
         {mode !== 'code' && CHAT_NAV.map(tabRow)}
-        {mode !== 'code' && bubbaRow}
-        {mode !== 'code' && moreRow}
+        {bubbaRow}
+        {!oneApp && moreRow}
         {morePos &&
           createPortal(
             <div
               ref={moreMenuRef}
-              className={`fixed z-50 flex flex-col gap-0.5 rounded-lg border border-surface3 bg-surface1 p-1 shadow-lg ${mode === 'all' ? 'w-52' : 'w-44'}`}
+              className={`fixed z-50 flex max-h-[calc(100vh-24px)] flex-col gap-0.5 overflow-y-auto rounded-lg border border-surface3 bg-surface1 p-1 shadow-lg ${codeInMore ? 'w-52' : 'w-44'}`}
               style={morePos}
               onClick={() => setMorePos(null)}
             >
+              {searchRow}
+              {oneApp && (
+                <SidebarRow
+                  icon={<MessageSquare size={16} />}
+                  label={L.SIDEBAR_SHOW_CHATS}
+                  trailing={showChats ? <Check size={13} className="text-accent-text" /> : undefined}
+                  onClick={() => setShowChats(!showChats)}
+                />
+              )}
               {moreNav.map(tabRow)}
               {talkRow}
               {notesRow}
-              {mode === 'all' && (
+              {codeInMore && (
                 <>
+                  <div className="my-1 border-t border-[var(--border-subtle)]" />
                   <SidebarSection nested label={CODE_LABEL} />
                   {CODE_MAIN.map(codeRow)}
                   <SidebarSection nested label={L.SIDEBAR_SETUP} />
@@ -479,7 +494,7 @@ export function MightySidebar({
         <div ref={onAgentsSlot} className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden" />
       )}
       <div ref={onListSlot} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-0 py-1" />
-      <div className="mighty-sidebar-foot mb-1 ml-3 mr-2.5 mt-1.5 shrink-0 border-t border-[var(--border-subtle)] pt-2.5">
+      <div className="mighty-sidebar-foot mx-3 mb-1 mt-1.5 shrink-0 border-t border-[var(--border-subtle)] pt-2.5">
         <FreeDomainNotice onOpenInfra={openInfra} />
       <SidebarNotices />
         <div className="group relative">
@@ -488,7 +503,7 @@ export function MightySidebar({
           onClick={() => onSelect('settings')}
           title={SETTINGS.label}
           aria-current={tab === 'settings' ? 'page' : undefined}
-          className={`flex h-[34px] w-full min-w-0 items-center gap-[9px] rounded-[7px] px-2.5 text-left text-[14px] text-[var(--text-muted-dark)] hover:bg-[var(--bg-hover)] ${
+          className={`flex h-[34px] w-full min-w-0 items-center gap-[9px] rounded-[7px] px-2 text-left text-[13px] font-[475] text-[var(--text-muted-dark)] hover:bg-[var(--bg-hover)] ${
             tab === 'settings' ? 'bg-[var(--bg-hover)] text-on-surface' : ''
           }`}
         >

@@ -4,7 +4,7 @@ export type HighlightTone = 'green' | 'blue' | 'amber' | 'red' | 'purple'
 
 export type LineHighlight = {
   tone: HighlightTone
-  kind: 'callout' | 'diff' | 'status' | 'topic'
+  kind: 'callout' | 'diff' | 'status' | 'topic' | 'user'
   edge?: 'top' | 'bottom' | 'solo'
 }
 
@@ -105,6 +105,10 @@ const NUMBERED_TOPIC = /^\s*\d{1,2}\.\s+\S[^\n]{3,95}(?:\?|[^.,;:])$/
 const DIFF_ANCHOR = /^\s*(?:diff --git\s|@@\s|---\s[ab/]|\+\+\+\s[ab/])/
 const DIFF_ADD = /^\s*\+(?!\+\+)(?:\s|$)/
 const DIFF_DEL = /^\s*-(?!--)(?:\s|$)/
+const USER_PROMPT = /^\s{0,2}[>❯›]\s+(?!\[![A-Za-z]+\])\S/
+const COMPOSER_RULE = /^\s*[─━═-]{8,}\s*$/
+const AGENT_TURN_BREAK =
+  /^\s*(?:[●○▸▾▶•⏺◆◇─━═┌┐└┘├┤│┃|>❯›]|Thought for\b|Ran\b)/
 
 const INLINE_TAG =
   /\[(green|blue|amber|red|purple):([^\]\n]{1,48})\]|\[([A-Z]{2,14})\]|\b(NEED|ASSUMED):|==(?:(green|blue|amber|red|purple):)?([^=\n]{1,80})==/gi
@@ -163,14 +167,27 @@ function toneForKeyword(raw: string): HighlightTone | null {
   return CALLOUT_TONES[raw.toLowerCase()] ?? PROSE_TONES[raw.toLowerCase()] ?? null
 }
 
+function isComposerPrompt(plain: readonly string[], idx: number): boolean {
+  let lastNonEmpty = plain.length - 1
+  while (lastNonEmpty >= 0 && !plain[lastNonEmpty].trim()) lastNonEmpty--
+  if (lastNonEmpty - idx > 12) return false
+  for (let j = Math.max(0, idx - 3); j < idx; j++) {
+    if (COMPOSER_RULE.test(plain[j])) return true
+  }
+  for (let j = idx + 1; j <= Math.min(lastNonEmpty, idx + 4); j++) {
+    if (COMPOSER_RULE.test(plain[j])) return true
+  }
+  return false
+}
+
 function markCalloutEdges(out: (LineHighlight | null)[]): void {
   for (let i = 0; i < out.length; i++) {
     const cur = out[i]
-    if (!cur || cur.kind !== 'callout') continue
+    if (!cur || (cur.kind !== 'callout' && cur.kind !== 'user')) continue
     const prev = out[i - 1]
     const next = out[i + 1]
-    const samePrev = prev?.kind === 'callout' && prev.tone === cur.tone
-    const sameNext = next?.kind === 'callout' && next.tone === cur.tone
+    const samePrev = prev?.kind === cur.kind && prev.tone === cur.tone
+    const sameNext = next?.kind === cur.kind && next.tone === cur.tone
     if (!samePrev && !sameNext) cur.edge = 'solo'
     else if (!samePrev) cur.edge = 'top'
     else if (!sameNext) cur.edge = 'bottom'
@@ -188,6 +205,21 @@ export function classifyScreenLines(plain: readonly string[]): (LineHighlight | 
 
   for (let i = 0; i < plain.length; i++) {
     const line = plain[i]
+
+    if (USER_PROMPT.test(line) && !isComposerPrompt(plain, i)) {
+      activeBarTone = null
+      out[i] = { tone: 'blue', kind: 'user' }
+      while (
+        i + 1 < plain.length &&
+        plain[i + 1].trim().length > 0 &&
+        !AGENT_TURN_BREAK.test(plain[i + 1]) &&
+        !isComposerPrompt(plain, i + 1)
+      ) {
+        i++
+        out[i] = { tone: 'blue', kind: 'user' }
+      }
+      continue
+    }
 
     const barHeader = line.match(BAR_CALLOUT_HEADER)
     if (barHeader) {
@@ -377,7 +409,7 @@ export function extractThreadSignals(
     const classified = classifyScreenLines(rawLines)
     for (let i = rawLines.length - 1; i >= 0 && out.length < limit; i--) {
       const hl = classified[i]
-      if (!hl || hl.kind === 'diff' || hl.kind === 'topic') continue
+      if (!hl || hl.kind === 'diff' || hl.kind === 'topic' || hl.kind === 'user') continue
       const text = cleanSignalText(rawLines[i])
       if (text.length < 4 || /^\[![A-Za-z]+\]$/.test(text)) continue
       const key = `${hl.tone}:${text.toLowerCase()}`

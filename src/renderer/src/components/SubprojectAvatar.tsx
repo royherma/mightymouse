@@ -21,7 +21,13 @@ const GENERIC_SUBFOLDERS = new Set([
   'packages',
   'config',
   'tools',
-  'notes'
+  'notes',
+  'site',
+  'videos',
+  'company',
+  'money',
+  'undefined',
+  'experiments'
 ])
 
 const TONES = ['blue', 'green', 'amber', 'accent', 'red'] as const
@@ -86,31 +92,68 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function matchesText(haystack: string, name: string): boolean {
+function textPattern(name: string): RegExp[] {
   const lower = name.toLowerCase()
-  if (GENERIC_SUBFOLDERS.has(lower) || lower.length < 3) return false
+  if (lower.startsWith('_') || GENERIC_SUBFOLDERS.has(lower) || lower.length < 3) return []
+  const patterns: RegExp[] = []
   const parts = lower.split(/[-_\s]+/).filter(Boolean)
   if (parts.length > 1) {
-    const spaced = new RegExp(`\\b${parts.map(escapeRegExp).join('[-_\\s]*')}\\b`, 'i')
-    if (spaced.test(haystack)) return true
+    patterns.push(new RegExp(`\\b${parts.map(escapeRegExp).join('[-_\\s]*')}\\b`, 'gi'))
   }
   const compact = lower.replace(/[^a-z0-9]/g, '')
   if (compact.length >= 4) {
-    const word = new RegExp(`\\b${escapeRegExp(compact)}\\b`, 'i')
-    if (word.test(haystack)) return true
+    patterns.push(new RegExp(`\\b${escapeRegExp(compact)}\\b`, 'gi'))
   }
-  const exact = new RegExp(`\\b${escapeRegExp(lower)}\\b`, 'i')
-  return exact.test(haystack)
+  patterns.push(new RegExp(`\\b${escapeRegExp(lower)}\\b`, 'gi'))
+  return patterns
 }
 
-function matchesFolderPath(text: string, sub: SubprojectInfo): boolean {
+function matchTextSubs(haystack: string, ordered: SubprojectInfo[]): SubprojectInfo[] {
+  let rest = haystack
+  const hits: SubprojectInfo[] = []
+  for (const sub of ordered) {
+    let matched = false
+    for (const re of textPattern(sub.name)) {
+      if (re.test(rest)) {
+        matched = true
+        rest = rest.replace(re, ' ')
+      }
+    }
+    if (matched) hits.push(sub)
+  }
+  return hits
+}
+
+function hasRealFullPath(lower: string, folder: string): boolean {
+  for (const sep of ['/', '\\']) {
+    const prefix = `${folder}${sep}`
+    let idx = lower.indexOf(prefix)
+    while (idx !== -1) {
+      const after = lower.slice(idx + prefix.length)
+      if (!after.startsWith('node_modules/') && !after.startsWith('node_modules\\')) return true
+      idx = lower.indexOf(prefix, idx + prefix.length)
+    }
+  }
+  return false
+}
+
+function folderPathWeight(text: string, sub: SubprojectInfo): number {
   const lower = text.toLowerCase()
   const folder = sub.folder.toLowerCase()
-  if (lower.includes(`${folder}/`) || lower.includes(`${folder}\\`)) return true
+  if (hasRealFullPath(lower, folder)) return 4
   const name = sub.name.toLowerCase()
-  if (GENERIC_SUBFOLDERS.has(name) || name.length < 3) return false
-  return lower.includes(`/${name}/`)
+  if (name.startsWith('_') || GENERIC_SUBFOLDERS.has(name) || name.length < 3) return 0
+  const rel = new RegExp(`(?:^|[\\s"'\`(,=:])(?:[a-z0-9._-]+/)*${escapeRegExp(name)}/([^\\s"'\`),;:]*)`, 'gi')
+  let m: RegExpExecArray | null
+  while ((m = rel.exec(lower)) !== null) {
+    if (!m[1].startsWith('node_modules/') && m[1] !== 'node_modules') return 3
+  }
+  return 0
 }
+
+const DOMINANCE_SHARE = 0.55
+const MULTI_PROJECT_SHARE = 0.65
+const ABS_PATH_RE = /(?:~\/|\/[a-z0-9._-]+\/)[^\s"'`),;:]*/gi
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function matchSubproject(
@@ -131,27 +174,63 @@ export function matchSubproject(
 
   const meta = [session.aiTitle, session.label, session.stated, session.tldr].filter(Boolean).join(' ')
   if (meta) {
-    const byMeta = ordered.find((s) => matchesText(meta, s.name))
-    if (byMeta) return byMeta
+    const metaHits = matchTextSubs(meta, ordered)
+    if (metaHits.length === 1) return metaHits[0]
   }
 
   const recent = turns.slice(-24)
-  for (let i = recent.length - 1; i >= 0; i--) {
+  const tally = new Map<SubprojectInfo, { score: number; pathTurns: number; lastIdx: number }>()
+  const add = (sub: SubprojectInfo, points: number, isPath: boolean, idx: number): void => {
+    const cur = tally.get(sub)
+    if (cur) {
+      cur.score += points
+      if (isPath) cur.pathTurns += 1
+      if (idx > cur.lastIdx) cur.lastIdx = idx
+    } else {
+      tally.set(sub, { score: points, pathTurns: isPath ? 1 : 0, lastIdx: idx })
+    }
+  }
+
+  for (let i = 0; i < recent.length; i++) {
     const turn = recent[i]
     const fileList = turn.files?.join('\n') ?? ''
+    const pathHitInTurn = new Set<SubprojectInfo>()
     for (const sub of ordered) {
-      if ((fileList && matchesFolderPath(fileList, sub)) || matchesFolderPath(turn.text, sub)) {
-        return sub
+      const w = Math.max(fileList ? folderPathWeight(fileList, sub) : 0, folderPathWeight(turn.text, sub))
+      if (w > 0) {
+        add(sub, w, true, i)
+        pathHitInTurn.add(sub)
+      }
+    }
+
+    const body = (turn.recap ? `${turn.recap} ${turn.text}` : turn.text).replace(ABS_PATH_RE, ' ')
+    const textHits = matchTextSubs(body, ordered)
+    if (textHits.length <= 2) {
+      for (const sub of textHits) {
+        if (!pathHitInTurn.has(sub)) add(sub, 1, false, i)
       }
     }
   }
 
-  for (let i = recent.length - 1; i >= 0; i--) {
-    const turn = recent[i]
-    const body = turn.recap ? `${turn.recap} ${turn.text}` : turn.text
-    const byTurn = ordered.find((s) => matchesText(body, s.name))
-    if (byTurn) return byTurn
+  if (tally.size === 0) return null
+  const ranked = [...tally.entries()].sort(
+    (a, b) =>
+      b[1].score - a[1].score ||
+      Number(b[1].pathTurns > 0) - Number(a[1].pathTurns > 0) ||
+      b[1].lastIdx - a[1].lastIdx
+  )
+  const [topSub, top] = ranked[0]
+  if (ranked.length === 1) return topSub
+
+  const [, second] = ranked[1]
+  const total = ranked.reduce((sum, [, v]) => sum + v.score, 0)
+  if (ranked.length >= 3) {
+    return top.pathTurns >= 2 && top.score >= second.score * 2 && top.score / total >= MULTI_PROJECT_SHARE
+      ? topSub
+      : null
   }
+  if (top.score >= second.score * 2 && top.score / total >= DOMINANCE_SHARE) return topSub
+  if (top.pathTurns > 0 && second.pathTurns > 0 && top.score === second.score) return topSub
 
   return null
 }

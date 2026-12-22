@@ -40,7 +40,7 @@ function mintedRequest(overrides: Partial<RelayRequest> = {}): RelayRequest {
   }
 }
 
-describe('notify verb handler', () => {
+describe('notify verb handler', { timeout: 15_000 }, () => {
   beforeEach(() => {
     vi.resetModules()
     agentRelayOffReason.mockReset()

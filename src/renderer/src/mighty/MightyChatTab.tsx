@@ -1027,7 +1027,7 @@ export const ChatTab = memo(function ChatTab({
             collapsed={shut}
             onToggle={() => fold(FOLD_CHATS, !shut)}
             actions={
-              <>
+              <span className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                 {sourceFilter}
                 <Button variant="icon" onClick={() => setAllProjectsOpen(true)} title="All projects">
                   <Folders size={14} />
@@ -1035,7 +1035,7 @@ export const ChatTab = memo(function ChatTab({
                 <Button variant="icon" onClick={() => one?.askChat({})} title={CONFIG.UI_LABELS.SIDEBAR_NEW_CHAT}>
                   <Plus size={14} />
                 </Button>
-              </>
+              </span>
             }
           />
         )}
