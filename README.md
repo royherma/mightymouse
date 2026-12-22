@@ -2,11 +2,11 @@
   <img src=".github/assets/logo.png" width="88" alt="MightyMouse logo">
 </p>
 
-<h1 align="center">MightyMouse - Make your computer 100x more useful</h1>
+<h1 align="center">MightyMouse: built for builders</h1>
 
 <p align="center">
-  Free voice typing, no word limit. Every AI agent, side by side.<br>
-  Reach your computer from anywhere.
+  Build faster on your computer, and ship from anywhere.<br>
+  Talk instead of typing, run every AI you pay for side by side, and answer your agents from your phone.
 </p>
 
 <p align="center">
@@ -37,9 +37,13 @@
 
 <table align="center">
   <tr>
-    <td align="center" width="96"><img src=".github/assets/alt/chatgpt.png" width="48" alt="ChatGPT"><br><sub>ChatGPT</sub></td>
     <td align="center" width="96"><img src=".github/assets/alt/claude.png" width="48" alt="Claude"><br><sub>Claude</sub></td>
+    <td align="center" width="96"><img src=".github/assets/alt/chatgpt.png" width="48" alt="ChatGPT"><br><sub>ChatGPT</sub></td>
+    <td align="center" width="96"><img src=".github/assets/alt/gemini.png" width="48" alt="Google Gemini and Antigravity"><br><sub>Gemini / Antigravity</sub></td>
+    <td align="center" width="96"><img src=".github/assets/alt/cursor.png" width="48" alt="Cursor"><br><sub>Cursor</sub></td>
+    <td align="center" width="96"><img src=".github/assets/alt/opencode.png" width="48" alt="OpenCode"><br><sub>OpenCode</sub></td>
     <td align="center" width="96"><img src=".github/assets/alt/openrouter.png" width="48" alt="OpenRouter"><br><sub>OpenRouter</sub></td>
+    <td align="center" width="96"><img src=".github/assets/alt/ollama.png" width="48" alt="Ollama"><br><sub>Ollama</sub></td>
   </tr>
 </table>
 
@@ -61,7 +65,7 @@ MightyMouse doesn't sell you a model. It runs the ones you already use, signed i
 
 | | Works with |
 | --- | --- |
-| **Coding agents** | Claude Code · Codex · Cursor · OpenCode |
+| **Coding agents** | Claude Code · Codex · Google Antigravity CLI · Cursor · OpenCode · Ollama |
 | **Chat** | Claude · ChatGPT models through Codex · Gemini · any model on OpenRouter |
 | **Offline, on your own computer** | Ollama · Rapid-MLX on Apple Silicon |
 
@@ -77,19 +81,19 @@ Each one is a single adapter in [`src/main/backend/adapters.ts`](src/main/backen
   <img src=".github/assets/desktop-code.webp" width="880" alt="A coding agent fixed a checkout bug: the conversation, the three changed files and a Merge button for pull request 128">
 </p>
 
-**One home for your coding agents.** Give each agent its own branch, run a few side by side, then review every changed line, open the pull request and merge without leaving the app.
+**One home for your coding agents.** Give each agent its own branch, run them side by side in split panes across your screens, comment directly on any changed line, and open or merge the pull request without leaving the app.
 
 <table>
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/desktop-dial.webp" alt="The model picker with Claude models and a thinking dial set to Medium">
       <h3>Pick the model and how hard it thinks</h3>
-      <p>Choose Claude, Codex or OpenCode, then turn the dial from quick to deep. Switch on Plan first and nothing changes until you say go.</p>
+      <p>Choose Claude, Codex, Antigravity, Cursor, OpenCode or Ollama, then turn the dial from quick to deep. Switch on Plan first and nothing changes until you say go.</p>
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/desktop-agents.webp" alt="Ten coding agents running side by side across three projects, on Claude, Codex and Cursor">
       <h3>Every agent on one board</h3>
-      <p>See which agents are working, which handed work back and which need you, across every project.</p>
+      <p>See which agents are working, which handed work back and which need you, across every project. Check your AI plan pace right in the menu bar before you hit a limit.</p>
     </td>
   </tr>
 </table>
@@ -98,8 +102,8 @@ Each one is a single adapter in [`src/main/backend/adapters.ts`](src/main/backen
   <tr>
     <td width="50%" valign="top">
       <img src=".github/assets/talk-and-it-types.webp" alt="Holding fn and talking types an email">
-      <h3>Talk and it types</h3>
-      <p>Hold <kbd>fn</kbd> and talk. Your words land where your cursor is, in any app. Speech turns into text on your own computer, so it is free and stays private.</p>
+      <h3>Talk and it types, or go hands-free</h3>
+      <p>Hold <kbd>fn</kbd> and talk, or say "Hey Mighty" to talk hands-free and send straight to an agent. Speech turns into text on your own computer, so it is free and stays private.</p>
     </td>
     <td width="50%" valign="top">
       <img src=".github/assets/fix-any-words.webp" alt="Selected text rewritten warmer in place">
@@ -108,6 +112,14 @@ Each one is a single adapter in [`src/main/backend/adapters.ts`](src/main/backen
     </td>
   </tr>
 </table>
+
+| Also on your computer | What you get |
+| --- | --- |
+| **Hide secrets while you share your screen** | Streamer mode automatically blurs API keys, emails, DMs, Stripe and sensitive sites live on screen, per site or per monitor, while keeping links clickable. |
+| **Agents that use your browser** | Let an agent finish real web tasks in the built-in Browser tab using your signed-in sessions, not just edit local files. |
+| **Comment on any line an agent changed** | Leave inline feedback on a diff like a local pull request review, or fork a copy of any conversation. |
+| **Plan usage in your menu bar** | See how fast you are burning your Claude and Codex plans at a glance. |
+| **8 themes and 7 fonts** | Light app with dark panes, dark mode, and saved looks you can switch any time. |
 
 ## Agents that keep going while you're out
 
@@ -177,13 +189,14 @@ T3 Code puts your agent on your phone. MightyMouse puts the whole computer there
 
 | | MightyMouse | T3 Code |
 | --- | :---: | :---: |
-| Runs Claude Code, Codex, Cursor and OpenCode | ✅ | ✅ |
+| Runs Claude Code, Codex, Google Antigravity, Cursor and OpenCode | ✅ | ✅ |
 | Each agent on its own branch, changed files, pull request and merge | ✅ | ✅ |
 | Undo the files back to an earlier message | ✅ | ✅ |
 | iPhone and Android apps | ✅ | ✅ |
 | Open source, MIT | ✅ | ✅ |
 | Your computer's live screen, trackpad and keyboard on the phone | ✅ | ❌ |
 | Voice typing into any app, free and on your own computer | ✅ | ❌ |
+| Live secret blur for streaming and screen sharing | ✅ | ❌ |
 
 An editor gives you agents inside one window. A chat app gives you one company's models. MightyMouse gives you every agent you pay for, across the whole computer, and lets you leave the desk.
 
@@ -192,12 +205,12 @@ An editor gives you agents inside one window. A chat app gives you one company's
 | If you use | MightyMouse gives you |
 | --- | --- |
 | **Clicky** to talk you through your screen | Talk and it types into any app, with no monthly message cap. It runs on the AI plans you already pay for, and your phone becomes the remote |
-| **Conductor** for agents side by side | The same Claude Code, Codex and Cursor agents plus OpenCode, your Conductor workspaces in one click, and answers from your phone |
+| **Conductor** for agents side by side | The same Claude Code, Codex and Cursor agents plus Google Antigravity, OpenCode and Ollama, your Conductor workspaces in one click, and answers from your phone |
 | **T3 Chat** for many models in one chat | Claude, Gemini and any model on OpenRouter in one chat, signed in with your own accounts |
 | **The ChatGPT and Claude apps** | Both, on the plans you already have, next to Gemini and models that run offline on your computer |
 | **Wispr Flow** for voice typing | Speech turns into text on your own computer, free, with no word limit |
 
-<sub>T3 Code checked against github.com/pingdotgg/t3code on 8 Nov 2026. Clicky checked against heyclicky.com on 9 Nov 2026 (free plan: 25 talk messages a month). Something out of date? Open an issue and we'll fix it.</sub>
+<sub>T3 Code checked against github.com/pingdotgg/t3code on 22 Dec 2026. Clicky checked against heyclicky.com on 9 Nov 2026 (free plan: 25 talk messages a month). Something out of date? Open an issue and we'll fix it.</sub>
 
 ## Coming from Conductor?
 
@@ -241,7 +254,7 @@ Everything that runs on your computer is free. Paid plans cover what runs on our
 | --- | --- | --- |
 | The app, voice typing, phone remote on Wi-Fi | ✅ Unlimited | ✅ Unlimited |
 | Agents ask and you answer from your phone's lock screen | ✅ | ✅ |
-| Coding agents and chat on your own Claude, Codex, Cursor, OpenCode, Gemini or OpenRouter account | ✅ Unlimited | ✅ Unlimited |
+| Coding agents and chat on your own Claude, Codex, Google Antigravity, Cursor, OpenCode, Gemini, Ollama or OpenRouter account | ✅ Unlimited | ✅ Unlimited |
 | Your computer from anywhere | ✅ Unlimited with your own Cloudflare Tunnel or Tailscale, or free minutes on ours | ✅ Ours, built in, unlimited |
 | Our AI and cloud runs, no AI account of your own needed | ✅ A free weekly allowance | ✅ A bigger allowance, plus top-ups |
 
