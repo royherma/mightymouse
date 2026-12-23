@@ -690,7 +690,7 @@ export function CompanionNotch(p: CompanionNotchProps): JSX.Element {
                       setExpanded(false)
                       p.onClose()
                     }}
-                    title="Close"
+                    title={p.closeHides ? 'Hide until you say Hey Mighty' : 'Turn off voice mode'}
                     style={{
                       padding: 2,
                       minWidth: 0,

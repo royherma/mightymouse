@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { getSupabase } from './supabase';
 import { logAuthDiagnosticStartup, logInitAuthResult, logAuthStateChange } from './auth-diagnostic';
 import { setAnalyticsUser, identify, track } from './analytics';
 import { ANALYTICS_EVENT } from '../shared/analytics-events';
 import { CONFIG } from '../shared/config';
+import { IS_DEV } from '../shared/env';
 import { isPreviewingAsUser } from './admin-preview';
 
 /**
@@ -27,6 +29,15 @@ export interface AuthResult {
 let onAuthedCb: (() => void) | null = null;
 let onSignedOutCb: (() => void) | null = null;
 let broadcastCb: ((user: AuthUser | null) => void) | null = null;
+let offlineDevUser: AuthUser | null = null;
+
+const OFFLINE_STAGING_ERR =
+  /exceed_egress_quota|project is restricted|supabase offline|fetch failed|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|\b50[234]\b/i;
+
+function offlineDevUserId(email: string): string {
+  const hex = createHash('sha256').update(`offline-dev:${email.toLowerCase()}`).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 export function configureAuth(opts: {
   onAuthed?: () => void;
@@ -58,7 +69,7 @@ export async function initAuth(): Promise<AuthUser | null> {
   // every other event (including a null-session INITIAL_SESSION/TOKEN_REFRESHED)
   // just updates analytics and lets the current gate state stand.
   supabase.auth.onAuthStateChange((event, session) => {
-    const user = userFromSession(session);
+    const user = userFromSession(session) ?? offlineDevUser;
     setAnalyticsUser(user?.userId ?? null);
     const willBroadcast = event === 'SIGNED_OUT' || user !== null;
     logAuthStateChange(event, user !== null, willBroadcast && user === null);
@@ -120,7 +131,7 @@ export function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<
 
 export async function getSession(): Promise<AuthUser | null> {
   const { data } = await getSupabase().auth.getSession();
-  return userFromSession(data.session);
+  return userFromSession(data.session) ?? offlineDevUser;
 }
 
 /**
@@ -137,7 +148,17 @@ export async function signInTestAdmin(email?: string): Promise<AuthResult> {
     ? CONFIG.STAGING_TEST_ADMINS.find((a) => a.EMAIL.toLowerCase() === wanted)
     : CONFIG.STAGING_TEST_ADMINS[0];
   if (!account) return { ok: false, error: `No seeded test admin for ${email}.` };
-  return signInWithPassword(account.EMAIL, account.PASSWORD);
+  offlineDevUser = null;
+  const res = await signInWithPassword(account.EMAIL, account.PASSWORD);
+  if (!res.ok && IS_DEV && CONFIG.IS_STAGING && OFFLINE_STAGING_ERR.test(res.error ?? '')) {
+    offlineDevUser = { userId: offlineDevUserId(account.EMAIL), email: account.EMAIL };
+    console.warn(`[auth] staging unavailable (${res.error}); continuing offline as ${account.EMAIL}`);
+    setAnalyticsUser(offlineDevUser.userId);
+    broadcastCb?.(offlineDevUser);
+    onAuthedCb?.();
+    return { ok: true };
+  }
+  return res;
 }
 
 export async function isAuthed(): Promise<boolean> {
@@ -196,6 +217,7 @@ export async function verifyCode(email: string, token: string): Promise<AuthResu
     const user = userFromSession(data.session);
     if (!user) return { ok: false, error: 'Verification failed.' };
 
+    offlineDevUser = null;
     track(ANALYTICS_EVENT.signin_completed, { method: 'otp' });
     await identify(user.userId);
     broadcastCb?.(user);
@@ -249,6 +271,7 @@ export async function signInWithPassword(email: string, password: string): Promi
         : 'Could not start a session. Check your password.'
       return { ok: false, error }
     }
+    offlineDevUser = null;
     track(ANALYTICS_EVENT.signin_completed, { method: 'password' })
     await identify(user.userId)
     broadcastCb?.(user)
@@ -260,6 +283,7 @@ export async function signInWithPassword(email: string, password: string): Promi
 }
 
 export async function signOut(): Promise<void> {
+  offlineDevUser = null;
   track(ANALYTICS_EVENT.signout);
   try {
     await getSupabase().auth.signOut();

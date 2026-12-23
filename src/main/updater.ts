@@ -43,7 +43,8 @@ let activeDownload: { cancel: () => void; settled: Promise<void> } | null = null
 let retriedAfterStall = false
 let cancellingDownload = false
 let latestRequest: ClientRequest | null = null
-let suspendedDownload = false
+let systemAsleep = false
+let checkOnResume = false
 let resumeRetryTimer: ReturnType<typeof setTimeout> | null = null
 let lastProgress: { percent: number; transferred: number; total: number } | null = null
 
@@ -307,20 +308,23 @@ export function setupAutoUpdater(): void {
   })
 
   powerMonitor?.on?.('suspend', () => {
+    systemAsleep = true
     clearStallWatchdog()
     if (resumeRetryTimer) {
       clearTimeout(resumeRetryTimer)
       resumeRetryTimer = null
+      checkOnResume = true
     }
     if (cancelActiveDownload()) {
-      suspendedDownload = true
+      checkOnResume = true
       devLog.log('[updater] paused download on system suspend')
     }
   })
 
   powerMonitor?.on?.('resume', () => {
-    if (!suspendedDownload) return
-    suspendedDownload = false
+    systemAsleep = false
+    if (!checkOnResume) return
+    checkOnResume = false
     if (resumeRetryTimer) clearTimeout(resumeRetryTimer)
     resumeRetryTimer = setTimeout(() => {
       resumeRetryTimer = null
@@ -332,7 +336,11 @@ export function setupAutoUpdater(): void {
 
   // Initial check + every 4 hours.
   void offerMoveToApplications().then(() => checkForUpdates())
-  setInterval(() => void checkForUpdates(), 4 * 60 * 60 * 1000)
+  setInterval(() => {
+    // macOS runs timers in brief maintenance wakes that send no 'resume'; a download started there loses its network.
+    if (systemAsleep) checkOnResume = true
+    else void checkForUpdates()
+  }, 4 * 60 * 60 * 1000)
 }
 
 /** IPC handlers for the renderer. */

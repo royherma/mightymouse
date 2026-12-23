@@ -136,7 +136,7 @@ import type {
   StartedAgent
 } from '../../../shared/types'
 import { homeChats, pickSendRoute, useOneApp } from '../mighty/one-app'
-import { ALL_SESSIONS_TABLE, AgentProjectList, groupByProject, type AgentGroup } from './AgentProjectList'
+import { ALL_SESSIONS_TABLE, PINNED_SESSIONS_TABLE, AgentProjectList, groupByProject, type AgentGroup } from './AgentProjectList'
 import { dispatchThreadFind } from '../hooks/useThreadFind'
 import { isScriptedRun, mightyProjectForCwd } from '../../../shared/relay-sessions'
 import { AgentDraftPane, type AgentDraft } from './AgentDraftPane'
@@ -855,6 +855,14 @@ export const CodePanel = memo(function CodePanel(props: {
     )
     return group ?? projects.find((p) => from === p.name || from.startsWith(`${p.name} ·`))
   }
+  const isVirtualTable = (id: string | null | undefined): boolean =>
+    id === ALL_SESSIONS_TABLE || id === PINNED_SESSIONS_TABLE
+  const pinnedAgentGroups =
+    agentTableId === PINNED_SESSIONS_TABLE
+      ? agentGroups
+          .map((g) => ({ ...g, entries: g.entries.filter((e) => archive.isPinned(e.session)) }))
+          .filter((g) => g.entries.length > 0)
+      : []
   const agentTable: AgentGroup | null =
     agentTableId === ALL_SESSIONS_TABLE
       ? {
@@ -863,10 +871,17 @@ export const CodePanel = memo(function CodePanel(props: {
           entries: agentGroups.flatMap((g) => g.entries),
           alerts: 0
         }
-      : (agentGroups.find((g) => g.id === agentTableId) ?? null)
+      : agentTableId === PINNED_SESSIONS_TABLE
+        ? {
+            id: PINNED_SESSIONS_TABLE,
+            name: CONFIG.UI_LABELS.CODE_AGENTS_TABLE_PINNED_TITLE,
+            entries: pinnedAgentGroups.flatMap((g) => g.entries),
+            alerts: 0
+          }
+        : (agentGroups.find((g) => g.id === agentTableId) ?? null)
   useEffect(() => {
     const id = askedTable.current
-    if (!id || (id !== ALL_SESSIONS_TABLE && !agentGroups.some((g) => g.id === id))) return
+    if (!id || (!isVirtualTable(id) && !agentGroups.some((g) => g.id === id))) return
     askedTable.current = null
     setAgentTableId(id)
   }, [agentGroups])
@@ -887,7 +902,7 @@ export const CodePanel = memo(function CodePanel(props: {
       : null
   const openProjects = projects.filter((p) => !p.archived)
   const activeTableProject =
-    agentTable && agentTable.id !== ALL_SESSIONS_TABLE
+    agentTable && !isVirtualTable(agentTable.id)
       ? openProjects.find((p) => p.id === agentTable.id)
       : undefined
   const agentsScopeProjectId =
@@ -945,7 +960,9 @@ export const CodePanel = memo(function CodePanel(props: {
     : agentsBack.tableId && (!agentsBack.fromTable || !agentsBack.label)
       ? agentsBack.tableId === ALL_SESSIONS_TABLE
         ? CONFIG.UI_LABELS.CODE_AGENTS_TABLE_ALL_TITLE
-        : (agentGroups.find((g) => g.id === agentsBack.tableId)?.name ?? CONFIG.UI_LABELS.CODE_AGENTS_TABLE_ALL_TITLE)
+        : agentsBack.tableId === PINNED_SESSIONS_TABLE
+          ? CONFIG.UI_LABELS.CODE_AGENTS_TABLE_PINNED_TITLE
+          : (agentGroups.find((g) => g.id === agentsBack.tableId)?.name ?? CONFIG.UI_LABELS.CODE_AGENTS_TABLE_ALL_TITLE)
       : agentsBack.label
         ? ((s) => s?.tldr || s?.stated || s?.label || agentsBack.label)(
             archive.all.find(
@@ -1052,7 +1069,7 @@ export const CodePanel = memo(function CodePanel(props: {
     }
     return startAgentIn(into)(message, paths, model, effort, count, plan)
   }
-  const homeDraft = agentTable && agentTable.id !== ALL_SESSIONS_TABLE ? draftFor(agentTable) : null
+  const homeDraft = agentTable && !isVirtualTable(agentTable.id) ? draftFor(agentTable) : null
 
   const retryStart = (): void => {
     if (!awaitingAgent) return
@@ -1255,7 +1272,7 @@ export const CodePanel = memo(function CodePanel(props: {
   const startNewSession = (): void => {
     onShow?.()
     setTab('agents')
-    if (active && agentTable && agentTable.id !== ALL_SESSIONS_TABLE && (!agentFromTable || !projectsPick)) {
+    if (active && agentTable && !isVirtualTable(agentTable.id) && (!agentFromTable || !projectsPick)) {
       newSessionInGroup(agentTable)
       return
     }
@@ -1429,7 +1446,7 @@ export const CodePanel = memo(function CodePanel(props: {
       searchRequest={searchRequest}
       onConductorStarted={setFocusPane}
       onOpenTable={(id) => {
-        if (id !== ALL_SESSIONS_TABLE && !archive.showArchived) {
+        if (!isVirtualTable(id) && !archive.showArchived) {
           const group = agentGroups.find((g) => g.id === id)
           const hasLive = group?.entries.some((e) => e.row.health !== 'ended') ?? false
           const hasChats = (one?.counts[homeChats(id)] ?? 0) > 0
@@ -1771,7 +1788,13 @@ export const CodePanel = memo(function CodePanel(props: {
                     {agentTable && (!agentFromTable || !projectsPick) ? (
                       <AgentProjectTable
                         active={props.active !== false && activeTab === 'agents'}
-                        groups={agentTable.id === ALL_SESSIONS_TABLE ? agentGroups : [agentTable]}
+                        groups={
+                          agentTable.id === ALL_SESSIONS_TABLE
+                            ? agentGroups
+                            : agentTable.id === PINNED_SESSIONS_TABLE
+                              ? (pinnedAgentGroups.length > 0 ? pinnedAgentGroups : [agentTable])
+                              : [agentTable]
+                        }
                         title={agentTable.name}
                         backTo={agentsBackName}
                         now={now}
@@ -1809,12 +1832,12 @@ export const CodePanel = memo(function CodePanel(props: {
                             : undefined
                         }
                         chats={
-                          one && agentTable.id !== ALL_SESSIONS_TABLE
+                          one && !isVirtualTable(agentTable.id)
                             ? { count: one.counts[homeChats(agentTable.id)] ?? 0, slot: one.slotRef(homeChats(agentTable.id)) }
                             : undefined
                         }
                         home={
-                          homeDraft || (one && agentTable.id !== ALL_SESSIONS_TABLE)
+                          homeDraft || (one && !isVirtualTable(agentTable.id))
                             ? {
                                 name: agentTable.name,
                                 onOpen: (ref) => {

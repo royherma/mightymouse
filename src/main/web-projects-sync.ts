@@ -15,9 +15,14 @@ import { PREFS } from './store/prefs'
 import { readSyncedIds, writeSyncedIds } from './web-chat-sync'
 
 const FALLBACK_INTERVAL_MS = 5 * 60_000
+const FULL_SYNC_EVERY_TICKS = 12
 const DEBOUNCE_MS = 800
 const REQUEST_TIMEOUT_MS = 8_000
 const RETRY_DELAY_MS = 15_000
+const MAX_RETRY_DELAY_MS = FALLBACK_INTERVAL_MS
+const PROJECT_COLUMNS =
+  'id,user_id,name,icon,default_model,repo_name,instructions,brief,archived,sort_order,created_at,updated_at,deleted_at'
+const QUOTA_RESTRICTED_ERR = /exceed_egress_quota|project is restricted/i
 
 interface ProjectRow {
   id: string
@@ -151,11 +156,11 @@ async function reconcile(gen: number): Promise<boolean> {
   subscribe(userId)
 
   const supabase = getSupabase()
-  const { data, error } = await supabase.from('user_projects').select('*')
+  const { data, error } = await supabase.from('user_projects').select(PROJECT_COLUMNS)
     .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS))
   if (error) {
     console.warn('[web-projects-sync] fetch failed:', error.message)
-    return false
+    return QUOTA_RESTRICTED_ERR.test(error.message)
   }
   const remote = new Map((data as ProjectRow[]).map((row) => [row.id, row]))
   const { mine: synced, others } = readSyncedIds(PATHS.WEB_PROJECTS_SYNCED, userId)
@@ -193,7 +198,7 @@ async function reconcile(gen: number): Promise<boolean> {
       if (current !== project) changedLocal = MIGHTY.upsertProject(current) !== null || changedLocal
 
       const next = toRow(current, userId, about.value)
-      const drifted = newer === 'same' && (next.icon !== row.icon || next.image_url !== row.image_url || next.sort_order !== row.sort_order)
+      const drifted = newer === 'same' && (next.icon !== row.icon || next.sort_order !== row.sort_order)
       if (newer === 'local' || drifted || context.push || about.push) push.push({ ...next, instructions: context.value })
     }
     for (const row of remote.values()) {
@@ -228,6 +233,9 @@ async function reconcile(gen: number): Promise<boolean> {
 }
 
 let retryTimer: ReturnType<typeof setTimeout> | null = null
+let consecutiveFailures = 0
+let lastFingerprint: string | null = null
+let ticks = 0
 
 async function run(): Promise<void> {
   if (running) {
@@ -252,12 +260,41 @@ async function run(): Promise<void> {
     clearTimeout(retryTimer)
     retryTimer = null
   }
-  if (!ok && gen === syncGen && interval !== null) {
+  if (ok) {
+    consecutiveFailures = 0
+  } else if (gen === syncGen && interval !== null) {
+    const delay = Math.min(RETRY_DELAY_MS * 2 ** consecutiveFailures, MAX_RETRY_DELAY_MS)
+    consecutiveFailures++
     retryTimer = setTimeout(() => {
       retryTimer = null
       void run()
-    }, RETRY_DELAY_MS)
+    }, delay)
   }
+}
+
+async function remoteFingerprint(): Promise<{ ok: true; value: string | null } | { ok: false }> {
+  if (PREFS.getIncognito()) return { ok: true, value: null }
+  const userId = await signedInUserId()
+  if (!userId) return { ok: true, value: null }
+  const { data, count, error } = await getSupabase().from('user_projects')
+    .select('updated_at', { count: 'exact' })
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS))
+  if (error) return { ok: false }
+  return { ok: true, value: JSON.stringify([userId, count, data]) }
+}
+
+async function runIfRemoteChanged(): Promise<void> {
+  const gen = syncGen
+  const fingerprint = await remoteFingerprint().catch(() => ({ ok: false as const }))
+  if (gen !== syncGen || interval === null) return
+  if (!fingerprint.ok) return
+  if (fingerprint.value === null) return
+  const fullSyncDue = ++ticks % FULL_SYNC_EVERY_TICKS === 0
+  if (fingerprint.value === lastFingerprint && !retryTimer && !fullSyncDue) return
+  lastFingerprint = fingerprint.value
+  await run()
 }
 
 export function scheduleProjectsSync(): void {
@@ -276,7 +313,10 @@ let syncGen = 0
 export function startWebProjectsSync(): void {
   if (interval !== null) return
   syncGen++
-  interval = setInterval(() => void run(), FALLBACK_INTERVAL_MS)
+  consecutiveFailures = 0
+  lastFingerprint = null
+  ticks = 0
+  interval = setInterval(() => void runIfRemoteChanged(), FALLBACK_INTERVAL_MS)
   unsubProjectsWritten?.()
   unsubProjectsWritten = onProjectsWritten(() => {
     if (applyingRemote) return

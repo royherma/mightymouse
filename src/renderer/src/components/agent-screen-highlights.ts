@@ -108,7 +108,8 @@ const DIFF_DEL = /^\s*-(?!--)(?:\s|$)/
 const USER_PROMPT = /^\s{0,2}[>❯›]\s+(?!\[![A-Za-z]+\])\S/
 const COMPOSER_RULE = /^\s*[─━═-]{8,}\s*$/
 const AGENT_TURN_BREAK =
-  /^\s*(?:[●○▸▾▶•⏺◆◇─━═┌┐└┘├┤│┃|>❯›]|Thought for\b|Ran\b)/
+  /^\s*(?:[\u2800-\u28ff✳✶✻✽✢●○▸▾▶•⏺◆◇─━═┌┐└┘├┤│┃|>❯›]|Thought for\b|Ran\b)/
+const ANY_PROMPT_LINE = /^\s{0,2}[>❯›](?:\s|$)/
 
 const INLINE_TAG =
   /\[(green|blue|amber|red|purple):([^\]\n]{1,48})\]|\[([A-Z]{2,14})\]|\b(NEED|ASSUMED):|==(?:(green|blue|amber|red|purple):)?([^=\n]{1,80})==/gi
@@ -167,17 +168,29 @@ function toneForKeyword(raw: string): HighlightTone | null {
   return CALLOUT_TONES[raw.toLowerCase()] ?? PROSE_TONES[raw.toLowerCase()] ?? null
 }
 
-function isComposerPrompt(plain: readonly string[], idx: number): boolean {
+function findComposerStart(plain: readonly string[]): number {
   let lastNonEmpty = plain.length - 1
   while (lastNonEmpty >= 0 && !plain[lastNonEmpty].trim()) lastNonEmpty--
-  if (lastNonEmpty - idx > 12) return false
-  for (let j = Math.max(0, idx - 3); j < idx; j++) {
-    if (COMPOSER_RULE.test(plain[j])) return true
+  if (lastNonEmpty < 0) return plain.length
+
+  const searchFrom = Math.max(0, lastNonEmpty - 10)
+  for (let i = lastNonEmpty; i >= searchFrom; i--) {
+    if (!ANY_PROMPT_LINE.test(plain[i])) continue
+    let onlyChromeBelow = true
+    for (let j = i + 1; j <= lastNonEmpty; j++) {
+      const t = plain[j].trim()
+      if (!t || COMPOSER_RULE.test(plain[j])) continue
+      if (j >= lastNonEmpty - 2) continue
+      onlyChromeBelow = false
+      break
+    }
+    if (!onlyChromeBelow) continue
+    for (let j = i - 1; j >= Math.max(0, i - 4); j--) {
+      if (COMPOSER_RULE.test(plain[j])) return j
+    }
+    return i
   }
-  for (let j = idx + 1; j <= Math.min(lastNonEmpty, idx + 4); j++) {
-    if (COMPOSER_RULE.test(plain[j])) return true
-  }
-  return false
+  return plain.length
 }
 
 function markCalloutEdges(out: (LineHighlight | null)[]): void {
@@ -196,6 +209,7 @@ function markCalloutEdges(out: (LineHighlight | null)[]): void {
 
 export function classifyScreenLines(plain: readonly string[]): (LineHighlight | null)[] {
   const out: (LineHighlight | null)[] = new Array(plain.length).fill(null)
+  const composerStart = findComposerStart(plain)
   let activeBarTone: HighlightTone | null = null
 
   const isDiffLine = (idx: number): boolean => {
@@ -206,14 +220,13 @@ export function classifyScreenLines(plain: readonly string[]): (LineHighlight | 
   for (let i = 0; i < plain.length; i++) {
     const line = plain[i]
 
-    if (USER_PROMPT.test(line) && !isComposerPrompt(plain, i)) {
+    if (i < composerStart && USER_PROMPT.test(line)) {
       activeBarTone = null
       out[i] = { tone: 'blue', kind: 'user' }
       while (
-        i + 1 < plain.length &&
+        i + 1 < composerStart &&
         plain[i + 1].trim().length > 0 &&
-        !AGENT_TURN_BREAK.test(plain[i + 1]) &&
-        !isComposerPrompt(plain, i + 1)
+        !AGENT_TURN_BREAK.test(plain[i + 1])
       ) {
         i++
         out[i] = { tone: 'blue', kind: 'user' }

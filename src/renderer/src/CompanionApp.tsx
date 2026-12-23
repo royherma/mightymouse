@@ -309,10 +309,17 @@ export default function CompanionApp(): JSX.Element {
     window.api.companionAbortTurn()
     handleWakeRef.current(WAKE_EVENT.stop)
     wakeHeardAtRef.current = 0
+    if (quiet) {
+      setDismissed(true)
+      setCalled(false)
+      setOutcome(null)
+      setCaption(null)
+      return
+    }
     window.api
       .settingsSetCompanion(false)
       .catch((err) => devLog.warn('[companion] disable failed', err))
-  }, [])
+  }, [quiet])
 
   // Monotonic id for the turn currently in flight. liveTurnSubmit is
   // fire-and-forget over IPC with no correlation id on the way back, so when a

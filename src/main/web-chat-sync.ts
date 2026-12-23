@@ -11,9 +11,11 @@ import { PREFS } from './store/prefs'
 import { SETTINGS } from './store/settings'
 
 const FALLBACK_INTERVAL_MS = 5 * 60_000
+const FULL_SYNC_EVERY_TICKS = 12
 const DEBOUNCE_MS = 800
 const REQUEST_TIMEOUT_MS = 8_000
 const RETRY_DELAY_MS = 15_000
+const MAX_RETRY_DELAY_MS = FALLBACK_INTERVAL_MS
 const MAX_PUSHED_SESSIONS = 200
 const REMOTE_PAGE = 1000
 const ID_LOOKUP_CHUNK = 100
@@ -283,8 +285,9 @@ async function reconcile(gen: number): Promise<boolean> {
       .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS))
   ])
   if (conversations.error || projects.error) {
-    console.warn('[web-chat-sync] fetch failed:', (conversations.error ?? projects.error)?.message)
-    return false
+    const message = (conversations.error ?? projects.error)?.message ?? ''
+    console.warn('[web-chat-sync] fetch failed:', message)
+    return /exceed_egress_quota|project is restricted/i.test(message)
   }
   const remote = new Map((conversations.data as ConversationRow[]).map((row) => [row.id, row]))
   const remoteComplete = remote.size < REMOTE_PAGE
@@ -344,6 +347,8 @@ async function reconcile(gen: number): Promise<boolean> {
   return ok
 }
 
+let consecutiveFailures = 0
+
 async function run(): Promise<void> {
   if (running) {
     rerun = true
@@ -367,12 +372,44 @@ async function run(): Promise<void> {
     clearTimeout(retryTimer)
     retryTimer = null
   }
-  if (!ok && gen === syncGen && interval !== null) {
+  if (ok) {
+    consecutiveFailures = 0
+  } else if (gen === syncGen && interval !== null) {
+    const delay = Math.min(RETRY_DELAY_MS * 2 ** consecutiveFailures, MAX_RETRY_DELAY_MS)
+    consecutiveFailures++
     retryTimer = setTimeout(() => {
       retryTimer = null
       void run()
-    }, RETRY_DELAY_MS)
+    }, delay)
   }
+}
+
+async function remoteFingerprint(): Promise<{ ok: true; value: string | null } | { ok: false }> {
+  if (PREFS.getIncognito() || SETTINGS.get().webAccess === false) return { ok: true, value: null }
+  const userId = await signedInUserId()
+  if (!userId) return { ok: true, value: null }
+  const { data, count, error } = await getSupabase().from('web_chat_conversations')
+    .select('updated_at', { count: 'exact' })
+    .order('updated_at', { ascending: false })
+    .limit(1)
+    .abortSignal(AbortSignal.timeout(REQUEST_TIMEOUT_MS))
+  if (error) return { ok: false }
+  return { ok: true, value: JSON.stringify([userId, count, data, MIGHTY.listProjects().map((p) => p.id)]) }
+}
+
+let lastFingerprint: string | null = null
+let ticks = 0
+
+async function runIfRemoteChanged(): Promise<void> {
+  const gen = syncGen
+  const fingerprint = await remoteFingerprint().catch(() => ({ ok: false as const }))
+  if (gen !== syncGen || interval === null) return
+  if (!fingerprint.ok) return
+  if (fingerprint.value === null) return
+  const fullSyncDue = ++ticks % FULL_SYNC_EVERY_TICKS === 0
+  if (fingerprint.value === lastFingerprint && !retryTimer && !fullSyncDue) return
+  lastFingerprint = fingerprint.value
+  await run()
 }
 
 export function scheduleChatSync(): void {
@@ -391,7 +428,10 @@ let syncGen = 0
 export function startWebChatSync(): void {
   if (interval !== null) return
   syncGen++
-  interval = setInterval(() => void run(), FALLBACK_INTERVAL_MS)
+  consecutiveFailures = 0
+  lastFingerprint = null
+  ticks = 0
+  interval = setInterval(() => void runIfRemoteChanged(), FALLBACK_INTERVAL_MS)
   unsubSessionsWritten?.()
   unsubSessionsWritten = onSessionsWritten(() => {
     if (!applyingRemote) scheduleChatSync()
