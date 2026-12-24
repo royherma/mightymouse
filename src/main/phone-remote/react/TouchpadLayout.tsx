@@ -335,6 +335,7 @@ export default function TouchpadLayout(props: {
   onRelayTapMissed: (reason: RelayTapMissReason) => void
   onRelayTapTrace: (requestId: string, outcome: RelayTapOutcome) => void
   onToggleCode: () => void
+  onOpenCode: () => void
   onCloseCode: () => void
   onRelayRespond: (requestId: string, response: RelayResponseWire) => void
   onRelayUndismiss: (requestId: string) => void
@@ -625,6 +626,7 @@ export default function TouchpadLayout(props: {
     onRelayTapMissed,
     onRelayTapTrace,
     onToggleCode,
+    onOpenCode,
     onCloseCode,
     onRelayRespond,
     onRelayUndismiss,
@@ -1226,10 +1228,10 @@ export default function TouchpadLayout(props: {
   useEffect(() => {
     if (firstSteps) nativeBridge.advancedMode(advanced)
   }, [firstSteps, advanced])
-  const lastAiMode = useRef<'chat' | 'code'>('chat')
+  const lastAiMode = useRef<'chat' | 'code'>('code')
   useEffect(() => {
-    if (chatOpen) lastAiMode.current = 'chat'
-    else if (codeOpen) lastAiMode.current = 'code'
+    if (codeOpen) lastAiMode.current = 'code'
+    else if (chatOpen) lastAiMode.current = 'chat'
   }, [chatOpen, codeOpen])
   const codeProps: CodeProps = {
     onDeckOpenChange: setDeckOpen,
@@ -1502,7 +1504,7 @@ export default function TouchpadLayout(props: {
           bus={bus}
           sendBinary={sendBinary}
           chatSessionIdRef={chatSessionIdRef}
-          onOpenCode={onToggleCode}
+          onOpenCode={onOpenCode}
           alertsAsk={alertsAsk}
           onOpenNotes={() => setHistoryOpen(() => true)}
           onTalk={openTalk}
@@ -2451,7 +2453,7 @@ export default function TouchpadLayout(props: {
           onDisconnect={onDisconnect}
           onOpenAlerts={() => {
             setSettingsOpen(() => false)
-            if (!codeOpen && !chatOpen) onToggleCode()
+            if (!codeOpen && !chatOpen) onOpenCode()
             setAlertsAsk((n) => n + 1)
           }}
           env={env}

@@ -41,6 +41,7 @@ import { AgentContextRail, FolderActions } from './agent-context-rail'
 import { GitActions } from './git-actions'
 import { CopyButton } from './CopyButton'
 import { AgentScreen } from './agent-screen'
+import { transcriptMediaAnchors } from './agent-screen-links'
 import { cmuxCommand, usePanePrefixKeys } from '../mighty/pane-prefix-keys'
 import { isTypingTarget } from '../mighty/mighty-shared'
 import { SessionThread } from './session-thread'
@@ -89,7 +90,14 @@ function sameTurns(a: AgentTranscriptTurn[], b: AgentTranscriptTurn[]): boolean 
   for (let i = a.length - 1; i >= 0; i--) {
     const x = a[i]
     const y = b[i]
-    if (x.role !== y.role || x.at !== y.at || x.text !== y.text || x.undo !== y.undo) return false
+    if (
+      x.role !== y.role ||
+      x.at !== y.at ||
+      x.text !== y.text ||
+      x.undo !== y.undo ||
+      x.files?.join('\0') !== y.files?.join('\0')
+    )
+      return false
   }
   return true
 }
@@ -315,7 +323,15 @@ export function SessionDetail(props: {
       ? transcript
       : { ref: sessionRef, status: 'loading' as const, turns: [] as AgentTranscriptTurn[] }
   const media = useMemo(
-    () => mediaIn(transcriptNow.turns.filter((t) => t.role !== 'tool'), session.cwd),
+    () =>
+      mediaIn(
+        transcriptNow.turns.map((t) => (t.role === 'tool' ? { text: '', files: t.files } : t)),
+        session.cwd
+      ),
+    [transcriptNow.turns, session.cwd]
+  )
+  const terminalMediaAnchors = useMemo(
+    () => transcriptMediaAnchors(transcriptNow.turns, session.cwd),
     [transcriptNow.turns, session.cwd]
   )
 
@@ -562,7 +578,7 @@ export function SessionDetail(props: {
           <div ref={terminalRef} className="session-detail-terminal">
             {canStepIn ? (
               <ConversationMediaProvider value={media}>
-                <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
+                <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} mediaAnchors={terminalMediaAnchors} fill active={active} />
               </ConversationMediaProvider>
             ) : (
               <div className="session-detail-terminal-boot">
@@ -615,7 +631,7 @@ export function SessionDetail(props: {
             </Button>
           </div>
           <ConversationMediaProvider value={media}>
-            <AgentScreen sessionRef={sessionRef} cwd={session.cwd} fill active={active} />
+            <AgentScreen sessionRef={sessionRef} cwd={session.cwd} mediaAnchors={terminalMediaAnchors} fill active={active} />
           </ConversationMediaProvider>
         </div>
       )}

@@ -501,6 +501,8 @@ function parseClaude(blob: string, turns: AgentTranscriptTurn[], seen: Seen): vo
   }
 }
 
+const CODEX_GENERATED_IMAGE = /Generated images are saved to .+?\bas (\/\S+?\.(?:png|jpe?g|gif|webp))\b/gi
+
 function parseCodex(blob: string, turns: AgentTranscriptTurn[], seen: Seen): void {
   for (const record of lines(blob)) {
     const r = record as {
@@ -515,6 +517,7 @@ function parseCodex(blob: string, turns: AgentTranscriptTurn[], seen: Seen): voi
         arguments?: unknown
         input?: unknown
         action?: unknown
+        output?: unknown
       }
     }
     if (r.type === 'event_msg' && r.payload?.type === 'token_count') noteCodexUsage(seen, r.payload as CodexTokens)
@@ -526,6 +529,14 @@ function parseCodex(blob: string, turns: AgentTranscriptTurn[], seen: Seen): voi
       if (body && !isInjected(body)) {
         if (p.role === 'user') noteAsked(seen.touched, at, body)
         pushSaid(turns, p.role === 'user' ? 'you' : 'agent', at, body)
+      }
+      continue
+    }
+    if (p?.type === 'custom_tool_call_output' || p?.type === 'function_call_output') {
+      const out = textOf(p.output)
+      if (out.includes('Generated images are saved to')) {
+        const files = [...new Set([...out.matchAll(CODEX_GENERATED_IMAGE)].map((m) => m[1]))].filter((f) => existsSync(f))
+        if (files.length > 0) push(turns, { role: 'tool', at, text: 'Generated image', files })
       }
       continue
     }

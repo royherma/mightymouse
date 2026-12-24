@@ -267,7 +267,7 @@ export default function AiRoot(props: {
   firstSteps: FirstStepsState | null
   send: UseConnectionResult['send']
 }): React.JSX.Element | null {
-  const { code, chat, bus, send, sendBinary, chatSessionIdRef } = props
+  const { code, chat, bus, send, sendBinary, chatSessionIdRef, onOpenCode } = props
   const ai = useAiSession({ bus, send, sendBinary })
   const open = code.open || chat.open
   const oneAppPhone = useOneAppPhone()
@@ -373,12 +373,18 @@ export default function AiRoot(props: {
     if (code.open) code.onClose()
   }, [chat, code])
 
-  // hasThread, not chat.thread: every reply replaces the thread object and would reopen the chat you just left
   const hasThread = chat.thread !== null
+  const prevChatOpen = useRef(chat.open)
   useEffect(() => {
+    const entered = chat.open && !prevChatOpen.current
+    prevChatOpen.current = chat.open
     if (!chat.open || code.open) return
     setMode('chat')
-    setRoute((r) => (r.name === 'chat' ? r : hasThread ? { name: 'chat' } : { name: 'home' }))
+    setRoute((r) => {
+      if (r.name === 'chat') return r
+      if (!entered && (r.name === 'code' || r.name === 'starting')) return r
+      return hasThread ? { name: 'chat' } : { name: 'home' }
+    })
   }, [chat.open, code.open, hasThread])
 
   useEffect(() => {
@@ -389,10 +395,7 @@ export default function AiRoot(props: {
     setMode(next)
     goHome()
     if (next === 'chat' && !chat.open) chat.onEnter()
-    if (next === 'code') {
-      if (!code.open) props.onOpenCode()
-      if (chat.open) chat.onExit()
-    }
+    if (next === 'code' && !code.open) onOpenCode()
   }
 
   const project: RelayProjectWire | null = useMemo(
@@ -431,6 +434,8 @@ export default function AiRoot(props: {
 
   const startInProject = (target: RelayProjectWire | null, text: string, file: File | null, withBanner = false): void => {
     if (!text.trim() && !file) return
+    if (!code.open) onOpenCode()
+    setMode('code')
     const before = (code.status?.agentSessions ?? []).flatMap(startedSessionTokens)
     void ai.startSession({ project: target, text: text.trim(), file: file ?? undefined, before })
     setStartedBanner(withBanner ? { projectName: target?.name ?? '' } : null)
@@ -546,21 +551,29 @@ export default function AiRoot(props: {
   }
 
   const openSession = useCallback(
-    (label: string): void => {
+    (label: string, resetTrail = false): void => {
       const session =
         archive.all.find((s) => s.sessionId === label) ??
         archive.all.find((s) => s.label === label) ??
         archive.all.find((s) => s.stated === label)
+      if (!code.open) onOpenCode()
       setMode('code')
-      goTo({
+      const next: Route = {
         name: 'code',
         label: session?.label ?? label,
         sessionId: session?.sessionId,
         tmuxPane: session?.origin?.tmuxPane,
         pid: session?.pid
-      })
+      }
+      if (resetTrail) {
+        setTrail([])
+        setOverlay(null)
+        setRoute(next)
+        return
+      }
+      goTo(next)
     },
-    [archive.all, goTo]
+    [archive.all, code.open, onOpenCode, goTo]
   )
 
   const { alertsAsk } = props
@@ -605,7 +618,7 @@ export default function AiRoot(props: {
     const match = live.find((s) => sessionMatchesFrom(s, hit.params.from))
     if (!match && isIdleNotify(hit) && !code.status) return
     onTapTrace?.(focusedRequestId, match ? 'session' : 'detail')
-    if (match) openSession(match.label)
+    if (match) openSession(match.label, true)
     else {
       if (isIdleNotify(hit)) onTapMissed?.('session-gone')
       setMode('code')

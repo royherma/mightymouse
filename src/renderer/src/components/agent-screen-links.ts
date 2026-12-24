@@ -1,4 +1,36 @@
-import { findPaths } from './local-path'
+import type { AgentTranscriptTurn } from '../../../shared/types'
+import { findPaths, hrefToPath, isMediaPath } from './local-path'
+
+export interface TerminalMediaAnchor {
+  label: string
+  path: string
+}
+
+const MARKDOWN_IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/g
+
+export function transcriptMediaAnchors(
+  turns: readonly AgentTranscriptTurn[],
+  cwd?: string
+): TerminalMediaAnchor[] {
+  const out: TerminalMediaAnchor[] = []
+  for (const turn of turns) {
+    if (turn.role === 'tool' && turn.files?.length) {
+      const label = turn.text.trim()
+      if (!label) continue
+      for (const path of turn.files) {
+        if (isMediaPath(path)) out.push({ label, path })
+      }
+      continue
+    }
+    if (!turn.text.includes('![')) continue
+    for (const m of turn.text.matchAll(MARKDOWN_IMAGE)) {
+      const label = m[1].trim()
+      const path = hrefToPath(m[2], cwd)
+      if (label && path && isMediaPath(path)) out.push({ label, path })
+    }
+  }
+  return out
+}
 
 export type Link = { start: number; end: number; href: string; kind: 'url' | 'path' }
 

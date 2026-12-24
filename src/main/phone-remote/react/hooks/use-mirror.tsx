@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { MutableRefObject } from 'react'
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { CONFIG } from '@shared/config'
 import { PHONE_AUDIO_TO } from '@shared/types'
 
@@ -75,7 +75,7 @@ import { useMirrorGestures } from './use-mirror-gestures'
 import { useMirrorDebugSinks } from './use-mirror-debug-sinks'
 import { mirrorStatsOverlayEnabled } from '../mirror-stats-flag'
 import { useScreenShareLayout } from '../screen-share-layout'
-import { readLastTab, writeLastTab } from '../last-tab-pref'
+import { readLastTab, writeLastTab, type LastTab } from '../last-tab-pref'
 
 export function capToast(cap: RemoteCapState | null, now = Date.now()): string | null {
   if (!cap) return null
@@ -159,17 +159,21 @@ export function useMirror({ onReady }: AppProps = {}) {
   useEffect(() => {
     onReady?.()
   }, [onReady])
-  // Chat. A fresh session lands on the list; after that the sheet resumes
-  // whatever thread you left open, since closing it is pocketing the phone,
-  // not leaving the conversation.
-  const [chatOpen, setChatOpen] = useState(() => readLastTab() === 'chat')
+  const [aiTab, setAiTab] = useState<LastTab>(readLastTab)
+  const chatOpen = aiTab === 'chat'
+  const codeOpen = aiTab === 'code'
+  const setChatOpen = useCallback<Dispatch<SetStateAction<boolean>>>((next) => {
+    setAiTab((cur) => {
+      const open = typeof next === 'function' ? next(cur === 'chat') : next
+      return open ? 'chat' : cur === 'chat' ? 'pad' : cur
+    })
+  }, [])
+  const setCodeOpen = useCallback((open: boolean) => {
+    setAiTab((cur) => (open ? 'code' : cur === 'code' ? 'pad' : cur))
+  }, [])
   const [talkOpen, setTalkOpen] = useState(false)
-  // True from "composer mic released" until the transcript (or a failure) comes
-  // back. Distinct from `recording`: the mic is already closed here, and what
-  // the composer shows is a wait, not a live level meter.
   const [chatDictating, setChatDictating] = useState(false)
-  const [codeOpen, setCodeOpen] = useState(() => readLastTab() === 'code')
-  useEffect(() => writeLastTab(codeOpen ? 'code' : chatOpen ? 'chat' : 'pad'), [chatOpen, codeOpen])
+  useEffect(() => writeLastTab(aiTab), [aiTab])
   // Off by default. Quality flag
   // only matters once mirroring is on, but it's kept independent so choosing
   // native/capped doesn't itself start/stop the stream.
@@ -2061,10 +2065,14 @@ export function useMirror({ onReady }: AppProps = {}) {
 
   const onCloseCode = useCallback(() => {
     setCodeOpen(false)
-  }, [])
+  }, [setCodeOpen])
 
   const onToggleCode = useCallback(() => {
-    setCodeOpen((v) => !v)
+    setAiTab((cur) => (cur === 'code' ? 'pad' : 'code'))
+  }, [])
+
+  const onOpenCode = useCallback(() => {
+    setAiTab('code')
   }, [])
 
   const zoomTrackOn = viewer?.kind === 'receiving'
@@ -2216,6 +2224,7 @@ export function useMirror({ onReady }: AppProps = {}) {
     onRelayTapMissed,
     onRelayTapTrace,
     onToggleCode,
+    onOpenCode,
     onCloseCode,
     onRelayRespond,
     onRelayUndismiss,

@@ -9,7 +9,7 @@ import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
 import { useTabActive } from '../hooks/useInterval'
 import { PLACEHOLDER, pictureSpans, type Picture } from './agent-screen-pictures'
 import { classifyScreenLines, findInlineHighlights, type InlineHighlight } from './agent-screen-highlights'
-import { findScreenLinks, lightWholeLink, type Link } from './agent-screen-links'
+import { findScreenLinks, lightWholeLink, type Link, type TerminalMediaAnchor } from './agent-screen-links'
 import { MediaPlayer } from './MediaPlayer'
 import { TerminalDockedMedia, TerminalInlineMedia } from './agent-screen-media'
 import { useMediaViewer } from './media-viewer'
@@ -185,17 +185,44 @@ function wrapsPath(joined: string, line: string, next: string, cols: number): bo
   return line.trimEnd().length + rest.length >= cols - 4
 }
 
+const ANCHOR_PREFIX = /^[•·▪▸►│|]\s*/
+
+function normalizeAnchorLine(line: string): string {
+  return line.trim().replace(ANCHOR_PREFIX, '')
+}
+
 function extractScreenMedia(
   plain: readonly string[],
   cols: number,
   cwd: string | undefined,
-  failed: ReadonlySet<string>
+  failed: ReadonlySet<string>,
+  anchors?: readonly TerminalMediaAnchor[]
 ): { byLine: ReadonlyMap<number, readonly string[]>; all: string[] } {
   const byLine = new Map<number, string[]>()
   const seen = new Set<string>()
   const all: string[] = []
   const wrapThreshold = Math.max(20, cols - 2)
   const blocks: { start: number; end: number; paths: string[] }[] = []
+
+  const anchorsByLabel = new Map<string, string[]>()
+  for (const a of anchors ?? []) {
+    if (!a.label || failed.has(a.path)) continue
+    const list = anchorsByLabel.get(a.label) ?? []
+    list.push(a.path)
+    anchorsByLabel.set(a.label, list)
+  }
+  const anchorQueues = new Map<string, string[]>()
+  if (anchorsByLabel.size > 0) {
+    const labelCounts = new Map<string, number>()
+    for (const line of plain) {
+      const norm = normalizeAnchorLine(line)
+      if (anchorsByLabel.has(norm)) labelCounts.set(norm, (labelCounts.get(norm) ?? 0) + 1)
+    }
+    for (const [label, paths] of anchorsByLabel) {
+      const count = labelCounts.get(label) ?? 0
+      if (count > 0) anchorQueues.set(label, paths.slice(Math.max(0, paths.length - count)))
+    }
+  }
 
   let i = 0
   while (i < plain.length) {
@@ -218,6 +245,15 @@ function extractScreenMedia(
         seen.add(found.path)
         all.push(found.path)
         paths.push(found.path)
+      }
+    }
+    if (paths.length === 0 && anchorQueues.size > 0) {
+      const queue = anchorQueues.get(normalizeAnchorLine(plain[i])) ?? (end > i ? anchorQueues.get(normalizeAnchorLine(joined)) : undefined)
+      const path = queue?.shift()
+      if (path && !failed.has(path) && !seen.has(path)) {
+        seen.add(path)
+        all.push(path)
+        paths.push(path)
       }
     }
     if (paths.length > 0) blocks.push({ start: i, end, paths })
@@ -457,6 +493,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
   fill?: boolean
   cwd?: string
   active?: boolean
+  mediaAnchors?: readonly TerminalMediaAnchor[]
   onHide?: () => void
 }): React.JSX.Element | null {
   const [screen, setScreen] = useState<Screen | null>(() => LAST_SCREENS.get(props.sessionRef) ?? null)
@@ -1092,8 +1129,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
     if (!props.fill || mediaMode === 'off' || !plainLines) {
       return { byLine: new Map<number, readonly string[]>(), all: [] as string[] }
     }
-    return extractScreenMedia(plainLines, screenCols, props.cwd, failedMedia)
-  }, [props.fill, mediaMode, plainLines, screenCols, props.cwd, failedMedia])
+    return extractScreenMedia(plainLines, screenCols, props.cwd, failedMedia, props.mediaAnchors)
+  }, [props.fill, mediaMode, plainLines, screenCols, props.cwd, failedMedia, props.mediaAnchors])
 
   const { open: openImage, viewer: mediaViewer } = useMediaViewer(screenMedia.all)
   const openImageRef = useRef(openImage)
