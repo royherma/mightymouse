@@ -159,6 +159,9 @@ private struct ChatWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         var loadedLink: URL?
+        #if DEBUG
+        private var triedStagingAutoSignIn = false
+        #endif
         var onConnectMac: () -> Void
         var onOpenDraw: () -> Void
         var onLoaded: () -> Void
@@ -220,7 +223,16 @@ private struct ChatWebView: UIViewRepresentable {
                 Task { @MainActor in draw ? self.onOpenDraw() : self.onConnectMac() }
             case "haptic": Haptics.play(body?["style"] as? String ?? "light")
             case "account":
-                Prefs.accountId = body?["userId"] as? String
+                let userId = body?["userId"] as? String
+                Prefs.accountId = userId
+                #if DEBUG
+                if userId == nil, !triedStagingAutoSignIn,
+                   let admin = AppConfig.stagingTestAdmin,
+                   let webView = message.webView {
+                    triedStagingAutoSignIn = true
+                    Task { await Self.autoSignInStaging(webView: webView, email: admin.email, password: admin.password) }
+                }
+                #endif
             case "offlineNote":
                 guard let id = body?["id"] as? String, let webView = message.webView else { return }
                 let audio = (body?["audioBase64"] as? String).flatMap { Data(base64Encoded: $0) }
@@ -244,6 +256,36 @@ private struct ChatWebView: UIViewRepresentable {
             default: break
             }
         }
+
+        #if DEBUG
+        private static func autoSignInStaging(webView: WKWebView, email: String, password: String) async {
+            guard var comps = URLComponents(url: AppConfig.supabaseURL, resolvingAgainstBaseURL: false) else { return }
+            comps.path = "/auth/v1/token"
+            comps.queryItems = [URLQueryItem(name: "grant_type", value: "password")]
+            guard let endpoint = comps.url,
+                  let payload = try? JSONSerialization.data(withJSONObject: ["email": email, "password": password]) else { return }
+            var req = URLRequest(url: endpoint)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+            req.httpBody = payload
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let access = json["access_token"] as? String,
+                  let refresh = json["refresh_token"] as? String,
+                  var dest = URLComponents(url: AppConfig.portalChatURL, resolvingAgainstBaseURL: false) else { return }
+            dest.path = "/"
+            var frag = URLComponents()
+            frag.queryItems = [
+                URLQueryItem(name: "access_token", value: access),
+                URLQueryItem(name: "refresh_token", value: refresh)
+            ]
+            dest.fragment = frag.percentEncodedQuery
+            guard let url = dest.url else { return }
+            await MainActor.run { _ = webView.load(URLRequest(url: url)) }
+        }
+        #endif
 
         // Event name mirrors `PHONE_NOTE_EVENT` in portal/src/lib/platform.ts.
         @MainActor

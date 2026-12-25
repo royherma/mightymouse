@@ -49,6 +49,7 @@ import { ChatTab } from './mighty/MightyChatTab'
 import { CodeAgentRelayContext } from './mighty/CodeAgentPane'
 import { OneAppProvider, useOneAppSwitch } from './mighty/one-app'
 import { MightySidebar, type SidebarMode } from './mighty/MightySidebar'
+import { RoleWorkspace } from './mighty/RoleWorkspace'
 import { RecoveredRecordingSheet } from './mighty/RecoveredRecordingSheet'
 import { usePaneZoomKeys } from './mighty/pane-zoom'
 import './mighty/desktop-comfort.css'
@@ -75,6 +76,8 @@ export default function MightyApp(): JSX.Element {
     setAllModeState(on)
   }, [])
   const [codeTab, setCodeTab] = useState<CodeTab | undefined>(undefined)
+  const [activeRoleId, setActiveRoleId] = useState<string | null>(null)
+  const [creatingRole, setCreatingRole] = useState(false)
   const [chatProject, setChatProject] = useState<MightyProject | undefined>(undefined)
   const [codeProject, setCodeProject] = useState<MightyProject | undefined>(undefined)
   const [codeOpened, setCodeOpened] = useState(tab === 'code')
@@ -525,6 +528,16 @@ export default function MightyApp(): JSX.Element {
               }}
               onActionsSlot={setActionsSlot}
               onListSlot={setListSlot}
+              activeRoleId={activeRoleId}
+              onSelectRole={(id) => {
+                setCreatingRole(false)
+                setActiveRoleId(id)
+                setTab('roles')
+              }}
+              onCreateRole={() => {
+                setCreatingRole(true)
+                setTab('roles')
+              }}
             />
           )}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -600,6 +613,20 @@ export default function MightyApp(): JSX.Element {
               </div>
             )}
             <Suspense fallback={null}>
+              {tab === 'roles' && (
+                <div className="flex min-h-0 flex-1 flex-col" style={{ height: bodyHeight }}>
+                  <RoleWorkspace
+                    roleId={activeRoleId}
+                    creating={creatingRole}
+                    onSelectRole={(id) => setActiveRoleId(id)}
+                    onDoneCreating={() => setCreatingRole(false)}
+                    onOpenCode={() => {
+                      setCodeTab('agents')
+                      showCode()
+                    }}
+                  />
+                </div>
+              )}
               {tab === 'jobs' && <JobsTab name={name} />}
               {tab === 'made' && <MadeTab name={name} />}
               {tab === 'library' && (

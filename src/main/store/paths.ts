@@ -479,6 +479,7 @@ export const PATHS = {
   // Inside the workspace because that is the agent's only writable dir.
   MIGHTY_MEMORY: join(ROOT_DIR, 'mighty', 'workspace', 'MEMORY.md'),
   MIGHTY_RUNS: join(ROOT_DIR, 'mighty', 'runs'),
+  ROLES_DIR: join(ROOT_DIR, 'roles'),
   // User-editable Mighty settings (persona name override, custom instructions,
   // default output format). One small JSON file — related knobs kept together
   // rather than scattered as flat .txt files, written through PREFS.
@@ -518,6 +519,7 @@ export function initializePaths(): void {
     PATHS.MIGHTY_DIR,
     PATHS.MIGHTY_WORKSPACE,
     PATHS.MIGHTY_RUNS,
+    PATHS.ROLES_DIR,
     PATHS.BIN,
     PATHS.ACTION_PLUGINS_DIR
   ]

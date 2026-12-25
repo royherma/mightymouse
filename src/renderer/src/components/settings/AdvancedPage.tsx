@@ -12,6 +12,7 @@ import {
   RELAY_TURN_END_HINT
 } from '../../../../shared/relay-push-filter'
 import { Switch } from '../Switch'
+import { useShowSpecialists } from '../../hooks/useFolded'
 import { Button } from '../Button'
 import { SegmentedControl } from '../SegmentedControl'
 import { ProgressBar } from '../ProgressBar'
@@ -29,6 +30,7 @@ import {
 import type { SettingsCtx } from './settings-state'
 
 export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
+  const [showSpecialists, setShowSpecialists] = useShowSpecialists()
   const {
     state,
     ffmpegInstallHint,
@@ -444,6 +446,15 @@ export function AdvancedPage({ s }: { s: SettingsCtx }): JSX.Element {
                 <div className="text-muted text-sm">
                   Off: the hotkey, menu bar and Dock open the main window, on Chat or Code -
                   wherever you left it.
+                </div>
+              </SettingRow>
+              <SettingRow
+                title="Specialists (Experimental)"
+                control={<Switch on={showSpecialists} onChange={setShowSpecialists} />}
+              >
+                <div className="text-muted text-sm">
+                  Show the Specialists section in the sidebar for running dedicated agents across
+                  projects.
                 </div>
               </SettingRow>
             </div>

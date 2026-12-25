@@ -4,8 +4,12 @@ import { useSharedFlag } from '../components/ViewModeMenu'
 const FOLDED_KEY = 'mm.sidebar.folded'
 const CAPS_KEY = 'mm.sidebar.projectCaps'
 const SHOW_CHATS_KEY = 'mm.sidebar.showChats'
+const SHOW_SPECIALISTS_KEY = 'mm.sidebar.showSpecialists'
 
 export const useShowChats = (): [boolean, (next: boolean) => void] => useSharedFlag(SHOW_CHATS_KEY, false)
+
+export const useShowSpecialists = (): [boolean, (next: boolean) => void] =>
+  useSharedFlag(SHOW_SPECIALISTS_KEY, import.meta.env.DEV)
 
 export function useFolded(scope: string): [Record<string, boolean>, (id: string, shut: boolean) => void] {
   const storageKey = `${FOLDED_KEY}.${scope}`

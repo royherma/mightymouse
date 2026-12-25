@@ -848,7 +848,7 @@ export function AgentProjectList({
                 })
               }
             >
-              {movable && <GripVertical size={11} className="agent-projects-grip" aria-hidden />}
+              {movable && <GripVertical size={11} className="agent-projects-row-grip" aria-hidden />}
               <ProjectGroupHeader
                 name={group.name}
                 count={live.length + chatsIn(group.id)}

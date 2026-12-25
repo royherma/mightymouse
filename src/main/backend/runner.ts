@@ -399,6 +399,7 @@ export interface RunOptions {
   runDir: string
   workDir?: string
   addDirs?: string[]
+  extraEnv?: Record<string, string>
   disableTools?: boolean
   model?: string
   /** Wall-clock ceiling in ms. On expiry the run is killed → exitCode -3. */
@@ -470,6 +471,9 @@ export interface RunOptions {
     outFile: string
   ) => void
   permissionMode?: 'plan' | 'bypassPermissions'
+  resumeSessionId?: string
+  forkSession?: boolean
+  onSessionId?: (sessionId: string) => void
   onSpawn?: (pid: number) => void
 }
 
@@ -607,7 +611,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
     spawnModel = agent.model
   }
 
-  const pooled = adapter.pooledSpawn === true && !adapter.buildEnv
+  const pooled = adapter.pooledSpawn === true && !adapter.buildEnv && !opts.resumeSessionId
   let cmd: string
   try {
     cmd = adapter.buildCommand!({
@@ -625,7 +629,9 @@ export async function runBackend(opts: RunOptions): Promise<void> {
       mcpConfig: opts.mcpConfig,
       stdinPrompt: pooled,
       unattended: opts.unattended,
-      modelOverride: spawnModel
+      modelOverride: spawnModel,
+      resumeSessionId: opts.resumeSessionId,
+      forkSession: opts.forkSession
     })
   } catch (err) {
     // e.g. BinaryNotFoundError when the CLI isn't installed / not on PATH.
@@ -687,12 +693,11 @@ export async function runBackend(opts: RunOptions): Promise<void> {
 
   const planLogin = pickPlanLogin(backend, opts.workDir)
   if (planLogin) spawnEnv = { ...spawnEnv, ...planLogin.env }
+  if (opts.extraEnv) spawnEnv = { ...spawnEnv, ...opts.extraEnv }
 
   // Log execution
   const logMsg = `[${new Date().toLocaleString()}] [${runId}] ${backend} spawn: ${cmd}\n`
   logRun(`=== RUN ${runId} ===\n${logMsg}`)
-
-  onPhase(`Calling ${adapter.label}`, 'warming up')
 
   const startedAt = Date.now()
   let firstByteMs: number | null = null
@@ -701,10 +706,15 @@ export async function runBackend(opts: RunOptions): Promise<void> {
     ? {
         cmd,
         cwd: opts.workDir,
-        env: { ...(opts.mode === 'act' ? { MM_ACT_SOCKET: actControlSocketPath() } : {}), ...planLogin?.env }
+        env: {
+          ...(opts.mode === 'act' ? { MM_ACT_SOCKET: actControlSocketPath() } : {}),
+          ...planLogin?.env,
+          ...opts.extraEnv
+        }
       }
     : null
   const spare = spareSpec ? takeSpare(spareSpec) : undefined
+  onPhase(`Calling ${adapter.label}`, spare ? 'ready' : 'starting')
   logRun(`[${runId}] ${spare ? 'took a pre-started process' : 'cold spawn'}\n`)
 
   // stdin: 'ignore' is load-bearing for a file prompt: an open pipe makes claude wait 3s for stdin data.
@@ -743,7 +753,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
     if (timedOut) return
     timedOut = true
     liveRuns.delete(runId)
-    logRun(`[${runId}] ${why} — killing\n`)
+    logRun(`[${runId}] ${why} - killing\n`)
     killProcessGroup(child)
     const duration = (Date.now() - startedAt) / 1000
     scrubTmp()
@@ -760,7 +770,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   const armStall = (): void => {
     if (!stallMs || stallMs <= 0 || timedOut) return
     if (stallTimer) clearTimeout(stallTimer)
-    stallTimer = setTimeout(() => expire(`stalled — no output for ${stallMs}ms`), stallMs)
+    stallTimer = setTimeout(() => expire(`stalled - no output for ${stallMs}ms`), stallMs)
   }
   armStall()
 
@@ -773,15 +783,19 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   // final answer + debugging) AND parse it line-by-line for live progress + timing.
   let stdout = ''
   let lineBuf = ''
+  let emittedSessionId = false
   const steps = makeStepTracker(runDir, startedAt)
   const handleLine = (line: string): void => {
     const trimmed = line.trim()
     if (trimmed === '') return
-    // Proof of life: ANY line resets the stall fuse. Deliberately counts every line,
-    // not just phase changes — a run grinding through output we don't label is still
-    // working, and killing it would be the false positive that makes the watchdog
-    // worse than the flat ceiling it replaces.
     armStall()
+    if (!emittedSessionId && opts.onSessionId && adapter.parseSessionId) {
+      const sid = adapter.parseSessionId(trimmed)
+      if (sid) {
+        emittedSessionId = true
+        opts.onSessionId(sid)
+      }
+    }
     // Per-step timing → steps.jsonl (silent, for diagnostics). This does NOT drive
     // the HUD copy — the user never sees "step 4 · /bin/zsh -lc …"; that's internal.
     if (adapter.parseStep) {
@@ -855,14 +869,14 @@ export async function runBackend(opts: RunOptions): Promise<void> {
       // terminates and the LAST model's failure surfaces normally.
       if (hitPlanLimit && planLoginHasRoom(backend)) {
         scrubTmp()
-        logRun(`[${runId}] login ${planLogin?.id} hit its plan limit — retrying on another login\n`)
+        logRun(`[${runId}] login ${planLogin?.id} hit its plan limit - retrying on another login\n`)
         void runBackend(opts)
         return
       }
       if (isModelUnavailable(stdout, accumulatedStdErr) && modelAttempt + 1 < modelChain.length) {
         const next = modelChain[modelAttempt + 1]
         scrubTmp()
-        logRun(`[${runId}] model ${modelChain[modelAttempt]} unavailable — retrying with ${next}\n`)
+        logRun(`[${runId}] model ${modelChain[modelAttempt]} unavailable - retrying with ${next}\n`)
         void runBackend({ ...opts, modelAttempt: modelAttempt + 1 })
         return
       }

@@ -1,5 +1,51 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Button } from './components/Button'
+import { IS_DEV } from '../../shared/env'
+
+const CHUNK_LOAD_ERROR =
+  /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i
+const RELOAD_KEY_PREFIX = 'mm.chunkReload.'
+const RELOAD_WINDOW_MS = 15_000
+const RELOAD_DELAYS_MS = [250, 750, 1500] as const
+
+export function isChunkLoadError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return CHUNK_LOAD_ERROR.test(message)
+}
+
+export function clearChunkReloadState(route: string): void {
+  try {
+    sessionStorage.removeItem(`${RELOAD_KEY_PREFIX}${route}`)
+  } catch {
+    return
+  }
+}
+
+export function scheduleChunkReload(route: string, error: unknown): boolean {
+  if (!isChunkLoadError(error)) return false
+  const key = `${RELOAD_KEY_PREFIX}${route}`
+  let count = 0
+  try {
+    const raw = sessionStorage.getItem(key)
+    if (raw) {
+      const [prevCount, prevTs] = raw.split(':').map(Number)
+      if (
+        Number.isFinite(prevCount) &&
+        Number.isFinite(prevTs) &&
+        Date.now() - prevTs < RELOAD_WINDOW_MS
+      ) {
+        count = prevCount
+      }
+    }
+    if (count >= RELOAD_DELAYS_MS.length) return false
+    sessionStorage.setItem(key, `${count + 1}:${Date.now()}`)
+  } catch {
+    return false
+  }
+  const delay = RELOAD_DELAYS_MS[count]
+  setTimeout(() => window.location.reload(), delay)
+  return true
+}
 
 /**
  * Catches a render throw in ANY `?window=` route (see main.tsx) so the window
@@ -23,6 +69,17 @@ export class WindowBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
+    if (scheduleChunkReload(this.props.route, error)) {
+      console.warn(`[boundary] ${this.props.route} retrying transient chunk load:`, error.message)
+      return
+    }
+    if (IS_DEV) {
+      try {
+        window.api?.devUnpinForError?.()
+      } catch {
+        void 0
+      }
+    }
     console.error(`[boundary] ${this.props.route} failed to render:`, error)
     try {
       window.api?.reportError({
@@ -47,7 +104,13 @@ export class WindowBoundary extends Component<Props, State> {
         <p className="window-boundary__body">
           Close it and open it again. We&rsquo;ve logged what happened.
         </p>
-        <Button className="window-boundary__retry" onClick={() => window.location.reload()}>
+        <Button
+          className="window-boundary__retry"
+          onClick={() => {
+            clearChunkReloadState(this.props.route)
+            window.location.reload()
+          }}
+        >
           Try again
         </Button>
         {this.state.message ? <pre className="window-boundary__detail">{this.state.message}</pre> : null}

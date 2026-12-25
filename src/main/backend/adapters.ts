@@ -69,6 +69,8 @@ export interface BuildCommandCtx {
   stdinPrompt?: boolean
   unattended?: boolean
   modelOverride?: string
+  resumeSessionId?: string
+  forkSession?: boolean
 }
 
 export interface BuildEnvCtx {
@@ -200,6 +202,7 @@ export interface BackendAdapter {
   buildCommand?(ctx: BuildCommandCtx): string
   /** Prompt arrives on stdin, so the runner can hand the run a process started ahead of time. */
   pooledSpawn?: boolean
+  supportsForkSession?: boolean
   buildEnv?(ctx: BuildEnvCtx): Record<string, string>
   /** Args for the "is the binary installed / runnable" probe, e.g. ['--version']. */
   versionArgs?: string[]
@@ -233,6 +236,7 @@ export interface BackendAdapter {
   parsePhase(line: string): Phase | null
   parseStep?(line: string): StreamStep | null
   parseEvent?(line: string): RunEvent[]
+  parseSessionId?(line: string): string | null
 }
 
 const CHARS_PER_TOKEN = 4 // no tokenizer at this layer; cheap estimate to bound the prompt
@@ -273,7 +277,7 @@ function describeRead(filePath: string): Phase {
   return { phase: 'Reading', detail: name.slice(0, 40) }
 }
 
-function buildClaudeCommand({ promptFile, addDirs, attachments, shellQuote, shellFileText, fast, lean, noTools, mcpConfig, stdinPrompt, unattended, modelOverride }: BuildCommandCtx): string {
+function buildClaudeCommand({ promptFile, addDirs, attachments, shellQuote, shellFileText, fast, lean, noTools, mcpConfig, stdinPrompt, unattended, modelOverride, resumeSessionId, forkSession }: BuildCommandCtx): string {
   const bin = resolveClaude()
   if (!bin) throw new BinaryNotFoundError('claude')
   const model = modelOverride ?? (fast && CONFIG.CLAUDE_FAST_MODEL !== '' ? CONFIG.CLAUDE_FAST_MODEL : CONFIG.CLAUDE_MODEL)
@@ -295,9 +299,12 @@ function buildClaudeCommand({ promptFile, addDirs, attachments, shellQuote, shel
     ? [...CONFIG.MIGHTY.SYSTEMIC_DENIED_TOOLS, ...CONFIG.MIGHTY.UNATTENDED_ONLY_DENIED_TOOLS]
     : CONFIG.MIGHTY.SYSTEMIC_DENIED_TOOLS
   const denyFlag = ` --disallowedTools ${deniedTools.map(shellQuote).join(' ')}`
+  const resumeFlag = resumeSessionId
+    ? ` --resume ${shellQuote(resumeSessionId)}${forkSession ? ' --fork-session' : ''}`
+    : ''
   // stream-json + --verbose emits one JSON event per line to stdout; the
   // runner captures stdout, shows progress, and parseOutput pulls .result.
-  return `${shellQuote(bin)} -p ${stdinPrompt ? '--input-format stream-json' : shellFileText(promptFile)} --model ${shellQuote(model)} --permission-mode bypassPermissions${addDirFlags}${denyFlag}${leanFlags} --output-format stream-json --verbose`
+  return `${shellQuote(bin)} -p ${stdinPrompt ? '--input-format stream-json' : shellFileText(promptFile)} --model ${shellQuote(model)} --permission-mode bypassPermissions${resumeFlag}${addDirFlags}${denyFlag}${leanFlags} --output-format stream-json --verbose`
 }
 
 const claude: BackendAdapter = {
@@ -317,11 +324,21 @@ const claude: BackendAdapter = {
 
   buildCommand: buildClaudeCommand,
   pooledSpawn: true,
+  supportsForkSession: true,
 
   parseOutput(stdout) {
     // parseClaudeJsonOutput already walks NDJSON for the final {type:'result'} event.
     const extracted = parseClaudeJsonOutput(stdout)
     return extracted !== null ? extracted : stdout
+  },
+
+  parseSessionId(line) {
+    try {
+      const e = JSON.parse(line) as { session_id?: string }
+      return typeof e.session_id === 'string' && e.session_id !== '' ? e.session_id : null
+    } catch {
+      return null
+    }
   },
 
   parsePhase(line) {
@@ -913,13 +930,27 @@ const gemini: BackendAdapter = {
 
 interface AgyEvent {
   event?: string
+  conversation_id?: string
   step_update?: {
+    conversation_id?: string
     step_index?: number
     state?: string
     step_type?: string
     tool_name?: string
     text_delta?: string
-    tool_info?: { parameters?: { CommandLine?: string; Path?: string }; error?: unknown; output?: string }
+    tool_info?: {
+      parameters?: {
+        CommandLine?: string
+        Path?: string
+        AbsolutePath?: string
+        TargetFile?: string
+        Query?: string
+        SearchDirectory?: string
+        DirectoryPath?: string
+      }
+      error?: unknown
+      output?: string
+    }
   }
   result?: { status?: string; response?: string; error?: string }
 }
@@ -944,11 +975,18 @@ const antigravity: BackendAdapter = {
   fastModelName: CONFIG.ANTIGRAVITY_FAST_MODEL || undefined,
   hasEnvelope: false,
 
-  buildCommand({ promptFile, shellQuote, shellFileText, fast, modelOverride }) {
+  buildCommand({ promptFile, shellQuote, shellFileText, fast, modelOverride, resumeSessionId }) {
     const bin = resolveBinary('agy')
     if (!bin) throw new BinaryNotFoundError('agy')
     const model = modelOverride || (fast && CONFIG.ANTIGRAVITY_FAST_MODEL !== '' ? CONFIG.ANTIGRAVITY_FAST_MODEL : CONFIG.ANTIGRAVITY_MODEL)
-    return `${shellQuote(bin)} -p ${shellFileText(promptFile)} --output-format stream-json --model ${shellQuote(model)} --dangerously-skip-permissions --disable-slash-commands`
+    const resumeFlag = resumeSessionId ? ` --resume ${shellQuote(resumeSessionId)}` : ''
+    return `${shellQuote(bin)} -p ${shellFileText(promptFile)} --output-format stream-json --model ${shellQuote(model)}${resumeFlag} --dangerously-skip-permissions --disable-slash-commands`
+  },
+
+  parseSessionId(line) {
+    const e = agyEvent(line)
+    const sid = e?.conversation_id ?? e?.step_update?.conversation_id
+    return typeof sid === 'string' && sid !== '' ? sid : null
   },
 
   parseOutput(stdout) {
@@ -976,12 +1014,32 @@ const antigravity: BackendAdapter = {
     const step = e.step_update
     if (step?.step_type === 'agent_response') return { phase: 'Writing', detail: '' }
     if (step?.step_type === 'tool') {
-      if (step.tool_name === 'run_command') {
-        const cmd = shortCmd(step.tool_info?.parameters?.CommandLine, 48)
+      const p = step.tool_info?.parameters
+      const name = step.tool_name ?? ''
+      if (name === 'run_command') {
+        const cmd = shortCmd(p?.CommandLine, 54)
         return { phase: 'Running command', detail: cmd }
       }
-      if (/^(view_file|list_dir|grep_search|find_by_name)$/.test(step.tool_name ?? '')) return { phase: 'Reading', detail: '' }
-      return { phase: step.tool_name ? `Running ${step.tool_name}` : 'Working', detail: '' }
+      if (/^(view_file|read_file)$/.test(name)) {
+        const fp = p?.Path ?? p?.AbsolutePath ?? ''
+        return fp ? describeRead(fp) : { phase: 'Reading', detail: '' }
+      }
+      if (name === 'grep_search') {
+        const q = (p?.Query ?? '').trim().slice(0, 40)
+        return { phase: 'Searching', detail: q }
+      }
+      if (/^(find_by_name|list_dir)$/.test(name)) {
+        const dir = (p?.SearchDirectory ?? p?.DirectoryPath ?? '').split('/').pop() ?? ''
+        return { phase: 'Scanning', detail: dir }
+      }
+      if (/^(edit_file|replace_file_content|multi_replace_file_content|write_to_file)$/.test(name)) {
+        const fp = (p?.Path ?? p?.TargetFile ?? '').split('/').pop() ?? ''
+        return { phase: 'Editing', detail: fp.slice(0, 40) }
+      }
+      if (name.startsWith('browser_') || name === 'capture_browser_screenshot') {
+        return { phase: 'Checking browser', detail: '' }
+      }
+      return { phase: name ? `Running ${name}` : 'Working', detail: '' }
     }
     return null
   },

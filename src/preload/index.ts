@@ -2170,6 +2170,44 @@ const api = {
       ipcRenderer.on(CHANNELS.liveDirectorInterruptAudio, handler)
       return () => ipcRenderer.removeListener(CHANNELS.liveDirectorInterruptAudio, handler)
     }
+  },
+  roles: {
+    getSnapshot: () => ipcRenderer.invoke(CHANNELS.rolesSnapshot),
+    upsert: (payload: import('../shared/roles').RoleUpsertPayload) =>
+      ipcRenderer.invoke(CHANNELS.rolesUpsert, payload),
+    delete: (roleId: string) => ipcRenderer.invoke(CHANNELS.rolesDelete, roleId),
+    readMemory: (roleId: string) => ipcRenderer.invoke(CHANNELS.rolesReadMemory, roleId),
+    writeMemory: (roleId: string, content: string) =>
+      ipcRenderer.invoke(CHANNELS.rolesWriteMemory, roleId, content),
+    refreshAtlas: () => ipcRenderer.invoke(CHANNELS.rolesRefreshAtlas),
+    warmAll: () => ipcRenderer.invoke(CHANNELS.rolesWarmAll),
+    dispatch: (payload: import('../shared/roles').RoleDispatchPayload) =>
+      ipcRenderer.invoke(CHANNELS.rolesDispatch, payload),
+    stop: (runId: string) => ipcRenderer.invoke(CHANNELS.rolesStop, runId),
+    remember: (roleId: string, runId: string) =>
+      ipcRenderer.invoke(CHANNELS.rolesRemember, roleId, runId),
+    spinOff: (roleId: string, runId: string) =>
+      ipcRenderer.invoke(CHANNELS.rolesSpinOff, roleId, runId),
+    deleteRun: (roleId: string, runId: string) =>
+      ipcRenderer.invoke(CHANNELS.rolesDeleteRun, roleId, runId),
+    archiveRun: (roleId: string, runId: string, archived: boolean) =>
+      ipcRenderer.invoke(CHANNELS.rolesArchiveRun, roleId, runId, archived),
+    restoreRuns: (roleId: string, runs: import('../shared/roles').RoleRunRecord[]) =>
+      ipcRenderer.invoke(CHANNELS.rolesRestoreRuns, roleId, runs),
+    bulkClear: (roleId: string, kind: 'failed' | 'done') =>
+      ipcRenderer.invoke(CHANNELS.rolesBulkClear, roleId, kind),
+    onChanged: (callback: (snap: import('../shared/roles').RoleSnapshot) => void) => {
+      const handler = (_: unknown, snap: import('../shared/roles').RoleSnapshot): void =>
+        callback(snap)
+      ipcRenderer.on(CHANNELS.rolesChanged, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.rolesChanged, handler)
+    },
+    onStream: (callback: (event: import('../shared/roles').RoleStreamEvent) => void) => {
+      const handler = (_: unknown, event: import('../shared/roles').RoleStreamEvent): void =>
+        callback(event)
+      ipcRenderer.on(CHANNELS.rolesStream, handler)
+      return () => ipcRenderer.removeListener(CHANNELS.rolesStream, handler)
+    }
   }
 }
 

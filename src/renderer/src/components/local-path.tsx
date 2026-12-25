@@ -8,7 +8,7 @@ import { useStreamText } from '../streamer-mode'
 import type { FileReadResult } from '../../../shared/types'
 import './local-path.css'
 
-const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i
+const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i
 const VIDEO = /\.(mp4|mov|webm|m4v)$/i
 const ABSOLUTE =
   /(?<![\w/.~-])\/(?:Users|private|tmp|var|opt|Volumes|Applications|Library)\/(?:[\w.@%+~-]+\/)*[\w.@%+~-]+(?::\d+(?::\d+)?)?/g

@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode
 } from 'react'
-import { AlertTriangle, FileText, FolderOpen, Save } from 'lucide-react'
+import { AlertTriangle, FileText, FolderOpen, Save, Volume2 } from 'lucide-react'
 import type { FileReadResult } from '../../../shared/types'
 import { isSecretRedactionOn, redactForStream, subscribeStreamer } from '../streamer-mode'
 import { Button } from './Button'
@@ -163,6 +163,7 @@ export function FileView(props: {
   const conversationMedia = useConversationMedia()
   const kind = fileKind(path)
   const media = kind === 'image' || kind === 'video'
+  const binaryPreview = media || kind === 'audio' || kind === 'pdf'
   const [file, setFile] = useState<FileReadResult | null>(null)
   const [draft, setDraftState] = useState<Draft | null>(() => drafts.get(tabKey) ?? null)
   const [clash, setClash] = useState<'disk' | 'save' | null>(null)
@@ -197,7 +198,8 @@ export function FileView(props: {
   const reload = (): void => void window.api.files.read(path).then((r) => apply(r, false))
 
   useEffect(() => {
-    if (media) return
+    if (kind === 'pdf') return window.api.files.watch(path, reloadPage)
+    if (binaryPreview) return
     let live = true
     const refresh = (): void => void window.api.files.read(path).then((r) => live && apply(r, true))
     refresh()
@@ -210,7 +212,7 @@ export function FileView(props: {
       live = false
       off()
     }
-  }, [media, path, tabKey, apply, reloadPage])
+  }, [binaryPreview, kind, path, tabKey, apply, reloadPage])
 
   useEffect(() => onDirty(dirty), [dirty, onDirty])
 
@@ -236,11 +238,24 @@ export function FileView(props: {
     [path, tabKey, setDraft, reloadPage]
   )
 
-  const canPreview = kind !== 'text' && !media
+  const canPreview = kind !== 'text' && !binaryPreview
   const text = draft?.text ?? ''
   let body: ReactNode
   if (media) body = <MediaBrowser list={conversationMedia} start={path} onPath={props.onPath} />
-  else if (kind === 'html' && mode === 'preview') body = props.page
+  else if (kind === 'audio')
+    body = (
+      <div className="file-view-audio">
+        <Volume2 size={28} className="file-view-audio-icon" />
+        <span className="file-view-audio-name">{fileName(path)}</span>
+        <audio
+          key={path}
+          className="file-view-audio-player"
+          src={window.api.mediaUrl(path)}
+          controls
+        />
+      </div>
+    )
+  else if (kind === 'pdf' || (kind === 'html' && mode === 'preview')) body = props.page
   else if (!file) body = <div className="side-browser-empty">Opening…</div>
   else if (file.error === 'outside')
     body = (
@@ -302,7 +317,7 @@ export function FileView(props: {
             ))}
           </div>
         )}
-        {!media && (
+        {!binaryPreview && (
           <Button
             variant="bare"
             className="side-browser-nav"

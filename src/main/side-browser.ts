@@ -234,6 +234,7 @@ async function keepSessionCookie(sess: Electron.Session, c: Electron.Cookie): Pr
 export function normalizeAddress(raw: string): string {
   const input = raw.trim()
   if (!input) return 'about:blank'
+  if (/^file:\/\/\/.+\.pdf$/i.test(input)) return `${input}#navpanes=0&view=FitH`
   if (/^(https?:|about:)/i.test(input) || isLocalPage(input)) return input
   if (/^((?:[\w-]+\.)*localhost|\d{1,3}(\.\d{1,3}){3}|\[::1\])(:\d+)?(\/|$)/i.test(input))
     return `http://${input}`
@@ -243,7 +244,7 @@ export function normalizeAddress(raw: string): string {
 }
 
 function isLocalPage(url: string): boolean {
-  return /^file:\/\/\/.+\.html?(?:[?#].*)?$/i.test(url)
+  return /^file:\/\/\/.+\.(?:html?|pdf)(?:[?#].*)?$/i.test(url)
 }
 
 const PORTAL_HOST =

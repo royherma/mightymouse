@@ -266,3 +266,29 @@
   background: var(--surface3);
   color: var(--on-surface);
 }
+.file-view-audio {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space3);
+  padding: var(--space4);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.file-view-audio-icon {
+  color: var(--muted);
+}
+.file-view-audio-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--on-surface);
+}
+.file-view-audio-player {
+  width: min(420px, 100%);
+}

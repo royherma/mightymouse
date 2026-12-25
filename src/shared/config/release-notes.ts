@@ -4,6 +4,16 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.63.5',
+    date: '2026-12-25',
+    changes: [
+      { icon: '📄', title: 'Preview PDFs, audio, and videos right inside your workspace.', detail: 'Open PDFs, play audio clips, and watch inline videos without leaving MightyMouse. Use Show in Finder or Copy path right from the player.' },
+      { icon: '🧭', title: 'Cleaner sidebar with role workspaces and smooth rail dragging.', detail: 'Organize work with role workspaces, drag the sidebar and right rail smoothly, and keep loose chats tucked away until you need them.' },
+      { icon: '🤖', title: 'Newest Claude models and steadier phone switching.', detail: 'Pick Claude Opus 5.6 and Sonnet 5.6 right in your model picker, and switch between Chat and Code on your phone without sessions jumping around.' },
+      { icon: '🎥', title: 'Streaming blur covers your side browser and previews.', detail: 'Broadcast mode now hides keys and private details in the side browser, file viewer, and account area, while the voice HUD stays pinned in place.' }
+    ]
+  },
+  {
     version: '0.63.4',
     date: '2026-12-20',
     changes: [

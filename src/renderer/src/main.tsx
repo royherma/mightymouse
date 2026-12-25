@@ -1,11 +1,11 @@
 import { injectTheme } from './theme'
 import './index.css'
-import { lazy, StrictMode, Suspense, type ComponentType } from 'react'
+import { StrictMode, Suspense, type ComponentType } from 'react'
 import { createRoot } from 'react-dom/client'
 import { TOUR } from '../../shared/tour/constants'
 import { installDevErrorOverlay } from './devErrorOverlay'
 import { installRendererCrashHook } from './crash-hook'
-import { WindowBoundary } from './WindowBoundary'
+import { clearChunkReloadState, scheduleChunkReload, WindowBoundary } from './WindowBoundary'
 import { IS_DEV } from '../../shared/env'
 
 type WindowLoader = () => Promise<{ default: ComponentType }>
@@ -107,7 +107,7 @@ if (IS_DEV) {
   const paint = (label: string, msg: string, stack: string): void => {
     const el = document.getElementById('root') || document.body
     if (el)
-      el.innerHTML = `<pre style="color:#fff;padding:16px;font-size:11px;white-space:pre-wrap">${label}:\n${msg}\n\n${stack}</pre>`
+      el.innerHTML = `<pre style="color:var(--text);padding:16px;font-size:11px;white-space:pre-wrap">${label}:\n${msg}\n\n${stack}</pre>`
   }
   // A stack rooted in chrome-extension:// belongs to one of the user's browser
   // extensions, not to us. Electron loads none, so this only ever fires when a
@@ -182,16 +182,27 @@ const rootElement = document.getElementById('root')!
 installDevErrorOverlay()
 
 // Top-level await holds did-finish-load/ready-to-show until this window's chunk loads so main's IPC init never races mount.
-const routePromise = resolveWindowLoader(windowType)()
-const loadedRoute = await routePromise.catch(() => null)
-const RouteApp = loadedRoute ? loadedRoute.default : lazy(() => routePromise)
+let RouteApp: ComponentType | null = null
+try {
+  const loadedRoute = await resolveWindowLoader(windowType)()
+  clearChunkReloadState(windowType)
+  RouteApp = loadedRoute.default
+} catch (err) {
+  if (!scheduleChunkReload(windowType, err)) {
+    RouteApp = () => {
+      throw err
+    }
+  }
+}
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <WindowBoundary route={windowType}>
-      <Suspense fallback={null}>
-        <RouteApp />
-      </Suspense>
-    </WindowBoundary>
-  </StrictMode>
-)
+if (RouteApp) {
+  createRoot(rootElement).render(
+    <StrictMode>
+      <WindowBoundary route={windowType}>
+        <Suspense fallback={null}>
+          <RouteApp />
+        </Suspense>
+      </WindowBoundary>
+    </StrictMode>
+  )
+}

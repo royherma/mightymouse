@@ -72,6 +72,7 @@ import type {
   SharedMod,
   SiteModState
 } from '../../../shared/types'
+import { getRailDragging, subscribeRailDragging } from '../hooks/useRailResize'
 import {
   CLOSE_PANEL_EVENT,
   RAIL_PANEL,
@@ -318,6 +319,7 @@ export function RailEdgeToggle({ open, onToggle }: { open: boolean; onToggle: ()
         variant="bare"
         className="rail-edge-toggle-btn"
         onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={onToggle}
         title={label}
@@ -353,7 +355,8 @@ function tabLabel(tab: BrowserTab): string {
 
 function needsView(tab: BrowserTab): boolean {
   const path = filePathOf(tab.url)
-  return !path || fileKind(path) === 'html'
+  const kind = path ? fileKind(path) : null
+  return !kind || kind === 'html' || kind === 'pdf'
 }
 
 function pageHidden(tab: BrowserTab | null): boolean {
@@ -383,7 +386,7 @@ function usePlacement(
     let last = ''
     const sync = (): void => {
       const rect = el.getBoundingClientRect()
-      const covered = isCovered(rect)
+      const covered = isCovered(rect) || getRailDragging()
       const bounds =
         rect.width < 1 || rect.height < 1 || covered
           ? null
@@ -417,10 +420,12 @@ function usePlacement(
     const observer = new ResizeObserver(sync)
     observer.observe(el)
     window.addEventListener('resize', sync)
+    const offDrag = subscribeRailDragging(sync)
     const poll = setInterval(sync, PLACE_POLL_MS)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', sync)
+      offDrag()
       clearInterval(poll)
       last = 'unmounted'
       el.style.backgroundImage = ''

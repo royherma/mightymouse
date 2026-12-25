@@ -21,7 +21,7 @@
   cursor: grabbing;
 }
 
-.agent-projects-grip {
+.agent-projects-row-grip {
   position: absolute;
   left: 2px;
   top: 50%;
@@ -33,7 +33,7 @@
   z-index: 1;
 }
 
-.agent-projects-headrow[data-movable]:hover .agent-projects-grip {
+.agent-projects-headrow[data-movable]:hover .agent-projects-row-grip {
   opacity: 0.65;
 }
 

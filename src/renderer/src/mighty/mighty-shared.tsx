@@ -20,7 +20,7 @@ import type { MightySession, MightyRunSource, MightySchedule, MightyOutputFormat
 // All data flows through window.api.mighty.* (preload bridge); no logic lives here.
 
 export const BUBBA_ON = false // archived for now, even for admins; flip to bring it back
-export type Tab = 'chat' | 'code' | 'jobs' | 'made' | 'library' | 'bubba' | 'settings'
+export type Tab = 'chat' | 'code' | 'roles' | 'jobs' | 'made' | 'library' | 'bubba' | 'settings'
 
 /** One conversation's search result. `snippet` is null for a title hit — the
  *  title is already the row's headline, so echoing it below itself is noise. */

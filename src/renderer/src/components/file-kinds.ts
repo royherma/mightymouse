@@ -4,10 +4,12 @@ export type Kind =
   | 'json'
   | 'jsonl'
   | 'html'
+  | 'pdf'
   | 'csv'
   | 'tsv'
   | 'image'
   | 'video'
+  | 'audio'
   | 'text'
 
 const KINDS: [RegExp, Kind][] = [
@@ -15,10 +17,12 @@ const KINDS: [RegExp, Kind][] = [
   [/\.json$/i, 'json'],
   [/\.jsonl$/i, 'jsonl'],
   [/\.html?$/i, 'html'],
+  [/\.pdf$/i, 'pdf'],
   [/\.csv$/i, 'csv'],
   [/\.tsv$/i, 'tsv'],
-  [/\.(png|jpe?g|gif|webp|svg)$/i, 'image'],
-  [/\.(mp4|mov|webm)$/i, 'video']
+  [/\.(png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i, 'image'],
+  [/\.(mp4|mov|webm|m4v)$/i, 'video'],
+  [/\.(mp3|wav|m4a|aac|ogg|flac)$/i, 'audio']
 ]
 export const MAX_TABLE_ROWS = 1000
 

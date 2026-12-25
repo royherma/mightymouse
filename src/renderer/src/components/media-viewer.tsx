@@ -16,7 +16,7 @@ import { CopyButton } from './CopyButton'
 import { MarkupEditor } from './markup'
 import './local-path.css'
 
-const VIDEO = /\.(mp4|mov|webm)$/i
+const VIDEO = /\.(mp4|mov|webm|m4v)$/i
 const MIN_ZOOM = 1
 const MAX_ZOOM = 8
 const ZOOM_STEP = 1.35

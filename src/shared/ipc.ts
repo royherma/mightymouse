@@ -1142,7 +1142,24 @@ export const CHANNELS = Object.freeze({
   liveDirectorSetMode: 'live-director-set-mode',
   liveDirectorSendPcm: 'live-director-send-pcm',
   liveDirectorPcmOut: 'live-director-pcm-out',
-  liveDirectorInterruptAudio: 'live-director-interrupt-audio'
+  liveDirectorInterruptAudio: 'live-director-interrupt-audio',
+  rolesSnapshot: 'roles-snapshot',
+  rolesUpsert: 'roles-upsert',
+  rolesDelete: 'roles-delete',
+  rolesReadMemory: 'roles-read-memory',
+  rolesWriteMemory: 'roles-write-memory',
+  rolesRefreshAtlas: 'roles-refresh-atlas',
+  rolesWarmAll: 'roles-warm-all',
+  rolesDispatch: 'roles-dispatch',
+  rolesStop: 'roles-stop',
+  rolesRemember: 'roles-remember',
+  rolesSpinOff: 'roles-spin-off',
+  rolesDeleteRun: 'roles-delete-run',
+  rolesArchiveRun: 'roles-archive-run',
+  rolesRestoreRuns: 'roles-restore-runs',
+  rolesBulkClear: 'roles-bulk-clear',
+  rolesChanged: 'roles-changed',
+  rolesStream: 'roles-stream'
 } as const)
 
 export type ChannelKey = keyof typeof CHANNELS

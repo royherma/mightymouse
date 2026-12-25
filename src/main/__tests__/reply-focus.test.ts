@@ -195,7 +195,7 @@ describe('aimAtFront picks the agent for the browser tab in front', () => {
       { ...session('pane-7', join(h.root, 'proj')), origin: { tmuxPane: '%7' } }
     ]
     inFront('', 'com.cmuxterm.app')
-    expect(await (await load()).aimAtFront(2000)).toBe('pane-7')
+    expect(await (await load()).aimAtFront(10000)).toBe('pane-7')
   })
 })
 

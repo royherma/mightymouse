@@ -13,7 +13,20 @@
  * MM_ENV_OVERRIDE here means every context — main, preload, renderer — agrees on
  * the env without any of them touching the filesystem.
  */
+import { execFileSync } from 'node:child_process'
 import { readEnvOverride, OVERRIDE_FILE_PATH } from './env-override'
+
+if (process.platform === 'darwin' && !/^(\/private)?\/var\/folders\//.test(process.env.TMPDIR ?? '')) {
+  try {
+    const userTmp = execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], {
+      encoding: 'utf8',
+      timeout: 2000
+    }).trim()
+    if (userTmp) process.env.TMPDIR = userTmp
+  } catch (err) {
+    console.error('[env] could not resolve the user temp folder:', err)
+  }
+}
 
 const override = readEnvOverride()
 // Log on BOTH paths, always. A silent "no override" is indistinguishable from
@@ -37,7 +50,7 @@ if (override) {
 } else {
   delete process.env.MM_ENV_OVERRIDE
   console.log(
-    `[env] no runtime override on disk (${OVERRIDE_FILE_PATH}) — using the build default` +
+    `[env] no runtime override on disk (${OVERRIDE_FILE_PATH}) - using the build default` +
       (inherited ? ` (cleared inherited "${inherited}")` : '') +
       '.'
   )

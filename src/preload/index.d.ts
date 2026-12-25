@@ -1586,6 +1586,63 @@ interface CustomAPI {
     ) => () => void
     onInterruptAudio: (cb: () => void) => () => void
   }
+  roles: {
+    getSnapshot: () => Promise<import('../shared/roles').RoleSnapshot>
+    upsert: (
+      payload: import('../shared/roles').RoleUpsertPayload
+    ) => Promise<{
+      role: import('../shared/roles').RoleConfig
+      snapshot: import('../shared/roles').RoleSnapshot
+    }>
+    delete: (
+      roleId: string
+    ) => Promise<{ ok: boolean; snapshot: import('../shared/roles').RoleSnapshot }>
+    readMemory: (roleId: string) => Promise<string>
+    writeMemory: (
+      roleId: string,
+      content: string
+    ) => Promise<{ memory: string; snapshot: import('../shared/roles').RoleSnapshot }>
+    refreshAtlas: () => Promise<import('../shared/roles').RoleSnapshot>
+    warmAll: () => Promise<import('../shared/roles').RoleSnapshot>
+    dispatch: (
+      payload: import('../shared/roles').RoleDispatchPayload
+    ) => Promise<import('../shared/roles').RoleRunRecord>
+    stop: (runId: string) => Promise<boolean>
+    remember: (
+      roleId: string,
+      runId: string
+    ) => Promise<{ added: boolean; snapshot: import('../shared/roles').RoleSnapshot }>
+    spinOff: (
+      roleId: string,
+      runId: string
+    ) => Promise<{ ok: true; pane: string } | { ok: false; reason: string }>
+    deleteRun: (
+      roleId: string,
+      runId: string
+    ) => Promise<{
+      ok: boolean
+      removed: import('../shared/roles').RoleRunRecord[]
+      snapshot: import('../shared/roles').RoleSnapshot
+    }>
+    archiveRun: (
+      roleId: string,
+      runId: string,
+      archived: boolean
+    ) => Promise<{ ok: boolean; snapshot: import('../shared/roles').RoleSnapshot }>
+    restoreRuns: (
+      roleId: string,
+      runs: import('../shared/roles').RoleRunRecord[]
+    ) => Promise<{ ok: boolean; snapshot: import('../shared/roles').RoleSnapshot }>
+    bulkClear: (
+      roleId: string,
+      kind: 'failed' | 'done'
+    ) => Promise<{
+      removed: import('../shared/roles').RoleRunRecord[]
+      snapshot: import('../shared/roles').RoleSnapshot
+    }>
+    onChanged: (cb: (snap: import('../shared/roles').RoleSnapshot) => void) => () => void
+    onStream: (cb: (event: import('../shared/roles').RoleStreamEvent) => void) => () => void
+  }
 }
 
 declare global {

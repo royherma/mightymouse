@@ -11,8 +11,9 @@ import { IS_DEV, IS_DEVTEST } from '../../../shared/env'
 import { TALK } from '../../../shared/talk'
 import type { CodeTab } from '../../../shared/types'
 import { useIsAdmin } from '../hooks/useIsAdmin'
-import { useShowChats } from '../hooks/useFolded'
+import { useShowChats, useShowSpecialists } from '../hooks/useFolded'
 import { BUBBA_ON, TABS, VOICE_NOTES_REQUEST, type Tab } from './mighty-shared'
+import { RoleRailSection } from './RoleRailSection'
 import appIcon from '../assets/app-icon.png'
 
 const BUILD_BADGE =
@@ -174,7 +175,10 @@ export function MightySidebar({
   onListSlot,
   onAll,
   onAgentsSlot,
-  oneApp = false
+  oneApp = false,
+  activeRoleId = null,
+  onSelectRole,
+  onCreateRole
 }: {
   tab: Tab
   mode: SidebarMode
@@ -189,6 +193,9 @@ export function MightySidebar({
   onAll: () => void
   onAgentsSlot: (el: HTMLDivElement | null) => void
   oneApp?: boolean
+  activeRoleId?: string | null
+  onSelectRole?: (roleId: string) => void
+  onCreateRole?: () => void
 }): JSX.Element {
   usePostUpdateNotice()
   const openInfra = useCallback(() => onCodeView('infra'), [onCodeView])
@@ -196,6 +203,7 @@ export function MightySidebar({
   const [dragging, setDragging] = useState(false)
   const isAdmin = useIsAdmin()
   const [showChats, setShowChats] = useShowChats()
+  const [showSpecialists] = useShowSpecialists()
   const [seenViews, setSeenViews] = useState<string[]>(readSeenViews)
   const markSeen = (id: CodeTab): void => {
     if (seenViews.includes(id)) return
@@ -490,6 +498,14 @@ export function MightySidebar({
             document.body
           )}
       </div>
+      {showSpecialists && onSelectRole && onCreateRole && (
+        <RoleRailSection
+          activeRoleId={activeRoleId}
+          active={tab === 'roles'}
+          onSelectRole={onSelectRole}
+          onCreateRole={onCreateRole}
+        />
+      )}
       {mode === 'all' && (
         <div ref={onAgentsSlot} className="flex max-h-[45%] min-h-0 shrink-0 flex-col overflow-hidden" />
       )}

@@ -22,9 +22,14 @@ import { appendFileSync } from 'fs'
 import { IS_DEV, IS_DEVTEST, envVar, devLog } from '../shared/env'
 import { CONFIG } from '../shared/config'
 
+const ERR_NETWORK_CHANGED = -21
+const ERR_CONNECTION_RESET = -101
 // Electron's ERR_CONNECTION_REFUSED. Other codes (-3 ABORTED on a normal
 // navigation, etc.) are NOT a dead server — only flag a refused connection.
 const ERR_CONNECTION_REFUSED = -102
+const ERR_CONNECTION_ABORTED = -103
+const TRANSIENT_LOAD_ERRORS = new Set([ERR_NETWORK_CHANGED, ERR_CONNECTION_RESET, ERR_CONNECTION_ABORTED])
+const TRANSIENT_RETRY_DELAYS_MS = [300, 800, 1500] as const
 
 // One dialog at a time. Without this, N windows all failing to load (HUD, panel,
 // island…) would stack N identical modal dialogs on a single Vite death.
@@ -104,14 +109,32 @@ export function installDevServerGuard(): void {
   // Fires for EVERY window's webContents — present and future — so all ~12
   // windows are covered by this one listener with zero per-window wiring.
   app.on('web-contents-created', (_event, contents) => {
-    contents.on('did-fail-load', (_e, errorCode, _errorDescription, validatedURL) => {
+    let transientRetries = 0
+    contents.on('did-finish-load', () => {
+      transientRetries = 0
+    })
+    contents.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!validatedURL.startsWith(rendererUrl)) return
+      if (
+        isMainFrame &&
+        TRANSIENT_LOAD_ERRORS.has(errorCode) &&
+        transientRetries < TRANSIENT_RETRY_DELAYS_MS.length
+      ) {
+        const delay = TRANSIENT_RETRY_DELAYS_MS[transientRetries++]
+        devLog.warn(
+          `[dev-server-guard] transient load error (${errorDescription}) on ${validatedURL} - retrying in ${delay}ms`
+        )
+        setTimeout(() => {
+          if (!contents.isDestroyed()) void contents.loadURL(validatedURL)
+        }, delay)
+        return
+      }
       // Only care about a refused connection to the dev renderer origin. Ignore
       // unrelated sub-resource failures and normal aborted navigations.
       if (errorCode !== ERR_CONNECTION_REFUSED) return
-      if (!validatedURL.startsWith(rendererUrl)) return
 
       devLog.error(
-        `[dev-server-guard] renderer load REFUSED at ${validatedURL} — Vite (${rendererUrl}) is down`
+        `[dev-server-guard] renderer load REFUSED at ${validatedURL} - Vite (${rendererUrl}) is down`
       )
       if (dialogOpen) return
       dialogOpen = true

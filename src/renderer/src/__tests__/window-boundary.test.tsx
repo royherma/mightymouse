@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { renderToString } from 'react-dom/server'
-import { WindowBoundary } from '../WindowBoundary'
+import {
+  clearChunkReloadState,
+  isChunkLoadError,
+  scheduleChunkReload,
+  WindowBoundary
+} from '../WindowBoundary'
 
 // The repo has no DOM test environment (no jsdom/happy-dom — every other test is
 // pure logic under `node`), and React runs error boundaries ONLY on the client:
@@ -76,5 +81,37 @@ describe('WindowBoundary', () => {
     const boundary = new WindowBoundary({ route: 'hud', children: null })
     expect(() => boundary.componentDidCatch(new Error('kaboom'), { componentStack: '' })).not.toThrow()
     spy.mockRestore()
+  })
+
+  it('auto-reloads transient dynamic-import failures up to the retry cap', () => {
+    vi.useFakeTimers()
+    const store = new Map<string, string>()
+    const reload = vi.fn()
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v)
+      },
+      removeItem: (k: string) => {
+        store.delete(k)
+      }
+    })
+    vi.stubGlobal('window', { location: { reload } })
+
+    const err = new TypeError('Failed to fetch dynamically imported module: http://localhost:5273/src/MightyApp.tsx')
+    expect(isChunkLoadError(err)).toBe(true)
+    expect(isChunkLoadError(new Error('kaboom'))).toBe(false)
+
+    expect(scheduleChunkReload('mighty', err)).toBe(true)
+    expect(scheduleChunkReload('mighty', err)).toBe(true)
+    expect(scheduleChunkReload('mighty', err)).toBe(true)
+    expect(scheduleChunkReload('mighty', err)).toBe(false)
+
+    vi.runAllTimers()
+    expect(reload).toHaveBeenCalledTimes(3)
+
+    clearChunkReloadState('mighty')
+    expect(scheduleChunkReload('mighty', err)).toBe(true)
+    vi.useRealTimers()
   })
 })
