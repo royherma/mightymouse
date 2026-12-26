@@ -33,6 +33,8 @@ import { initializePaths, cleanupTmp } from './store/paths'
 import { HISTORY, reconcileHistoryEncryption } from './store/history'
 import { MIGHTY } from './store/mighty'
 import { registerIpcHandlers, buildPanelInitData, runStartupBackendProbe } from './ipc'
+import { disposeAllPtys, listAlivePtyIds } from './pty/pty-manager'
+import { disconnectPtyDaemon, initPtyDaemon } from './pty/pty-daemon-client'
 import type { BackendId } from './backend/adapters'
 import { applyDockIcon, applyDevDockIcon, devTrayIcon } from './dock'
 import { consumeLoginLaunch } from './login-item'
@@ -1404,6 +1406,7 @@ if (!gotTheLock) {
     // (the highlight overlay). Best-effort: a bind failure degrades to "mm-ui
     // verbs unavailable", never blocks startup or the act loop.
     startActControlServer()
+    void initPtyDaemon()
     // Screen mirror: the hidden capture window's getDisplayMedia() call has no
     // human to click a picker (it's a headless renderer) -- feed it a
     // desktopCapturer source programmatically so it resolves instead of hanging
@@ -1746,6 +1749,8 @@ if (!gotTheLock) {
     stopContextLogging()
     stopActiveCopy()
     stopAgentRelayMcp()
+    disconnectPtyDaemon()
+    if (listAlivePtyIds().size > 0) disposeAllPtys()
     stopCloudAnswerPolling()
     // cloudflared is a spawned child that outlives us unless killed — a quit
     // without this leaves a live tunnel behind, and the NEXT launch's spawn

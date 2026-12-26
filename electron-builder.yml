@@ -46,6 +46,7 @@ files:
   - '!{.claire,.codex}/**'
 asarUnpack:
   - resources/**
+  - '**/node_modules/node-pty/**'
   - '**/node_modules/uiohook-napi/**'
   - '**/node_modules/koffi/**'
   - '**/node_modules/@koromix/**'

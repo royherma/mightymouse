@@ -967,7 +967,7 @@ export default function PanelApp(): React.ReactElement {
         </Button>
         */}
         {incognito && (
-          <span className="incognito-pill" title="Incognito mode is on. Nothing this session is being logged.">
+          <span className="incognito-pill" title="Incognito is on. Nothing is being saved.">
             <EyeOff size={11} strokeWidth={2.5} /> Incognito
           </span>
         )}
@@ -1035,7 +1035,7 @@ export default function PanelApp(): React.ReactElement {
             variant="icon"
             className="code-btn"
             onClick={() => void window.api.mighty.openCode()}
-            title={`Code${relay.pending.length > 0 ? ` — ${relay.pending.length} waiting` : ''}`}
+            title={`Code${relay.pending.length > 0 ? ` (${relay.pending.length} waiting)` : ''}`}
             type="button"
           >
             <Terminal size={15} strokeWidth={2.25} />
@@ -1531,7 +1531,7 @@ export default function PanelApp(): React.ReactElement {
                   <span
                     style={{ display: 'block', marginTop: 6, fontSize: 11, color: 'var(--muted)' }}
                   >
-                    Or switch to a BYO backend (Claude or Codex) via the chip above.
+                    Or switch to an AI you already pay for using the button above.
                   </span>
                 </div>
               </div>

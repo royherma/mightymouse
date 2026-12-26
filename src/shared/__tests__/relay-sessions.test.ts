@@ -85,6 +85,13 @@ describe('sessionSpoke', () => {
   it('stays false for a card-less session that merely ended', () => {
     expect(sessionSpoke(entryOf('a', { stale: true, staleSince: NOW - 60_000 }))).toBe(false)
   })
+
+  it('keeps a live built-in PTY session visible even before it gets a title or after busySince ages out', () => {
+    const live = entryOf('a', { origin: { ptyId: 'pty-live-1' }, busySince: NOW - 20 * 60_000 })
+    expect(sessionSpoke(live)).toBe(true)
+    const ended = entryOf('a', { origin: { ptyId: 'pty-live-1' }, stale: true, staleSince: NOW - 60_000 })
+    expect(sessionSpoke(ended)).toBe(false)
+  })
 })
 
 describe('sessionBoardColumn', () => {

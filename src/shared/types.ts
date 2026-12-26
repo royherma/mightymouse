@@ -3617,6 +3617,7 @@ export interface AgentOrigin {
   cmuxWorkspaceId?: string
   cmuxTabId?: string
   cmuxBundleId?: string
+  ptyId?: string
   tmuxPane?: string
   tmuxSocket?: string
   termProgram?: string
@@ -3782,6 +3783,7 @@ export interface AgentRelaySessionInfo {
    *  predates the facts header, which is exactly the row that cannot be told
    *  apart from its neighbours any other way. */
   pid?: number
+  agentPid?: number
   /** Which coding agent is running ("claude", "codex", "cursor"). Absent for a
    *  shim that predates the facts header, so every surface must render nothing
    *  rather than a placeholder. */

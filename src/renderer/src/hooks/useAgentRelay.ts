@@ -93,13 +93,13 @@ function keepUnchanged(prev: AgentRelayStatus, next: AgentRelayStatus): AgentRel
       if (!byKey) {
         byKey = new Map()
         for (const p of prevList) {
-          const k = p.sessionId ?? p.origin?.tmuxPane ?? p.label
+          const k = p.sessionId ?? p.origin?.ptyId ?? p.origin?.tmuxPane ?? p.label
           const bucket = byKey.get(k)
           if (bucket) bucket.push(p)
           else byKey.set(k, [p])
         }
       }
-      const k = s.sessionId ?? s.origin?.tmuxPane ?? s.label
+      const k = s.sessionId ?? s.origin?.ptyId ?? s.origin?.tmuxPane ?? s.label
       const match = byKey.get(k)?.find((p) => deepEqual(p, s))
       reused[i] = match ?? s
       allKept = false

@@ -105,7 +105,7 @@ export const buildUiLabels = (appName: string) => ({
   SIDEBAR_FILTER_HEAD: 'Show',
   // "Nothing was sent" beats "empty": a voice note you never followed up on still
   // FEELS like something, so name what didn't happen, not what the row lacks.
-  SIDEBAR_SHOW_EMPTY: 'Ones you never sent anything in',
+  SIDEBAR_SHOW_EMPTY: 'Empty chats',
   SIDEBAR_SHOW_ARCHIVED: 'Archived chats',
   SIDEBAR_NO_MATCHES: 'Nothing to show. Change what shows above.',
   SIDEBAR_SHOW_MORE: 'Show more',
@@ -374,7 +374,7 @@ export const buildUiLabels = (appName: string) => ({
   CODE_SESSION_RECAP: 'Recap',
   CODE_SESSION_RECAP_HIDE: 'Minimize recap',
   CODE_SESSION_RECAP_SHOW: 'Show recap',
-  CODE_SESSION_TALK_TITLE: 'Press fn to talk - your voice becomes text right here on this Mac, free.',
+  CODE_SESSION_TALK_TITLE: 'Press fn to talk. Stays on your computer, free.',
   CODE_SESSION_TALK_ARIA: 'Talk instead of typing',
   TALK_LABEL: 'Talk',
   TALK_KEY: 'fn',
@@ -722,6 +722,8 @@ export const buildUiLabels = (appName: string) => ({
   DYNAMIC_ISLAND_HINT: 'Show what it is doing near the notch, like a live activity.',
   CONVERSATION_EMOJIS: 'Conversation emojis',
   CONVERSATION_EMOJIS_HINT: 'Show 1 to 3 bespoke emojis next to each conversation so you can spot it at a glance.',
+  SIDEBAR_MODEL_ICONS: 'Model icons in sidebar',
+  SIDEBAR_MODEL_ICONS_HINT: 'Show which AI is running each chat.',
   // Selection bar. Benefit, not mechanic: the user gets a rewrite without
   // reaching for a hotkey, so the label says what appears and what it does.
   SELECTION_BAR: 'Offer to fix text I highlight',
@@ -731,7 +733,7 @@ export const buildUiLabels = (appName: string) => ({
   SELECTION_BAR_FAST_HINT:
     'Get your rewrite back in about a second, instead of waiting for your own AI to start up. Uses your plan usage.',
   SELECTION_BAR_FAST_SIGNED_OUT: 'Sign in to use Fast mode.',
-  SELECTION_BAR_FAST_NO_CREDITS: 'You have used all your usage. Add more to keep using Fast mode.',
+  SELECTION_BAR_FAST_NO_CREDITS: "You're out of monthly usage. Add more to keep using Fast mode.",
   SELECTION_BAR_FAST_TIMEOUT: 'That took too long. Try again.',
   SELECTION_BAR_FAST_FAILED: 'Could not rewrite that. Try again.',
   // A 5xx/404 is OUR bug, not a blip: "try again" sent users into a loop that
@@ -793,7 +795,7 @@ export const buildUiLabels = (appName: string) => ({
   // Auto-paste: "transcription" is jargon for "what you said".
   FN_LISTEN: 'Use the fn key to talk',
   FN_LISTEN_HINT:
-    'Tap the fn (globe) key to start and stop talking, instead of holding three keys. Double-tap and hold work the same as the normal shortcut. If your fn key already opens emoji, it will still do that too.',
+    'Tap fn to start and stop talking, instead of a three-key shortcut.',
   AUTO_PASTE: 'Paste what I say',
   AUTO_PASTE_HINT: 'Drops your words straight into whatever app you are in.',
   LISTEN_SCREENSHOT: 'Remember what was on screen',
@@ -917,7 +919,7 @@ export const buildUiLabels = (appName: string) => ({
     heardNothing: "Didn't pick anything up. Check your mic isn't covered."
   },
   // Inline prompt shown in the Panel thread when balance = $0
-  OUT_OF_CREDITS: `You have used all your usage. Upgrade or add extra usage to keep using ${appName}.`,
+  OUT_OF_CREDITS: "You're out of monthly usage. Upgrade or add extra credits to keep going.",
   // Hover tooltip on the panel's "open full chat" button (opens the Mighty window)
   MIGHTY_OPEN_TOOLTIP: 'Open a new chat in the big window.',
   MIGHTY_RESUME_TOOLTIP: 'Open this chat in the big window.',
@@ -972,9 +974,9 @@ export const buildUiLabels = (appName: string) => ({
   // names ("first_run", "transcribe") — same rule as everywhere else.
   CHECKLIST_TITLE: 'Finish setup',
   CHECKLIST_PERMISSIONS: 'Grant permissions',
-  CHECKLIST_BACKEND: 'Connect a backend',
+  CHECKLIST_BACKEND: 'Pick your AI',
   CHECKLIST_FIRST_RUN: 'Run your first rewrite',
-  CHECKLIST_TRANSCRIBE: 'Try transcribe',
+  CHECKLIST_TRANSCRIBE: 'Talk instead of typing',
   CHECKLIST_PHONE: 'Pair your phone',
   CHECKLIST_REMAINING: '{n} of {total} left',
   CHECKLIST_DONE: "Setup's complete. Everything's switched on.",

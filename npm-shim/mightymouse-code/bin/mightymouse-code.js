@@ -397,7 +397,7 @@ function agySessionId() {
   agyCheckedAt = Date.now()
   const pid = agentPid()
   try {
-    const open = execFileSync('lsof', ['-nP', '-a', '-p', String(pid), '-Fn'], {
+    const open = execFileSync('lsof', ['-nP', '-a', '-p', String(pid), '-Fn', '-d', '^mem'], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000
     })
     for (const line of open.split('\n')) {
@@ -427,7 +427,7 @@ function rolloutRootId(path) {
 }
 
 function codexPaneSessionId() {
-  if (!process.env.TMUX_PANE || Date.now() - codexPaneCheckedAt < 5000) return codexPaneId
+  if (!(process.env.TMUX_PANE || process.env.MM_PTY_ID) || Date.now() - codexPaneCheckedAt < 5000) return codexPaneId
   codexPaneCheckedAt = Date.now()
   try {
     const open = execFileSync('lsof', ['-nP', '-a', '-p', String(agentPid()), '-Fn', '-d', '^mem'], {
@@ -587,7 +587,7 @@ function isAgyPrintRun() {
 function isUtilitySession(cwd) {
   if (process.env.MM_INTERNAL_RUN) return true
   // A script's `claude -p` inherits its caller's TMUX_PANE; registering it put a second row on that pane.
-  if (process.env.TMUX_PANE && /^sdk-/.test(process.env.CLAUDE_CODE_ENTRYPOINT || '')) return true
+  if ((process.env.TMUX_PANE || process.env.MM_PTY_ID) && /^sdk-/.test(process.env.CLAUDE_CODE_ENTRYPOINT || '')) return true
   if (isAgyPrintRun()) return true
   if (ancestors().some((a) => /--bg-spare\b|--bg-pty-host\b/.test(a.line))) return true
   const home = process.env.HOME || homedir()
@@ -623,12 +623,12 @@ function paneFromTty() {
 
 function deriveOrigin() {
   const env = process.env
-  // Cursor starts MCP servers without TMUX/TMUX_PANE, so find the pane by the agent's terminal.
-  const found = env.TMUX_PANE ? null : paneFromTty()
+  const found = env.MM_PTY_ID || env.TMUX_PANE ? null : paneFromTty()
   const origin = {
     cmuxWorkspaceId: env.CMUX_WORKSPACE_ID || '',
     cmuxTabId: env.CMUX_TAB_ID || '',
     cmuxBundleId: env.CMUX_BUNDLE_ID || '',
+    ptyId: env.MM_PTY_ID || '',
     tmuxPane: env.TMUX_PANE || found?.pane || '',
     // The server socket path, e.g. "/private/tmp/tmux-502/default,3005,4" --
     // targets the right tmux SERVER, not just the right pane id within it.
@@ -871,7 +871,11 @@ function holdPresence(cwd, onRegistered = () => {}) {
     renaming = true
     socket.destroy()
   }
-  const codexPoll = process.env.TMUX_PANE && !process.env.CLAUDE_CODE_SESSION_ID ? setInterval(recheck, 5000) : null
+  const codexPoll =
+    (process.env.TMUX_PANE || process.env.MM_PTY_ID || (agyId && agyId.startsWith('agy-'))) &&
+    !process.env.CLAUDE_CODE_SESSION_ID
+      ? setInterval(recheck, 5000)
+      : null
   codexPoll?.unref()
 
   // The directory, not the file: at this point our name file usually does not

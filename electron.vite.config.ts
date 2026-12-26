@@ -6,7 +6,15 @@ if (!process.env.SENTRY_DSN) console.warn('[build] SENTRY_DSN unset - desktop er
 
 export default defineConfig({
   main: {
-    define: { 'process.env.SENTRY_DSN': JSON.stringify(process.env.SENTRY_DSN ?? '') }
+    define: { 'process.env.SENTRY_DSN': JSON.stringify(process.env.SENTRY_DSN ?? '') },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve('src/main/index.ts'),
+          'pty-daemon-server': resolve('src/main/pty/pty-daemon-server.ts')
+        }
+      }
+    }
   },
   preload: {
     build: {

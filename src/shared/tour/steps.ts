@@ -30,7 +30,7 @@ export const TOUR_STEPS: TourStep[] = [
     // Both halves of the product, in order: you tell it (command), and it
     // remembers (capture + recall). Leading on commands alone undersold recall
     // into a nice-to-have, which is what it is NOT.
-    blurb: 'Describe what you want. Build it from your phone, the web, or your Mac.'
+    blurb: 'Describe what you want. Build it from your phone, the web, or your computer.'
   },
   {
     key: 'listen',
@@ -78,7 +78,7 @@ export const TOUR_STEPS: TourStep[] = [
     // Says what the phone BECOMES, and nothing about scanning — the status line
     // under the code already gives that instruction, and repeating it here cost a
     // third wrapped line the 540px window doesn't have.
-    blurb: 'Your phone becomes a trackpad and a mic, so you can run your Mac from the couch.',
+    blurb: 'Your phone turns into a trackpad and mic, so you can run your computer from the couch.',
     confirmPhonePair: true
   }
 ]

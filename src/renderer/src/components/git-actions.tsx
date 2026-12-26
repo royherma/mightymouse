@@ -167,7 +167,7 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
     ? 'Agent has finished'
     : nothingToCommit
       ? 'No changes to save'
-      : 'Agent saves its changes'
+      : 'Save locally'
 
   return (
     <>
@@ -177,7 +177,7 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
         data-tone="commit"
         onClick={() => void commit()}
         disabled={busy || !props.canAsk || nothingToCommit}
-        title="Asks the agent to save the files it changed as a commit on this computer. Nothing is uploaded."
+        title="Save changes on this computer. Nothing is uploaded."
       >
         <GitCommitHorizontal size={12} strokeWidth={2.5} />
         Commit
@@ -194,7 +194,7 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
         <Upload size={12} strokeWidth={2.5} />
         {nothingToPush ? 'Push' : `Push ${state.ahead}`}
         <span className="git-action-caption">
-          {nothingToPush ? 'Everything is uploaded' : `Upload to ${where}`}
+          {nothingToPush ? 'Everything is uploaded' : `To ${where}`}
         </span>
       </Button>
       <Button
@@ -206,7 +206,6 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
       >
         <FileDiff size={12} />
         Changes
-        <span className="git-action-caption">See every line it changed</span>
       </Button>
       {props.onFork && (
         <Button
@@ -218,7 +217,7 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
         >
           <GitBranch size={12} />
           Fork copy
-          <span className="git-action-caption">Try another direction on a new branch</span>
+          <span className="git-action-caption">New branch</span>
         </Button>
       )}
       {state.remoteHost === 'GitHub' &&
@@ -255,9 +254,9 @@ export function GitActions(props: { sessionRef: string; canAsk: boolean; onFork?
           <p className="git-push-confirm-title">
             Merge #{openPullRequest.number} into {openPullRequest.base}?
           </p>
-          <p className="git-push-confirm-sub">
-            {openPullRequest.blocker ?? 'GitHub squashes it into one commit when the repo allows that.'}
-          </p>
+          {openPullRequest.blocker && (
+            <p className="git-push-confirm-sub">{openPullRequest.blocker}</p>
+          )}
           <div className="git-push-confirm-buttons">
             <Button
               variant="bare"
@@ -375,7 +374,7 @@ function runLine(run: Run): [string | null, React.JSX.Element | null] {
     case 'asking':
       return ['Asking the agent to save its changes…', working]
     case 'committing':
-      return ['Agent is committing. Waiting for the new commit…', working]
+      return ['Saving changes…', working]
     case 'committed':
       return [`Saved on this computer: ${run.subject}`, done]
     case 'pushing':

@@ -84,7 +84,7 @@ async function setupStates(
   const out: Record<string, SetupState> = {}
   for (const [kindId, setup] of setups) {
     const matched = setup.pane
-      ? sessions.filter((s) => s.origin?.tmuxPane === setup.pane && s.staleSince === undefined)
+      ? sessions.filter((s) => (s.origin?.ptyId === setup.pane || s.origin?.tmuxPane === setup.pane) && s.staleSince === undefined)
       : []
     if (matched.length)
       out[kindId] = quietState(

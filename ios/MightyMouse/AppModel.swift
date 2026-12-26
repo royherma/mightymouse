@@ -818,7 +818,7 @@ struct LobbyView: View {
     private var heading: String {
         if ready { return "Your Mac is ready" }
         if searching { return "Looking for your Mac…" }
-        if firstRun { return "Use your phone as your Mac's remote" }
+        if firstRun { return "Your phone turns into your computer" }
         if blocked { return "Allow MightyMouse to find your Mac" }
         if macOffline { return "Your Mac is asleep or off" }
         return hasConnectedBefore ? "Can't find your Mac" : "MightyMouse runs on your Mac"
@@ -830,7 +830,7 @@ struct LobbyView: View {
     private var showRetry: Bool { blocked || (hasConnectedBefore && !searching) }
 
     private var subheading: String {
-        if ready { return "Move the pointer, click and talk to your Mac from here." }
+        if ready { return "Point, click, and talk straight into any app." }
         if searching { return "Make sure MightyMouse is open on your Mac and you're on the same Wi-Fi." }
         if blocked {
             // The ONE place the words "Local Network" are allowed: a sweep has

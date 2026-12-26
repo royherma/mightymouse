@@ -3,6 +3,8 @@ import { devLog } from '../../shared/env'
 import { sessionIsCompacting } from '../../shared/relay-status'
 import type { AgentRelaySessionInfo } from '../../shared/types'
 import { resolveBinary } from '../platform'
+import { hibernateIdlePtys } from '../pty/pty-manager'
+import { daemonHibernateIdlePtys, isDaemonConnected } from '../pty/pty-daemon-client'
 
 let getRelaySessions: () => AgentRelaySessionInfo[] = () => []
 
@@ -102,35 +104,41 @@ let lastRunAt = 0
 
 export async function hibernateIdleSessions(opts: HibernateOptions = {}): Promise<string[]> {
   if (inFlight) return []
-  const tmux = resolveBinary('tmux')
-  if (!tmux) return []
-
   inFlight = true
   lastRunAt = Date.now()
   try {
+    const now = Date.now()
+    const workingPanes = new Set<string>()
+    const workingPtys = new Set<string>()
+    for (const s of getRelaySessions()) {
+      if (s.staleSince !== undefined) continue
+      const active = s.busySince !== undefined || (s.waiting ?? 0) > 0 || sessionIsCompacting(s, now)
+      if (!active) continue
+      if (s.origin?.tmuxPane) workingPanes.add(s.origin.tmuxPane)
+      if (s.origin?.ptyId) workingPtys.add(s.origin.ptyId)
+    }
+
+    const killed = hibernateIdlePtys(workingPtys, opts)
+    if (isDaemonConnected()) {
+      const daemonKilled = await daemonHibernateIdlePtys(workingPtys, opts)
+      killed.push(...daemonKilled)
+    }
+    const tmux = resolveBinary('tmux')
+    if (!tmux) return killed
+
     // Without LANG tmux prints tabs as "_", and session_activity ignores output while detached.
     const format =
       '#{session_name}|#{session_attached}|#{session_created}|#{window_activity}|#{@mm_keep}|#{pane_id}'
     const stdout = await runTmux(tmux, ['list-panes', '-a', '-F', format])
-    if (!stdout) return []
-
-    const now = Date.now()
-    const workingPanes = new Set<string>()
-    for (const s of getRelaySessions()) {
-      if (s.staleSince !== undefined || !s.origin?.tmuxPane) continue
-      if (s.busySince !== undefined || (s.waiting ?? 0) > 0 || sessionIsCompacting(s, now)) {
-        workingPanes.add(s.origin.tmuxPane)
-      }
-    }
+    if (!stdout) return killed
 
     const targets = pickSessionsToHibernate(parseTmuxPanes(stdout), workingPanes, now, opts)
-    const killed: string[] = []
     for (const name of targets) {
       const res = await runTmux(tmux, ['kill-session', '-t', name])
       if (res !== null) killed.push(name)
     }
     if (killed.length > 0) {
-      devLog.log('[routing] hibernated idle mm-* tmux sessions', { count: killed.length, sessions: killed })
+      devLog.log('[routing] hibernated idle sessions', { count: killed.length, sessions: killed })
     }
     return killed
   } finally {

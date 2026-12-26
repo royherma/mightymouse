@@ -35,7 +35,7 @@ export function VoiceCallPane(props: {
             ? 'Connecting your mic'
             : micOn
               ? 'Your phone is the mic'
-              : 'Muted — tap to speak'}
+              : 'Muted. Tap to speak.'}
         </span>
       </div>
 

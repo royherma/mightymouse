@@ -149,7 +149,7 @@ export function RoleRailSection({
                 {showMore ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                 <span>
                   {showMore
-                    ? 'Hide on-demand'
+                    ? 'Show fewer'
                     : `${extra.length} more (${extra.map((r) => r.name).join(', ')})`}
                 </span>
               </Button>

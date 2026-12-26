@@ -184,9 +184,7 @@ export function PrivacyPage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={broadcastMode} onChange={setBroadcastMode} />}
           >
             <div className="text-muted text-sm">
-              Hide email addresses, IP addresses, API keys, billing details, and pairing codes on
-              screen without changing how the app looks. This may not catch everything. Press ⌘⌥⇧B
-              anywhere (or ⌘⇧B inside MightyMouse) to toggle.
+              Hides emails, keys, and billing info while you share your screen. Toggle with ⌘⌥⇧B.
             </div>
           </SettingRow>
           <div className="mt-4 pt-4 border-t border-surface3">
@@ -460,9 +458,7 @@ export function PrivacyPage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={incognito} onChange={toggleIncognito} />}
           >
             <div className="text-muted text-sm">
-              Stop saving everything. While this is on, nothing you do is written to your history,
-              logs, or the cloud. Your existing history stays put. Turn it off to start saving
-              again.
+              Pause saving anything to your history. Past history stays untouched.
             </div>
           </SettingRow>
         </div>

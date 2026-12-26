@@ -229,6 +229,22 @@ function draftFor(group: AgentGroup): AgentDraft | null {
   }
 }
 
+function findSameProcess(
+  sessions: AgentRelaySessionInfo[],
+  last: AgentRelaySessionInfo
+): AgentRelaySessionInfo | undefined {
+  const pane = last.origin?.ptyId ?? last.origin?.tmuxPane
+  if (pane) {
+    const byPane = sessions.find(
+      (s) => !s.stale && (s.origin?.ptyId === pane || s.origin?.tmuxPane === pane)
+    )
+    if (byPane) return byPane
+  }
+  return last.pid !== undefined
+    ? sessions.find((s) => !s.stale && s.pid === last.pid && s.cwd === last.cwd)
+    : undefined
+}
+
 export const CodePanel = memo(function CodePanel(props: {
   /** Agents tab only, driven by the window title bar's pane toggles. */
   showAgentList?: boolean
@@ -648,15 +664,7 @@ export const CodePanel = memo(function CodePanel(props: {
       archive.all.find((s) => s.stated === detailLabel)
     : undefined
   const last = lastDetail.current && isDetail(lastDetail.current) ? lastDetail.current : null
-  const sameProcess =
-    !listedDetail && last
-      ? (last.origin?.tmuxPane
-          ? archive.all.find((s) => !s.stale && s.origin?.tmuxPane === last.origin?.tmuxPane)
-          : undefined) ??
-        (last.pid !== undefined
-          ? archive.all.find((s) => !s.stale && s.pid === last.pid && s.cwd === last.cwd)
-          : undefined)
-      : undefined
+  const sameProcess = !listedDetail && last ? findSameProcess(archive.all, last) : undefined
   if (sameProcess) {
     navWhy.current = 'same agent, new session id'
     setDetailLabel(sessionRef(sameProcess))
@@ -1106,7 +1114,7 @@ export const CodePanel = memo(function CodePanel(props: {
 
   const [focusPane, setFocusPane] = useState<string | null>(null)
   useEffect(() => {
-    const pick = focusPane ? allSessions.find((s) => !s.stale && s.origin?.tmuxPane === focusPane) : undefined
+    const pick = focusPane ? allSessions.find((s) => !s.stale && (s.origin?.ptyId === focusPane || s.origin?.tmuxPane === focusPane)) : undefined
     if (!pick) return
     setDetailLabel(sessionRef(pick))
     setFocusPane(null)
@@ -1387,7 +1395,7 @@ export const CodePanel = memo(function CodePanel(props: {
   const childrenOf = (parent: AgentRelaySessionInfo | undefined): AgentRelaySessionInfo[] => {
     if (!parent) return []
     const pid = parent.sessionId
-    const pane = parent.origin?.tmuxPane
+    const pane = parent.origin?.ptyId ?? parent.origin?.tmuxPane
     if (!pid && !pane) return []
     return archive.sessions.filter(
       (s) =>
@@ -1403,7 +1411,7 @@ export const CodePanel = memo(function CodePanel(props: {
     return archive.sessions.find(
       (s) =>
         s !== child &&
-        ((pid && s.sessionId === pid) || (pane && s.origin?.tmuxPane === pane))
+        ((pid && s.sessionId === pid) || (pane && (s.origin?.ptyId === pane || s.origin?.tmuxPane === pane)))
     )
   }
   const archiveFinishedChildren = (parent: AgentRelaySessionInfo): void => {

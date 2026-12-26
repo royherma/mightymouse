@@ -1079,6 +1079,13 @@ interface CustomAPI {
     harness: string
     sessionId: string
   }) => Promise<{ ok: true; pane: string } | { ok: false; reason: string }>
+  codeAdoptSession: (input: {
+    project: string
+    cwd: string
+    harness: string
+    sessionId: string
+    pid?: number
+  }) => Promise<{ ok: true; pane: string } | { ok: false; reason: string }>
   codeRouteTask: (
     task: string,
     sessions: { ref: string; title: string; recap?: string }[]

@@ -451,7 +451,7 @@ export function ChatPrefs({
 
       <ChatField
         label="Links open in"
-        help="Where a link in Chat or Code opens when you click it. ⌘-click opens the other one. Pick one from the right-click menu and it's remembered."
+        help="Where clicked links open. ⌘-click opens the other."
       >
         <select
           value={settings.linksOpenIn}

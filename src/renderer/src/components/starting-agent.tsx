@@ -15,7 +15,7 @@ export function startedSession(
   sessions: AgentRelaySessionInfo[],
   started: { pane?: string; cwd: string; since: number; before?: readonly string[] }
 ): AgentRelaySessionInfo | undefined {
-  if (started.pane) return sessions.find((s) => !s.stale && s.origin?.tmuxPane === started.pane)
+  if (started.pane) return sessions.find((s) => !s.stale && (s.origin?.ptyId === started.pane || s.origin?.tmuxPane === started.pane))
   if (started.pane === undefined) return undefined
   const before = started.before ? new Set(started.before) : null
   const inFolder = (cwd?: string): boolean =>

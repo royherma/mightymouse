@@ -15,6 +15,8 @@ import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import { devLog } from '../../shared/env'
 import { resolveBinary } from '../platform'
+import { resizePty } from '../pty/pty-manager'
+import { daemonHasPtySync, daemonResizePty } from '../pty/pty-daemon-client'
 import type { AgentOrigin } from './mcp/http-listener'
 
 /** A shell-out is a process spawn plus IPC to the target app — bound so a
@@ -302,6 +304,7 @@ async function tryHostApp(origin: AgentOrigin, allowCmux = true): Promise<boolea
 }
 
 export async function livesInApp(origin: AgentOrigin | undefined): Promise<boolean> {
+  if (origin?.ptyId) return true
   const tmux = tmuxPath()
   if (!origin?.tmuxPane || !tmux) return false
   // An ignore-size client (the terminal view's own stream) never sizes the pane, so it is not the user's.
@@ -556,6 +559,11 @@ export async function fitHiddenPane(
   cols: number,
   rows: number
 ): Promise<boolean> {
+  if (origin?.ptyId) {
+    return daemonHasPtySync(origin.ptyId)
+      ? daemonResizePty(origin.ptyId, cols, rows)
+      : resizePty(origin.ptyId, cols, rows)
+  }
   const tmux = tmuxPath()
   const pane = origin?.tmuxPane
   if (!pane || !tmux) return false

@@ -4,6 +4,24 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.64.1',
+    date: '2026-12-26',
+    changes: [
+      { icon: '💬', title: 'New chats always show up with their real name.', detail: 'Starting an agent chat with a screenshot attached now picks up its real title and emojis right away, and new chats stay visible in your sidebar even before their first reply lands.' },
+      { icon: '⚡', title: 'Steadier background agents and working answer cards.', detail: 'Running agents now stay alive across updates in packaged builds, multi-question answer cards land reliably, Move here cleanly hands off the running agent, and idle agents sleep automatically to save memory.' },
+      { icon: '✨', title: 'Cleaner, shorter copy across the app and settings.', detail: 'Trimmed filler words across desktop, settings, phone, portal, and emails so every button and hint reads faster at a glance.' }
+    ]
+  },
+  {
+    version: '0.64.0',
+    date: '2026-12-26',
+    changes: [
+      { icon: '💻', title: 'Live coding views work out of the box.', detail: 'Start any coding agent in MightyMouse and watch it work live right away on both Mac and Windows, with nothing extra to install. Running agents stay alive when MightyMouse restarts or updates.' },
+      { icon: '🔀', title: 'Bring outside agent chats into MightyMouse in one click.', detail: 'The view switch now stays visible on every conversation. If a chat started in another app, jump straight to it or click Move here to bring it into MightyMouse.' },
+      { icon: '⌨️', title: 'Voice typing pastes cleanly on every keyboard layout.', detail: 'Dictating and pasting now works reliably even when your keyboard is switched to Hebrew or another non-Latin layout.' }
+    ]
+  },
+  {
     version: '0.63.5',
     date: '2026-12-25',
     changes: [

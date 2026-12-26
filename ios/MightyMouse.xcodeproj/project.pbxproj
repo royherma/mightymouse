@@ -738,8 +738,8 @@
 					"@executable_path/../../Frameworks",
 				);
 				MARKETING_VERSION = 1.0.13;
-				MM_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im55ZnpzeHVzbHZjZWFqbHhtdnJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAxOTcwNDMsImV4cCI6MjA5NTc3MzA0M30.EvljnMIt7bg-TKiyvu87YwJ0njL_D0tfvtHEp-bQDCo";
-				MM_SUPABASE_REF = nyfzsxuslvceajlxmvry;
+				MM_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3Z2ZqdWdtdndteGlleXdheHhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxNzIyODgsImV4cCI6MjExMzc0ODI4OH0.QXwXrhPxREPAksRjyIKZWlYXiNEllPS6aLlkn4EkiUU";
+				MM_SUPABASE_REF = wwgfjugmvwmxieywaxxp;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mightymouse.ios.dev.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
@@ -886,8 +886,8 @@
 				MM_APPLINKS_HOST = "mightymouse-portal-staging.pages.dev";
 				MM_APS_ENVIRONMENT = development;
 				MM_DISPLAY_NAME = "MightyMouse Dev";
-				MM_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im55ZnpzeHVzbHZjZWFqbHhtdnJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAxOTcwNDMsImV4cCI6MjA5NTc3MzA0M30.EvljnMIt7bg-TKiyvu87YwJ0njL_D0tfvtHEp-bQDCo";
-				MM_SUPABASE_REF = nyfzsxuslvceajlxmvry;
+				MM_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3Z2ZqdWdtdndteGlleXdheHhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxNzIyODgsImV4cCI6MjExMzc0ODI4OH0.QXwXrhPxREPAksRjyIKZWlYXiNEllPS6aLlkn4EkiUU";
+				MM_SUPABASE_REF = wwgfjugmvwmxieywaxxp;
 				PRODUCT_BUNDLE_IDENTIFIER = com.mightymouse.ios.dev;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;

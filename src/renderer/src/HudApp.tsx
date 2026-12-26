@@ -88,7 +88,7 @@ function RelayWaitingTime({ relay }: { relay: HudRelayCard }): React.ReactElemen
 
 const CONTROL_TIP = {
   stopCapture: 'Stop and keep the recording',
-  cancelCapture: 'Discard - keeps nothing',
+  cancelCapture: 'Discard',
   stopRun: 'Stop and keep what it has so far',
   dismiss: 'Hide this card - the run keeps going',
   dismissIdle: 'Hide this card',
@@ -972,7 +972,7 @@ function HudApp(): React.ReactElement {
           capture === HUD_CAPTURE.listen ? (
           <>
             <span className="hud-studio-rec transcribing">···</span>
-            <div className="hud-studio-transcribing">{subtitle || 'Transcribing…'}</div>
+            <div className="hud-studio-transcribing">{subtitle || 'Writing it down…'}</div>
             {showTimer && <div className="hud-timer hud-timer-wave">{elapsed}</div>}
           </>
         ) : (

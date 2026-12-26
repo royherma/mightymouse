@@ -17,7 +17,7 @@ enum AppConfig {
         return value
     }
 
-    /// e.g. `nyfzsxuslvceajlxmvry` (staging) or `czylhdjjfsxyltvgnnyh` (prod).
+    /// e.g. `wwgfjugmvwmxieywaxxp` (staging) or `czylhdjjfsxyltvgnnyh` (prod).
     static let supabaseRef = requiredString("MMSupabaseRef")
 
     static let supabaseAnonKey = requiredString("MMSupabaseAnonKey")
@@ -29,7 +29,7 @@ enum AppConfig {
     // once signed in), so the address is always captured.
 
     static var portalChatURL: URL {
-        let host = supabaseRef == "nyfzsxuslvceajlxmvry"
+        let host = supabaseRef == "wwgfjugmvwmxieywaxxp"
             ? "mightymouse-portal-staging.pages.dev"
             : "app.getmightymouse.com"
         return URL(string: "https://\(host)/chat")!
@@ -46,14 +46,14 @@ enum AppConfig {
     /// build pointed at prod. The password has NO literal fallback on purpose:
     /// with one, nobody notices the build setting was never wired.
     static var stagingTestAdmin: (email: String, password: String)? {
-        guard supabaseRef == "nyfzsxuslvceajlxmvry" else { return nil }
+        guard supabaseRef == "wwgfjugmvwmxieywaxxp" else { return nil }
         guard let password = (Bundle.main.object(forInfoDictionaryKey: "MMStagingTestPassword") as? String)
             .flatMap({ $0.hasPrefix("$(") || $0.isEmpty ? nil : $0 }) else { return nil }
-        return ("test-admin@staging.local", password)
+        return ("test-admin-2@staging.local", password)
     }
 
     static var stagingGatePass: String? {
-        guard supabaseRef == "nyfzsxuslvceajlxmvry" else { return nil }
+        guard supabaseRef == "wwgfjugmvwmxieywaxxp" else { return nil }
         return (Bundle.main.object(forInfoDictionaryKey: "MMStagingGatePass") as? String)
             .flatMap { $0.hasPrefix("$(") || $0.isEmpty ? nil : $0 }
     }

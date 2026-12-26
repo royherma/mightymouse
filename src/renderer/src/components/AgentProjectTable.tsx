@@ -300,7 +300,7 @@ type ProjectHome = {
   onStartNew: (text: string) => Promise<void>
 }
 
-const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.tmuxPane || s.label)
+const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.ptyId || s.origin?.tmuxPane || s.label)
 
 function ProjectHomeAsk({ home, entries }: { home: ProjectHome; entries: SessionEntry[] }): JSX.Element {
   const [text, setText] = useState('')

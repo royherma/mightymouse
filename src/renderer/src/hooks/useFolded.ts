@@ -5,11 +5,15 @@ const FOLDED_KEY = 'mm.sidebar.folded'
 const CAPS_KEY = 'mm.sidebar.projectCaps'
 const SHOW_CHATS_KEY = 'mm.sidebar.showChats'
 const SHOW_SPECIALISTS_KEY = 'mm.sidebar.showSpecialists'
+const SHOW_MODEL_ICONS_KEY = 'mm.sidebar.showModelIcons'
 
 export const useShowChats = (): [boolean, (next: boolean) => void] => useSharedFlag(SHOW_CHATS_KEY, false)
 
 export const useShowSpecialists = (): [boolean, (next: boolean) => void] =>
   useSharedFlag(SHOW_SPECIALISTS_KEY, import.meta.env.DEV)
+
+export const useShowModelIcons = (): [boolean, (next: boolean) => void] =>
+  useSharedFlag(SHOW_MODEL_ICONS_KEY, true)
 
 export function useFolded(scope: string): [Record<string, boolean>, (id: string, shut: boolean) => void] {
   const storageKey = `${FOLDED_KEY}.${scope}`

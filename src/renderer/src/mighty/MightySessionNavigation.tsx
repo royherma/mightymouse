@@ -456,7 +456,7 @@ export function ProjectSettingsModal({
           </Stack>
 
           <label className="flex flex-col gap-1.5">
-            <span className={heading}>Default backend</span>
+            <span className={heading}>Default AI</span>
             <select
               value={defaultBackend}
               onChange={(e) => setDefaultBackend(e.target.value as BackendId | '')}
@@ -479,7 +479,7 @@ export function ProjectSettingsModal({
                 onChange={(e) => setDefaultModel(e.target.value)}
                 className={field}
               >
-                <option value="">Use feature-routed default</option>
+                <option value="">Auto (best for each task)</option>
                 {modelCatalog.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.label}

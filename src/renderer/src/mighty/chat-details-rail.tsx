@@ -254,7 +254,7 @@ export function ChatDetails(props: {
         <label className="agent-rail-fact" data-setting="">
           <span className="agent-rail-fact-label">
             <BarChart3 size={13} strokeWidth={2} />
-            Show time and cost under replies
+            Show time and cost
           </span>
           <Switch on={showTiming} onChange={setShowTiming} />
         </label>

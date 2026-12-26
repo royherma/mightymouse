@@ -16,7 +16,7 @@ import type { McpClientId, McpClientState } from '../../shared/types'
 export const SERVER_KEY = 'mightymouse-code'
 const COMMAND = 'npx'
 const ARGS = ['-y', 'mightymouse-code']
-const CODEX_RELAY_ENV = ['TMUX', 'TMUX_PANE', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CMUX_WORKSPACE_ID', 'CMUX_TAB_ID', 'CMUX_BUNDLE_ID', 'TERM_PROGRAM', '__CFBundleIdentifier']
+const CODEX_RELAY_ENV = ['TMUX', 'TMUX_PANE', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CMUX_WORKSPACE_ID', 'CMUX_TAB_ID', 'CMUX_BUNDLE_ID', 'TERM_PROGRAM', '__CFBundleIdentifier', 'MM_PTY_ID']
 
 type Client = {
   id: McpClientId

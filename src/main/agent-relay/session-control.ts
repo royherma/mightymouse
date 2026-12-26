@@ -56,6 +56,8 @@ export function resolveSessionRef(ref: string): AgentSession | undefined {
   if (full) return sessions.find((s) => s.sessionId === full)
   const byId = sessions.find((s) => s.sessionId === ref)
   if (byId) return byId
+  const byPty = sessions.filter((s) => !s.staleSince && s.origin?.ptyId === ref)
+  if (ref.startsWith('pty-')) return byPty.length === 1 ? byPty[0] : undefined
   const byPane = sessions.filter((s) => !s.staleSince && s.origin?.tmuxPane === ref)
   if (/^%\d+$/.test(ref)) return byPane.length === 1 ? byPane[0] : undefined
   const hits = sessions.filter((s) => s.label === ref || s.stated === ref)

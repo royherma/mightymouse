@@ -1443,6 +1443,13 @@ const api = {
   }) => ipcRenderer.invoke(CHANNELS.codeStartAgent, input),
   codeWakeSession: (input: { project: string; cwd: string; harness: string; sessionId: string }) =>
     ipcRenderer.invoke(CHANNELS.codeWakeSession, input),
+  codeAdoptSession: (input: {
+    project: string
+    cwd: string
+    harness: string
+    sessionId: string
+    pid?: number
+  }) => ipcRenderer.invoke(CHANNELS.codeAdoptSession, input),
   codeRouteTask: (task: string, sessions: { ref: string; title: string; recap?: string }[]) =>
     ipcRenderer.invoke(CHANNELS.codeRouteTask, task, sessions),
   codeConductorWorkspaces: () => ipcRenderer.invoke(CHANNELS.codeConductorWorkspaces),

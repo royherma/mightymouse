@@ -11,6 +11,7 @@ import { TRANSCRIPT_FORMATS } from '../../../../shared/transcript-format'
 import { cardCls, bucketCls, inputCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
 import { useOneAppSwitch } from '../../mighty/one-app'
+import { useShowModelIcons } from '../../hooks/useFolded'
 
 function OpenAtLoginRow(): JSX.Element {
   const [on, setOn] = useState(false)
@@ -34,6 +35,7 @@ function OpenAtLoginRow(): JSX.Element {
 
 export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
   const [oneApp, setOneApp] = useOneAppSwitch()
+  const [showModelIcons, setShowModelIcons] = useShowModelIcons()
   const {
     query,
     soundEnabled,
@@ -138,6 +140,13 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             }
           >
             <div className="text-muted text-sm">{CONFIG.UI_LABELS.CONVERSATION_EMOJIS_HINT}</div>
+          </SettingRow>
+          <SettingRow
+            className="mt-4 pt-4 border-t border-surface3"
+            title={CONFIG.UI_LABELS.SIDEBAR_MODEL_ICONS}
+            control={<Switch on={showModelIcons} onChange={setShowModelIcons} />}
+          >
+            <div className="text-muted text-sm">{CONFIG.UI_LABELS.SIDEBAR_MODEL_ICONS_HINT}</div>
           </SettingRow>
         </div>
       </Section>
@@ -456,7 +465,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
                   )}
                   <span className="text-xs text-muted">
                     {soundTriggerCount === 0
-                      ? 'No samples yet — record 3 to 5.'
+                      ? 'No samples yet. Record 3 to 5.'
                       : `${soundTriggerCount} sample${soundTriggerCount === 1 ? '' : 's'} saved`}
                   </span>
                 </div>

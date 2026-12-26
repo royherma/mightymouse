@@ -1159,7 +1159,7 @@ export function SessionThread(props: {
             />
           )}
           {thinking && !booting && (
-            <AgentQuestion pane={session.origin?.tmuxPane}>
+            <AgentQuestion pane={session.origin?.ptyId ?? session.origin?.tmuxPane}>
               <div className="session-detail-thinking">
                 <span className="session-detail-thinking-dots" aria-hidden="true">
                   <i />

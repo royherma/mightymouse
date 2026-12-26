@@ -21,6 +21,8 @@ export type SessionMenuContext = {
   ended: boolean
   archived: boolean
   pinned: boolean
+  showModelIcons?: boolean
+  toggleModelIcons?: () => void
   open: () => void
   pin?: () => void
   archive?: () => void
@@ -40,7 +42,7 @@ export type ProjectMenuContext = {
   toggleSubprojectIcons?: () => void
 }
 
-const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.tmuxPane || s.label)
+const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.ptyId || s.origin?.tmuxPane || s.label)
 
 const folderEntries = <C extends { cwd?: string }>(): MenuEntry<C>[] => [
   { label: 'Show in Finder', when: (c) => Boolean(c.cwd), run: (c) => window.api.openPath(c.cwd ?? '') },
@@ -67,6 +69,11 @@ export const SESSION_MENU: MenuEntry<SessionMenuContext>[] = [
     label: 'Hide conversation emojis',
     when: (c) => Boolean(c.session.emojis),
     run: async () => void (await window.api.settingsSetConversationEmojis(0))
+  },
+  {
+    label: (c) => (c.showModelIcons ? 'Hide model icons' : 'Show model icons'),
+    when: (c) => Boolean(c.toggleModelIcons),
+    run: (c) => c.toggleModelIcons?.()
   },
   SEPARATOR,
   {

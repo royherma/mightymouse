@@ -96,6 +96,7 @@ import {
   setAgentSessionTldr,
   markLaunchedPaneBusy,
   registerLaunchedSession,
+  forgetAgentSession,
   type AgentSession
 } from '../agent-relay/mcp/http-listener'
 import { persistSessionTldr } from '../agent-relay/mcp/session-tldr-file'
@@ -141,7 +142,7 @@ import {
   suspendWindowsForHostApp,
   resumeSuspendedWindows
 } from '../agent-relay/origin-resolver'
-import { paneImage, watchPane } from '../agent-relay/pane-stream'
+import { paneImageAsync, watchPane } from '../agent-relay/pane-stream'
 import { sessionLoads } from '../agent-relay/session-load'
 import { cachedHostApp, warmHostApp } from '../agent-relay/host-app-icon'
 import { endAgentDriving } from '../side-browser'
@@ -347,6 +348,7 @@ export function currentStatus(): AgentRelayStatus {
       cwd: s.cwd,
       since: s.since,
       pid: s.facts?.pid,
+      agentPid: s.facts?.agentPid,
       // The shim sends these on every call and they were parsed and dropped
       // right here. Passing them through is the whole of "the card says which
       // agent is running" -- no protocol change, no shim republish.
@@ -672,7 +674,7 @@ export function wakeCodeSession(input: {
     const settle = WAKE_AFTER_UPTIME_MS - process.uptime() * 1000
     if (settle > 0) await new Promise((resolve) => setTimeout(resolve, settle))
     const live = liveAgentSessions().find((s) => s.sessionId === sessionId)
-    if (live) return { ok: true as const, pane: live.origin?.tmuxPane ?? '' }
+    if (live) return { ok: true as const, pane: live.origin?.ptyId ?? live.origin?.tmuxPane ?? '' }
     if (input.harness === 'codex' && codexThreadLivesInApp(sessionId))
       return { ok: false as const, reason: CONFIG.UI_LABELS.CODE_SESSION_IN_CHATGPT }
     const openElsewhere =
@@ -692,6 +694,71 @@ export function wakeCodeSession(input: {
   const run = wake().finally(() => waking.delete(sessionId))
   waking.set(sessionId, run)
   return run
+}
+
+export async function adoptCodeSession(input: {
+  project: string
+  cwd: string
+  harness: string
+  sessionId: string
+  pid?: number
+}): ReturnType<typeof startCodeSession> {
+  const live = resolveSessionRef(input.sessionId)
+  const targetPid = live ? live.facts?.agentPid : input.pid
+  if (typeof targetPid !== 'number' || !Number.isInteger(targetPid) || targetPid <= 1) {
+    return {
+      ok: false as const,
+      reason: 'Could not find the running agent process to move.'
+    }
+  }
+  try {
+    process.kill(targetPid, 'SIGTERM')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+      return {
+        ok: false as const,
+        reason: 'Could not stop the other terminal process cleanly. Close it there and try again.'
+      }
+    }
+  }
+  const deadline = Date.now() + 2500
+  let exited = false
+  while (Date.now() < deadline) {
+    try {
+      process.kill(targetPid, 0)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === 'ESRCH') {
+        exited = true
+        break
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  if (!exited) {
+    try {
+      process.kill(targetPid, 0)
+      return {
+        ok: false as const,
+        reason: 'Could not stop the other terminal process cleanly. Close it there and try again.'
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== 'ESRCH') {
+        return {
+          ok: false as const,
+          reason:
+            'Could not stop the other terminal process cleanly. Close it there and try again.'
+        }
+      }
+    }
+  }
+  forgetAgentSession(input.sessionId)
+  return startCodeSession({
+    project: input.project,
+    cwd: input.cwd,
+    harness: input.harness,
+    resume: input.sessionId,
+    inApp: true
+  })
 }
 
 export async function startCodeSession(
@@ -937,7 +1004,9 @@ export function registerAgentRelayHandlers(): void {
     send: (session, text, files, context) => sendToSession(session, text, files, { context }),
     start: (input) => startCodeSession({ ...input, inApp: true }),
     byPane: (pane) =>
-      listedAgentSessions().find((s) => s.staleSince === undefined && s.origin?.tmuxPane === pane)
+      listedAgentSessions().find(
+        (s) => s.staleSince === undefined && (s.origin?.ptyId === pane || s.origin?.tmuxPane === pane)
+      )
   })
   watchCodexThreads(() => {
     syncProviderStates()
@@ -971,7 +1040,8 @@ export function registerAgentRelayHandlers(): void {
 
   addSessionTurnEndedListener((sessionId) => {
     if (codeSessionCompleted.has(sessionId)) return
-    const pane = liveAgentSessions().find((s) => s.sessionId === sessionId)?.origin?.tmuxPane
+    const origin = liveAgentSessions().find((s) => s.sessionId === sessionId)?.origin
+    const pane = origin?.ptyId ?? origin?.tmuxPane
     const harness = pane ? codeSessionHarness.get(pane) : undefined
     if (!harness) return
     codeSessionCompleted.add(sessionId)
@@ -1085,7 +1155,11 @@ export function registerAgentRelayHandlers(): void {
     const session = typeof ref === 'string' ? resolveSessionRef(ref) : undefined
     const statusRow = currentStatus().agentSessions?.find(
       (s) =>
-        s.sessionId === ref || s.stated === ref || s.origin?.tmuxPane === ref || s.label === ref
+        s.sessionId === ref ||
+        s.stated === ref ||
+        s.origin?.ptyId === ref ||
+        s.origin?.tmuxPane === ref ||
+        s.label === ref
     )
     const cwd = session?.cwd ?? statusRow?.cwd
     const sessionId = session?.sessionId ?? statusRow?.sessionId
@@ -1220,7 +1294,11 @@ export function registerAgentRelayHandlers(): void {
     if (typeof ref !== 'string') return { ok: false }
     const session = currentStatus().agentSessions?.find(
       (s) =>
-        s.sessionId === ref || s.stated === ref || s.origin?.tmuxPane === ref || s.label === ref
+        s.sessionId === ref ||
+        s.stated === ref ||
+        s.origin?.ptyId === ref ||
+        s.origin?.tmuxPane === ref ||
+        s.label === ref
     )
     if (!session) return { ok: false }
     const key = session.sessionId ?? session.stated ?? session.label
@@ -1359,9 +1437,10 @@ export function registerAgentRelayHandlers(): void {
       : null
   })
 
-  ipcMain.handle(CHANNELS.agentRelaySessionImage, (_e, ref: string, id: number) => {
+  ipcMain.handle(CHANNELS.agentRelaySessionImage, async (_e, ref: string, id: number) => {
     if (typeof ref !== 'string' || !Number.isInteger(id)) return null
-    const image = paneImage(resolveSessionRef(ref)?.origin?.tmuxPane, id)
+    const origin = resolveSessionRef(ref)?.origin
+    const image = await paneImageAsync(origin?.ptyId ?? origin?.tmuxPane, id)
     return image
       ? {
           src: `data:image/png;base64,${image.png.toString('base64')}`,
@@ -1412,7 +1491,7 @@ export function registerAgentRelayHandlers(): void {
       return true
     }
     const session = resolveSessionRef(ref)
-    if (!session || session.staleSince !== undefined || !session.origin?.tmuxPane) return false
+    if (!session || session.staleSince !== undefined || !(session.origin?.ptyId || session.origin?.tmuxPane)) return false
     const sender = e.sender
     let timer: ReturnType<typeof setTimeout> | undefined
     let last = 0
@@ -1535,6 +1614,9 @@ export function registerAgentRelayHandlers(): void {
   ipcMain.handle(CHANNELS.codeStartAgent, (_e, input: unknown) => startCodeSession(input))
   ipcMain.handle(CHANNELS.codeWakeSession, (_e, input: Parameters<typeof wakeCodeSession>[0]) =>
     wakeCodeSession(input)
+  )
+  ipcMain.handle(CHANNELS.codeAdoptSession, (_e, input: Parameters<typeof adoptCodeSession>[0]) =>
+    adoptCodeSession(input)
   )
   ipcMain.handle(CHANNELS.codeRouteTask, (_e, task: unknown, sessions: unknown) =>
     typeof task === 'string' && Array.isArray(sessions)

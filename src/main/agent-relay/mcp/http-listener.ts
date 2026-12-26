@@ -26,6 +26,8 @@ import { PATHS } from '../../store/paths'
 import { handlePageReply } from '../page-reply'
 import { codexThreadIdForAgent } from '../codex-threads'
 import { resolveBinary } from '../../platform'
+import { isPtyAlive } from '../../pty/pty-manager'
+import { daemonIsPtyAliveSync, isDaemonConnected } from '../../pty/pty-daemon-client'
 
 export { TLDR_MAX }
 
@@ -189,6 +191,7 @@ function parseOrigin(raw: string | undefined): AgentOrigin | undefined {
       cmuxWorkspaceId: text(source.cmuxWorkspaceId),
       cmuxTabId: text(source.cmuxTabId),
       cmuxBundleId: text(source.cmuxBundleId),
+      ptyId: text(source.ptyId),
       tmuxPane: text(source.tmuxPane),
       tmuxSocket: text(source.tmuxSocket),
       termProgram: text(source.termProgram),
@@ -229,8 +232,9 @@ function reclaimKeyFor(of: Pick<AgentSession, 'derived' | 'cwd' | 'sessionId' | 
   // exactly when a session reconnects wanting to be reclaimed. It stays the
   // fallback for an agent sending no session id, which can't rename anyway.
   // Without an id, every pane in one checkout shares `derived`, so the pane tells them apart.
+  const pty = clean(of.origin?.ptyId)
   const pane = clean(of.origin?.tmuxPane)
-  return `${clean(of.sessionId) || (pane && `pane:${pane}:${clean(of.origin?.tmuxSocket)}`) || clean(of.derived)}${clean(of.cwd)}`
+  return `${clean(of.sessionId) || (pty && `pty:${pty}`) || (pane && `pane:${pane}:${clean(of.origin?.tmuxSocket)}`) || clean(of.derived)}\x1f${clean(of.cwd)}`
 }
 
 /** A shim outlives its agent when the terminal is killed rather than closed:
@@ -259,6 +263,21 @@ function reapDeadLaunchedPanes(): void {
   if (reapingLaunched) return
   const launched = [...sessions.entries()].filter(([k]) => isLaunchedKey(k))
   if (launched.length === 0) return
+  let ptyChanged = false
+  let hasTmux = false
+  for (const [key, session] of launched) {
+    if (session.origin?.ptyId) {
+      if (!isDaemonConnected()) continue
+      if (!isPtyAlive(session.origin.ptyId) && !daemonIsPtyAliveSync(session.origin.ptyId)) {
+        sessions.delete(key)
+        ptyChanged = true
+      }
+    } else {
+      hasTmux = true
+    }
+  }
+  if (ptyChanged) onSessionsChanged?.()
+  if (!hasTmux) return
   const tmux = resolveBinary('tmux')
   if (!tmux) return
   reapingLaunched = true
@@ -277,7 +296,7 @@ function reapDeadLaunchedPanes(): void {
       if (!alive) return
       let changed = false
       for (const [key, session] of sessions) {
-        if (!isLaunchedKey(key)) continue
+        if (!isLaunchedKey(key) || session.origin?.ptyId) continue
         const pane = session.origin?.tmuxPane
         if (!pane || !alive.has(pane)) {
           sessions.delete(key)
@@ -302,7 +321,9 @@ export function registerLaunchedSession(input: {
   for (const [k, s] of sessions) {
     if (
       (isLaunchedKey(k) &&
-        (s.sessionId === input.sessionId || s.origin?.tmuxPane === input.pane)) ||
+        (s.sessionId === input.sessionId ||
+          s.origin?.ptyId === input.pane ||
+          s.origin?.tmuxPane === input.pane)) ||
       (s.staleSince !== undefined && s.sessionId === input.sessionId)
     ) {
       sessions.delete(k)
@@ -310,7 +331,9 @@ export function registerLaunchedSession(input: {
   }
   const now = Date.now()
   const label = `${input.project} - ${input.sessionId.slice(0, 8)}`
-  const origin: AgentOrigin = { tmuxPane: input.pane, termProgram: 'tmux' }
+  const origin: AgentOrigin = input.pane.startsWith('pty-')
+    ? { ptyId: input.pane, termProgram: 'mightymouse' }
+    : { tmuxPane: input.pane, termProgram: 'tmux' }
   const reclaimKey = reclaimKeyFor({
     derived: label,
     cwd: input.cwd,
@@ -361,7 +384,12 @@ export function forgetLaunchedPane(pane: string): void {
 
 export function hasRegisteredShim(pane: string): boolean {
   for (const [k, s] of sessions) {
-    if (!isLaunchedKey(k) && s.staleSince === undefined && s.origin?.tmuxPane === pane) return true
+    if (
+      !isLaunchedKey(k) &&
+      s.staleSince === undefined &&
+      (s.origin?.ptyId === pane || s.origin?.tmuxPane === pane)
+    )
+      return true
   }
   return false
 }
@@ -536,6 +564,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     if (
       isLaunchedKey(k) &&
       ((sessionId && s.sessionId === sessionId) ||
+        (origin?.ptyId && s.origin?.ptyId === origin.ptyId) ||
         (origin?.tmuxPane && s.origin?.tmuxPane === origin.tmuxPane))
     ) {
       if (!sessionId && s.sessionId) launchedSessionId = s.sessionId
@@ -561,6 +590,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   let interimSince: number | undefined
   let interimBusySince: number | undefined
   let interimActivityAt: number | undefined
+  let interimNames: Pick<AgentSession, 'stated' | 'tldr'> | undefined
   for (const [k, s] of sessions) {
     const replacedInterim =
       !!interimAgyId && resolvedSessionId !== interimAgyId && s.sessionId === interimAgyId
@@ -568,6 +598,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
       interimSince = s.since
       interimBusySince = s.busySince
       interimActivityAt = s.lastActivityAt
+      interimNames = s
     }
     if (
       replacedInterim ||
@@ -584,7 +615,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   if (known === undefined) AGENT_SESSIONS.started()
   const since = known ?? Date.now()
   rememberSessionStart(reclaimKey, since)
-  const pendingBusyAt = takePendingBusyPane(origin?.tmuxPane)
+  const pendingBusyAt = takePendingBusyPane(origin?.ptyId ?? origin?.tmuxPane)
   const busySince = interimBusySince ?? launchedBusySince ?? pendingBusyAt
   const lastActivityAt = interimActivityAt ?? launchedActivityAt ?? pendingBusyAt
 
@@ -593,7 +624,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     // the incoming label wins over the reclaimed one -- reclaim exists to keep
     // the `stated` name across the gap, not to pin the old label forever.
     label: derived ?? reclaimed?.label ?? UNNAMED_SESSION,
-    stated: reclaimed?.stated ?? launchedNames?.stated,
+    stated: reclaimed?.stated ?? interimNames?.stated ?? launchedNames?.stated,
     since,
     derived,
     cwd,
@@ -606,7 +637,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
     // The header wins: it is what the shim just read off disk, so an agent that
     // re-declared while the app was down comes back saying the new thing. The
     // reclaimed value only covers a blip too short for any of that to happen.
-    tldr: facts?.tldr ?? reclaimed?.tldr ?? launchedNames?.tldr
+    tldr: facts?.tldr ?? reclaimed?.tldr ?? interimNames?.tldr ?? launchedNames?.tldr
   })
 
   // Node closes an idle socket after ~2min by default, which would drop a
@@ -644,9 +675,9 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   req.socket.once('close', drop)
   req.socket.once('error', drop)
   onSessionsChanged?.()
-  if (!resolvedSessionId && facts?.agent === 'codex' && origin?.tmuxPane)
+  if (!resolvedSessionId && facts?.agent === 'codex' && (origin?.ptyId || origin?.tmuxPane))
     void adoptCodexThreadId(key, Number(facts.agentPid))
-  if (!origin?.tmuxPane && facts?.agentPid && facts.agent?.startsWith('claude'))
+  if (!origin?.ptyId && !origin?.tmuxPane && facts?.agentPid && facts.agent?.startsWith('claude'))
     void dropIfClaudeBgDaemon(key, facts.agentPid)
 }
 
@@ -655,6 +686,7 @@ function isCaller(
   caller: { origin?: AgentOrigin; sessionId?: string }
 ): boolean {
   if (caller.sessionId && session.sessionId === caller.sessionId) return true
+  if (caller.origin?.ptyId && session.origin?.ptyId === caller.origin.ptyId) return true
   const pane = caller.origin?.tmuxPane
   return (
     !!pane &&

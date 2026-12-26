@@ -1009,7 +1009,7 @@ export function RoleWorkspace({
                 />
               </label>
               <label className="flex flex-col gap-1 text-[12px] text-muted">
-                Backend
+                AI
                 <select
                   value={draft.backend}
                   onChange={(e) =>
@@ -1210,7 +1210,7 @@ export function RoleWorkspace({
                     void handleAddLesson()
                   }
                 }}
-                placeholder="Add a lesson (e.g. ShowAndTell: run make tc while iterating)…"
+                placeholder="Add a lesson (e.g. Run tests before committing)…"
                 className="min-w-0 flex-1 rounded-lg border border-surface3 bg-bg px-3 py-1.5 text-[12.5px] text-on-surface placeholder:text-muted outline-none focus:border-[var(--border-dark)]"
               />
               <Button

@@ -382,6 +382,7 @@ export const CHANNELS = Object.freeze({
   agentRelayWrapSession: 'agent-relay-wrap-session',
   codeStartAgent: 'code-start-agent',
   codeWakeSession: 'code-wake-session',
+  codeAdoptSession: 'code-adopt-session',
   codeRouteTask: 'code-route-task',
   codeConductorWorkspaces: 'code-conductor-workspaces',
   codeContinueConductor: 'code-continue-conductor',

@@ -226,11 +226,11 @@ private struct ChatWebView: UIViewRepresentable {
                 let userId = body?["userId"] as? String
                 Prefs.accountId = userId
                 #if DEBUG
-                if userId == nil, !triedStagingAutoSignIn,
+                if !triedStagingAutoSignIn,
                    let admin = AppConfig.stagingTestAdmin,
                    let webView = message.webView {
                     triedStagingAutoSignIn = true
-                    Task { await Self.autoSignInStaging(webView: webView, email: admin.email, password: admin.password) }
+                    Task { await Self.autoSignInStaging(webView: webView, currentUserId: userId, email: admin.email, password: admin.password) }
                 }
                 #endif
             case "offlineNote":
@@ -258,7 +258,7 @@ private struct ChatWebView: UIViewRepresentable {
         }
 
         #if DEBUG
-        private static func autoSignInStaging(webView: WKWebView, email: String, password: String) async {
+        private static func autoSignInStaging(webView: WKWebView, currentUserId: String?, email: String, password: String) async {
             guard var comps = URLComponents(url: AppConfig.supabaseURL, resolvingAgainstBaseURL: false) else { return }
             comps.path = "/auth/v1/token"
             comps.queryItems = [URLQueryItem(name: "grant_type", value: "password")]
@@ -273,8 +273,10 @@ private struct ChatWebView: UIViewRepresentable {
                   (resp as? HTTPURLResponse)?.statusCode == 200,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let access = json["access_token"] as? String,
-                  let refresh = json["refresh_token"] as? String,
-                  var dest = URLComponents(url: AppConfig.portalChatURL, resolvingAgainstBaseURL: false) else { return }
+                  let refresh = json["refresh_token"] as? String else { return }
+            let targetUserId = (json["user"] as? [String: Any])?["id"] as? String
+            if let currentUserId, currentUserId == targetUserId { return }
+            guard var dest = URLComponents(url: AppConfig.portalChatURL, resolvingAgainstBaseURL: false) else { return }
             dest.path = "/"
             var frag = URLComponents()
             frag.queryItems = [

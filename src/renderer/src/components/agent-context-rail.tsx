@@ -85,7 +85,7 @@ function LiveUptimeFact(props: { since?: number }): React.JSX.Element | null {
       clearInterval(tick)
     }
   }, [tabActive])
-  return <Fact label="Session age" icon={Timer} value={exactUptime(props.since, now)} title={startedAt(props.since)} />
+  return <Fact label="Running for" icon={Timer} value={exactUptime(props.since, now)} title={startedAt(props.since)} />
 }
 
 export function Fact(props: {
@@ -445,7 +445,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
                         : 'idle'
                 return (
                   <Button
-                    key={s.sessionId ?? s.origin?.tmuxPane ?? s.label}
+                    key={s.sessionId ?? s.origin?.ptyId ?? s.origin?.tmuxPane ?? s.label}
                     variant="bare"
                     className="agent-rail-subagent"
                     data-ended={r.health === 'ended' ? '' : undefined}
@@ -513,7 +513,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
           <label className="agent-rail-fact" data-setting="">
             <span className="agent-rail-fact-label">
               <ListTree size={13} strokeWidth={2} />
-              Show steps for all agents
+              Show steps
             </span>
             <Switch on={props.steps.on} onChange={props.steps.onChange} />
           </label>
@@ -658,7 +658,7 @@ export function AgentContextRail(props: AgentContextRailProps): React.JSX.Elemen
         </RailSection>
 
         <RailSection title="Agent" icon={Bot} open={open.what} onToggle={() => toggle('what')}>
-          <Fact label="Harness" value={row.agent} icon={Bot} mark={vendorMark(agentVendor(session.agent))} />
+          <Fact label="Tool" value={row.agent} icon={Bot} mark={vendorMark(agentVendor(session.agent))} />
           <Fact label="Model" value={row.model} icon={Cpu} mark={vendorMark(modelVendor(row.model))} />
           <Fact label="Effort" value={row.effort} icon={Gauge} />
           <Fact label="Started by" value={session.entrypoint} icon={Play} />
@@ -731,7 +731,7 @@ export function DraftRail(props: {
       <div className="agent-rail-activity">
         <Fact label="Agent replied" icon={Clock} value="Not started" />
         <Fact label="You sent" icon={Send} value="Not yet" />
-        <Fact label="Session age" icon={Timer} value="Not started" />
+        <Fact label="Running for" icon={Timer} value="Not started" />
       </div>
 
       {props.cwd && (
@@ -754,7 +754,7 @@ export function DraftRail(props: {
         {props.cwd && agentVendor(props.harness) === 'claude' && <DraftApps cwd={props.cwd} />}
 
         <RailSection title="Agent" icon={Bot} open pinned onToggle={() => {}}>
-          <Fact label="Harness" value={props.harness ?? 'Loading…'} icon={Bot} mark={vendorMark(agentVendor(props.harness))} />
+          <Fact label="Tool" value={props.harness ?? 'Loading…'} icon={Bot} mark={vendorMark(agentVendor(props.harness))} />
           <Fact label="Model" value={props.model ?? 'Default'} icon={Cpu} mark={vendorMark(modelVendor(props.model))} />
         </RailSection>
       </RailIslands>

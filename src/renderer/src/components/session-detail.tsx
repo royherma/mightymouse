@@ -140,7 +140,7 @@ export function SessionDetail(props: {
   onArchiveFinishedSubagents?: () => void
 }): React.JSX.Element {
   const { session, history, onRespond, onBack, shared, backLabel, withRail, opening, starting } = props
-  const sessionRef = starting ? `start-${starting.since}` : session.sessionId ?? (session.origin?.tmuxPane || session.label)
+  const sessionRef = starting ? `start-${starting.since}` : session.sessionId ?? (session.origin?.ptyId || session.origin?.tmuxPane || session.label)
   const sheetRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<HTMLDivElement>(null)
   const [railMode, setRailMode] = useRailMode(sessionRef)
@@ -272,7 +272,7 @@ export function SessionDetail(props: {
   const folderName =
     row.repo.trim() || session.cwd?.split(/[/\\]/).filter(Boolean).pop() || 'folder'
   const canJump = isOriginResolvable(session.origin)
-  const canStepIn = Boolean(session.origin?.tmuxPane) && !ended
+  const canStepIn = Boolean(session.origin?.ptyId || session.origin?.tmuxPane) && !ended
   const startingTerminal = terminalView && Boolean(starting) && !canStepIn
   const vendor = agentVendor(session.agent)
   const resumeHarness =
@@ -284,6 +284,43 @@ export function SessionDetail(props: {
   const outsideTerminal = !ended && !sessionCanReply(session) && !canJump
   const canResume =
     (ended || (outsideTerminal && !working)) && resumeHarness !== null && Boolean(session.sessionId) && Boolean(session.cwd)
+  const canAdopt =
+    !ended &&
+    !canStepIn &&
+    !starting &&
+    !working &&
+    resumeHarness !== null &&
+    Boolean(session.sessionId) &&
+    Boolean(session.cwd) &&
+    typeof session.agentPid === 'number'
+  const [adoptState, setAdoptState] = useState<{
+    ref: string
+    busy: boolean
+    error: string | null
+  }>({ ref: sessionRef, busy: false, error: null })
+  const adopting = adoptState.ref === sessionRef && adoptState.busy
+  const adoptError = adoptState.ref === sessionRef ? adoptState.error : null
+  const adopt = async (): Promise<void> => {
+    if (!canAdopt || !resumeHarness || !session.sessionId || !session.cwd || adopting) return
+    const targetRef = sessionRef
+    setAdoptState({ ref: targetRef, busy: true, error: null })
+    try {
+      const result = await window.api.codeAdoptSession({
+        project: folderName,
+        cwd: session.cwd,
+        harness: resumeHarness,
+        sessionId: session.sessionId,
+        pid: session.agentPid
+      })
+      setAdoptState({ ref: targetRef, busy: false, error: result.ok ? null : result.reason })
+    } catch {
+      setAdoptState({
+        ref: targetRef,
+        busy: false,
+        error: 'Could not move this chat into MightyMouse.'
+      })
+    }
+  }
   // A recent Codex chat is listed from its saved file, so it reads as connected with no agent running.
   const canWake = canResume && !starting && (ended || resumeHarness === 'codex')
   const { wake, wakeNow, skipWake } = useWakeSession({
@@ -378,12 +415,7 @@ export function SessionDetail(props: {
         <p className="session-detail-empty">
           This agent has finished. Everything it sent you is below.
         </p>
-      ) : (
-        <p className="session-detail-empty">
-          This agent wasn&apos;t started from a terminal window, so there&apos;s nowhere to jump to.
-          Its folder is below.
-        </p>
-      )}
+      ) : null}
       {session.cwd && <FolderActions cwd={session.cwd} title={`Open ${folderName}`} />}
       {props.onArchive && (
         <Button variant="bare" className="session-detail-action" onClick={props.onArchive}>
@@ -537,18 +569,19 @@ export function SessionDetail(props: {
           <span className="code-detail-pos" data-health={row.health} title={row.state_text}>
             {row.state_text}
           </span>
-          {(canStepIn || startingTerminal || canWake) && !props.hideViewToggle && (
+          {!props.hideViewToggle && (
             <Button
               variant="icon"
               onClick={() => {
-                setTerminalView(!terminal)
-                if (!terminal && canWake) wakeNow()
+                const next = !terminalView
+                setTerminalView(next)
+                if (next && canWake) wakeNow()
               }}
-              title={terminal ? 'Chat view for all agents' : 'Terminal view for all agents'}
-              aria-label={terminal ? 'Chat view for all agents' : 'Terminal view for all agents'}
-              aria-pressed={terminal}
+              title={terminalView ? 'Chat view for all agents' : 'Terminal view for all agents'}
+              aria-label={terminalView ? 'Chat view for all agents' : 'Terminal view for all agents'}
+              aria-pressed={terminalView}
             >
-              {terminal ? <MessageSquare size={15} /> : <SquareTerminal size={15} />}
+              {terminalView ? <MessageSquare size={15} /> : <SquareTerminal size={15} />}
             </Button>
           )}
           {terminal && (
@@ -569,7 +602,7 @@ export function SessionDetail(props: {
               onClick={() => props.onOpenSession?.(props.parentSession!)}
             >
               <ChevronLeft size={12} />
-              Back to master
+              Back to main agent
             </Button>
           </div>
         )}
@@ -601,6 +634,53 @@ export function SessionDetail(props: {
                   {CONFIG.UI_LABELS.CODE_SESSION_RETRY}
                 </Button>
               </p>
+            )}
+            {terminalView && wake.phase !== 'failed' && (
+              <>
+                <div className="flex items-center justify-between gap-2 border-b border-surface3 bg-surface1 px-4 py-2 text-xs text-muted">
+                  <span>
+                    {ended
+                      ? "This chat ended and can't reopen in terminal."
+                      : canJump
+                        ? `Running in ${session.hostAppName || 'another app'}. Move it here to use live terminal.`
+                        : 'Started outside MightyMouse. Start it here to use live terminal.'}
+                  </span>
+                  {(canAdopt || (!ended && canJump)) && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {canAdopt && (
+                        <Button
+                          variant="bare"
+                          className="session-detail-action shrink-0"
+                          data-primary=""
+                          onClick={adopt}
+                          disabled={adopting}
+                        >
+                          {adopting ? 'Moving…' : 'Move here'}
+                        </Button>
+                      )}
+                      {!ended && canJump && (
+                        <Button
+                          variant="bare"
+                          className="session-detail-action shrink-0"
+                          data-primary={canAdopt ? undefined : ''}
+                          onClick={jump}
+                          disabled={jumpFailed}
+                        >
+                          <ExternalLink size={12} />
+                          {jumpFailed
+                            ? "Couldn't open its terminal"
+                            : `Open in ${session.hostAppName || 'terminal'}`}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                {adoptError && (
+                  <p className="session-detail-empty session-detail-failed" role="alert">
+                    {adoptError}
+                  </p>
+                )}
+              </>
             )}
             {thread}
           </>

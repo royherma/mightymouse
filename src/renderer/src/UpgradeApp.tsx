@@ -15,14 +15,14 @@ import type { BillingItemKind, LifetimeOffer, SubscriptionStatus, UpgradeReason 
 // makes the user re-derive why they're seeing it.
 const REASON_LINE: Record<UpgradeReason, string> = {
   phone_remote_minutes: "You've used today's off-Wi-Fi minutes. Same Wi-Fi stays unlimited.",
-  credits_empty: "You've used all your usage.",
+  credits_empty: "You're out of monthly usage.",
   settings: 'A lot more usage every month, on every model.',
   panel: 'A lot more usage every month, on every model.',
   onboarding: 'Start with everything switched on.'
 }
 
 const PERKS = [
-  'Use your phone as a remote, anywhere, with no time limit',
+  'Run your computer from your phone anywhere, with no time limit',
   'Up to 18x the usage of Free, refilled monthly',
   'Every model - text, images, and video'
 ]

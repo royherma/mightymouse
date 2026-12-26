@@ -756,8 +756,7 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
           </label>
         </div>
         <div className="settingHint">
-          Puts a big red mic in the middle of the touchpad, for when your phone is sitting
-          on the desk. Tap it to talk, tap again to send.
+          Big desk mic on the touchpad. Tap to talk and send.
         </div>
         <GestureLegend glassesAttached={glassesAttached} />
       </SettingsSection>
@@ -887,7 +886,7 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
             />
           )}
         <div className="row">
-          <span className="label">Render markdown</span>
+          <span className="label">Format chat replies</span>
           <label className="mirrorToggle">
             <input
               type="checkbox"
@@ -910,9 +909,6 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
             />
             <span className="mirrorToggleTrack" />
           </label>
-        </div>
-        <div className="settingHint">
-          Show thread emojis in conversation lists and titles.
         </div>
         <div className="row">
           <span className="label">Terminal mode by default</span>
@@ -1242,9 +1238,7 @@ export default function SettingsBody(props: SettingsBodyProps): React.JSX.Elemen
           <span className="value">On your Mac</span>
         </div>
         <div className="settingHint">
-          Open MightyMouse on your Mac and go to Settings, then Account, to delete your
-          account and everything in it. We do it there so nobody can delete an account
-          from a phone that isn&apos;t theirs.
+          Delete your account in MightyMouse Settings on your Mac.
         </div>
       </SettingsSection>
 

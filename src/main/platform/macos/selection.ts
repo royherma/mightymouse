@@ -350,7 +350,7 @@ async function captureSelectionViaAX(): Promise<string> {
 function runAppleScript(script: string): Promise<string> {
   return new Promise((resolve, reject) => {
     let settled = false
-    const child = exec('osascript', (err, stdout, _stderr) => {
+    const child = exec('osascript', (err, stdout) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -413,7 +413,7 @@ async function captureSelectionViaClipboardUnlocked(): Promise<string> {
   try {
     await runAppleScript(`
       tell application "System Events"
-        keystroke "c" using command down
+        key code 8 using command down
       end tell
     `)
   } catch (err) {
@@ -501,7 +501,7 @@ async function pasteTextUnlocked(text: string): Promise<void> {
   try {
     await runAppleScript(`
       tell application "System Events"
-        keystroke "v" using command down
+        key code 9 using command down
       end tell
     `)
   } catch (err) {
@@ -588,7 +588,7 @@ async function pasteTextToAppUnlocked(text: string, appName: string): Promise<vo
   try {
     await runAppleScript(`
       tell application "System Events"
-        keystroke "v" using command down
+        key code 9 using command down
       end tell
     `)
   } catch (err) {

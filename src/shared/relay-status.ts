@@ -74,7 +74,7 @@ export function isOriginResolvable(origin: AgentOrigin | undefined): boolean {
 export function sessionCanReply(
   session: Pick<AgentRelaySessionInfo, 'origin' | 'pid'>
 ): boolean {
-  return Boolean(session.origin?.tmuxPane || session.pid)
+  return Boolean(session.origin?.ptyId || session.origin?.tmuxPane || session.pid)
 }
 
 export type RelayHealth = 'off' | 'starting' | 'no-agent' | 'mac-only' | 'ready'
@@ -632,11 +632,13 @@ export function withoutAttachments(text: string): string {
 
 // Six id-less agents in one checkout share a label; the live terminal pane is what tells them apart.
 export function sessionRef(s: Pick<AgentRelaySessionInfo, 'sessionId' | 'stated' | 'label' | 'stale' | 'origin'>): string {
-  return s.sessionId ?? s.stated ?? ((!s.stale && s.origin?.tmuxPane) || s.label)
+  return s.sessionId ?? s.stated ?? ((!s.stale && (s.origin?.ptyId || s.origin?.tmuxPane)) || s.label)
 }
 
 export function isPaneOf(s: Pick<AgentRelaySessionInfo, 'stale' | 'origin'>, ref: string | null): boolean {
-  return !!ref && !s.stale && /^%\d+$/.test(ref) && s.origin?.tmuxPane === ref
+  if (!ref || s.stale) return false
+  if (ref.startsWith('pty-')) return s.origin?.ptyId === ref
+  return /^%\d+$/.test(ref) && s.origin?.tmuxPane === ref
 }
 
 export function nameFromMessage(text: string | undefined): string | undefined {

@@ -113,8 +113,7 @@ const WELCOME_ROWS: { pick: PhoneWelcomePick; icon: LucideIcon; title: string; b
 export function Welcome(props: { onPick: (pick: PhoneWelcomePick) => void }): JSX.Element {
   return (
     <section className="welcome" aria-label="Welcome">
-      <h2>Welcome to MightyMouse</h2>
-      <p>Three things you can do from this phone. Tap one to try it.</p>
+      <h2>Your computer, in your hand</h2>
       {WELCOME_ROWS.map(({ pick, icon: Icon, title, body }) => (
         <Button variant="bare" key={pick} type="button" className="welcomeRow" onClick={() => props.onPick(pick)}>
           <span className="firstStepIcon">

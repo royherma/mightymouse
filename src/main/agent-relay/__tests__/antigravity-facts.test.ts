@@ -131,4 +131,15 @@ describe('antigravityFacts: the title and model a row shows', () => {
     proc.args.set(8005, '/opt/homebrew/bin/agy -i x')
     expect(antigravityFacts({ ...session(8005), facts: { agent: 'claude', agentPid: 8005 } }, home)).toBeUndefined()
   })
+
+  it('still resolves the title from the open conversation db when launched with a screenshot attachment', () => {
+    const id = conversation('Disable specialist feature')
+    titled(id, 'Disable specialist feature')
+    proc.args.set(8006, '/opt/homebrew/bin/agy -i /Users/u/.cache/clipaste/shot-sha256-abc.png\nDisable specialist feature')
+    proc.lsof.set(8006, `p8006\nn${join(home, '.gemini', 'antigravity-cli', 'conversations', `${id}.db-shm`)}\n`)
+    expect(antigravityFacts(session(8006, { sessionId: 'agy-8006' }), home)).toEqual({
+      title: 'Disable specialist feature',
+      model: undefined
+    })
+  })
 })

@@ -22,6 +22,8 @@ import { cmuxPath } from '../agent-relay/origin-resolver'
 import { devLog } from '../../shared/env'
 import { projectIdentityPhrase, type AgentSink } from './agent-sinks'
 import { scheduleHibernateIdleSessions } from './session-hibernate'
+import { spawnPty, writePtyText } from '../pty/pty-manager'
+import { daemonSpawnPty, daemonWritePtyText, isDaemonConnected } from '../pty/pty-daemon-client'
 import type { JevSink } from './jev-client'
 import type { AgentHarness, MightyProject } from '../../shared/types'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
@@ -202,22 +204,10 @@ export function defaultCodeUiHarness(): AgentHarness | undefined {
 }
 
 export function availableHarnesses(): AgentHarness[] {
-  // tmux is no longer a gate, only the preferred host: without it a session
-  // opens in the user's own terminal instead. It used to return [] here, which
-  // rendered a new-agent row with zero buttons and no way to learn why.
-  const hosted = resolveBinary('tmux') !== null || hasTerminalHost()
-  if (!hosted) return []
   return (Object.keys(HARNESS_BINARY) as AgentHarness[]).filter((h) => {
     const cli = HARNESS_BINARY[h]
     return cli === '' || resolveBinary(cli) !== null
   })
-}
-
-/** Whether a plain terminal is available to open a window in. `open -b` needs a
- *  bundle id, but `open -a Terminal` always exists on macOS, so the shell path
- *  has a floor that cannot be missing. */
-function hasTerminalHost(): boolean {
-  return process.platform === 'darwin'
 }
 
 function trustAntigravityFolder(cwd: string, home: string): void {
@@ -328,10 +318,6 @@ export async function startNewAgent(
   }
   const prompt = text === '' ? [] : harness === 'opencode' ? ['--prompt', text] : harness === 'antigravity' ? ['-i', text] : [text]
   const resume = resumeArgs(harness, opts?.resume ?? '')
-  const envArgs = Object.entries(opts?.env ?? {}).map(([k, v]) => `${k}=${v}`)
-  const tmux = resolveBinary('tmux')
-  const unset = tmux && binary !== '' ? (await inheritedAgentVars(tmux, sink.cwd)).flatMap((name) => ['-u', name]) : []
-  const launcher = envArgs.length + unset.length > 0 ? ['/usr/bin/env', ...unset, ...envArgs] : []
   const effort = harness === 'tmux' ? [] : reasoningArgs(harness, opts?.effort, opts?.think)
   const relay = harness === 'codex' ? codexRelayArgs() : harness === 'cursor' ? ['--approve-mcps'] : []
   const plan = opts?.plan === true && harness !== 'tmux' ? PLAN_ARGS[harness] ?? [] : []
@@ -339,9 +325,40 @@ export async function startNewAgent(
   // Settings, not --add-dir: --add-dir stops the agent on a "trust this folder?" screen before it starts.
   const readDirs = harness === 'claude' ? (opts?.readDirs ?? []) : []
   const readable = readDirs.length > 0 ? ['--settings', JSON.stringify({ permissions: { additionalDirectories: readDirs } })] : []
-  const command = binary === '' ? [] : [...launcher, binary, ...relay, ...fullAccess, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
+  const agentArgs = [...relay, ...fullAccess, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
 
-  if (!tmux) return startInTerminal(sink, command, opts)
+  const tmux = resolveBinary('tmux')
+  const useDaemon = isDaemonConnected()
+  if ((opts?.reveal === false && useDaemon) || !tmux) {
+    const ptyInput = {
+      name: harness[0].toUpperCase() + harness.slice(1),
+      cwd: sink.cwd,
+      file: binary,
+      args: binary === '' ? undefined : agentArgs,
+      env: opts?.env,
+      keep: binary === ''
+    }
+    const spawned = useDaemon ? await daemonSpawnPty(ptyInput) : spawnPty(ptyInput)
+    if (!spawned.ok) {
+      if (!tmux && process.platform === 'darwin') {
+        const envArgs = Object.entries(opts?.env ?? {}).map(([k, v]) => `${k}=${v}`)
+        const launcher = envArgs.length > 0 ? ['/usr/bin/env', ...envArgs] : []
+        const command = binary === '' ? [] : [...launcher, binary, ...agentArgs]
+        return startInTerminal(sink, command, opts)
+      }
+      return { ok: false, reason: 'spawn-failed', detail: spawned.error }
+    }
+    if (binary === '' && text !== '') {
+      if (useDaemon) void daemonWritePtyText(spawned.ptyId, text, false)
+      else writePtyText(spawned.ptyId, text, false)
+    } else scheduleHibernateIdleSessions('spawn')
+    return { ok: true, pane: spawned.ptyId, session: spawned.ptyId, host: '', tab: '' }
+  }
+
+  const envArgs = Object.entries(opts?.env ?? {}).map(([k, v]) => `${k}=${v}`)
+  const unset = binary !== '' ? (await inheritedAgentVars(tmux, sink.cwd)).flatMap((name) => ['-u', name]) : []
+  const launcher = envArgs.length + unset.length > 0 ? ['/usr/bin/env', ...unset, ...envArgs] : []
+  const command = binary === '' ? [] : [...launcher, binary, ...agentArgs]
 
   // Its OWN session: a bare `new-window` lands in whichever session tmux used last, on top of another agent.
   const session = `mm-${sink.project.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`

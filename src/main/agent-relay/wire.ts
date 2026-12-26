@@ -18,7 +18,7 @@ export function toRelayWire(r: RelayRequest, keepImagePath = false): RelayReques
     ? {
         ...withImage,
         buffered: r.buffered.length ? r.buffered : undefined,
-        canReadPane: Boolean(r.params.origin?.tmuxPane)
+        canReadPane: Boolean(r.params.origin?.ptyId || r.params.origin?.tmuxPane)
       }
     : withImage
   const { reason: _reason, ...responseWire } = r.response ?? {}
@@ -44,6 +44,9 @@ export function toRelayWire(r: RelayRequest, keepImagePath = false): RelayReques
 
 function paneSessionLabel(r: RelayRequest): string | undefined {
   const origin = r.params.origin
+  if (origin?.ptyId) {
+    return listedAgentSessions().find((s) => s.origin?.ptyId === origin.ptyId)?.label
+  }
   if (!origin?.tmuxPane) return undefined
   return listedAgentSessions().find(
     (s) =>

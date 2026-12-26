@@ -29,11 +29,11 @@ export type SupabaseEnv = {
 export const SUPABASE_ENVS: Record<SupabaseEnvName, SupabaseEnv> = {
   staging: {
     NAME: 'staging',
-    REF: 'nyfzsxuslvceajlxmvry',
+    REF: 'wwgfjugmvwmxieywaxxp',
     DECIDE_URL: 'https://mightymouse-decide-staging.techguyver1337.workers.dev',
     AGENT_SIGN_URL: 'https://mightymouse-agent-sign-staging.techguyver1337.workers.dev',
     ANON_KEY:
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im55ZnpzeHVzbHZjZWFqbHhtdnJ5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAxOTcwNDMsImV4cCI6MjA5NTc3MzA0M30.EvljnMIt7bg-TKiyvu87YwJ0njL_D0tfvtHEp-bQDCo'
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind3Z2ZqdWdtdndteGlleXdheHhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgxNzIyODgsImV4cCI6MjExMzc0ODI4OH0.QXwXrhPxREPAksRjyIKZWlYXiNEllPS6aLlkn4EkiUU'
   },
   prod: {
     NAME: 'prod',
@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.63.5',
+  APP_VERSION: '0.64.1',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -244,7 +244,7 @@ export const CONFIG = {
   BACKEND_META: {
     mightymouse: {
       label: `${APP_NAME_BASE} API`,
-      tip: `You’re using the official ${APP_NAME_BASE} API. The AI behind your answers.`
+      tip: 'Built-in AI. Ready with nothing to set up.'
     },
     claude: { label: 'Claude', tip: 'You’re using your own Claude. The AI behind your answers.' },
     codex: { label: 'Codex', tip: 'You’re using your own Codex. The AI behind your answers.' },
@@ -854,7 +854,7 @@ export const CONFIG = {
     heightExpanded: 800,
     title: `Set up ${APP_NAME_BASE}`,
     welcomePrefix: 'Build with',
-    tagline: 'Describe what you want. Build it from your phone, the web, or your Mac.',
+    tagline: 'Describe what you want. Build it from your phone, the web, or your computer.',
     providerHeading: '1. Pick your AI',
     providerSub: 'You can always change this later.',
     /** The picker shows ONE card by default. Everything else is behind this,
@@ -1013,7 +1013,7 @@ export const CONFIG = {
   },
 
   ONBOARDING_BACKEND: {
-    title: 'AI backend',
+    title: 'Your AI',
     blurb: `${APP_NAME_BASE} needs a working AI to run your hotkeys.`,
     // Names the way out. The old line stated a problem and stopped, on the one
     // step that can't gate — so a user could walk past it into a dead first run.

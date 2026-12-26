@@ -1,8 +1,10 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { nativeImage } from 'electron'
 import type { AgentOrigin } from '../../shared/types'
-import { resolveBinary } from '../platform/macos/resolve-binary'
+import { resolveBinary } from '../platform'
 import { KittyPane, decodeControlOutput, type KittyImage } from './kitty-images'
+import { hasPty, ptyImage, ptyImageVersions, watchPty } from '../pty/pty-manager'
+import { daemonHasPtySync, daemonPtyImage, daemonWatchPty } from '../pty/pty-daemon-client'
 
 const LOOKUP_TIMEOUT_MS = 3000
 const COMMAND_TIMEOUT_MS = 3000
@@ -138,13 +140,25 @@ function onOutput(pane: string, payload: string): void {
 
 /** Picture id -> version for every Kitty graphics picture this pane has sent while watched. */
 export function paneImageVersions(pane: string | undefined): Record<number, number> | undefined {
+  if (pane?.startsWith('pty-')) return ptyImageVersions(pane)
   const images = pane ? kittyPanes.get(pane)?.images : undefined
   if (!images?.size) return undefined
   return Object.fromEntries([...images].map(([id, image]) => [id, image.version]))
 }
 
 export function paneImage(pane: string | undefined, id: number): KittyImage | undefined {
+  if (pane?.startsWith('pty-')) return ptyImage(pane, id)
   return pane ? kittyPanes.get(pane)?.images.get(id) : undefined
+}
+
+export async function paneImageAsync(
+  pane: string | undefined,
+  id: number
+): Promise<KittyImage | undefined> {
+  if (pane?.startsWith('pty-') && daemonHasPtySync(pane)) {
+    return daemonPtyImage(pane, id)
+  }
+  return paneImage(pane, id)
 }
 
 function panesOn(key: string): string[] {
@@ -207,6 +221,11 @@ function retryLater(pane: string): void {
 }
 
 export function watchPane(origin: AgentOrigin | undefined, onChange: () => void): () => void {
+  if (origin?.ptyId) {
+    return hasPty(origin.ptyId)
+      ? watchPty(origin.ptyId, onChange)
+      : daemonWatchPty(origin.ptyId, onChange)
+  }
   const pane = origin?.tmuxPane
   if (!origin || !pane) return () => {}
   let w = watched.get(pane)
@@ -244,5 +263,6 @@ export function streamCommand(origin: AgentOrigin | undefined): ((args: string[]
 }
 
 export function isStreaming(origin: AgentOrigin | undefined): boolean {
+  if (origin?.ptyId) return daemonHasPtySync(origin.ptyId) || hasPty(origin.ptyId)
   return streamCommand(origin) !== null
 }

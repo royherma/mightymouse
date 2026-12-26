@@ -112,7 +112,12 @@ function runsAgy(session: TranscriptSession): boolean {
     const args = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 }).trim()
     agy = basename(args.split(/\s+/)[0] ?? '') === 'agy'
     if (agy) {
-      promptByPid.set(key, / -i (.+)$/.exec(args)?.[1].slice(0, 200) ?? '')
+      const rawPrompt = / -i ([\s\S]+)$/.exec(args)?.[1] ?? ''
+      const textLine = rawPrompt
+        .split('\n')
+        .map((l) => l.trim())
+        .find((l) => l !== '' && !/^\/\S+\.(?:png|jpe?g|webp|gif|heic|pdf|mp4|mov)$/i.test(l))
+      promptByPid.set(key, (textLine ?? '').slice(0, 200))
       convArgByPid.set(pid, /--conversation ([0-9a-f-]{36})/.exec(args)?.[1] ?? '')
     }
   } catch {
@@ -164,7 +169,7 @@ function conversationFromLog(pid: number, key: string, dir: string): string {
   try {
     const open = openFiles(pid, key)
     const held = OPEN_CONV.exec(open)?.[1]
-    if (held && holds(join(dir, `${held}.db`), promptByPid.get(key) ?? '')) {
+    if (held) {
       convByPid.set(key, held)
       return held
     }

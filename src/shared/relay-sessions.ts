@@ -297,6 +297,7 @@ export function isScriptedRun(session: AgentRelaySessionInfo): boolean {
 
 export function sessionSpoke(entry: SessionEntry): boolean {
   return (
+    Boolean(entry.session.origin?.ptyId && !entry.session.stale) ||
     entry.activity.total > 0 ||
     entry.row.health === 'your-turn' ||
     entry.row.health === 'waiting' ||
@@ -523,6 +524,7 @@ export function startedSessionTokens(
 ): string[] {
   const tokens: string[] = [s.label]
   if (s.sessionId) tokens.push(s.sessionId)
+  if (s.origin?.ptyId) tokens.push(`pane:${s.origin.ptyId}`)
   if (s.origin?.tmuxPane) tokens.push(`pane:${s.origin.tmuxPane}`)
   if (s.pid !== undefined) tokens.push(`pid:${s.pid}`)
   return tokens
@@ -533,7 +535,7 @@ export function matchStartedSession(
   sessions: AgentRelaySessionInfo[]
 ): AgentRelaySessionInfo | undefined {
   if (!start) return undefined
-  if (start.pane) return sessions.find((s) => !s.stale && s.origin?.tmuxPane === start.pane)
+  if (start.pane) return sessions.find((s) => !s.stale && (s.origin?.ptyId === start.pane || s.origin?.tmuxPane === start.pane))
   if (!start.startedAt) return undefined
   const since = start.startedAt - START_MATCH_SLACK_MS
   const want = start.projectName.toLowerCase()

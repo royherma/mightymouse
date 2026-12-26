@@ -53,7 +53,7 @@ function uniqueSessions(sessions: AgentRelaySessionInfo[]): AgentRelaySessionInf
 }
 
 function transcriptRef(session: AgentRelaySessionInfo): string {
-  return session.sessionId ?? (session.origin?.tmuxPane || session.label)
+  return session.sessionId ?? (session.origin?.ptyId || session.origin?.tmuxPane || session.label)
 }
 
 function plainlyUsed(session: AgentRelaySessionInfo): boolean {

@@ -25,7 +25,8 @@ import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectA
 import { Tooltip, useTooltip } from './Tooltip'
 import { PROJECT_MENU, SESSION_MENU, showMenu } from './sidebar-menus'
 import { FoldChevron } from '../mighty/MightySidebar'
-import { useFolded, useProjectCaps, useShowChats } from '../hooks/useFolded'
+import { useFolded, useProjectCaps, useShowChats, useShowModelIcons } from '../hooks/useFolded'
+import { AgentMark, modelVendor } from './AgentMark'
 import { ConductorImport } from './ConductorImport'
 import { ARCHIVED_CHATS, LOOSE_CHATS, PINNED_CHATS, useOneApp } from '../mighty/one-app'
 import { AgentImportNotice } from '../mighty/ImportProjectsModal'
@@ -190,6 +191,7 @@ export function groupByProject(
     const project = mightyProjectForCwd(s.cwd, open)
     if (!project) continue
     if (s.sessionId) projectById.set(s.sessionId, project)
+    if (s.origin?.ptyId) projectByPane.set(s.origin.ptyId, project)
     if (s.origin?.tmuxPane) projectByPane.set(s.origin.tmuxPane, project)
   }
   for (const s of sessions) {
@@ -279,6 +281,7 @@ export function AgentProjectList({
 }): JSX.Element {
   const [folded, fold] = useFolded('agents')
   const [projectCaps, setProjectCap] = useProjectCaps('agents')
+  const [showModelIcons, setShowModelIcons] = useShowModelIcons()
   const resizeRef = useRef<{ id: string; startY: number; startCount: number; maxCount: number; rowHeight: number } | null>(null)
   const [resizingId, setResizingId] = useState<string | null>(null)
   const projectDrag = useProjectReorder((dragged, target, after) => onMoveProject?.(dragged, target, after))
@@ -376,6 +379,7 @@ export function AgentProjectList({
     for (const e of entries) {
       const k = keyFor(e.session)
       if (e.session.sessionId) keyById.set(e.session.sessionId, k)
+      if (e.session.origin?.ptyId) keyByPane.set(e.session.origin.ptyId, k)
       if (e.session.origin?.tmuxPane) keyByPane.set(e.session.origin.tmuxPane, k)
     }
     const childrenByKey = new Map<string, SessionEntry[]>()
@@ -479,6 +483,8 @@ export function AgentProjectList({
     const iconsFrom = groups.find((g) => g.showSubprojectIcons && g.entries.includes(entry))
     const key = keyFor(session)
     const row = entry.row
+    const vendor = modelVendor(session.model) ?? row.vendor
+    const modelTip = [session.model, row.agent].filter(Boolean).join(' · ') || undefined
     const name = row.name ?? row.tldr ?? row.agent ?? row.repo ?? ''
     const responding = respondingWithoutNumber(session, row.health)
     const slot = !isChild && commandHeld ? hotkeyOrder.indexOf(entry) : -1
@@ -522,6 +528,8 @@ export function AgentProjectList({
             ended: row.health === 'ended',
             archived: archived === true,
             pinned: pinnedHere(entry),
+            showModelIcons,
+            toggleModelIcons: () => setShowModelIcons(!showModelIcons),
             open: () => onPick(session),
             pin: onPin && (() => onPin(session)),
             archive: onArchive && (() => onArchive(session)),
@@ -548,6 +556,11 @@ export function AgentProjectList({
         title={refreshing[key] ? 'Refreshing…' : responding ? 'Responding…' : undefined}
         onClick={() => onPick(session)}
       >
+        {showModelIcons && vendor && (
+          <span className="agent-projects-row-model" title={modelTip} aria-hidden>
+            <AgentMark vendor={vendor} size={12} />
+          </span>
+        )}
         {iconsFrom && !isChild && <RowSubproject projectId={iconsFrom.id} session={session} />}
         {refreshing[key] ? (
           <span
@@ -646,7 +659,7 @@ export function AgentProjectList({
 
   const emptyBody =
     total === 0
-      ? archived ? 'No archived sessions.' : 'No sessions to show.'
+      ? archived ? 'Nothing archived.' : 'No agents yet.'
       : query.trim()
         ? CONFIG.UI_LABELS.CODE_AGENTS_NO_MATCH
         : onlyAlerts && onlyRunning
@@ -692,7 +705,7 @@ export function AgentProjectList({
       {one && !only && (showChats || query.trim() !== '') && <div ref={one.slotRef(LOOSE_CHATS)} className="-ml-3 -mr-2.5" />}
       <div className="group/head flex items-center px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
         {archived ? (
-          <span>Archived sessions</span>
+          <span>Archived</span>
         ) : (
           <Button
             variant="bare"
@@ -1053,7 +1066,7 @@ function turnsFor(ref: string): Promise<AgentTranscriptTurn[]> {
 function RowSubproject({ projectId, session }: { projectId: string; session: AgentRelaySessionInfo }): JSX.Element | null {
   const subprojects = useSubprojects(projectId, true)
   const quick = useMemo(() => matchSubproject(subprojects, session, []), [subprojects, session])
-  const ref = session.sessionId ?? (session.origin?.tmuxPane || session.label)
+  const ref = session.sessionId ?? (session.origin?.ptyId || session.origin?.tmuxPane || session.label)
   const [fromTurns, setFromTurns] = useState<SubprojectInfo | null>(null)
   useEffect(() => {
     if (quick || subprojects.length === 0 || !ref) return

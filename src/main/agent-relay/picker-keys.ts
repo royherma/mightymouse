@@ -19,6 +19,23 @@ import { devLog } from '../../shared/env'
 import { resolveBinary, input } from '../platform'
 import { resolveOrigin } from './origin-resolver'
 import { paneImageVersions, streamCommand } from './pane-stream'
+import {
+  capturePtyScreen,
+  capturePtyTail,
+  findInPty,
+  isPtyAlive,
+  writePtyKeys,
+  writePtyText
+} from '../pty/pty-manager'
+import {
+  daemonCapturePtyScreen,
+  daemonCapturePtyTail,
+  daemonFindInPty,
+  daemonHasPtySync,
+  daemonIsPtyAliveSync,
+  daemonWritePtyKeys,
+  daemonWritePtyText
+} from '../pty/pty-daemon-client'
 import type { RelayRequest } from './store'
 import type { AgentOrigin, StartupPeek, StartupPrompt } from '../../shared/types'
 import { CONFIG } from '../../shared/config'
@@ -143,22 +160,34 @@ export function multiSelectKeys(
 /** Has the picker moved off the question we just answered? Keyed on the question
  *  TEXT being gone, not on "the screen changed" -- a spinner redraws while the
  *  same question still blocks. Absent capture counts as NOT advanced. */
+async function capturePtyScreenText(ptyId: string): Promise<string | null> {
+  const captured = daemonHasPtySync(ptyId)
+    ? await daemonCapturePtyScreen(ptyId, 0)
+    : capturePtyScreen(ptyId, 0)
+  return captured ? captured.text.replace(SGR, '') : null
+}
+
+async function sendPtyKeyNames(ptyId: string, keys: string[]): Promise<boolean> {
+  const mapped: PaneKey[] = keys.map((key) => ({ key }))
+  return daemonHasPtySync(ptyId) ? daemonWritePtyKeys(ptyId, mapped) : writePtyKeys(ptyId, mapped)
+}
+
+async function sendPtyLiteralText(ptyId: string, text: string): Promise<boolean> {
+  return daemonHasPtySync(ptyId)
+    ? daemonWritePtyText(ptyId, text, true)
+    : writePtyText(ptyId, text, true)
+}
+
 async function advancedPast(
-  tmux: string,
-  socket: string[],
-  pane: string,
+  readScreen: () => Promise<string | null>,
   question: string
 ): Promise<boolean> {
-  // The pane wraps, so a long question never appears whole; the first few words
-  // survive a wrap and still identify the row.
   const needle = question.trim().split(/\s+/).slice(0, 5).join(' ')
   if (needle.length < 8) return false
   for (let attempt = 0; attempt < ADVANCE_POLLS; attempt++) {
     await delay(ADVANCE_POLL_MS)
-    const screen = await capture(tmux, [...socket, 'capture-pane', '-p', '-t', pane])
+    const screen = await readScreen()
     if (screen === null) return false
-    // Collapse the pane's own wrapping before matching -- a question broken
-    // across two lines contains no substring of the original.
     if (!screen.replace(/\s+/g, ' ').includes(needle)) return true
   }
   return false
@@ -236,6 +265,21 @@ export async function sendPickerAnswer(
   if (!pickerPlan(options, answer, true)) return 'skipped'
 
   const origin = request.params.origin
+
+  if (origin?.ptyId) {
+    const screen = await capturePtyScreenText(origin.ptyId)
+    const plan = pickerPlan(options, answer, screen !== null && TEXT_ROW.test(screen))
+    if (!plan) {
+      devLog.warn('[agent-relay] picker has no "Type something" row - not typing a free answer')
+      return 'skipped'
+    }
+    let sent = await sendPtyKeyNames(origin.ptyId, keysFor(plan.rowIndex, 'tmux'))
+    if (sent && plan.text) {
+      sent = await sendPtyLiteralText(origin.ptyId, plan.text)
+    }
+    if (sent) return 'tmux'
+    devLog.warn('[agent-relay] pty picker send failed, falling back to synthetic keys')
+  }
 
   const tmux = origin?.tmuxPane ? tmuxPath() : null
   if (tmux && origin?.tmuxPane) {
@@ -318,23 +362,26 @@ export async function capturePaneTail(
   lines = CONFIG.AGENT_RELAY.PANE_PREVIEW_LINES,
   maxChars = CONFIG.AGENT_RELAY.PANE_PREVIEW_MAX_CHARS
 ): Promise<string | null> {
-  const tmux = origin?.tmuxPane ? tmuxPath() : null
-  if (!tmux || !origin?.tmuxPane) return null
-  const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
-  // -S reaches into scrollback: on an idle pane the visible screen is mostly
-  // input-box chrome, so the reply worth previewing has often scrolled off.
-  const screen = await capture(tmux, [
-    ...socket,
-    'capture-pane',
-    '-p',
-    // -J rejoins soft-wrapped rows: without it a footer wraps into fragments
-    // ("…clear" / "ermissions") that no ^-anchored chrome rule can match.
-    '-J',
-    '-S',
-    `-${CONFIG.AGENT_RELAY.PANE_PREVIEW_SCROLLBACK}`,
-    '-t',
-    origin.tmuxPane
-  ])
+  let screen: string | null = null
+  if (origin?.ptyId) {
+    screen = daemonHasPtySync(origin.ptyId)
+      ? await daemonCapturePtyTail(origin.ptyId, CONFIG.AGENT_RELAY.PANE_PREVIEW_SCROLLBACK)
+      : capturePtyTail(origin.ptyId, CONFIG.AGENT_RELAY.PANE_PREVIEW_SCROLLBACK)
+  } else {
+    const tmux = origin?.tmuxPane ? tmuxPath() : null
+    if (!tmux || !origin?.tmuxPane) return null
+    const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
+    screen = await capture(tmux, [
+      ...socket,
+      'capture-pane',
+      '-p',
+      '-J',
+      '-S',
+      `-${CONFIG.AGENT_RELAY.PANE_PREVIEW_SCROLLBACK}`,
+      '-t',
+      origin.tmuxPane
+    ])
+  }
   if (!screen?.trim()) return null
   const kept: string[] = []
   for (const raw of screen.split('\n')) {
@@ -381,6 +428,12 @@ export async function sendPaneText(
 ): Promise<'tmux' | 'tty' | 'skipped'> {
   const body = text.trim()
   if (!body) return 'skipped'
+  if (origin?.ptyId) {
+    const ok = daemonHasPtySync(origin.ptyId)
+      ? await daemonWritePtyText(origin.ptyId, body, true)
+      : writePtyText(origin.ptyId, body, true)
+    return ok ? 'tmux' : 'skipped'
+  }
   const tmux = origin?.tmuxPane ? tmuxPath() : null
   if (tmux && origin?.tmuxPane) {
     const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
@@ -399,11 +452,35 @@ export async function sendPaneText(
 async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped'> {
   const questions = request.params.questions
   const origin = request.params.origin
-  if (!questions || !origin?.tmuxPane) return 'skipped'
-  const tmux = tmuxPath()
-  if (!tmux) return 'skipped'
-  const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
-  const pane = origin.tmuxPane
+  if (!questions || !(origin?.ptyId || origin?.tmuxPane)) return 'skipped'
+
+  let readScreen: () => Promise<string | null>
+  let sendKeys: (keys: string[]) => Promise<boolean>
+  let sendText: (text: string) => Promise<boolean>
+
+  if (origin.ptyId) {
+    const ptyId = origin.ptyId
+    readScreen = () => capturePtyScreenText(ptyId)
+    sendKeys = (keys) => sendPtyKeyNames(ptyId, keys)
+    sendText = (text) => sendPtyLiteralText(ptyId, text)
+  } else {
+    const tmux = tmuxPath()
+    const pane = origin.tmuxPane
+    if (!tmux || !pane) return 'skipped'
+    const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
+    readScreen = () => capture(tmux, [...socket, 'capture-pane', '-p', '-t', pane])
+    sendKeys = async (keys) => {
+      let ok = true
+      for (const key of keys) {
+        ok = (await run(tmux, [...socket, 'send-keys', '-t', pane, key])) && ok
+      }
+      return ok
+    }
+    sendText = async (text) => {
+      const literalOk = await runLiteral(tmux, socket, pane, text)
+      return literalOk ? run(tmux, [...socket, 'send-keys', '-t', pane, 'Enter']) : false
+    }
+  }
 
   const answerFor = new Map(request.buffered.map((a) => [a.index, a.answer]))
   const picksFor = new Map(request.buffered.map((a) => [a.index, a.picks]))
@@ -414,7 +491,8 @@ async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped
 
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i]
-    const textRowUp = await hasTextRow(tmux, socket, pane)
+    const screen = await readScreen()
+    const textRowUp = screen !== null && TEXT_ROW.test(screen)
     let sent = true
     if (q.multiSelect) {
       const picks = picksFor.get(i)
@@ -422,13 +500,10 @@ async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped
         devLog.warn(`[agent-relay] picker burst stopped at question ${i + 1}: no picks to toggle`)
         return i === 0 ? 'skipped' : 'tmux'
       }
-      for (const key of multiSelectKeys(q.options?.length ?? 0, picks, textRowUp)) {
-        sent = (await run(tmux, [...socket, 'send-keys', '-t', pane, key])) && sent
-      }
+      sent = await sendKeys(multiSelectKeys(q.options?.length ?? 0, picks, textRowUp))
     } else {
       const plan = pickerPlan(q.options, answerFor.get(i), textRowUp)
       if (!plan) {
-        // Which of the three refusals fired -- without these it's a guess (cost a session).
         devLog.warn(`[agent-relay] picker burst stopped at question ${i + 1}: no usable row`, {
           options: q.options?.length ?? 0,
           hasAnswer: Boolean(answerFor.get(i)?.trim()),
@@ -437,28 +512,20 @@ async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped
         })
         return i === 0 ? 'skipped' : 'tmux'
       }
-      for (const key of keysFor(plan.rowIndex, 'tmux')) {
-        sent = (await run(tmux, [...socket, 'send-keys', '-t', pane, key])) && sent
-      }
+      sent = await sendKeys(keysFor(plan.rowIndex, 'tmux'))
       if (sent && plan.text) {
-        sent = await runLiteral(tmux, socket, pane, plan.text)
-        if (sent) sent = await run(tmux, [...socket, 'send-keys', '-t', pane, 'Enter'])
+        sent = await sendText(plan.text)
       }
     }
     if (!sent) {
       devLog.warn(`[agent-relay] picker burst send failed at question ${i + 1}`)
       return i === 0 ? 'skipped' : 'tmux'
     }
-    // Answering ONE question can fill in every tab and jump straight to review,
-    // so this is checked after each answer rather than only after the last.
-    // Short wait while questions remain (review is the surprise case there, and
-    // a long poll would stall a picker that IS advancing); full wait on the last,
-    // where review is the expected next screen.
     const last = i === questions.length - 1
-    if (await submitIfReviewing(tmux, socket, pane, last ? ADVANCE_POLLS : 3)) return 'tmux'
+    if (await submitIfReviewing(readScreen, sendKeys, last ? ADVANCE_POLLS : 3)) return 'tmux'
 
     if (last) break
-    if (!(await advancedPast(tmux, socket, pane, q.question))) {
+    if (!(await advancedPast(readScreen, q.question))) {
       devLog.warn(
         `[agent-relay] picker did not advance past question ${i + 1} - stopping the burst`
       )
@@ -468,23 +535,17 @@ async function sendPickerBurst(request: RelayRequest): Promise<'tmux' | 'skipped
   return 'tmux'
 }
 
-/** Lands on "Submit answers" once the review screen is up, which is the step
- *  that actually returns the answers -- without it the picker sits fully filled
- *  in and the agent keeps waiting. Returns false when review never appeared. */
 async function submitIfReviewing(
-  tmux: string,
-  socket: string[],
-  pane: string,
+  readScreen: () => Promise<string | null>,
+  sendKeys: (keys: string[]) => Promise<boolean>,
   polls: number
 ): Promise<boolean> {
   for (let attempt = 0; attempt < polls; attempt++) {
-    const screen = await capture(tmux, [...socket, 'capture-pane', '-p', '-t', pane])
+    const screen = await readScreen()
     if (screen !== null && REVIEW_ROW.test(screen)) {
       const row = submitRowIndex(screen)
       if (row === -1) return false
-      for (const key of keysFor(row, 'tmux')) {
-        await run(tmux, [...socket, 'send-keys', '-t', pane, key])
-      }
+      await sendKeys(keysFor(row, 'tmux'))
       return true
     }
     await delay(ADVANCE_POLL_MS)
@@ -598,6 +659,19 @@ export function parseStartupPrompt(screen: string[]): StartupPrompt | null {
 }
 
 export async function peekStartup(pane: string): Promise<StartupPeek> {
+  if (pane.startsWith('pty-')) {
+    const inDaemon = daemonHasPtySync(pane)
+    const alive = inDaemon ? daemonIsPtyAliveSync(pane) : isPtyAlive(pane)
+    if (!alive) return { alive: false, prompt: null, tail: [] }
+    const captured = inDaemon ? await daemonCapturePtyScreen(pane, 0) : capturePtyScreen(pane, 0)
+    if (!captured) return { alive: false, prompt: null, tail: [] }
+    const lines = captured.text.split('\n').map((l) => l.replace(/\s+$/g, ''))
+    const tail = lines
+      .map((l) => l.replace(SGR, '').replace(/\s+$/g, ''))
+      .filter((l) => l.trim() !== '' && !/^[─━]+$/.test(l.trim()))
+      .slice(-6)
+    return { alive: true, prompt: parseStartupPrompt(lines), tail }
+  }
   const tmux = tmuxPath()
   if (!tmux || !PANE_ID.test(pane)) return { alive: false, prompt: null, tail: [] }
   const screen = await capture(tmux, ['capture-pane', '-p', '-J', '-e', '-t', pane])
@@ -610,9 +684,9 @@ export async function peekStartup(pane: string): Promise<StartupPeek> {
 const answering = new Set<string>()
 
 export async function answerStartup(pane: string, index: number): Promise<boolean> {
-  const tmux = tmuxPath()
-  if (!tmux || !PANE_ID.test(pane) || !Number.isInteger(index) || index < 0) return false
-  // A second click lands on the NEXT question with the first one's index.
+  const isPty = pane.startsWith('pty-')
+  const tmux = isPty ? null : tmuxPath()
+  if ((!isPty && (!tmux || !PANE_ID.test(pane))) || !Number.isInteger(index) || index < 0) return false
   if (answering.has(pane)) return false
   answering.add(pane)
   try {
@@ -623,7 +697,18 @@ export async function answerStartup(pane: string, index: number): Promise<boolea
     const keys = prompt.keys
       ? [prompt.keys[index]]
       : [...Array<string>(Math.abs(delta)).fill(step), 'Enter']
-    if (!(await run(tmux, ['send-keys', '-t', pane, ...keys]))) return false
+    const ok = isPty
+      ? daemonHasPtySync(pane)
+        ? await daemonWritePtyKeys(
+            pane,
+            keys.map((k) => (PANE_KEY_NAMES.has(k) || CTRL_KEY.test(k) ? { key: k } : { text: k }))
+          )
+        : writePtyKeys(
+            pane,
+            keys.map((k) => (PANE_KEY_NAMES.has(k) || CTRL_KEY.test(k) ? { key: k } : { text: k }))
+          )
+      : await run(tmux!, ['send-keys', '-t', pane, ...keys])
+    if (!ok) return false
     for (let n = 0; n < ADVANCE_POLLS; n++) {
       await delay(ADVANCE_POLL_MS)
       const next = await peekStartup(pane)
@@ -648,6 +733,11 @@ export interface PaneScreen {
 
 /** The pane's visible screen with its SGR colour codes, as the terminal shows it, `back` lines up its history. */
 export async function capturePaneScreen(origin: AgentOrigin | undefined, back = 0): Promise<PaneScreen | null> {
+  if (origin?.ptyId) {
+    return daemonHasPtySync(origin.ptyId)
+      ? daemonCapturePtyScreen(origin.ptyId, back)
+      : capturePtyScreen(origin.ptyId, back)
+  }
   const tmux = origin?.tmuxPane ? tmuxPath() : null
   if (!tmux || !origin?.tmuxPane) return null
   const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []
@@ -695,6 +785,11 @@ export async function findInPaneScreen(
   origin: AgentOrigin | undefined,
   query: string
 ): Promise<PaneScreenFind | null> {
+  if (origin?.ptyId) {
+    return daemonHasPtySync(origin.ptyId)
+      ? daemonFindInPty(origin.ptyId, query)
+      : findInPty(origin.ptyId, query)
+  }
   const needle = query.trim().toLowerCase()
   const tmux = origin?.tmuxPane ? tmuxPath() : null
   if (!tmux || !origin?.tmuxPane || needle === '') return null
@@ -739,6 +834,11 @@ const PANE_KEY_NAMES = new Set([
 const CTRL_KEY = /^C-[a-z]$/
 
 export async function sendPaneKeys(origin: AgentOrigin | undefined, keys: PaneKey[]): Promise<boolean> {
+  if (origin?.ptyId) {
+    return daemonHasPtySync(origin.ptyId)
+      ? daemonWritePtyKeys(origin.ptyId, keys)
+      : writePtyKeys(origin.ptyId, keys)
+  }
   const tmux = origin?.tmuxPane ? tmuxPath() : null
   if (!tmux || !origin?.tmuxPane || keys.length === 0) return false
   const socket = origin.tmuxSocket ? ['-S', origin.tmuxSocket] : []

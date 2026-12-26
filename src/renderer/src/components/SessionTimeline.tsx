@@ -19,7 +19,7 @@ export type TimelineLane = {
 
 type Dot = { at: number; role: 'you' | 'agent'; text: string }
 
-const laneKey = (s: AgentRelaySessionInfo): string => s.sessionId ?? (s.origin?.tmuxPane || s.label)
+const laneKey = (s: AgentRelaySessionInfo): string => s.sessionId ?? (s.origin?.ptyId || s.origin?.tmuxPane || s.label)
 
 function useTurns(sessions: AgentRelaySessionInfo[]): Map<string, Dot[]> {
   const tabActive = useTabActive()
