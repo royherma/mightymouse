@@ -1095,6 +1095,27 @@ th[aria-sort='descending'] .agent-project-sort {
   color: var(--text-muted);
 }
 
+.agent-projects-row-model {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: var(--muted);
+  opacity: 0.65;
+  transition: opacity 0.12s;
+}
+
+.agent-projects-row-model svg {
+  fill: currentColor;
+}
+
+.agent-projects-row:hover .agent-projects-row-model,
+.agent-projects-row[data-active] .agent-projects-row-model {
+  opacity: 0.95;
+}
+
 .agent-projects-row-emojis {
   display: inline-flex;
   align-items: center;

@@ -82,7 +82,7 @@ export const SECTIONS = {
   island: { title: 'Dynamic Island', keywords: 'dynamic island notch live activity' },
   conversationEmojis: {
     title: CONFIG.UI_LABELS.CONVERSATION_EMOJIS,
-    keywords: 'conversation emojis icons visual remember sidebar session badge three'
+    keywords: 'conversation emojis model provider icon icons claude gemini codex visual remember sidebar session badge three'
   },
   selectionBar: {
     title: 'Highlight to fix',

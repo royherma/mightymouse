@@ -461,9 +461,14 @@ export async function daemonKillPty(id: string): Promise<boolean> {
 
 export async function daemonHibernateIdlePtys(
   workingIds: ReadonlySet<string>,
-  opts?: HibernateOptions
+  opts?: HibernateOptions,
+  relayIdleAt?: Record<string, number>
 ): Promise<string[]> {
-  const killed = await rpc<string[]>('hibernate', { workingIds: [...workingIds], opts })
+  const killed = await rpc<string[]>('hibernate', {
+    workingIds: [...workingIds],
+    opts,
+    relayIdleAt
+  })
   for (const id of killed) {
     aliveIds.delete(id)
     knownIds.delete(id)

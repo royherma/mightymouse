@@ -162,6 +162,17 @@ describe('pty-manager hardening', () => {
       maxIdleMs: 30 * 60_000
     })
     expect(killedAfterWork).toEqual([])
+
+    const relayRecentRes = spawnPty({ name: 'relay-recent', cwd: '/tmp' })
+    expect(relayRecentRes.ok).toBe(true)
+    if (!relayRecentRes.ok) return
+    vi.advanceTimersByTime(15 * 60_000)
+    const killedWithRelay = hibernateIdlePtys(
+      new Set(),
+      { warmPoolSize: 0, minIdleMs: 10 * 60_000, maxIdleMs: 30 * 60_000 },
+      { [relayRecentRes.ptyId]: Date.now() - 2 * 60_000 }
+    )
+    expect(killedWithRelay).not.toContain(relayRecentRes.ptyId)
   })
 
   it('sanitizes bracketed paste and flattens newlines in plain-shell non-submit writePtyText', async () => {

@@ -204,11 +204,22 @@
 }
 
 .mighty-chat-sidebar .agent-projects-row-sub {
-  margin-right: 0;
+  margin-right: -4px;
+}
+
+.mighty-chat-sidebar .agent-projects-row-model {
+  width: 12px;
+  height: 12px;
+  margin-right: -4px;
 }
 
 .mighty-chat-sidebar .agent-projects-row-emojis {
   font-size: 13px;
+  margin-right: -2px;
+}
+
+.mighty-chat-sidebar .agent-projects-list .agent-session-row-wrap > .agent-projects-row:has(.agent-projects-row-model) {
+  padding-left: 16px;
 }
 
 .mighty-chat-sidebar .agent-projects-list .agent-projects-group {

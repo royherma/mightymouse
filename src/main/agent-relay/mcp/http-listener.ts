@@ -12,10 +12,7 @@ import { CONFIG } from '../../../shared/config'
 import type { AgentOrigin } from '../../../shared/types'
 import type { Suggestion } from '../../../shared/swipe-suggest'
 import { devLog } from '../../../shared/env'
-import {
-  scheduleHibernateIdleSessions,
-  setHibernateSessionProvider
-} from '../../voice-routing/session-hibernate'
+import { scheduleHibernateIdleSessions } from '../../voice-routing/session-hibernate'
 import { AGENT_SESSIONS } from '../../store/agent-sessions'
 import { buildAgentRelayMcpServer } from './build-server'
 import { TLDR_MAX, SESSION_ID_MIN_PREFIX } from './session-tldr-file'
@@ -555,6 +552,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   const origin = parseOrigin(decodeHeader(req.headers[CONFIG.AGENT_RELAY.ORIGIN_HEADER]))
   const attempts = parseAttempts(decodeHeader(req.headers[CONFIG.AGENT_RELAY.ATTEMPTS_HEADER]))
 
+  const isInterimAgy = !!sessionId && /^agy-\d+$/.test(sessionId)
   let launchedSessionId: string | undefined
   let launchedSince: number | undefined
   let launchedBusySince: number | undefined
@@ -567,15 +565,16 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
         (origin?.ptyId && s.origin?.ptyId === origin.ptyId) ||
         (origin?.tmuxPane && s.origin?.tmuxPane === origin.tmuxPane))
     ) {
-      if (!sessionId && s.sessionId) launchedSessionId = s.sessionId
+      if ((!sessionId || isInterimAgy) && s.sessionId) launchedSessionId = s.sessionId
       launchedSince = s.since
       launchedBusySince = s.busySince
       launchedActivityAt = s.lastActivityAt
-      if (!sessionId || s.sessionId === sessionId) launchedNames = s
+      if (!sessionId || isInterimAgy || s.sessionId === sessionId) launchedNames = s
       sessions.delete(k)
     }
   }
-  const resolvedSessionId = sessionId ?? launchedSessionId
+  const resolvedSessionId =
+    isInterimAgy && launchedSessionId ? launchedSessionId : (sessionId ?? launchedSessionId)
 
   // A session that dropped moments ago and came straight back is the same
   // terminal: give it its name back rather than resetting it to the derived
@@ -1178,7 +1177,6 @@ export async function startAgentRelayMcp(
       // An orphaned shim never closes its socket, so nothing else would ever
       // fire the check that removes it -- reapStale otherwise only runs when
       // some OTHER session connects or drops.
-      setHibernateSessionProvider(listedAgentSessions)
       sweep = setInterval(reapStale, SWEEP_MS)
       sweep.unref()
       const bound = server.address()

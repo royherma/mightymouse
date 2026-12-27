@@ -10,7 +10,7 @@ const SHOW_MODEL_ICONS_KEY = 'mm.sidebar.showModelIcons'
 export const useShowChats = (): [boolean, (next: boolean) => void] => useSharedFlag(SHOW_CHATS_KEY, false)
 
 export const useShowSpecialists = (): [boolean, (next: boolean) => void] =>
-  useSharedFlag(SHOW_SPECIALISTS_KEY, import.meta.env.DEV)
+  useSharedFlag(SHOW_SPECIALISTS_KEY, false)
 
 export const useShowModelIcons = (): [boolean, (next: boolean) => void] =>
   useSharedFlag(SHOW_MODEL_ICONS_KEY, true)

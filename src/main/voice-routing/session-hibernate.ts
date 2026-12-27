@@ -1,4 +1,5 @@
 import { execFile } from 'child_process'
+import { totalmem } from 'os'
 import { devLog } from '../../shared/env'
 import { sessionIsCompacting } from '../../shared/relay-status'
 import type { AgentRelaySessionInfo } from '../../shared/types'
@@ -6,16 +7,23 @@ import { resolveBinary } from '../platform'
 import { hibernateIdlePtys } from '../pty/pty-manager'
 import { daemonHibernateIdlePtys, isDaemonConnected } from '../pty/pty-daemon-client'
 
-let getRelaySessions: () => AgentRelaySessionInfo[] = () => []
+export type HibernateSession = AgentRelaySessionInfo & { pinned?: boolean }
 
-export function setHibernateSessionProvider(fn: () => AgentRelaySessionInfo[]): void {
+let getRelaySessions: () => HibernateSession[] = () => []
+
+export function setHibernateSessionProvider(fn: () => HibernateSession[]): void {
   getRelaySessions = fn
 }
 
+export function defaultWarmPoolSize(totalMemBytes = totalmem()): number {
+  const gb = totalMemBytes / 1024 ** 3
+  return Math.max(4, Math.min(24, Math.floor(gb / 2.5)))
+}
+
 export const HIBERNATE_DEFAULTS = {
-  warmPoolSize: 2,
-  minIdleMs: 10 * 60_000,
-  maxIdleMs: 30 * 60_000,
+  warmPoolSize: defaultWarmPoolSize(),
+  minIdleMs: 2 * 60 * 60_000,
+  maxIdleMs: 24 * 60 * 60_000,
   minIntervalMs: 5 * 60_000,
   spawnIntervalMs: 60_000
 } as const
@@ -110,17 +118,41 @@ export async function hibernateIdleSessions(opts: HibernateOptions = {}): Promis
     const now = Date.now()
     const workingPanes = new Set<string>()
     const workingPtys = new Set<string>()
+    const relayIdleAt = new Map<string, number>()
+    const ptyIdleAt: Record<string, number> = {}
     for (const s of getRelaySessions()) {
       if (s.staleSince !== undefined) continue
-      const active = s.busySince !== undefined || (s.waiting ?? 0) > 0 || sessionIsCompacting(s, now)
-      if (!active) continue
-      if (s.origin?.tmuxPane) workingPanes.add(s.origin.tmuxPane)
-      if (s.origin?.ptyId) workingPtys.add(s.origin.ptyId)
+      const pane = s.origin?.tmuxPane
+      const ptyId = s.origin?.ptyId
+      const active =
+        s.busySince !== undefined ||
+        (s.waiting ?? 0) > 0 ||
+        sessionIsCompacting(s, now) ||
+        s.pinned === true
+      if (active) {
+        if (pane) workingPanes.add(pane)
+        if (ptyId) workingPtys.add(ptyId)
+      } else if (pane || ptyId) {
+        const ts = Math.max(
+          s.lastTurnEndedAt ?? 0,
+          s.lastActivityAt ?? 0,
+          s.handedBackAt ?? 0,
+          s.idleSince ?? 0,
+          s.since ?? 0
+        )
+        if (pane) relayIdleAt.set(pane, Math.max(relayIdleAt.get(pane) ?? 0, ts))
+        if (ptyId) ptyIdleAt[ptyId] = Math.max(ptyIdleAt[ptyId] ?? 0, ts)
+      }
     }
 
-    const killed = hibernateIdlePtys(workingPtys, opts)
+    const resolvedOpts: Required<HibernateOptions> = {
+      warmPoolSize: opts.warmPoolSize ?? HIBERNATE_DEFAULTS.warmPoolSize,
+      minIdleMs: opts.minIdleMs ?? HIBERNATE_DEFAULTS.minIdleMs,
+      maxIdleMs: opts.maxIdleMs ?? HIBERNATE_DEFAULTS.maxIdleMs
+    }
+    const killed = hibernateIdlePtys(workingPtys, resolvedOpts, ptyIdleAt)
     if (isDaemonConnected()) {
-      const daemonKilled = await daemonHibernateIdlePtys(workingPtys, opts)
+      const daemonKilled = await daemonHibernateIdlePtys(workingPtys, resolvedOpts, ptyIdleAt)
       killed.push(...daemonKilled)
     }
     const tmux = resolveBinary('tmux')
@@ -132,7 +164,18 @@ export async function hibernateIdleSessions(opts: HibernateOptions = {}): Promis
     const stdout = await runTmux(tmux, ['list-panes', '-a', '-F', format])
     if (!stdout) return killed
 
-    const targets = pickSessionsToHibernate(parseTmuxPanes(stdout), workingPanes, now, opts)
+    // TUI agents (agy/codex) repaint while idle, keeping tmux window_activity fresh; trust relay idle time when present.
+    const snapshots = parseTmuxPanes(stdout).map((snap) => {
+      let knownIdle = -1
+      for (const p of snap.paneIds) {
+        const ts = relayIdleAt.get(p)
+        if (ts !== undefined) knownIdle = Math.max(knownIdle, ts)
+      }
+      if (knownIdle < 0) return snap
+      return { ...snap, activityMs: Math.max(snap.createdMs, knownIdle) }
+    })
+
+    const targets = pickSessionsToHibernate(snapshots, workingPanes, now, opts)
     for (const name of targets) {
       const res = await runTmux(tmux, ['kill-session', '-t', name])
       if (res !== null) killed.push(name)

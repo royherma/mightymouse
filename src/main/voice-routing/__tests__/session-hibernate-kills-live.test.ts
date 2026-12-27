@@ -58,12 +58,11 @@ function fakePanes(rows: { name: string; idleMs: number; pane: string }[]): void
 
 describe('hibernation must not close an agent the user still needs', () => {
   it('spares an agent whose question is waiting on the user', async () => {
-    fakePanes([{ name: 'mm-asking', idleMs: 3 * HOUR, pane: '%1' }])
+    fakePanes([{ name: 'mm-asking', idleMs: 25 * HOUR, pane: '%1' }])
     const asking: Partial<AgentRelaySessionInfo> = {
       label: 'asking',
       origin: { tmuxPane: '%1' },
-      busySince: Date.now() - 3 * HOUR,
-      lastActivityAt: Date.now() - 3 * HOUR,
+      lastTurnEndedAt: Date.now() - 25 * HOUR,
       waiting: 1
     }
     setHibernateSessionProvider(() => [asking as AgentRelaySessionInfo])

@@ -9,9 +9,9 @@ import { VtScreen } from './vt-screen'
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 36
 const EARLY_EXIT_MS = 5000
-const DEFAULT_WARM_POOL_SIZE = 2
-const DEFAULT_MIN_IDLE_MS = 10 * 60_000
-const DEFAULT_MAX_IDLE_MS = 30 * 60_000
+const DEFAULT_WARM_POOL_SIZE = 8
+const DEFAULT_MIN_IDLE_MS = 2 * 60 * 60_000
+const DEFAULT_MAX_IDLE_MS = 24 * 60 * 60_000
 const EXITED_KEEP_MS = 10 * 60_000
 const STRIP_ENV_PREFIXES = ['CMUX_', 'CLAUDE_CODE_', 'CODEX_']
 const KEEP_ENV_EXACT = new Set(['CLAUDE_CODE_OAUTH_TOKEN'])
@@ -303,7 +303,11 @@ export function killPty(id: string): boolean {
   return true
 }
 
-export function hibernateIdlePtys(workingIds: ReadonlySet<string>, opts: HibernateOptions = {}): string[] {
+export function hibernateIdlePtys(
+  workingIds: ReadonlySet<string>,
+  opts: HibernateOptions = {},
+  relayIdleAt?: Record<string, number>
+): string[] {
   const warmPoolSize = opts.warmPoolSize ?? DEFAULT_WARM_POOL_SIZE
   const minIdleMs = opts.minIdleMs ?? DEFAULT_MIN_IDLE_MS
   const maxIdleMs = opts.maxIdleMs ?? DEFAULT_MAX_IDLE_MS
@@ -313,7 +317,8 @@ export function hibernateIdlePtys(workingIds: ReadonlySet<string>, opts: Hiberna
     if (workingIds.has(e.id)) e.lastBusyAt = now
   }
 
-  const idleRef = (e: PtyEntry): number => Math.max(e.createdAt, e.lastInputAt, e.lastBusyAt)
+  const idleRef = (e: PtyEntry): number =>
+    Math.max(e.createdAt, e.lastInputAt, e.lastBusyAt, relayIdleAt?.[e.id] ?? 0)
 
   const eligible = [...entries.values()]
     .filter((e) => {

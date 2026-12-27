@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import type { RoleConfig, RoleIcon, RoleSnapshot } from '../../../shared/roles'
 import { Button } from '../components/Button'
+import { SPECIALISTS_MENU, showMenu } from '../components/sidebar-menus'
 import { SidebarRow, SidebarSection } from './MightySidebar'
 
 const ROLE_ICONS: Record<RoleIcon, LucideIcon> = {
@@ -45,12 +46,14 @@ export function RoleRailSection({
   activeRoleId,
   active,
   onSelectRole,
-  onCreateRole
+  onCreateRole,
+  onHide
 }: {
   activeRoleId: string | null
   active: boolean
   onSelectRole: (roleId: string) => void
   onCreateRole: () => void
+  onHide?: () => void
 }): JSX.Element | null {
   const [snap, setSnap] = useState<RoleSnapshot | null>(null)
   const [collapsed, setCollapsed] = useState(false)
@@ -120,7 +123,17 @@ export function RoleRailSection({
   }
 
   return (
-    <div className="shrink-0 px-2.5 pb-1">
+    <div
+      className="shrink-0 px-2.5 pb-1"
+      onContextMenu={(e) =>
+        void showMenu(e, SPECIALISTS_MENU, {
+          collapsed,
+          toggleCollapsed: () => setCollapsed((v) => !v),
+          manage: onCreateRole,
+          hide: onHide
+        })
+      }
+    >
       <div className="flex items-center justify-between pr-1">
         <SidebarSection
           label="Specialists"

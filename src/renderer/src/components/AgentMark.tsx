@@ -52,7 +52,7 @@ const PROVIDER_ICON_IDS = new Set<string>([
 const MODEL_VENDORS: ReadonlyArray<[RegExp, ProviderIconId]> = [
   [/claude|opus|sonnet|haiku|fable/i, 'claude'],
   [/gpt|codex|\bo\d/i, 'codex'],
-  [/gemini/i, 'gemini'],
+  [/gemini|neon|helium|carbon|hydrogen|argon/i, 'gemini'],
   [/grok/i, 'grok'],
   [/deepseek/i, 'deepseek'],
   [/kimi|moonshot/i, 'kimi'],

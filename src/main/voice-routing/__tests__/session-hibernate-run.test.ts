@@ -17,8 +17,11 @@ vi.mock('child_process', async () => ({
   }
 }))
 
-import { hibernateIdleSessions, setHibernateSessionProvider } from '../session-hibernate'
-import type { AgentRelaySessionInfo } from '../../../shared/types'
+import {
+  hibernateIdleSessions,
+  setHibernateSessionProvider,
+  type HibernateSession
+} from '../session-hibernate'
 
 const NOW = 1_800_000_000_000
 const MIN = 60_000
@@ -29,8 +32,8 @@ function pane(name: string, idleMs: number, id: string, over: { attached?: numbe
   return [name, over.attached ?? 0, at, at, over.keep ? '1' : '', id].join('\t')
 }
 
-function agent(tmuxPane: string, over: Partial<AgentRelaySessionInfo> = {}): AgentRelaySessionInfo {
-  return { label: tmuxPane, origin: { tmuxPane }, ...over } as AgentRelaySessionInfo
+function agent(tmuxPane: string, over: Partial<HibernateSession> = {}): HibernateSession {
+  return { label: tmuxPane, origin: { tmuxPane }, ...over } as HibernateSession
 }
 
 const killed = (): string[] => h.calls.filter((c) => c[0] === 'kill-session').map((c) => c.at(-1)!)
@@ -49,33 +52,39 @@ afterEach(() => vi.useRealTimers())
 describe('hibernateIdleSessions', () => {
   it('kills the long-idle agent and nothing else', async () => {
     h.panes = [
-      pane('mm-old', 3 * HOUR, '%1'),
-      pane('mm-recent', 20 * MIN, '%2'),
-      pane('mm-open', 3 * HOUR, '%3', { attached: 1 }),
-      pane('mm-shell', 3 * HOUR, '%4', { keep: true }),
-      pane('my-own-work', 3 * HOUR, '%5')
+      pane('mm-old', 25 * HOUR, '%1'),
+      pane('mm-recent', 12 * HOUR, '%2'),
+      pane('mm-open', 25 * HOUR, '%3', { attached: 1 }),
+      pane('mm-shell', 25 * HOUR, '%4', { keep: true }),
+      pane('my-own-work', 25 * HOUR, '%5')
     ].join('\n')
     expect(await hibernateIdleSessions()).toEqual(['mm-old'])
     expect(killed()).toEqual(['mm-old'])
   })
 
   it('spares an agent that is mid-turn, whichever pane of the session it is in', async () => {
-    h.panes = [pane('mm-busy', 3 * HOUR, '%1'), pane('mm-busy', 3 * HOUR, '%2'), pane('mm-done', 3 * HOUR, '%3')].join('\n')
+    h.panes = [pane('mm-busy', 25 * HOUR, '%1'), pane('mm-busy', 25 * HOUR, '%2'), pane('mm-done', 25 * HOUR, '%3')].join('\n')
     setHibernateSessionProvider(() => [
       agent('%2', { busySince: NOW - 2 * HOUR, lastActivityAt: NOW - 5_000 }),
-      agent('%3', { lastTurnEndedAt: NOW - 3 * HOUR })
+      agent('%3', { lastTurnEndedAt: NOW - 25 * HOUR })
     ])
     expect(await hibernateIdleSessions()).toEqual(['mm-done'])
   })
 
   it('spares an agent that is compacting', async () => {
-    h.panes = pane('mm-compact', 3 * HOUR, '%1')
+    h.panes = pane('mm-compact', 25 * HOUR, '%1')
     setHibernateSessionProvider(() => [agent('%1', { compactingSince: NOW - MIN })])
     expect(await hibernateIdleSessions()).toEqual([])
   })
 
+  it('spares a pinned agent even after long idle', async () => {
+    h.panes = pane('mm-pinned', 25 * HOUR, '%1')
+    setHibernateSessionProvider(() => [agent('%1', { pinned: true, lastTurnEndedAt: NOW - 25 * HOUR })])
+    expect(await hibernateIdleSessions()).toEqual([])
+  })
+
   it('a dropped agent that still says busy does not keep its pane alive', async () => {
-    h.panes = pane('mm-dropped', 3 * HOUR, '%1')
+    h.panes = pane('mm-dropped', 25 * HOUR, '%1')
     setHibernateSessionProvider(() => [
       agent('%1', { busySince: NOW - MIN, lastActivityAt: NOW - 5_000, staleSince: NOW - MIN })
     ])
@@ -83,7 +92,7 @@ describe('hibernateIdleSessions', () => {
   })
 
   it('reports only what tmux really closed, and keeps going after a failure', async () => {
-    h.panes = [pane('mm-a', 3 * HOUR, '%1'), pane('mm-b', 4 * HOUR, '%2')].join('\n')
+    h.panes = [pane('mm-a', 25 * HOUR, '%1'), pane('mm-b', 26 * HOUR, '%2')].join('\n')
     h.failKill.add('mm-a')
     expect(await hibernateIdleSessions()).toEqual(['mm-b'])
   })
@@ -99,9 +108,24 @@ describe('hibernateIdleSessions', () => {
   })
 
   it('two sweeps at once kill each session once', async () => {
-    h.panes = pane('mm-old', 3 * HOUR, '%1')
+    h.panes = pane('mm-old', 25 * HOUR, '%1')
     const [a, b] = await Promise.all([hibernateIdleSessions(), hibernateIdleSessions()])
     expect([...a, ...b]).toEqual(['mm-old'])
     expect(killed()).toEqual(['mm-old'])
+  })
+
+  it('hibernates an idle relay agent even when TUI repaints keep window_activity fresh', async () => {
+    const created = Math.floor((NOW - 25 * HOUR) / 1000)
+    const justNow = Math.floor((NOW - 1_000) / 1000)
+    h.panes = [
+      ['mm-tui-idle', 0, created, justNow, '', '%1'].join('\t'),
+      ['mm-tui-recent', 0, created, justNow, '', '%2'].join('\t')
+    ].join('\n')
+    setHibernateSessionProvider(() => [
+      agent('%1', { lastTurnEndedAt: NOW - 25 * HOUR }),
+      agent('%2', { lastTurnEndedAt: NOW - 5 * MIN })
+    ])
+    expect(await hibernateIdleSessions()).toEqual(['mm-tui-idle'])
+    expect(killed()).toEqual(['mm-tui-idle'])
   })
 })

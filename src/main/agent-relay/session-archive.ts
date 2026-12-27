@@ -10,6 +10,7 @@ import {
   mergeSessionArchive,
   parseArchiveEntries,
   rememberSessions,
+  sessionArchiveKey,
   type ArchiveEntries,
   type ArchiveEntry
 } from '../../shared/session-archive'
@@ -129,6 +130,10 @@ export function rememberedSession(ref: string): AgentSession | undefined {
   const { label, stated, tldr, cwd, sessionId, agent, since, staleSince } = hit.session
   const ended = staleSince ?? hit.seenAt ?? since ?? 0
   return { label, stated, tldr, cwd, sessionId, since: since ?? ended, staleSince: ended, facts: { agent } }
+}
+
+export function isSessionPinned(session: AgentRelaySessionInfo): boolean {
+  return entries()[sessionArchiveKey(session)]?.pinned === true
 }
 
 export function markSession(session: AgentRelaySessionInfo, change: SessionMark): void {

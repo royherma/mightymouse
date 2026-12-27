@@ -4,6 +4,14 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.64.2',
+    date: '2026-12-27',
+    changes: [
+      { icon: '🧭', title: 'Right-click Specialists to tidy up your sidebar.', detail: 'Collapse, manage, or hide Specialists right from the sidebar menu, with cleaner model icons next to each agent.' },
+      { icon: '⚡', title: 'More agents stay warm all day without closing early.', detail: 'Your Mac now keeps up to 24 background agents warm for a full 24 hours based on your memory, protects waiting and pinned chats, and keeps resumed Antigravity chats linked to the right thread.' }
+    ]
+  },
+  {
     version: '0.64.1',
     date: '2026-12-26',
     changes: [

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  defaultWarmPoolSize,
   HIBERNATE_DEFAULTS,
   parseTmuxPanes,
   pickSessionsToHibernate,
@@ -13,8 +14,8 @@ const NOW = 1_800_000_000_000
 function snap(overrides: Partial<TmuxSessionSnapshot> & { name: string }): TmuxSessionSnapshot {
   return {
     attached: 0,
-    createdMs: NOW - 30 * MIN,
-    activityMs: NOW - 30 * MIN,
+    createdMs: NOW - 3 * HOUR,
+    activityMs: NOW - 3 * HOUR,
     keep: false,
     paneIds: ['%1'],
     ...overrides
@@ -38,38 +39,47 @@ describe('parseTmuxPanes', () => {
   })
 })
 
+describe('defaultWarmPoolSize', () => {
+  const GiB = 1024 ** 3
+  it('scales warm pool with system RAM between 4 and 24', () => {
+    expect(defaultWarmPoolSize(8 * GiB)).toBe(4)
+    expect(defaultWarmPoolSize(16 * GiB)).toBe(6)
+    expect(defaultWarmPoolSize(32 * GiB)).toBe(12)
+    expect(defaultWarmPoolSize(64 * GiB)).toBe(24)
+    expect(defaultWarmPoolSize(128 * GiB)).toBe(24)
+  })
+})
+
 describe('pickSessionsToHibernate', () => {
-  it('keeps the 2 newest idle detached mm-* sessions and hibernates older ones', () => {
-    const sessions = Array.from({ length: 8 }, (_, i) =>
-      snap({ name: `mm-proj-${i}`, activityMs: NOW - (15 + i * 5) * MIN, paneIds: [`%${i}`] })
+  it('keeps the newest idle detached mm-* sessions up to warmPoolSize and hibernates older ones after 2h', () => {
+    const pool = HIBERNATE_DEFAULTS.warmPoolSize
+    const sessions = Array.from({ length: pool + 3 }, (_, i) =>
+      snap({ name: `mm-proj-${i}`, activityMs: NOW - (125 + i * 5) * MIN, paneIds: [`%${i}`] })
     )
     expect(pickSessionsToHibernate(sessions, new Set(), NOW)).toEqual([
-      'mm-proj-2',
-      'mm-proj-3',
-      'mm-proj-4',
-      'mm-proj-5',
-      'mm-proj-6',
-      'mm-proj-7'
+      `mm-proj-${pool}`,
+      `mm-proj-${pool + 1}`,
+      `mm-proj-${pool + 2}`
     ])
   })
 
-  it('hibernates sessions idle >= 30m even when inside the warm pool of 2', () => {
+  it('hibernates sessions idle >= 24h even when inside the warm pool', () => {
     const sessions = [
-      snap({ name: 'mm-recent', activityMs: NOW - 20 * MIN, paneIds: ['%1'] }),
-      snap({ name: 'mm-old', activityMs: NOW - 30 * MIN - 1, paneIds: ['%2'] })
+      snap({ name: 'mm-recent', activityMs: NOW - 12 * HOUR, paneIds: ['%1'] }),
+      snap({ name: 'mm-old', activityMs: NOW - 24 * HOUR - 1, paneIds: ['%2'] })
     ]
     expect(pickSessionsToHibernate(sessions, new Set(), NOW)).toEqual(['mm-old'])
   })
 
-  it('never touches attached, working, pinned (@mm_keep), fresh (<10m), or non-mm-* sessions', () => {
+  it('never touches attached, working, pinned (@mm_keep), fresh (<2h), or non-mm-* sessions', () => {
     const sessions = [
-      snap({ name: 'user-session', activityMs: NOW - 5 * HOUR, paneIds: ['%1'] }),
-      snap({ name: 'mm-attached', attached: 1, activityMs: NOW - 5 * HOUR, paneIds: ['%2'] }),
-      snap({ name: 'mm-working', activityMs: NOW - 5 * HOUR, paneIds: ['%3'] }),
-      snap({ name: 'mm-shell', keep: true, activityMs: NOW - 5 * HOUR, paneIds: ['%4'] }),
+      snap({ name: 'user-session', activityMs: NOW - 25 * HOUR, paneIds: ['%1'] }),
+      snap({ name: 'mm-attached', attached: 1, activityMs: NOW - 25 * HOUR, paneIds: ['%2'] }),
+      snap({ name: 'mm-working', activityMs: NOW - 25 * HOUR, paneIds: ['%3'] }),
+      snap({ name: 'mm-shell', keep: true, activityMs: NOW - 25 * HOUR, paneIds: ['%4'] }),
       snap({ name: 'mm-just-active', activityMs: NOW - (HIBERNATE_DEFAULTS.minIdleMs - 1000), paneIds: ['%5'] }),
-      snap({ name: 'mm-just-created', createdMs: NOW - 2 * MIN, activityMs: NOW - 5 * HOUR, paneIds: ['%6'] }),
-      snap({ name: 'mm-really-idle', activityMs: NOW - 3 * HOUR, paneIds: ['%7'] })
+      snap({ name: 'mm-just-created', createdMs: NOW - 2 * MIN, activityMs: NOW - 25 * HOUR, paneIds: ['%6'] }),
+      snap({ name: 'mm-really-idle', activityMs: NOW - 25 * HOUR, paneIds: ['%7'] })
     ]
     expect(pickSessionsToHibernate(sessions, new Set(['%3']), NOW)).toEqual(['mm-really-idle'])
   })

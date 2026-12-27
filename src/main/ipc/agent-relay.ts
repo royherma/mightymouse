@@ -51,10 +51,15 @@ import type {
 } from '../../shared/types'
 import {
   importSessionArchive,
+  isSessionPinned,
   markSession,
   rememberedSession,
   withRememberedSessions
 } from '../agent-relay/session-archive'
+import {
+  setHibernateSessionProvider,
+  type HibernateSession
+} from '../voice-routing/session-hibernate'
 import {
   cachedSessionEmojis,
   queueSessionEmojis,
@@ -927,7 +932,43 @@ export async function startCodeSession(
   return { ok: true as const, pane: started.pane }
 }
 
+function hibernateSessions(): HibernateSession[] {
+  const listed = listedAgentSessions()
+  const waitingBySender = new Map<string, number>()
+  for (const r of relayRequestStore.listPending()) {
+    const from = r.params.from
+    if (!from) continue
+    const key = senderMatchKey(from)
+    waitingBySender.set(key, (waitingBySender.get(key) ?? 0) + 1)
+  }
+  const idleFor = handoffResolver(listed)
+  return listed.map((s) => {
+    const provider = providerFacts(s, homedir())
+    const stated = rowName(s, provider?.title)
+    const info: AgentRelaySessionInfo = {
+      label: s.label,
+      stated,
+      stale: s.staleSince !== undefined,
+      staleSince: s.staleSince,
+      cwd: s.cwd,
+      since: s.since,
+      agent: s.facts?.agent,
+      sessionId: s.sessionId,
+      origin: s.origin,
+      waiting: waitingBySender.get(senderMatchKey(s.stated ?? s.label)) ?? 0,
+      idleSince: idleFor(s),
+      handedBackAt: idleFor(s),
+      busySince: s.busySince ?? provider?.busySince,
+      lastActivityAt: s.lastActivityAt ?? provider?.lastActivityAt,
+      lastTurnEndedAt: s.lastTurnEndedAt ?? provider?.lastTurnEndedAt,
+      compactingSince: sessionCompactingSince(s.sessionId) ?? provider?.compactingSince
+    }
+    return { ...info, pinned: isSessionPinned(info) }
+  })
+}
+
 export function registerAgentRelayHandlers(): void {
+  setHibernateSessionProvider(hibernateSessions)
   void restoreStrayWindows()
   context.onFrontmostAppChange((bundleId) => {
     if (!bundleId) return

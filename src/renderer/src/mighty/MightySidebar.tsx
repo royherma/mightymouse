@@ -203,7 +203,7 @@ export function MightySidebar({
   const [dragging, setDragging] = useState(false)
   const isAdmin = useIsAdmin()
   const [showChats, setShowChats] = useShowChats()
-  const [showSpecialists] = useShowSpecialists()
+  const [showSpecialists, setShowSpecialists] = useShowSpecialists()
   const [seenViews, setSeenViews] = useState<string[]>(readSeenViews)
   const markSeen = (id: CodeTab): void => {
     if (seenViews.includes(id)) return
@@ -504,6 +504,13 @@ export function MightySidebar({
           active={tab === 'roles'}
           onSelectRole={onSelectRole}
           onCreateRole={onCreateRole}
+          onHide={() => {
+            setShowSpecialists(false)
+            if (tab === 'roles') {
+              if (oneApp) onAll()
+              else onSelect('code')
+            }
+          }}
         />
       )}
       {mode === 'all' && (

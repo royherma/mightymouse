@@ -184,7 +184,15 @@ function handleMethod(socket: Socket, method: string, params: Record<string, unk
         params.opts && typeof params.opts === 'object'
           ? (params.opts as HibernateOptions)
           : undefined
-      return hibernateIdlePtys(new Set(workingIds), opts)
+      const relayIdleAt =
+        params.relayIdleAt && typeof params.relayIdleAt === 'object'
+          ? Object.fromEntries(
+              Object.entries(params.relayIdleAt as Record<string, unknown>).filter(
+                (pair): pair is [string, number] => typeof pair[1] === 'number'
+              )
+            )
+          : undefined
+      return hibernateIdlePtys(new Set(workingIds), opts, relayIdleAt)
     }
     default:
       throw new Error(`Unknown method: ${method}`)

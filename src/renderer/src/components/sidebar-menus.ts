@@ -42,6 +42,13 @@ export type ProjectMenuContext = {
   toggleSubprojectIcons?: () => void
 }
 
+export type SpecialistsMenuContext = {
+  collapsed: boolean
+  toggleCollapsed: () => void
+  manage: () => void
+  hide?: () => void
+}
+
 const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.ptyId || s.origin?.tmuxPane || s.label)
 
 const folderEntries = <C extends { cwd?: string }>(): MenuEntry<C>[] => [
@@ -99,6 +106,13 @@ export const PROJECT_MENU: MenuEntry<ProjectMenuContext>[] = [
   },
   SEPARATOR,
   ...folderEntries<ProjectMenuContext>()
+]
+
+export const SPECIALISTS_MENU: MenuEntry<SpecialistsMenuContext>[] = [
+  { label: (c) => (c.collapsed ? 'Expand' : 'Collapse'), run: (c) => c.toggleCollapsed() },
+  { label: 'New or manage specialists', run: (c) => c.manage() },
+  SEPARATOR,
+  { label: 'Hide Specialists', when: (c) => Boolean(c.hide), run: (c) => c.hide?.() }
 ]
 
 function visible<C>(entries: MenuEntry<C>[], ctx: C): MenuEntry<C>[] {
