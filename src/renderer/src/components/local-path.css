@@ -555,18 +555,12 @@
   transform: scaleX(0);
   animation: hover-open-sweep var(--hover-open-ms) cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
 }
-.hover-open-pill[data-kind='path'] {
-  --hover-accent: var(--blue);
-}
 .hover-open-pill[data-variant='terminal'] {
   --hover-bg: var(--term-bg, var(--terminal-bg));
   --hover-fg: var(--term-fg, var(--terminal-fg));
   --hover-track: color-mix(in srgb, var(--hover-fg) 22%, transparent);
   --hover-accent: var(--hideout-cyan);
   font-family: var(--term-font, ui-monospace, SFMono-Regular, Menlo, monospace);
-}
-.hover-open-pill[data-variant='terminal'][data-kind='path'] {
-  --hover-accent: var(--accent);
 }
 :root:is([data-terminal='light'], [data-terminal='paper']) .hover-open-pill[data-variant='terminal'] {
   --hover-bg: var(--term-shell);

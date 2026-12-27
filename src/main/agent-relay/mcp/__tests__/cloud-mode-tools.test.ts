@@ -19,10 +19,13 @@ describe('tools an agent outside this computer gets', () => {
     expect(cloud.filter((name) => localOnly.includes(name))).toEqual([])
   })
 
-  it('can start other agents only when allowed', async () => {
-    const starts = (names: string[]): string[] => names.filter((n) => n === 'delegate' || n === 'agents' || n === 'task')
+  it('can start or steer other agents only when allowed', async () => {
+    const starts = (names: string[]): string[] =>
+      names.filter((n) => ['delegate', 'agents', 'task', 'sessions_list', 'session_read', 'session_send'].includes(n))
     expect(starts(await toolNames({ cloudMode: true }))).toEqual([])
     expect(starts(await toolNames({ cloudMode: true, allowDelegate: false }))).toEqual([])
-    expect(starts(await toolNames({ cloudMode: true, allowDelegate: true }))).toContain('delegate')
+    expect(starts(await toolNames({ cloudMode: true, allowDelegate: true }))).toEqual(
+      expect.arrayContaining(['delegate', 'sessions_list', 'session_read', 'session_send'])
+    )
   })
 })

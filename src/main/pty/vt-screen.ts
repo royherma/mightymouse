@@ -1,8 +1,10 @@
+import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal, type IBufferCell, type IBufferLine } from '@xterm/headless'
 import { deflateSync } from 'zlib'
 import { KittyPane, type KittyImage } from '../agent-relay/kitty-images'
 import type { PaneScreen, PaneScreenFind, PaneScreenMatch } from '../agent-relay/picker-keys'
 
+const UNICODE_VERSION = '11'
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 36
 const SCROLLBACK = 5000
@@ -180,6 +182,8 @@ export class VtScreen {
       scrollback: SCROLLBACK,
       allowProposedApi: true
     })
+    this.term.loadAddon(new Unicode11Addon())
+    this.term.unicode.activeVersion = UNICODE_VERSION
   }
 
   write(data: string, onDone?: () => void): void {

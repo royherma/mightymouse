@@ -8,13 +8,26 @@ type Session = { label: string; since: number; sessionId?: string; cwd?: string;
 const h = vi.hoisted(() => ({
   dir: '',
   live: [] as Session[],
+  projects: [] as Array<{ id: string; name: string; repoFolder?: string; archived?: boolean }>,
+  models: [] as Array<{ harness: string; model?: string }>,
   started: [] as Array<Record<string, unknown>>,
+  sent: [] as Array<{ origin: unknown; text: string }>,
   start: { ok: true, pane: '%50' } as { ok: boolean; pane?: string; reason?: string },
   agentReply: ''
 }))
 
-vi.mock('../http-listener', () => ({ liveAgentSessions: () => h.live, setAgentSessionTldr: () => undefined }))
-vi.mock('../../picker-keys', () => ({ capturePaneTail: async () => '' }))
+vi.mock('../http-listener', () => ({ liveAgentSessions: () => h.live, listedAgentSessions: () => h.live, setAgentSessionTldr: () => undefined }))
+vi.mock('../../codex-threads', () => ({ withCodexThreads: <T,>(s: T) => s }))
+vi.mock('../../picker-keys', () => ({
+  capturePaneTail: async () => 'pane tail output',
+  sendPaneText: async (origin: unknown, text: string) => {
+    h.sent.push({ origin, text })
+    return true
+  }
+}))
+vi.mock('../../session-control', () => ({
+  resolveSessionRef: (ref: string) => h.live.find((s) => s.sessionId === ref || s.label === ref)
+}))
 vi.mock('../../session-transcript', () => ({
   claudeTranscriptPaths: (_home: string, _cwd: string, id: string) => [join(h.dir, `claude-${id}.jsonl`)],
   codexTranscriptPath: (_home: string, id: string) => join(h.dir, `codex-${id}.jsonl`),
@@ -26,7 +39,8 @@ vi.mock('../../../ipc/agent-relay', () => ({
     return h.start
   }
 }))
-vi.mock('../../../voice-routing/agent-models', () => ({ listAgentModels: async () => [] }))
+vi.mock('../../../voice-routing/agent-models', () => ({ listAgentModels: async () => h.models }))
+vi.mock('../../../store/mighty', () => ({ MIGHTY: { listProjects: () => h.projects } }))
 
 type Run = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>
 
@@ -35,10 +49,24 @@ const OTHER: Session = { label: 'other', since: 0, sessionId: 'other-1', cwd: '/
 const asParent = { sessionId: PARENT.sessionId, origin: PARENT.origin }
 const asOther = { sessionId: OTHER.sessionId, origin: OTHER.origin }
 
-async function handlers(): Promise<{ delegate: Run; task: Run }> {
+async function handlers(): Promise<{
+  agents: Run
+  delegate: Run
+  task: Run
+  sessions_list: Run
+  session_read: Run
+  session_send: Run
+}> {
   vi.resetModules()
   const { DELEGATE_HANDLERS } = await import('../delegate-tools')
-  return { delegate: DELEGATE_HANDLERS.delegate.run as unknown as Run, task: DELEGATE_HANDLERS.task.run as unknown as Run }
+  return {
+    agents: DELEGATE_HANDLERS.agents.run as unknown as Run,
+    delegate: DELEGATE_HANDLERS.delegate.run as unknown as Run,
+    task: DELEGATE_HANDLERS.task.run as unknown as Run,
+    sessions_list: DELEGATE_HANDLERS.sessions_list.run as unknown as Run,
+    session_read: DELEGATE_HANDLERS.session_read.run as unknown as Run,
+    session_send: DELEGATE_HANDLERS.session_send.run as unknown as Run
+  }
 }
 
 const text = (r: { content: Array<{ text: string }> }): string => r.content[0].text
@@ -56,7 +84,10 @@ const at = (ms: number): string => new Date(ms).toISOString()
 beforeEach(() => {
   h.dir = mkdtempSync(join(tmpdir(), 'mm-delegate-'))
   h.live = [PARENT, OTHER]
+  h.projects = []
+  h.models = []
   h.started = []
+  h.sent = []
   h.start = { ok: true, pane: '%50' }
   h.agentReply = ''
 })
@@ -127,5 +158,51 @@ describe('only the agent that handed off a task can read it, and a helper cannot
     expect(res.isError).toBe(true)
     expect(text(res)).toContain('A helper cannot hand its task on')
     expect(h.started).toHaveLength(1)
+  })
+})
+
+describe('cloud bots delegate by project name and poll their own task', () => {
+  it('lists open projects in agents, launches by project name, and isolates polling by bot', async () => {
+    h.models = [{ harness: 'codex', model: 'gpt-5.4' }]
+    h.projects = [
+      { id: 'p1', name: 'MightyMouse', repoFolder: '/repo/ShowAndTell' },
+      { id: 'p2', name: 'Old', repoFolder: '/repo/old', archived: true }
+    ]
+    const run = await handlers()
+
+    const listed = text(await run.agents({}))
+    expect(listed).toContain('MightyMouse (/repo/ShowAndTell)')
+    expect(listed).not.toContain('Old')
+
+    const missing = await run.delegate({ task: 'check logs', agent: 'codex', wait: 0, bot: 'Grok Bot' })
+    expect(missing.isError).toBe(true)
+    expect(text(missing)).toContain('MightyMouse')
+
+    const started = await run.delegate({ task: 'check logs', agent: 'codex', project: 'mightymouse', wait: 0, bot: 'Grok Bot' })
+    expect(started.isError).toBeFalsy()
+    const id = taskId(started)
+    await vi.waitFor(() => expect(h.started[0]).toMatchObject({ project: 'MightyMouse', cwd: '/repo/ShowAndTell', harness: 'codex' }))
+
+    expect((await run.task({ id, bot: 'Grok Bot' })).isError).toBeFalsy()
+    expect((await run.task({ id, bot: 'Claude' })).isError).toBe(true)
+  })
+
+  it('lists live sessions, reads transcript, and sends follow-up messages', async () => {
+    h.agentReply = 'All tests are green.'
+    const run = await handlers()
+
+    const list = text(await run.sessions_list({}))
+    expect(list).toContain('[parent-1]')
+    expect(list).toContain('[other-1]')
+
+    const read = text(await run.session_read({ session: 'parent-1' }))
+    expect(read).toContain('Agent: All tests are green.')
+
+    const sent = await run.session_send({ session: 'parent-1', message: 'Now run the build.' })
+    expect(sent.isError).toBeFalsy()
+    expect(h.sent).toEqual([{ origin: PARENT.origin, text: 'Now run the build.' }])
+
+    const bad = await run.session_send({ session: 'missing', message: 'hi' })
+    expect(bad.isError).toBe(true)
   })
 })

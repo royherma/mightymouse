@@ -114,7 +114,7 @@ export function buildAgentRelayMcpServer(
           ...(carriesSessionId ? { sessionId } : {}),
           ...(carriesFrom || verb in SCREEN_HANDLERS ? { from: args.from ?? derivedFrom, cwd, origin } : {}),
           ...(verb in BROWSER_HANDLERS ? { bot: derivedFrom } : {}),
-          ...(verb in DELEGATE_HANDLERS ? { cwd, origin } : {}),
+          ...(verb in DELEGATE_HANDLERS ? { cwd, origin, bot: options?.cloudMode ? derivedFrom : undefined } : {}),
           ...(verb in PROJECT_ICON_HANDLERS ? { cwd } : {})
         })
       }

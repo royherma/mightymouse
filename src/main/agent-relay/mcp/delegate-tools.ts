@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename } from 'node:path'
+import { basename, isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { devLog } from '../../../shared/env'
 import { agentLabel } from '../../../shared/relay-status'
 import type { AgentHelper, AgentOrigin } from '../../../shared/types'
-import { capturePaneTail } from '../picker-keys'
+import { MIGHTY } from '../../store/mighty'
+import { withCodexThreads } from '../codex-threads'
+import { capturePaneTail, sendPaneText } from '../picker-keys'
+import { resolveSessionRef } from '../session-control'
 import { claudeTranscriptPaths, codexTranscriptPath, readSessionTranscript } from '../session-transcript'
-import { liveAgentSessions, setAgentSessionTldr, type AgentSession } from './http-listener'
+import { listedAgentSessions, liveAgentSessions, setAgentSessionTldr, type AgentSession } from './http-listener'
 import type { VerbHandler, VerbToolResult } from './verbs'
 
 const HELPERS = ['claude', 'codex', 'ollama', 'opencode', 'cursor', 'antigravity'] as const
@@ -139,7 +142,7 @@ function watch(): void {
   }, POLL_MS)
 }
 
-type Caller = { sessionId?: string; origin?: AgentOrigin }
+type Caller = { sessionId?: string; origin?: AgentOrigin; bot?: string }
 
 // Codex connects with no session id (it gets one only after it starts), so its terminal pane is what names it.
 function callerSession(caller: Caller): AgentSession | undefined {
@@ -152,7 +155,32 @@ function callerSession(caller: Caller): AgentSession | undefined {
 
 function callerKey(caller: Caller): string {
   const pane = caller.origin?.tmuxPane
-  return pane ? `pane:${caller.origin?.tmuxSocket ?? ''}:${pane}` : caller.sessionId ?? ''
+  return pane ? `pane:${caller.origin?.tmuxSocket ?? ''}:${pane}` : caller.sessionId ?? (caller.bot ? `cloud:${caller.bot}` : '')
+}
+
+function openProjects(): Array<{ name: string; repoFolder: string }> {
+  return MIGHTY.listProjects()
+    .filter((p): p is typeof p & { repoFolder: string } => !p.archived && typeof p.repoFolder === 'string' && p.repoFolder.trim() !== '')
+    .map((p) => ({ name: p.name, repoFolder: p.repoFolder }))
+}
+
+function resolveProjectFolder(asked: string): { cwd: string; name: string } | undefined {
+  const trimmed = asked.trim()
+  if (!trimmed) return undefined
+  const lower = trimmed.toLowerCase()
+  const projects = openProjects()
+  const byName = projects.find((p) => p.name.toLowerCase() === lower)
+  if (byName) return { cwd: byName.repoFolder, name: byName.name }
+  const byPath = projects.find((p) => p.repoFolder === trimmed || basename(p.repoFolder).toLowerCase() === lower)
+  if (byPath) return { cwd: byPath.repoFolder, name: byPath.name }
+  if (isAbsolute(trimmed) && existsSync(trimmed)) {
+    try {
+      if (statSync(trimmed).isDirectory()) return { cwd: trimmed, name: basename(trimmed) }
+    } catch {
+      return undefined
+    }
+  }
+  return undefined
 }
 
 function helperOf(caller: Caller): HelperTask | undefined {
@@ -189,8 +217,8 @@ function waitFor(task: HelperTask, seconds: number): Promise<void> {
 
 const agentsHandler: VerbHandler<Record<string, never>> = {
   description:
-    'List the AI coding agents on this computer that `delegate` can hand a task to, and the models ' +
-    'each can run. Each runs on whatever the user set up for it (their own plan, key or local model).',
+    'List the AI coding agents on this computer that `delegate` can hand a task to, the models ' +
+    'each can run, and the open projects you can target. Each runs on whatever the user set up for it (their own plan, key or local model).',
   inputSchema: {},
   async run() {
     const { listAgentModels } = await import('../../voice-routing/agent-models')
@@ -204,17 +232,28 @@ const agentsHandler: VerbHandler<Record<string, never>> = {
     if (byAgent.size === 0) return textResult('No coding agents are set up here.', true)
     const line = (h: Helper, models: string[]): string =>
       `- ${h} (${HELPER_NAMES[h]}): ${models.length ? `models ${models.slice(0, MODELS_SHOWN).join(', ')}${models.length > MODELS_SHOWN ? ` and ${models.length - MODELS_SHOWN} more` : ''}` : 'its default model'}`
-    return textResult([...byAgent].map(([h, models]) => line(h, models)).join('\n'))
+    const sections = [[...byAgent].map(([h, models]) => line(h, models)).join('\n')]
+    const projects = openProjects()
+    if (projects.length > 0) {
+      sections.push('Projects:\n' + projects.map((p) => `- ${p.name} (${p.repoFolder})`).join('\n'))
+    }
+    return textResult(sections.join('\n\n'))
   }
 }
 
 // Claude Code on a local model needs a name: left empty it falls back to Claude's own default.
 // Not awaited by the caller: checking a named model can eat most of the 60s an MCP call gets.
-async function launch(task: HelperTask, cwd: string, parent: AgentSession | undefined, asked: string | undefined): Promise<void> {
+async function launch(
+  task: HelperTask,
+  cwd: string,
+  parent: AgentSession | undefined,
+  asked: string | undefined,
+  projectName?: string
+): Promise<void> {
   const { startCodeSession } = await import('../../ipc/agent-relay')
   const model = asked ?? (task.agent === 'ollama' ? await firstLocalModel() : undefined)
   const started = await startCodeSession({
-    project: parent?.facts?.repo ?? parent?.label ?? basename(cwd),
+    project: projectName ?? parent?.facts?.repo ?? parent?.label ?? basename(cwd),
     cwd,
     harness: task.agent,
     model,
@@ -240,11 +279,12 @@ const delegateHandler: VerbHandler<{
   task: z.ZodString
   agent: z.ZodEnum<{ [K in Helper]: K }>
   model: z.ZodOptional<z.ZodString>
+  project: z.ZodOptional<z.ZodString>
   wait: z.ZodOptional<z.ZodNumber>
 }> = {
   description:
     'Hand a task to another AI coding agent (Claude Code, Codex, a local model, OpenCode, Cursor or Antigravity; ' +
-    '`agents` lists what is set up), which opens in its own pane ' +
+    '`agents` lists what is set up and which projects are open), which opens in its own pane ' +
     'beside yours in this project and works on it. Use it for a second opinion, a review, ' +
     'research, or work that suits another model. The helper sees ONLY the `task` text, never this ' +
     'conversation, so write it to stand alone: the goal, the files, what to send back. Prefer ' +
@@ -256,13 +296,24 @@ const delegateHandler: VerbHandler<{
     task: z.string().min(1).max(20_000),
     agent: z.enum(HELPERS),
     model: z.string().max(120).optional().describe("A model name from `agents`. Leave out for that agent's default."),
+    project: z.string().max(500).optional().describe('Project name from `agents` or absolute folder path on this computer. Required when called from a cloud bot.'),
     wait: z.number().int().min(0).max(WAIT_MAX_S).optional()
   },
   async run(args) {
     const calledAt = Date.now()
     const parent = callerSession(args)
-    const cwd = parent?.cwd ?? args.cwd
-    if (!cwd) return textResult('This session is not known to MightyMouse yet, so there is no folder to start a helper in.', true)
+    const resolved = args.project ? resolveProjectFolder(args.project) : undefined
+    if (args.project && !resolved) {
+      const names = openProjects().map((p) => p.name)
+      const hint = names.length ? ` Available projects: ${names.join(', ')}.` : ''
+      return textResult(`Could not find project or folder "${args.project}".${hint}`, true)
+    }
+    const cwd = resolved?.cwd ?? parent?.cwd ?? args.cwd
+    if (!cwd) {
+      const names = args.bot ? openProjects().map((p) => p.name) : []
+      const hint = names.length ? ` Pass \`project\` with one of: ${names.join(', ')}.` : ''
+      return textResult(`This session is not known to MightyMouse yet, so there is no folder to start a helper in.${hint}`, true)
+    }
     if (helperOf(args)) return textResult('A helper cannot hand its task on to another agent. Do the work yourself.', true)
     const task: HelperTask = {
       id: randomUUID().slice(0, 8),
@@ -270,14 +321,14 @@ const delegateHandler: VerbHandler<{
       task: args.task,
       pane: '',
       parentKey: callerKey(args),
-      parentName: agentLabel(parent?.facts?.agent?.split('_')[0]) ?? 'another agent',
+      parentName: agentLabel(parent?.facts?.agent?.split('_')[0]) ?? args.bot ?? 'another agent',
       parentSessionId: parent?.sessionId ?? args.sessionId,
       parentPane: parent?.origin?.tmuxPane ?? args.origin?.tmuxPane,
       startedAt: Date.now(),
       waiters: new Set()
     }
     tasks.set(task.id, task)
-    void launch(task, cwd, parent, args.model)
+    void launch(task, cwd, parent, args.model, resolved?.name)
     await waitFor(task, Math.max(0, (args.wait ?? WAIT_DEFAULT_S) - (Date.now() - calledAt) / 1000))
     return textResult(report(task))
   }
@@ -327,8 +378,100 @@ export function runningDelegates(parent: Caller): AgentHelper[] {
     .map((t) => ({ task: HELPER_NAMES[t.agent], doing: t.task.split('\n')[0], since: t.startedAt, agent: HELPER_ICONS[t.agent] }))
 }
 
+const SESSION_READ_MAX = 12_000
+const SESSION_TURNS_DEFAULT = 6
+const SESSION_TURNS_MAX = 20
+
+function sessionRefOf(s: AgentSession): string {
+  return s.sessionId ?? s.origin?.ptyId ?? s.origin?.tmuxPane ?? s.label
+}
+
+const sessionsListHandler: VerbHandler<{ project: z.ZodOptional<z.ZodString> }> = {
+  description:
+    'List currently open coding agent sessions on this computer (Claude Code, Codex, OpenCode, Cursor, Antigravity). ' +
+    'Returns each session reference, agent/model, project/folder, status, and topic so you can read or steer it with `session_read` / `session_send`.',
+  inputSchema: {
+    project: z.string().max(200).optional().describe('Optional project name or folder substring to filter by.')
+  },
+  async run(args) {
+    const filter = args.project?.trim().toLowerCase()
+    const sessions = withCodexThreads(listedAgentSessions()).filter((s) => {
+      if (s.staleSince !== undefined) return false
+      if (!filter) return true
+      const hay = `${s.facts?.repo ?? ''} ${s.label} ${s.cwd ?? ''}`.toLowerCase()
+      return hay.includes(filter)
+    })
+    if (sessions.length === 0) {
+      return textResult(filter ? `No live coding sessions matching "${args.project}".` : 'No live coding sessions are open right now.')
+    }
+    const lines = sessions.map((s) => {
+      const ref = sessionRefOf(s)
+      const who = [agentLabel(s.facts?.agent?.split('_')[0]) ?? s.facts?.agent, s.facts?.model].filter(Boolean).join(' ')
+      const where = s.facts?.repo ? `${s.facts.repo}${s.facts.branch ? `/${s.facts.branch}` : ''}` : (s.cwd ? basename(s.cwd) : s.label)
+      const state = s.busySince !== undefined ? 'busy' : 'idle'
+      const topic = s.tldr ? ` — ${s.tldr}` : ''
+      return `- [${ref}] ${who || 'agent'} · ${where} · ${state}${topic}`
+    })
+    return textResult(lines.join('\n'))
+  }
+}
+
+const sessionReadHandler: VerbHandler<{
+  session: z.ZodString
+  turns: z.ZodOptional<z.ZodNumber>
+  screen: z.ZodOptional<z.ZodBoolean>
+}> = {
+  description:
+    'Read the recent conversation turns or terminal screen of an open coding session from `sessions_list`.',
+  inputSchema: {
+    session: z.string().min(1).max(200).describe('Session reference from `sessions_list` (id, pane, or label).'),
+    turns: z.number().int().min(1).max(SESSION_TURNS_MAX).optional().describe(`How many recent turns to return (default ${SESSION_TURNS_DEFAULT}, max ${SESSION_TURNS_MAX}).`),
+    screen: z.boolean().optional().describe('Set true to capture the raw terminal tail instead of parsed turns.')
+  },
+  async run(args) {
+    const session = resolveSessionRef(args.session.trim())
+    if (!session) return textResult(`No live session matching "${args.session}". Call \`sessions_list\` first.`, true)
+    if (!args.screen) {
+      const turns = readSessionTranscript(session).filter((t) => (t.role === 'you' || t.role === 'agent') && t.text.trim() !== '')
+      if (turns.length > 0) {
+        const recent = turns.slice(-(args.turns ?? SESSION_TURNS_DEFAULT))
+        const body = recent.map((t) => `${t.role === 'you' ? 'User' : 'Agent'}: ${t.text.trim()}`).join('\n\n')
+        return textResult(body.slice(-SESSION_READ_MAX))
+      }
+    }
+    const tail = (await capturePaneTail(session.origin, SCREEN_LINES, SESSION_READ_MAX))?.trim()
+    if (!tail) return textResult(`Session "${session.label}" has no readable transcript or terminal output yet.`)
+    return textResult(tail)
+  }
+}
+
+const sessionSendHandler: VerbHandler<{
+  session: z.ZodString
+  message: z.ZodString
+}> = {
+  description:
+    'Send a follow-up message into an already-running coding session from `sessions_list`. ' +
+    'Use `session_read` afterwards to check its reply.',
+  inputSchema: {
+    session: z.string().min(1).max(200).describe('Session reference from `sessions_list`.'),
+    message: z.string().min(1).max(20_000).describe('The message to type and submit into that session.')
+  },
+  async run(args) {
+    const session = resolveSessionRef(args.session.trim())
+    if (!session || session.staleSince !== undefined) {
+      return textResult(`No live session matching "${args.session}". Call \`sessions_list\` first.`, true)
+    }
+    const sent = await sendPaneText(session.origin, args.message, session.facts?.pid)
+    if (!sent) return textResult(`Could not deliver message to session "${session.label}" (pane unreachable).`, true)
+    return textResult(`Sent to ${session.label} (${sessionRefOf(session)}). Call \`session_read\` to check its reply.`)
+  }
+}
+
 export const DELEGATE_HANDLERS: Record<string, VerbHandler<z.ZodRawShape>> = {
   agents: agentsHandler as unknown as VerbHandler<z.ZodRawShape>,
   delegate: delegateHandler as unknown as VerbHandler<z.ZodRawShape>,
-  task: taskHandler as unknown as VerbHandler<z.ZodRawShape>
+  task: taskHandler as unknown as VerbHandler<z.ZodRawShape>,
+  sessions_list: sessionsListHandler as unknown as VerbHandler<z.ZodRawShape>,
+  session_read: sessionReadHandler as unknown as VerbHandler<z.ZodRawShape>,
+  session_send: sessionSendHandler as unknown as VerbHandler<z.ZodRawShape>
 }

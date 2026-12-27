@@ -30,6 +30,15 @@ describe('encodePaneKeys', () => {
 })
 
 describe('VtScreen', () => {
+  it('overwrites the attachment count after a wide paperclip', async () => {
+    const screen = new VtScreen(80, 10)
+    await new Promise<void>((resolve) =>
+      screen.write('  ▸ 📎 1 media attached\r\n\r\n> \x1b[2A\x1b[5C\x1b[K2 media attached', resolve)
+    )
+    expect(screen.captureScreen(0).text).toContain('📎 2 media attached')
+    screen.dispose()
+  })
+
   it('serializes ANSI SGR output and supports findInScreen', async () => {
     const screen = new VtScreen(40, 10)
     await new Promise<void>((resolve) =>

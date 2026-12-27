@@ -61,6 +61,7 @@
     "@react-three/fiber": "^9.6.1",
     "@ricky0123/vad-web": "^0.0.30",
     "@supabase/supabase-js": "^2.106.2",
+    "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/headless": "^6.0.0",
     "better-sqlite3": "^13.0.3",
     "codemirror": "^6.0.2",

@@ -21,6 +21,7 @@ import { CoordinationService } from '../coordination/service'
 import { COORDINATION } from '../../../shared/coordination'
 import { PATHS } from '../../store/paths'
 import { handlePageReply } from '../page-reply'
+import { handleLocalOAuthHandoff } from '../../phone-remote/cloud-mcp'
 import { codexThreadIdForAgent } from '../codex-threads'
 import { resolveBinary } from '../../platform'
 import { isPtyAlive } from '../../pty/pty-manager'
@@ -1049,6 +1050,7 @@ export async function startAgentRelayMcp(
         return
       }
       if (handlePageReply(req, res)) return
+      if (handleLocalOAuthHandoff(req, res)) return
       if (sentByWebPage(req)) {
         res.writeHead(403).end()
         return

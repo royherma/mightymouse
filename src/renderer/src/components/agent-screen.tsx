@@ -1078,12 +1078,10 @@ export const AgentScreen = memo(function AgentScreen(props: {
       hoverOpen.cancel()
       return
     }
-    if (link?.dataset.href) {
+    if (link?.dataset.link === 'url' && link.dataset.href) {
       const href = link.dataset.href
-      const kind = link.dataset.link
-      hoverOpen.enter(href, link.getBoundingClientRect(), () => openTerminalLink(kind, href, false), {
-        variant: 'terminal',
-        kind: kind === 'path' ? 'path' : 'url'
+      hoverOpen.enter(href, link.getBoundingClientRect(), () => openTerminalLink('url', href, false), {
+        variant: 'terminal'
       })
     } else {
       hoverOpen.leave()

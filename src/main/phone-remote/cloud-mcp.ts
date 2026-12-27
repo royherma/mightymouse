@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { CONFIG } from '../../shared/config'
 import { devLog } from '../../shared/env'
 import { buildAgentRelayMcpServer } from '../agent-relay/mcp/build-server'
 import { PATHS } from '../store/paths'
@@ -9,6 +10,100 @@ import { getSupabase } from '../supabase'
 import { isRateLimited, rateLimitBucket, recordFailedAttempt } from './rate-limit'
 
 export const CLOUD_MCP_PATH = '/cloud-mcp'
+
+const OAUTH_READY_PATH = '/oauth-ready'
+const OAUTH_HANDOFF_PATH = '/oauth-handoff'
+const OAUTH_HANDOFF_ORIGINS = new Set(['https://getmightymouse.com', 'https://mightymouse-staging.pages.dev'])
+
+function oauthOriginFor(req: IncomingMessage): string | null {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : ''
+  return OAUTH_HANDOFF_ORIGINS.has(origin) ? origin : null
+}
+
+function oauthCorsHeaders(origin: string): Record<string, string> {
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Private-Network': 'true',
+    'Cache-Control': 'no-store',
+    Vary: 'Origin'
+  }
+}
+
+export function handleLocalOAuthHandoff(req: IncomingMessage, res: ServerResponse): boolean {
+  const path = req.url?.split('?')[0]
+  if (path !== OAUTH_READY_PATH && path !== OAUTH_HANDOFF_PATH) return false
+
+  const origin = oauthOriginFor(req)
+  if (!origin) {
+    sendJson(res, 403, { error: 'Origin not allowed.' })
+    return true
+  }
+
+  const headers = oauthCorsHeaders(origin)
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, headers)
+    res.end()
+    return true
+  }
+
+  const expectedEnv = origin === 'https://mightymouse-staging.pages.dev' ? 'staging' : 'prod'
+  const appEnv = CONFIG.IS_STAGING ? 'staging' : 'prod'
+
+  if (path === OAUTH_READY_PATH && req.method === 'GET') {
+    void (async () => {
+      const local = await getSupabase().auth.getSession().catch(() => null)
+      const session = local?.data.session
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          signedIn: Boolean(session?.access_token),
+          email: session?.user?.email ?? null,
+          env: appEnv,
+          matches: appEnv === expectedEnv
+        })
+      )
+    })()
+    return true
+  }
+
+  if (path === OAUTH_HANDOFF_PATH && req.method === 'POST') {
+    const ct = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : ''
+    if (!ct.toLowerCase().includes('application/json')) {
+      res.writeHead(415, { ...headers, 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'Content-Type must be application/json.' }))
+      return true
+    }
+    if (appEnv !== expectedEnv) {
+      res.writeHead(409, { ...headers, 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: `This MightyMouse app is ${appEnv}, not ${expectedEnv}.` }))
+      return true
+    }
+    void (async () => {
+      const local = await getSupabase().auth.getSession().catch(() => null)
+      const session = local?.data.session
+      if (!session?.access_token) {
+        res.writeHead(401, { ...headers, 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Sign in to MightyMouse on your computer first.' }))
+        return
+      }
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          access_token: session.access_token,
+          refresh_token: session.refresh_token ?? '',
+          email: session.user?.email ?? ''
+        })
+      )
+    })()
+    return true
+  }
+
+  res.writeHead(405, { ...headers, 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ error: 'Method not allowed.' }))
+  return true
+}
 
 export function getCloudMcpEnabled(): boolean {
   if (!existsSync(PATHS.CLOUD_MCP_PREF)) return true

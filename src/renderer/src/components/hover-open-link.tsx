@@ -15,7 +15,6 @@ import './local-path.css'
 export const HOVER_OPEN_LINKS_KEY = 'mm.links.hoverOpen'
 
 export type HoverOpenVariant = 'terminal' | 'app'
-export type HoverOpenKind = 'url' | 'path'
 
 const PILL_WIDTH = 120
 const PILL_TOP_CLEARANCE = 44
@@ -31,12 +30,10 @@ export interface HoverOpenState {
   id: number
   rect: DOMRect
   variant: HoverOpenVariant
-  kind: HoverOpenKind
 }
 
 export interface HoverOpenOptions {
   variant?: HoverOpenVariant
-  kind?: HoverOpenKind
 }
 
 export interface HoverOpenController {
@@ -76,13 +73,11 @@ export function useHoverOpen(enabled: boolean): HoverOpenController {
       if (!enabled) return
       if (activeRef.current?.href === href) return
       clearTimer()
-      const kind: HoverOpenKind = options?.kind ?? 'url'
       const variant: HoverOpenVariant = options?.variant ?? 'app'
-      if (kind === 'url') preloadInRail(href)
-      else cancelRailPreload()
+      preloadInRail(href)
       activeRef.current = { href, opened: false }
       const id = ++idRef.current
-      setState({ id, rect, variant, kind })
+      setState({ id, rect, variant })
       timerRef.current = setTimeout(() => {
         timerRef.current = undefined
         if (activeRef.current?.href !== href) return
@@ -143,7 +138,6 @@ export function HoverOpenPill(props: { state: HoverOpenState | null }): ReactEle
       key={props.state.id}
       className="hover-open-pill"
       data-variant={props.state.variant}
-      data-kind={props.state.kind}
       role="status"
       aria-live="polite"
       style={style}

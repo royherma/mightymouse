@@ -73,6 +73,7 @@ export interface VerbHandler<Args extends z.ZodRawShape> {
       /** Attached the same way, for the verbs that address a session rather than
        *  mint a card. Absent for a shim too old to send the header. */
       sessionId?: string
+      bot?: string
     }
   ) => Promise<VerbToolResult>
 }
