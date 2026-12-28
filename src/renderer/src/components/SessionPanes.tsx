@@ -4,6 +4,8 @@ import type { ReactNode, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Lock, Maximize2, MessageSquare, Plus, Shapes, SquareTerminal, Unlock, X } from 'lucide-react'
 import { getLockedPanes, getStreamerConfig, subscribeStreamer, togglePanePrivacy } from '../streamer-mode'
+import { getTactileMode, setTactileMode, subscribeTactileMode, useTactileCommand } from '../tactile-mode'
+import { TactilePaneBar, TactileXyLayer } from './TactileCommandOverlay'
 import { Button } from './Button'
 import { AgentSettingsChip, useAgentModels } from './AgentModelPicker'
 import { LoadBadge } from './session-load'
@@ -379,6 +381,8 @@ export function SessionPanes(props: {
   }
   const closePane = (key: string): void => saveClosed([...closed, key].slice(-200))
   const [terminal, setTerminal] = useTerminalView()
+  const tactileOn = useSyncExternalStore(subscribeTactileMode, getTactileMode, getTactileMode)
+  const gridRef = useRef<HTMLDivElement>(null)
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [dropKey, setDropKey] = useState<string | null>(null)
   const scopeKey = props.scopeKey ?? 'default'
@@ -488,6 +492,16 @@ export function SessionPanes(props: {
     if (target.closest('.session-detail-head') && !target.closest('button, a, input, textarea')) setDragKey(key)
   }
 
+  const tactile = useTactileCommand({
+    enabled: tactileOn,
+    setEnabled: setTactileMode,
+    shown,
+    cols,
+    paneKey,
+    needsYou,
+    onZoom: zoomInto
+  })
+
   const barInner = (
     <>
         <div className="session-pane-groups" role="tablist" aria-label="Groups of sessions">
@@ -564,16 +578,39 @@ export function SessionPanes(props: {
   return (
     <div className="session-panes-wrap" ref={wrapRef} style={fit ? { height: fit } : undefined}>
       {props.barSlot ? createPortal(<div className="session-pane-bar" data-slotted="">{barInner}</div>, props.barSlot) : <div className="session-pane-bar">{barInner}</div>}
-      <div className="session-panes" role="list" style={{ gridTemplateColumns: track(colFr), gridTemplateRows: track(rowFr) }}>
+      <div
+        ref={gridRef}
+        className="session-panes"
+        data-tactile={tactileOn ? 'on' : undefined}
+        role="list"
+        style={{ gridTemplateColumns: track(colFr), gridTemplateRows: track(rowFr), position: 'relative' }}
+        onMouseLeave={() => {
+          if (tactileOn) tactile.unlockPane()
+        }}
+      >
+        {tactileOn && (
+          <TactileXyLayer
+            hostRef={gridRef}
+            pulse={tactile.pulse}
+            soundOn={tactile.soundOn}
+            onToggleSound={tactile.toggleSound}
+            onClose={() => setTactileMode(false)}
+          />
+        )}
         {shown.map((session, index) => {
           const key = paneKey(session)
           const isPrivate = lockedPanes.has(key)
+          const isTactileLocked = tactileOn && tactile.effectiveLockedKey === key
           return (
             <section
               key={key}
               className="session-pane"
               data-pane-key={key}
               data-private={isPrivate || undefined}
+              data-tactile-locked={isTactileLocked ? 'on' : undefined}
+              onMouseEnter={() => {
+                if (tactileOn) tactile.lockPane(key)
+              }}
               role="listitem"
               draggable={dragKey === key}
               data-dragging={dragKey === key || undefined}
@@ -636,6 +673,28 @@ export function SessionPanes(props: {
                     <X size={14} strokeWidth={2} />
                   </Button>
                 </span>
+              )}
+              {isTactileLocked && tactile.visibleOptions.length > 0 && (
+                <TactilePaneBar
+                  options={tactile.visibleOptions}
+                  page={tactile.safePage}
+                  totalPages={tactile.totalPages}
+                  charging={tactile.charging}
+                  emojisOn={tactile.emojisOn}
+                  layout={tactile.layout}
+                  docked
+                  onHover={tactile.playHoverTick}
+                  onCycle={() => tactile.cyclePage(1)}
+                  onStartCharge={(idx, opt, e) => {
+                    const r = gridRef.current?.getBoundingClientRect()
+                    tactile.startCharge(idx, opt, r ? { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) } : undefined)
+                  }}
+                  onReleaseCharge={tactile.releaseCharge}
+                  onCancelCharge={tactile.cancelCharge}
+                />
+              )}
+              {tactile.sentFlash?.key === key && (
+                <div className="tactile-sent-flash">SENT · {tactile.sentFlash.text}</div>
               )}
               {isPrivate && (
                 <div className="session-pane-privacy-veil">

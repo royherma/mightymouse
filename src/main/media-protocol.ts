@@ -56,8 +56,9 @@ const MIME: Record<string, string> = {
 
 const AGENT_SCRATCH_ROOTS = ['/private/tmp/claude-', '/tmp/claude-']
 export const SECRET_FILE = /(^\.env|\.pem$|\.key$|\.p8$|\.p12$|secret|credential|\.keychain)/i
+// Do not block .claude/.codex here: .claude/artifacts/ media uses media:// and non-MIME extensions 403 below.
 const FORBIDDEN_PATH =
-  /(^|\/)(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.codex|\.claude|\.scratch-local|\.config\/(gh|gcloud)|Library\/(Keychains|Cookies))(\/|$)|(^|\/)(auth-session\.json(\.plaintext\.bak)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|id_ecdsa|id_dsa)(\.pub)?$/i
+  /(^|\/)(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.scratch-local|\.config\/(gh|gcloud)|Library\/(Keychains|Cookies))(\/|$)|(^|\/)(auth-session\.json(\.plaintext\.bak)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|id_ecdsa|id_dsa)(\.pub)?$/i
 
 function safeRealpath(p: string): string {
   try {

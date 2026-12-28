@@ -140,7 +140,10 @@ export default function MightyApp(): JSX.Element {
 
   useEffect(() => {
     void window.api.mighty.getSidebarShown().then(setShowList)
-    void window.api.mighty.getContextRailShown().then(setShowRail)
+    void window.api.mighty.getContextRailShown().then((on) => {
+      setShowRail(on)
+      setShowAgentRail(on)
+    })
   }, [])
 
   const tabRef = useRef(tab)
@@ -151,8 +154,10 @@ export default function MightyApp(): JSX.Element {
   const [bubbaRail, setBubbaRail] = useState(false)
   const showBrowserRail = useCallback(() => {
     if (tabRef.current === 'bubba') setBubbaRail(true)
-    else if (tabRef.current === 'code') setShowAgentRail(true)
-    else {
+    else if (tabRef.current === 'code') {
+      setShowAgentRail(true)
+      void window.api.mighty.setContextRailShown(true)
+    } else {
       setShowRail(true)
       void window.api.mighty.setContextRailShown(true)
     }
@@ -237,8 +242,10 @@ export default function MightyApp(): JSX.Element {
     if (tab === 'chat' || gridOnCode) {
       setShowRail(false)
       void window.api.mighty.setContextRailShown(false)
-    } else if (tab === 'code') setShowAgentRail(false)
-    else if (tab === 'bubba') setBubbaRail(false)
+    } else if (tab === 'code') {
+      setShowAgentRail(false)
+      void window.api.mighty.setContextRailShown(false)
+    } else if (tab === 'bubba') setBubbaRail(false)
   })
   const openAgentInGrid = useCallback((label: string) => {
     setCodeGrid(true)
@@ -290,6 +297,7 @@ export default function MightyApp(): JSX.Element {
     setShowAgentRail((prev) => {
       const next = !prev
       if (!next) setRailFocus(false)
+      void window.api.mighty.setContextRailShown(next)
       return next
     })
   }, [])
@@ -318,6 +326,7 @@ export default function MightyApp(): JSX.Element {
       void window.api.mighty.setContextRailShown(true)
     } else if (tab === 'code') {
       setShowAgentRail(true)
+      void window.api.mighty.setContextRailShown(true)
     } else if (tab === 'bubba') {
       setBubbaRail(true)
     } else {

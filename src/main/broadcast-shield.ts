@@ -668,9 +668,19 @@ function whitelistMatchLen(text: string): number {
   return Math.min(...lens)
 }
 
+function protectedMatchLen(text: string): number {
+  const addresses = addressesIn(text)
+  if (!addresses.length) return 0
+  let best = 0
+  for (const { host, path } of addresses) {
+    best = Math.max(best, bestMatchLen(`${host}${path}`, protectedPatterns))
+  }
+  return best
+}
+
 function classifyUrlOrBar(text: string): 'protect' | 'skip' | 'none' {
   if (!text) return 'none'
-  const pLen = bestMatchLen(text, protectedPatterns)
+  const pLen = protectedMatchLen(text)
   const wLen = whitelistMatchLen(text)
   if (pLen === 0 && wLen === 0) return 'none'
   return pLen >= wLen ? 'protect' : 'skip'

@@ -551,7 +551,11 @@ const AGY_INSTALL_TIMEOUT_MS = 5 * 60_000
 
 function runAgy(bin: string, home: string, args: string[]): Promise<string> {
   return new Promise((resolve) => {
-    const child = spawnCli(bin, args, { env: { ...shell.env(), HOME: home }, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'] })
+    const child = spawnCli(bin, args, {
+      env: { ...shell.env(), HOME: home, MM_INTERNAL_RUN: 'plan-usage' },
+      cwd: tmpdir(),
+      stdio: ['ignore', 'pipe', 'ignore']
+    })
     let out = ''
     child.stdout?.on('data', (d: Buffer) => (out += d.toString()))
     const timer = setTimeout(() => child.kill(), AGY_USAGE_TIMEOUT_MS)

@@ -1,7 +1,16 @@
 import { CSSProperties, JSX, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Plus, RotateCcw, Save, Share2, Shield, X } from 'lucide-react'
+import { Check, Crosshair, Plus, RotateCcw, Save, Share2, Shield, Volume2, VolumeX, X } from 'lucide-react'
 import { Button } from './Button'
+import {
+  cycleTactileLayout,
+  getTactilePrefs,
+  subscribeTactileMode,
+  toggleTactileEmojis,
+  toggleTactileMode,
+  toggleTactileNumbers,
+  toggleTactileSound
+} from '../tactile-mode'
 import {
   getBroadcastMode,
   subscribeStreamer,
@@ -280,6 +289,7 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
   const columns = COLUMNS[kind]
   const isChanged = useSyncExternalStore(subscribeTheme, () => changed(kind))
   const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)
+  const tactilePrefs = useSyncExternalStore(subscribeTactileMode, getTactilePrefs, getTactilePrefs)
   return (
     <div className="theme-groups" style={{ '--theme-cols': columns.length } as CSSProperties}>
       {(kind === 'look' || kind === 'app') && <PresetStrip />}
@@ -303,6 +313,62 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
             <Shield size={12} />
             Streamer mode{broadcastMode ? ': On' : ''}
           </Button>
+          <div className="theme-tactile-wrap">
+            <Button
+              variant="bare"
+              className="theme-demo-btn"
+              data-active={tactilePrefs.enabled}
+              aria-pressed={tactilePrefs.enabled}
+              onClick={toggleTactileMode}
+              title="Tactile Mode - point, tap 1-3 or hold to charge 100x, zero typing (⌘⇧M)"
+            >
+              <Crosshair size={12} />
+              Tactile Mode{tactilePrefs.enabled ? ': On' : ''}
+            </Button>
+            {tactilePrefs.enabled && (
+              <div className="theme-tactile-popover" role="group" aria-label="Tactile Mode settings">
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  data-active={tactilePrefs.sound}
+                  aria-pressed={tactilePrefs.sound}
+                  onClick={toggleTactileSound}
+                  title="Toggle Tactile Mode click sound"
+                >
+                  {tactilePrefs.sound ? <Volume2 size={12} /> : <VolumeX size={12} />}
+                  Sound
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  data-active={tactilePrefs.emojis}
+                  aria-pressed={tactilePrefs.emojis}
+                  onClick={toggleTactileEmojis}
+                  title="Show prefix emojis on Tactile Mode options"
+                >
+                  Emojis
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  data-active={tactilePrefs.numbers}
+                  aria-pressed={tactilePrefs.numbers}
+                  onClick={toggleTactileNumbers}
+                  title="Show 1-4 keycap badges on Tactile Mode options"
+                >
+                  Numbers
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  onClick={cycleTactileLayout}
+                  title="Cycle Tactile Mode bar layout: Auto (stacks in narrow panes), Stack, or Row"
+                >
+                  Layout: {tactilePrefs.layout === 'auto' ? 'Auto' : tactilePrefs.layout === 'stack' ? 'Stack' : 'Row'}
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
         <Button
           variant="bare"

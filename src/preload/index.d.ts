@@ -954,6 +954,11 @@ interface CustomAPI {
     said?: string,
     fresh?: boolean
   ) => Promise<Suggestion[]>
+  agentRelayTactileSuggest: (
+    ref: string,
+    surface: import('../shared/tactile-suggest').TactileSurface,
+    opts?: { instant?: boolean; fresh?: boolean }
+  ) => Promise<import('../shared/tactile-suggest').TactileSuggestResult>
   /** Type a line into the agent's pane. `ok:false` covers every way it went
    *  nowhere -- session reaped, no pane and no pid, tmux refused -- so the
    *  composer can keep the draft rather than clear a message nobody got. */

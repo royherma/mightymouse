@@ -352,7 +352,13 @@ const PANE_CHROME: RegExp[] = [
   /\d+% until auto-compact/,
   /\(disable recaps/, // recap footer, and its two wrap remainders below
   /^\s*(recaps\s+)?in\s+\/config\)\s*$/,
-  /^\s*\/config\)\s*$/
+  /^\s*\/config\)\s*$/,
+  /^\s*[⋮⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏::]+\s*(?:Generating|Thinking|Working|Responding)[.…]*\s*$/i,
+  /^\s*>\s*Auto mode:.*shift\+tab/i,
+  /^\s*esc to cancel\b/i,
+  /\bauto\s*·\s*Gemini\b/i,
+  /^\s*›\s*$/,
+  /^\s*•\s*Working\s*\(\d+s\b/i
 ]
 
 /** Last content lines of a pane, chrome stripped. Used by the session sheet
@@ -565,7 +571,7 @@ const DASHED_RULE = /^╌{8,}/
 const indentOf = (line: string): number => line.replace(/[❯›>▶]/, ' ').search(/\S/)
 const KEY_HINT = /^\[\w\]\s+/
 
-const SGR = /\x1b\[[0-9;]*m/g
+const SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 
 function colourOddOneOut(rawRows: string[]): number {
   if (rawRows.length < 3) return -1

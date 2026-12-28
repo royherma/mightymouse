@@ -382,3 +382,46 @@
   background: var(--surface2);
   color: var(--on-surface);
 }
+
+.theme-tactile-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.theme-tactile-popover {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border-dark);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--window-bg) 50%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(3px);
+  transition: opacity 110ms ease, transform 110ms ease;
+  z-index: 20;
+  white-space: nowrap;
+}
+
+.theme-tactile-popover::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 10px;
+}
+
+.theme-tactile-wrap:hover .theme-tactile-popover,
+.theme-tactile-wrap:focus-within .theme-tactile-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}

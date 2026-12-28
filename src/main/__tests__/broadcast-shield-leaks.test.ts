@@ -128,6 +128,13 @@ describe('a Never blur name that is not the page itself', () => {
     expect(boxesOn(1)).toHaveLength(1)
   })
 
+  it('a background tab titled after a protected site does not blur a Never blur page', () => {
+    shield.setBroadcastScope('sensitive')
+    browse('https://x.com/home')
+    frame(1, [row('Nimbus Outreach · Control Room', TAB_Y), row('x.com/home', BAR_Y), SECRET])
+    expect(boxesOn(1)).toEqual([])
+  })
+
   it('a command or an email naming x.com does not uncover a terminal', () => {
     world.frontBundle = 'com.apple.Terminal'
     frame(1, [row('curl https://x.com/home', TAB_Y), row('me@x.com', BAR_Y), SECRET])

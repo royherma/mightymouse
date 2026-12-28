@@ -550,6 +550,8 @@ export async function runBackend(opts: RunOptions): Promise<void> {
       feature: opts.mode,
       attachments: opts.attachments ?? [],
       json: opts.json,
+      fast: opts.fast,
+      lean: opts.lean,
       // Only the `local` adapter reads this — resolved here (not in adapters.ts)
       // because prefs.ts imports BackendId from adapters.ts, so adapters.ts can't
       // import prefs.ts back without a cycle. runner.ts already imports both.
@@ -568,7 +570,9 @@ export async function runBackend(opts: RunOptions): Promise<void> {
       // (e.g. a Project's default model) wins over the global pref.
       selectedModel:
         opts.selectedModelOverride ??
-        ((backend === 'openrouter' && PREFS.getChatModel('openrouter')) || PREFS.getSelectedModel()),
+        (opts.fast && adapter.fastModelName
+          ? adapter.fastModelName
+          : (backend === 'openrouter' && PREFS.getChatModel('openrouter')) || PREFS.getSelectedModel()),
       getJwt,
       onPhase,
       onEvent,

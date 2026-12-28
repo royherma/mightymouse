@@ -336,6 +336,7 @@ export const CHANNELS = Object.freeze({
   // Suggested chips for an idle card -- the Mac deck's route to the same
   // generator the phone reaches over WS (`requestSuggestions`).
   agentRelaySuggest: 'agent-relay-suggest',
+  agentRelayTactileSuggest: 'agent-relay-tactile-suggest',
   // Type a line straight into the agent's pane, the same act the phone's
   // `relaySessionReply` performs -- not `agentRelayRespond`, which answers one
   // card. A session with no waiting card has nothing to respond TO, and this is

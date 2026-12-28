@@ -66,7 +66,7 @@ export {
 export { applyEnvSwitch } from './phone-remote-env'
 export { sendLayoutPrefsToPhone } from './phone-remote-prefs'
 import { sendSensitivityToPhone } from './phone-remote-prefs'
-import { suggestForSession, suggestProbeForLabel } from './phone-remote-chat'
+import { suggestForSession, suggestProbeForLabel, tactileSuggestForSession } from './phone-remote-chat'
 import {
   buildQrDataUrl,
   buildTunnelUrl,
@@ -104,6 +104,20 @@ export function registerPhoneRemoteHandlers(): void {
       suggestForSession(String(label), String(context), {
         said: typeof said === 'string' ? said : undefined,
         fresh: fresh === true
+      })
+  )
+
+  ipcMain.handle(
+    CHANNELS.agentRelayTactileSuggest,
+    (
+      _e,
+      ref: string,
+      surface: 'single' | 'grid',
+      opts?: { instant?: boolean; fresh?: boolean }
+    ) =>
+      tactileSuggestForSession(String(ref), surface === 'grid' ? 'grid' : 'single', {
+        instant: opts?.instant === true,
+        fresh: opts?.fresh === true
       })
   )
 

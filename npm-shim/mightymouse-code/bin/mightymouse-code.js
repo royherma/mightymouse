@@ -573,7 +573,10 @@ function agentCwd() {
 
 function isAgyPrintRun() {
   const args = ancestors().find((a) => !LAUNCHER.test(a.line))?.line ?? ''
-  return /^\s*\d+\s+(\S*\/)?agy(?=\s)(?!.*\s(-i|--prompt-interactive)[\s=])(.*\s)(-p|--print|--prompt)([\s=]|$)/.test(args)
+  if (!/^\s*\d+\s+(\S*\/)?agy(?=\s)/.test(args)) return false
+  if (/\s(-i|--prompt-interactive)([\s=]|$)/.test(args)) return false
+  if (/\s(-p|--print|--prompt)([\s=]|$)/.test(args)) return true
+  return /^\s*\d+\s+(\S*\/)?agy\s+(models|usage|auth|mcp|version|--version|-v|-h|--help)(\s|$)/.test(args)
 }
 
 /**

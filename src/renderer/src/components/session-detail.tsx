@@ -21,6 +21,7 @@ import { Button } from './Button'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Archive, ArchiveRestore, ArrowLeftRight, ChevronLeft, ExternalLink, Paintbrush, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
 import { ThemePicker } from './ThemePicker'
+import { TactileSingleHost } from './TactileCommandOverlay'
 import { CONFIG } from '../../../shared/config'
 import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
 import { useRailBrowserShortcut, useRailMode } from '../hooks/useRailMode'
@@ -143,6 +144,7 @@ export function SessionDetail(props: {
   const { session, history, onRespond, onBack, shared, backLabel, withRail, opening, starting } = props
   const sessionRef = starting ? `start-${starting.since}` : session.sessionId ?? (session.origin?.ptyId || session.origin?.tmuxPane || session.label)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const scrollColRef = useRef<HTMLDivElement>(null)
   const terminalRef = useRef<HTMLDivElement>(null)
   const [railMode, setRailMode] = useRailMode(sessionRef)
   useRailBrowserShortcut(Boolean(withRail), () => setRailMode('browser'))
@@ -561,7 +563,7 @@ export function SessionDetail(props: {
       data-terminal={terminal ? '' : undefined}
       style={railResize.style}
     >
-      <div className="code-detail-scroll">
+      <div ref={scrollColRef} className="code-detail-scroll">
         <div className="session-detail-head">
           {props.backTo && (
             <Button
@@ -716,6 +718,7 @@ export function SessionDetail(props: {
             {thread}
           </>
         )}
+        {!props.headActions && <TactileSingleHost session={session} hostRef={scrollColRef} />}
       </div>
       {withRail && (
         <div {...railResize.gripProps}>

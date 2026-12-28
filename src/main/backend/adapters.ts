@@ -134,6 +134,8 @@ export interface HttpRunCtx {
    *  files → base64 `document` blocks. Same single-input contract as the shell path. */
   attachments: MediaAttachment[]
   json?: boolean
+  fast?: boolean
+  lean?: boolean
   ollamaModel: string
   /** The user's PREFS-selected Rapid-MLX model alias (e.g. "qwen3-0.6b-4bit"),
    *  resolved by runner.ts before dispatch — same no-import-cycle bridge as
@@ -1074,6 +1076,7 @@ const mightymouse: BackendAdapter = {
   // act → real CLI agent (shell); everything else → metered chat (http).
   transport: (feature) => (feature === 'act' ? 'shell' : 'http'),
   modelName: CONFIG.CLAUDE_MODEL,
+  fastModelName: CONFIG.SELECTION_BAR.FAST_MODEL,
   hasEnvelope: false,
 
   // act path: spawn the same `claude` CLI the BYO adapter uses — same agent loop,
@@ -1296,7 +1299,7 @@ const mightymouse: BackendAdapter = {
  *     on an incapable model.
  */
 async function resolveThinking(ctx: HttpRunCtx): Promise<boolean> {
-  if (!ctx.thinkingEnabled || ctx.feature !== 'ask') return false
+  if (!ctx.thinkingEnabled || ctx.feature !== 'ask' || ctx.fast || ctx.lean) return false
   return (await getLocalModelCapabilities(ctx.ollamaModel)).thinking
 }
 
@@ -1381,7 +1384,8 @@ const local: BackendAdapter = {
     const isAbort = (err: unknown): boolean =>
       err instanceof Error && (err.name === 'AbortError' || abort.signal.aborted)
 
-    const wantsTools = (await getLocalModelCapabilities(ollamaModel)).tools && (await hasConfiguredMcpServers())
+    const wantsTools =
+      !ctx.fast && !ctx.lean && (await getLocalModelCapabilities(ollamaModel)).tools && (await hasConfiguredMcpServers())
     if (wantsTools) {
       try {
         const result = await runOllamaToolLoop({

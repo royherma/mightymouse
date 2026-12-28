@@ -31,6 +31,18 @@ import { listedAgentSessions, setAgentSessionBusy, type AgentSession } from '../
 import { capturePaneTail, sendPaneKeys, sendPaneText } from '../agent-relay/picker-keys'
 import { resolveOrigin, setTmuxZoom } from '../agent-relay/origin-resolver'
 import { resolveSessionRef, startSessionWrap } from '../agent-relay/session-control'
+import { readSessionTranscript } from '../agent-relay/session-transcript'
+import { sessionIsWorking } from '../../shared/relay-status'
+import {
+  detectTactilePhase,
+  deterministicTactileOptions,
+  extractExplicitChoices,
+  parseTactileSuggestions,
+  tactileSuggestPrompt,
+  type TactileSuggestContext,
+  type TactileSuggestResult,
+  type TactileSurface
+} from '../../shared/tactile-suggest'
 import { abortRun, resolveRunModel, runBackend } from '../backend/runner'
 import { BACKENDS } from '../backend/adapters'
 import { openRouterThinks } from '../backend/openrouter'
@@ -504,6 +516,63 @@ const suggestInFlight = new Map<string, Promise<Suggestion[]>>()
 /** Best-effort by construction: every failure path ends as an empty array, which
  *  the deck renders as "keep the canned three". Nothing here reports an error,
  *  because there is no version of this the user needs to hear about. */
+async function gatherSuggestSignals(
+  session: AgentSession,
+  paneLines: number,
+  paneMaxChars: number,
+  maxCards: number
+): Promise<{
+  paneTail?: string
+  recentCards: string[]
+  pendingCount: number
+  lastUser?: string
+  lastUserAt: number
+  lastAgent?: string
+  lastAgentAt: number
+  filesTouched: string[]
+}> {
+  let paneTail: string | undefined
+  try {
+    const tail = session.origin ? await capturePaneTail(session.origin, paneLines, paneMaxChars) : null
+    paneTail = tail?.trim() || undefined
+  } catch {
+    paneTail = undefined
+  }
+
+  const snapshot = relaySnapshot()
+  const sender = senderMatchKey(session.stated ?? session.label)
+  const pendingCount = snapshot.pending.filter((r) => senderMatchKey(r.params.from) === sender).length
+  const recentCards = [...snapshot.pending, ...snapshot.resolved]
+    .filter((r) => senderMatchKey(r.params.from) === sender)
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .slice(-maxCards)
+    .map((r) => r.params.body?.trim() || cardSummary(r).trim())
+    .filter(Boolean)
+
+  const turns = readSessionTranscript(session)
+  const lastUserTurn = [...turns].reverse().find((t) => t.role === 'you' && t.text.trim())
+  const lastAgentTurn = [...turns].reverse().find((t) => t.role === 'agent' && t.text.trim())
+  const filesTouched = [
+    ...new Set(
+      turns
+        .slice(-10)
+        .flatMap((t) => t.files ?? [])
+        .filter(Boolean)
+    )
+  ].slice(-10)
+
+  return {
+    paneTail,
+    recentCards,
+    pendingCount,
+    lastUser: lastUserTurn?.text.trim(),
+    lastUserAt: lastUserTurn?.at ?? 0,
+    lastAgent: lastAgentTurn?.text.trim(),
+    lastAgentAt: lastAgentTurn?.at ?? 0,
+    filesTouched
+  }
+}
+
 export async function suggestForSession(
   label: string,
   tldr: string,
@@ -535,32 +604,16 @@ export async function suggestForSession(
   const inFlight = suggestInFlight.get(key)
   if (inFlight) return inFlight
 
-  // MCP is agent->Mac, so we cannot ask the agent what it wants -- everything
-  // below is observed. A few lines rather than the last one: a single line is
-  // usually a prompt or a spinner, which says nothing about the work.
-  let paneTail: string | undefined
-  try {
-    const tail = session.origin
-      ? await capturePaneTail(
-          session.origin,
-          CONFIG.AGENT_RELAY.SUGGEST_PANE_LINES,
-          CONFIG.AGENT_RELAY.SUGGEST_PANE_MAX_CHARS
-        )
-      : null
-    paneTail = tail?.trim() || undefined
-  } catch {
-    paneTail = undefined
-  }
-
-  const snapshot = relaySnapshot()
-  const sender = senderMatchKey(session.stated ?? session.label)
-  const recent = [...snapshot.pending, ...snapshot.resolved]
-    .filter((r) => senderMatchKey(r.params.from) === sender)
-    .sort((a, b) => a.createdAt - b.createdAt)
-    .slice(-CONFIG.AGENT_RELAY.SUGGEST_RECENT_CARDS)
-    .map((r) => r.params.body?.trim() || cardSummary(r).trim())
-    .filter(Boolean)
-  if (opts.said) recent.push(opts.said.slice(-CONFIG.AGENT_RELAY.SUGGEST_SAID_MAX_CHARS))
+  const signals = await gatherSuggestSignals(
+    session,
+    CONFIG.AGENT_RELAY.SUGGEST_PANE_LINES,
+    CONFIG.AGENT_RELAY.SUGGEST_PANE_MAX_CHARS,
+    CONFIG.AGENT_RELAY.SUGGEST_RECENT_CARDS
+  )
+  const paneTail = signals.paneTail
+  const recent = [...signals.recentCards]
+  const said = opts.said || signals.lastAgent
+  if (said) recent.push(said.slice(-CONFIG.AGENT_RELAY.SUGGEST_SAID_MAX_CHARS))
 
   // Resolved by `finish`, so the /suggest probe can read what the phone would
   // have been sent. The phone path ignores it and reads the WS event as before.
@@ -610,6 +663,139 @@ export async function suggestForSession(
 /** The probe fires the real path with the real context, so a terminal sees exactly
  *  what a card would. Context is derived here the way the deck derives it, since
  *  the caller only knows a label. */
+const tactileCache = new Map<string, TactileSuggestResult>()
+const tactileInFlight = new Map<string, Promise<TactileSuggestResult>>()
+
+export async function tactileSuggestForSession(
+  ref: string,
+  surface: TactileSurface,
+  opts: { instant?: boolean; fresh?: boolean } = {}
+): Promise<TactileSuggestResult> {
+  const session = resolveSessionRef(ref)
+  if (!session) {
+    return deterministicTactileOptions({ phase: 'fresh_empty', surface })
+  }
+
+  const signals = await gatherSuggestSignals(session, 32, 2000, 3)
+  const { paneTail, lastUser, lastAgent, filesTouched, recentCards } = signals
+
+  const now = Date.now()
+  const working = sessionIsWorking(session, now)
+  const health = signals.pendingCount > 0 ? 'waiting' : working ? 'working' : 'idle'
+  const workingMs = working && session.busySince ? Math.max(0, now - session.busySince) : undefined
+  const extractedChoices = extractExplicitChoices(lastAgent || paneTail)
+
+  const phase = detectTactilePhase({
+    health,
+    workingMs,
+    lastUser,
+    lastAgent,
+    filesTouched,
+    paneTail,
+    extractedChoices,
+    hasHistory: Boolean(session.tldr || session.lastTurnEndedAt)
+  })
+
+  const ctx: TactileSuggestContext = {
+    phase,
+    surface,
+    subject: session.tldr?.trim() || undefined,
+    repo: session.facts?.repo,
+    branch: session.facts?.branch,
+    agent: session.facts?.agent,
+    model: session.facts?.model,
+    workingMs,
+    lastUser,
+    lastAgent,
+    filesTouched,
+    recentCards,
+    paneTail,
+    extractedChoices
+  }
+
+  const paneFp = lastAgent ? '' : (paneTail?.slice(-160) ?? '')
+  const fingerprint = [
+    session.sessionId ?? session.label,
+    surface,
+    phase,
+    signals.lastUserAt,
+    signals.lastAgentAt,
+    lastAgent?.length ?? 0,
+    paneFp
+  ].join('|')
+
+  const base: TactileSuggestResult = { ...deterministicTactileOptions(ctx), fingerprint }
+  const hasRichContext = Boolean(lastAgent || lastUser || (paneTail && paneTail.length > 24))
+  const skipAi =
+    phase === 'fresh_empty' ||
+    phase === 'permission_prompt' ||
+    phase === 'working_early' ||
+    phase === 'working_long' ||
+    !hasRichContext
+
+  if (opts.instant || skipAi) {
+    if (!opts.instant) {
+      devLog.log(`[tactile-suggest] skip label=${session.label} phase=${phase} rich=${hasRichContext}`)
+    }
+    return base
+  }
+
+  if (!opts.fresh) {
+    const cached = tactileCache.get(fingerprint)
+    if (cached) {
+      devLog.log(`[tactile-suggest] cache-hit label=${session.label} phase=${phase}`)
+      return cached
+    }
+    const pending = tactileInFlight.get(fingerprint)
+    if (pending) return pending
+  }
+
+  let settle: (res: TactileSuggestResult) => void = () => {}
+  const job = new Promise<TactileSuggestResult>((resolve) => {
+    settle = resolve
+  })
+  tactileInFlight.set(fingerprint, job)
+
+  const backend = PREFS.getBackend()
+  const startedAt = Date.now()
+  let resolvedModel = ''
+  devLog.log(`[tactile-suggest] ai-start label=${session.label} backend=${backend} phase=${phase} surface=${surface}`)
+
+  const finish = (aiPrimary: TactileSuggestResult['primary'], exitCode?: number, err?: string): void => {
+    tactileInFlight.delete(fingerprint)
+    const result: TactileSuggestResult =
+      aiPrimary.length > 0
+        ? { phase, source: 'ai', fingerprint, primary: aiPrimary, secondary: base.secondary }
+        : base
+    if (aiPrimary.length > 0) tactileCache.set(fingerprint, result)
+    devLog.log(
+      `[tactile-suggest] ai-done label=${session.label} backend=${backend} model=${resolvedModel || 'default'} phase=${phase} n=${aiPrimary.length} code=${exitCode ?? 0} ms=${Date.now() - startedAt}${err ? ` err=${err.slice(0, 120)}` : ''} labels=${JSON.stringify(aiPrimary.map((p) => p.label))}`
+    )
+    settle(result)
+  }
+
+  void runBackend({
+    backend,
+    runId: `tactile-suggest:${randomUUID()}`,
+    systemPrompt: '',
+    userPrompt: tactileSuggestPrompt(ctx, opts.fresh === true),
+    runDir: PATHS.TMP,
+    timeoutMs: CONFIG.SUGGESTIONS.PREDICT_TIMEOUT_MS,
+    mode: 'ask',
+    fast: true,
+    lean: true,
+    onPhase: () => {},
+    onModelResolved: (m) => {
+      resolvedModel = m
+    },
+    onDone: (result, exitCode, _stdout, stderr) => {
+      finish(result ? parseTactileSuggestions(result) : [], exitCode, stderr)
+    }
+  }).catch((e) => finish([], -1, e instanceof Error ? e.message : String(e)))
+
+  return job
+}
+
 export async function suggestProbeForLabel(label: string): Promise<Suggestion[]> {
   const want = senderMatchKey(label)
   const session = listedAgentSessions().find(

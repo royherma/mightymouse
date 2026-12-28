@@ -1,7 +1,7 @@
 import { execFile } from 'child_process'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { open, readdir, readFile, stat } from 'fs/promises'
-import { homedir } from 'os'
+import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { PATHS } from '../store/paths'
 import { clearBinaryCache, resolveBinary } from '../platform'
@@ -153,8 +153,16 @@ function readCliLines<T>(cli: string, args: string[], parse: (line: string) => T
   const bin = resolveBinary(cli)
   if (!bin) return Promise.resolve(null)
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout: MODEL_LIST_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) =>
-      resolve(err ? null : stdout.split('\n').flatMap(parse))
+    execFile(
+      bin,
+      args,
+      {
+        cwd: tmpdir(),
+        env: { ...process.env, MM_INTERNAL_RUN: 'model-list' },
+        timeout: MODEL_LIST_TIMEOUT_MS,
+        maxBuffer: 4 * 1024 * 1024
+      },
+      (err, stdout) => resolve(err ? null : stdout.split('\n').flatMap(parse))
     )
   })
 }
@@ -471,7 +479,7 @@ export async function checkOpencodeModel(model: string): Promise<string | null> 
       ['run', '-m', model, 'Reply with the single word OK.'],
       { cwd: homedir(), timeout: OPENCODE_CHECK_TIMEOUT_MS, env: { ...process.env, ...OPENCODE_QUIET_ENV, ...extraEnv } },
       (err, stdout, stderr) => {
-        const out = `${stdout}\n${stderr}`.replace(/\x1b\[[0-9;]*m/g, '')
+        const out = `${stdout}\n${stderr}`.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '')
         const error = out.match(/Error:\s*(.+)/)?.[1]?.trim()
         if (error) return resolve(opencodeProblem(model, error))
         // OpenCode's own startup alone takes 10-35s on a busy Mac, so a timeout is not a model error.

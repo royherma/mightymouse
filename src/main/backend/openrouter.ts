@@ -114,6 +114,7 @@ export const openrouter: BackendAdapter = {
   capabilities: { vision: true, fileAttachments: false, toolCalls: false, deniableTools: false, thinking: false },
   transport: 'http',
   modelName: CONFIG.OPENROUTER_DEFAULT_MODEL,
+  fastModelName: 'google/gemini-2.5-flash',
   hasEnvelope: false,
 
   parseOutput(stdout) {
@@ -136,7 +137,8 @@ export const openrouter: BackendAdapter = {
     const { systemPrompt, userPrompt, priorMessages, attachments, onPhase, onEvent, onDone } = ctx
     const startedAt = Date.now()
     const duration = (): number => (Date.now() - startedAt) / 1000
-    const model = ctx.selectedModel || CONFIG.OPENROUTER_DEFAULT_MODEL
+    const model =
+      ctx.selectedModel || (ctx.fast && openrouter.fastModelName ? openrouter.fastModelName : CONFIG.OPENROUTER_DEFAULT_MODEL)
 
     const key = await readKey()
     if (!key) {
@@ -155,7 +157,7 @@ export const openrouter: BackendAdapter = {
     onPhase('Starting', 'connecting to OpenRouter')
     ctx.onModelResolved?.(model)
     await listOpenRouterModels()
-    const reasoning = reasoningFor(model, ctx.thinkingEnabled)
+    const reasoning = ctx.fast || ctx.lean ? undefined : reasoningFor(model, ctx.thinkingEnabled)
 
     const abort = new AbortController()
     const killTimer = ctx.timeoutMs && ctx.timeoutMs > 0 ? setTimeout(() => abort.abort(), ctx.timeoutMs) : null

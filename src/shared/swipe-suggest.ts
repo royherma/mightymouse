@@ -199,7 +199,7 @@ function parseSuggestionsLines(raw: string): Suggestion[] {
  * real array, and the greedy match crashed on exactly that in prod
  * (`insights/suggestion-json.ts`, same fix).
  */
-function extractJsonArray(raw: string): unknown[] | null {
+export function extractJsonArray(raw: string): unknown[] | null {
   // An empty [] is a real answer, but a later non-empty array beats it -- so it
   // is remembered and only returned once the scan finds nothing better.
   let emptyFallback: unknown[] | null = null

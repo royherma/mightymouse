@@ -1347,6 +1347,11 @@ const api = {
     ipcRenderer.invoke(CHANNELS.agentRelayRefreshSessionEmojis, ref),
   agentRelaySuggest: (label: string, context: string, said?: string, fresh?: boolean) =>
     ipcRenderer.invoke(CHANNELS.agentRelaySuggest, label, context, said, fresh),
+  agentRelayTactileSuggest: (
+    ref: string,
+    surface: 'single' | 'grid',
+    opts?: { instant?: boolean; fresh?: boolean }
+  ) => ipcRenderer.invoke(CHANNELS.agentRelayTactileSuggest, ref, surface, opts),
   agentRelaySessionReply: (
     label: string,
     text: string,
