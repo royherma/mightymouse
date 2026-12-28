@@ -92,6 +92,7 @@ enum SharedAppGroup {
     /// has no other way to learn which Mac to fetch a relay request from --
     /// `Prefs` writes here too so the two never drift.
     static let lastRemoteURLKey = "mm.lastRemoteURL"
+    static let pinnedLanCertSha256Key = "mm.pinnedLanCertSha256"
 
     /// A relay push tapped before the deck could show its card. Cleared ONLY by
     /// the page's `relayIntentHandled` ack -- clearing at emit time lost the tap,

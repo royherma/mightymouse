@@ -347,7 +347,7 @@ const PILL_HTML = `<!doctype html>
 </style>
 </head>
 <body>
-<button id="pill" type="button" title="Broadcast Shield options">
+<button id="pill" type="button" title="Streamer mode options">
   <span id="dot"></span>
   <span id="label">Shield · watching</span>
   <svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
@@ -1016,7 +1016,7 @@ function describePillState(entry: OverlayEntry): {
     return {
       tone: 'off',
       label: 'Shield off · this screen',
-      tooltip: 'Broadcast Shield is off on this screen. Click to turn it on.',
+      tooltip: 'Streamer mode is off on this screen. Click to turn it on.',
       menuSummary: 'Off on this screen'
     }
   }
@@ -1037,8 +1037,8 @@ function describePillState(entry: OverlayEntry): {
     return {
       tone: 'standby',
       label: 'Shield · sensitive only',
-      tooltip: `Not blurring ${st.contextLabel} because Broadcast Shield is set to Sensitive sites only. Click to blur everywhere.`,
-      menuSummary: `Standing by — not blurring ${st.contextLabel} (Sensitive sites only)`
+      tooltip: `Not blurring ${st.contextLabel} because Streamer mode is set to Sensitive sites only. Click to blur everywhere.`,
+      menuSummary: `Standing by - not blurring ${st.contextLabel} (Sensitive sites only)`
     }
   }
   const obsOnly = obsFeedEnabled && !showLocalOverlays
@@ -1049,8 +1049,8 @@ function describePillState(entry: OverlayEntry): {
     label: count > 0 ? `${prefix} · ${count} hidden` : `${prefix} · watching`,
     tooltip:
       count > 0
-        ? `Broadcast Shield is active (${styleLabel}) — hiding ${count} item${count === 1 ? '' : 's'}. Click for options.`
-        : `Broadcast Shield is watching this screen (${styleLabel}). Click for options.`,
+        ? `Streamer mode is active (${styleLabel}) - hiding ${count} item${count === 1 ? '' : 's'}. Click for options.`
+        : `Streamer mode is watching this screen (${styleLabel}). Click for options.`,
     menuSummary:
       count > 0
         ? `Hiding ${count} item${count === 1 ? '' : 's'} (${SCREEN_SCOPE_SHORT[cfg.scope]})`
@@ -1219,7 +1219,7 @@ function popupPillMenu(anchorWin: BrowserWindow, displayId: number): void {
             const otherCfg = effectiveConfigForDisplay(d.id)
             const name = displayName(d, displays)
             return {
-              label: `${name} — ${SCREEN_SCOPE_SHORT[otherCfg.scope]}`,
+              label: `${name} - ${SCREEN_SCOPE_SHORT[otherCfg.scope]}`,
               submenu: [
                 {
                   label: 'Off',
@@ -1297,7 +1297,7 @@ function popupPillMenu(anchorWin: BrowserWindow, displayId: number): void {
       click: () => pillActionHandler?.('settings')
     },
     {
-      label: 'Turn off Broadcast mode (Cmd+Opt+Shift+B)',
+      label: 'Turn off Streamer mode (Cmd+Opt+Shift+B)',
       click: () => pillActionHandler?.('off')
     }
   ])

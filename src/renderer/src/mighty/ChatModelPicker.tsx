@@ -327,10 +327,11 @@ export const ChatModelPicker = memo(function ChatModelPicker({
         onPick={handlePick}
         setupRows={setupRows}
         wide
+        shortcut
         footer={footer}
         side={panel}
         onHover={hasSide ? setHover : undefined}
-        title={CONFIG.BACKEND_META[backend]?.tip ?? ''}
+        title={`${CONFIG.BACKEND_META[backend]?.tip ?? 'Switch model'} (⌘/ to open, ⌘. to cycle favorites)`}
         triggerClassName="inline-flex w-fit max-w-[14rem] items-center gap-1.5 rounded-lg border border-surface3 bg-surface2 px-2 py-1 text-left text-xs font-medium text-on-surface hover:bg-surface1"
         trigger={
           <>

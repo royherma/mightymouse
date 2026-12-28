@@ -34,6 +34,7 @@ import {
   type MenuSetupRow,
   type ModelMenuProps
 } from '../../../shared/model-picker/ModelMenu'
+import { usePickerShortcut } from '../../../shared/model-picker/picker-shortcut'
 
 export { WIDE_MENU_MAX_H, WIDE_MENU_W, type MenuGroup, type MenuItem, type MenuSetupRow }
 
@@ -573,6 +574,7 @@ export function AgentModelPicker({
     <ModelMenu
       favorites={prefs.favorites}
       onFavorite={prefs.setFavorite}
+      shortcut
       groups={groups}
       items={items}
       selectedId={value ? optionId(value) : null}
@@ -749,6 +751,18 @@ export function AgentSettingsChip({
     },
     [options]
   )
+  const close = useCallback(() => setOpen(() => false), [setOpen])
+  usePickerShortcut({
+    enabled: true,
+    active: tabActive,
+    open,
+    setOpen,
+    btnRef,
+    items,
+    selectedId: selected ? optionId(selected) : null,
+    favorites: models.prefs.favorites,
+    onPick: pick
+  })
   const setupRows = useMemo(
     () => needsSetup.map((h) => setupRowFor(h, setup[h], setUp)),
     [needsSetup, setup, setUp]
@@ -826,7 +840,7 @@ export function AgentSettingsChip({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={L.CODE_DRAFT_SETTINGS_TITLE}
+        title={`${L.CODE_DRAFT_SETTINGS_TITLE} (⌘/ to open, ⌘. to cycle favorites)`}
         className="agent-settings-chip inline-flex w-fit max-w-[18rem] items-center gap-1.5 rounded-lg border border-surface3 bg-surface2 px-2 py-1 text-left text-xs font-medium text-on-surface hover:bg-surface1"
         data-open={open ? '' : undefined}
       >
@@ -869,6 +883,7 @@ export function AgentSettingsChip({
                 items={items}
                 selectedId={selected ? optionId(selected) : null}
                 onPick={pick}
+                onClose={close}
                 setupRows={setupRows}
                 searchable={items.length > 8}
                 onHover={hasSide ? setHover : undefined}

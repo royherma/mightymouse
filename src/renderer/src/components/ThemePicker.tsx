@@ -1,12 +1,9 @@
 import { CSSProperties, JSX, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, Plus, RotateCcw, Save, Share2, Shield, Video, X } from 'lucide-react'
+import { Check, Plus, RotateCcw, Save, Share2, Shield, X } from 'lucide-react'
 import { Button } from './Button'
-import { StreamerPanel } from './StreamerPanel'
 import {
   getBroadcastMode,
-  getStreamerConfig,
-  setStreamerEnabled,
   subscribeStreamer,
   toggleBroadcastMode
 } from '../streamer-mode'
@@ -282,28 +279,17 @@ function GroupOptions({ group }: { group: Group }): JSX.Element {
 export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
   const columns = COLUMNS[kind]
   const isChanged = useSyncExternalStore(subscribeTheme, () => changed(kind))
-  const streamer = useSyncExternalStore(subscribeStreamer, getStreamerConfig)
   const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)
-  const [studioOpen, setStudioOpen] = useState(streamer.enabled)
-  const toggleStreamer = (): void => {
-    const next = !streamer.enabled
-    setStreamerEnabled(next)
-    if (next) setStudioOpen(true)
-  }
   return (
     <div className="theme-groups" style={{ '--theme-cols': columns.length } as CSSProperties}>
       {(kind === 'look' || kind === 'app') && <PresetStrip />}
-      {studioOpen ? (
-        <StreamerPanel />
-      ) : (
-        columns.map((col) => (
-          <div key={col[0].title} className="theme-column">
-            {col.map((g) => (
-              <GroupOptions key={g.title} group={g} />
-            ))}
-          </div>
-        ))
-      )}
+      {columns.map((col) => (
+        <div key={col[0].title} className="theme-column">
+          {col.map((g) => (
+            <GroupOptions key={g.title} group={g} />
+          ))}
+        </div>
+      ))}
       <div className="theme-footer">
         <div className="theme-footer-left">
           <Button
@@ -315,29 +301,7 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
             title="Hide emails, IPs, API keys, billing, and pairing codes on screen (⌘⇧B)"
           >
             <Shield size={12} />
-            Broadcast mode{broadcastMode ? ': On' : ''}
-          </Button>
-          <Button
-            variant="bare"
-            className="theme-demo-btn"
-            data-active={streamer.enabled}
-            aria-pressed={streamer.enabled}
-            onClick={toggleStreamer}
-            title="Hide secrets, show your handle, and make recordings crisp"
-          >
-            <Video size={12} />
-            Streamer mode{streamer.enabled ? ': On' : ''}
-          </Button>
-          <Button
-            variant="bare"
-            className="theme-demo-btn"
-            data-active={studioOpen}
-            aria-expanded={studioOpen}
-            onClick={() => setStudioOpen((v) => !v)}
-            title={studioOpen ? 'Back to app & terminal colours' : 'Open Streamer Studio controls'}
-          >
-            <span>{studioOpen ? 'Back to looks' : 'Studio'}</span>
-            <ChevronDown size={12} />
+            Streamer mode{broadcastMode ? ': On' : ''}
           </Button>
         </div>
         <Button

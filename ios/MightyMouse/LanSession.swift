@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import Security
 
 /// A `URLSession` that accepts the Mac's self-signed certificate on the LAN.
 ///
@@ -13,6 +15,27 @@ enum LanSession {
         delegate: TrustLocalCertificates(),
         delegateQueue: nil
     )
+
+    static func certSha256(for trust: SecTrust) -> String? {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else { return nil }
+        let der = SecCertificateCopyData(leaf) as Data
+        return SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func evaluatePrivateTrust(_ trust: SecTrust, host: String) -> Bool {
+        guard isPrivateHost(host), let fp = certSha256(for: trust) else { return false }
+        let defaults = SharedAppGroup.defaults
+        if let pinned = defaults.string(forKey: SharedAppGroup.pinnedLanCertSha256Key), !pinned.isEmpty {
+            return pinned == fp
+        }
+        defaults.set(fp, forKey: SharedAppGroup.pinnedLanCertSha256Key)
+        return true
+    }
+
+    static func clearPinnedCert() {
+        SharedAppGroup.defaults.removeObject(forKey: SharedAppGroup.pinnedLanCertSha256Key)
+    }
 
     /// Lives here rather than on `NativeBridge` because the Notification
     /// Service Extension compiles this file and cannot compile that one (it
@@ -32,9 +55,7 @@ enum LanSession {
     }
 }
 
-/// Trusts a self-signed cert ONLY from an RFC1918 host, matching the rule the
-/// webview uses. A public host still gets default validation -- the tunnel is
-/// fronted by a real certificate, so nothing legitimate needs an exception.
+/// Trusts a self-signed cert only from an RFC1918 host matching the pinned fingerprint.
 private final class TrustLocalCertificates: NSObject, URLSessionDelegate {
     func urlSession(_ session: URLSession,
                     didReceive challenge: URLAuthenticationChallenge,
@@ -45,6 +66,10 @@ private final class TrustLocalCertificates: NSObject, URLSessionDelegate {
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        completionHandler(.useCredential, URLCredential(trust: trust))
+        if LanSession.evaluatePrivateTrust(trust, host: host) {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
     }
 }

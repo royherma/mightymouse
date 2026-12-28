@@ -1225,6 +1225,8 @@ const api = {
   settingsSetSuggestions: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetSuggestions, on),
   settingsSetClick: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetClick, on),
   settingsSetFnListen: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetFnListen, on),
+  settingsSetCursorBoost: (opts: { enabled: boolean; multiplier: number }) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetCursorBoost, opts),
   settingsSetActHighlight: (on: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetActHighlight, on),
   phoneRemoteSetEnabled: (on: boolean) => ipcRenderer.invoke(CHANNELS.phoneRemoteSetEnabled, on),
@@ -1339,6 +1341,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.agentRelayRevealSession, label, preferInApp),
   agentRelayRenameSession: (ref: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelayRenameSession, ref),
+  agentRelaySetSessionName: (ref: string, name: string) =>
+    ipcRenderer.invoke(CHANNELS.agentRelaySetSessionName, ref, name),
   agentRelayRefreshSessionEmojis: (ref: string) =>
     ipcRenderer.invoke(CHANNELS.agentRelayRefreshSessionEmojis, ref),
   agentRelaySuggest: (label: string, context: string, said?: string, fresh?: boolean) =>
@@ -1441,6 +1445,8 @@ const api = {
     plan?: boolean
     ownCopy?: boolean
   }) => ipcRenderer.invoke(CHANNELS.codeStartAgent, input),
+  codeBuildHandoff: (sessionRef: string) =>
+    ipcRenderer.invoke(CHANNELS.codeBuildHandoff, sessionRef),
   codeWakeSession: (input: { project: string; cwd: string; harness: string; sessionId: string }) =>
     ipcRenderer.invoke(CHANNELS.codeWakeSession, input),
   codeAdoptSession: (input: {

@@ -41,7 +41,7 @@ afterEach(() => {
 
 describe('an agent publishing to a custom domain', () => {
   const publishTo = (host?: string): Promise<{ content: Array<{ text?: string }>; isError?: boolean }> =>
-    (PUBLISH_HANDLERS.publish_site.run as unknown as (a: object) => ReturnType<typeof publishTo>)({ folder, name: 'my-shop', host })
+    (PUBLISH_HANDLERS.publish_site.run as unknown as (a: object) => ReturnType<typeof publishTo>)({ folder, name: 'my-shop', host, user_asked: true })
 
   it('connects the published name to the host and hands back the custom address', async () => {
     const out = await publishTo(' Pitch.Acme.com ')

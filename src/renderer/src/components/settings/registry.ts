@@ -106,6 +106,10 @@ export const SECTIONS = {
     title: CONFIG.UI_LABELS.FN_LISTEN,
     keywords: 'fn function globe key listen talk dictate voice shortcut hotkey transcribe'
   },
+  cursorBoost: {
+    title: CONFIG.UI_LABELS.CURSOR_BOOST,
+    keywords: 'cursor mouse trackpad speed fast boost pointer sensitivity multiplier'
+  },
   autoPaste: {
     title: CONFIG.UI_LABELS.AUTO_PASTE,
     keywords: 'paste transcription listen dictate speech voice type um uh filler bro mode lowercase casual punctuation format send start phrase custom sound beatbox click trigger hands-free'
@@ -136,8 +140,8 @@ export const SECTIONS = {
     keywords: 'run details transcript tools tokens usage debug inspector steps'
   },
   broadcastMode: {
-    title: 'Broadcast mode',
-    keywords: 'broadcast mode stream screen share record privacy hide secrets redact api keys emails ip billing'
+    title: 'Streamer mode',
+    keywords: 'streamer mode broadcast mode stream screen share record privacy hide secrets redact api keys emails ip billing'
   },
   incognito: { title: 'Incognito mode', keywords: 'incognito private privacy stop saving disable' },
   privacy: { title: 'Privacy', keywords: 'encrypt history clear delete privacy security backup' },
@@ -178,6 +182,7 @@ export const SIMPLE_SECTIONS: SectionKey[] = [
   'aiPlans',
   'dictation',
   'fnListen',
+  'cursorBoost',
   'autoPaste',
   'updates'
 ]
@@ -218,7 +223,7 @@ export const BUCKETS = {
     'suggestions'
   ],
   // Everyday app behavior — how it looks and sounds, not what it captures.
-  general: ['darkMode', 'conversationEmojis', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'autoPaste'],
+  general: ['darkMode', 'conversationEmojis', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'cursorBoost', 'autoPaste'],
   // What gets remembered, logged, or written to disk.
   privacy: ['broadcastMode', 'feedback', 'agentPhotos', 'decisionCards', 'incognito', 'privacy'],
   advanced: [

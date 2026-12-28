@@ -8,6 +8,7 @@ import {
   BOARD_COLUMN_LABELS,
   BOARD_DONE_FRESH_MS,
   sortEntries,
+  sortSidebarEntries,
   passesFilters,
   sessionSpoke
 } from '../relay-sessions'
@@ -244,5 +245,34 @@ describe('groupsInsideColumn', () => {
       'name'
     )
     expect(new Set(lanes.map((l) => l.title))).toEqual(new Set(['ShowAndTell', 'other']))
+  })
+})
+
+describe('sortSidebarEntries', () => {
+  const order = (sort: Parameters<typeof sortSidebarEntries>[1], entries: ReturnType<typeof entryOf>[]): string[] =>
+    sortSidebarEntries(entries, sort).map((e) => e.session.label)
+
+  const old = entryOf('old', { since: NOW - 9_000, lastTurnEndedAt: NOW - 1_000 })
+  const typing = entryOf('typing', { since: NOW - 5_000, lastTurnEndedAt: NOW - 4_000, busySince: NOW })
+  const fresh = entryOf('fresh', { since: NOW - 2_000 })
+
+  it('last responded ignores a turn still running and puts never-answered last', () => {
+    expect(order('responded', [fresh, typing, old])).toEqual(['old', 'typing', 'fresh'])
+    expect(order('recent', [fresh, old, typing])).toEqual(['typing', 'old', 'fresh'])
+  })
+
+  it('a hand back counts as a response', () => {
+    const back = entryOf('back', { since: NOW - 9_000, handedBackAt: NOW - 500 })
+    expect(order('responded', [old, back])).toEqual(['back', 'old'])
+  })
+
+  it('created is newest first, with an unknown start time last', () => {
+    expect(order('created', [entryOf('unknown'), old, fresh, typing])).toEqual(['fresh', 'typing', 'old', 'unknown'])
+  })
+
+  it('does not reorder the list it was given', () => {
+    const given = [old, fresh]
+    order('created', given)
+    expect(given).toEqual([old, fresh])
   })
 })

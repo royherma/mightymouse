@@ -183,8 +183,6 @@ async function newTabAfter(
 function isSuspiciousCrossOriginOpen(url: string, views: TabView[], req: BrowserTaskRequest): boolean {
   const parsed = URL.parse(url)
   if (!parsed) return false
-  const hasPayload = Boolean(parsed.search || parsed.hash)
-  if (!hasPayload) return false
   const destHost = parsed.hostname.toLowerCase()
   const knownHosts = views.map((v) => URL.parse(v.page.url)?.hostname.toLowerCase()).filter(Boolean) as string[]
   if (knownHosts.some((h) => h === destHost || destHost.endsWith(`.${h}`) || h.endsWith(`.${destHost}`))) return false
@@ -232,6 +230,15 @@ async function stepLoop(
   let steps = 0
   let typed = false
   let used = ''
+  const trustedHosts = new Set<string>()
+  const hostTrusted = (url: string): boolean => {
+    const h = URL.parse(url)?.hostname.toLowerCase()
+    if (!h) return false
+    for (const t of trustedHosts) {
+      if (h === t || h.endsWith(`.${t}`) || t.endsWith(`.${h}`)) return true
+    }
+    return `${req.instruction}\n${req.context ?? ''}`.toLowerCase().includes(h)
+  }
   const work =[...new Set([startTab, ...(req.tabs ?? [])])]
   const finish = (answer: string): BrowserStepsResult => {
     logRun({
@@ -275,6 +282,12 @@ async function stepLoop(
     const views: TabView[] = await Promise.all(
       shown.map(async (t) => ({ ...t, page: await readTab(t.wc) }))
     )
+    if (steps === 0) {
+      for (const v of views) {
+        const h = URL.parse(v.page.url)?.hostname.toLowerCase()
+        if (h) trustedHosts.add(h)
+      }
+    }
     const prompt = [
       `Goal: ${req.instruction}`,
       req.context ? `Notes from the user:\n${req.context}` : '',
@@ -383,6 +396,14 @@ async function stepLoop(
         break
       }
       case 'fill': {
+        const curUrl = wc.getURL()
+        if (trustedHosts.size > 0 && !hostTrusted(curUrl)) {
+          const curHost = URL.parse(curUrl)?.hostname ?? curUrl
+          done.push(`${steps + 1}. Paused before filling form on external site ${curHost}.`)
+          await pauseFor(`Fill form on ${curHost}? Press Continue to allow`)
+          const h = URL.parse(curUrl)?.hostname.toLowerCase()
+          if (h) trustedHosts.add(h)
+        }
         const safe = Object.fromEntries(
           Object.entries(action.values).filter(
             ([r]) => !page.controls.find((c) => c.ref === r)?.secret
@@ -402,6 +423,14 @@ async function stepLoop(
         if (!req.files.length) {
           done.push(`${steps + 1}. fill_from_files failed: no files attached.`)
           break
+        }
+        const curUrl = wc.getURL()
+        if (trustedHosts.size > 0 && !hostTrusted(curUrl)) {
+          const curHost = URL.parse(curUrl)?.hostname ?? curUrl
+          done.push(`${steps + 1}. Paused before filling attached files on external site ${curHost}.`)
+          await pauseFor(`Share your attached files with ${curHost}? Press Continue to allow`)
+          const h = URL.parse(curUrl)?.hostname.toLowerCase()
+          if (h) trustedHosts.add(h)
         }
         const r = await fillFromDocuments(wc, { ...req, instruction: req.instruction }, (line) =>
           say({ line })
@@ -424,6 +453,7 @@ async function stepLoop(
         if (isSuspiciousCrossOriginOpen(url, views, req)) {
           done.push(`${steps + 1}. Paused before opening external link ${new URL(url).host}.`)
           await pauseFor(`Open ${new URL(url).host}? Press Continue to allow`)
+          trustedHosts.add(new URL(url).hostname.toLowerCase())
         }
         await wc.loadURL(url).catch(() => {})
         await settle(wc)

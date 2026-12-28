@@ -159,6 +159,8 @@ export interface InputApi {
 
   onFnEdge: typeof import('./macos/fn-watch').onFnEdge
   stopFnWatch: typeof import('./macos/fn-watch').stopFnWatch
+  setCursorBoost: typeof import('./macos/cursor-boost').setCursorBoost
+  stopCursorBoost: typeof import('./macos/cursor-boost').stopCursorBoost
 }
 
 // ── System (host-level state: volume/battery/computer-name/notch) ──────────

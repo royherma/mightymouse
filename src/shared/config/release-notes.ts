@@ -4,6 +4,25 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.64.4',
+    date: '2026-12-28',
+    changes: [
+      { icon: '🔒', title: 'Stronger protection for your files, browser, and phone connection.', detail: 'Tightened local media access, locked down app windows and permissions, pinned local phone connections to your computer certificate, and turned cloud bot access off by default until you switch it on.' },
+      { icon: '🛡️', title: 'Safer browser tasks, site tweaks, and site publishing.', detail: 'Browser tasks now pause before opening new sites or filling your files on another site, form submits and site publishing ask for your say-so, and sensitive files are always skipped when publishing.' },
+      { icon: '✨', title: 'Smoother live agent status in the sidebar.', detail: 'Long-running Antigravity turns keep their live Responding animation steady in the sidebar until the answer finishes.' }
+    ]
+  },
+  {
+    version: '0.64.3',
+    date: '2026-12-28',
+    changes: [
+      { icon: '🤖', title: 'Move a conversation to another agent.', detail: 'Press Switch agent and a new chat opens with everything said so far and the files it touched. Pick any AI and press send.' },
+      { icon: '🖱️', title: 'Make your cursor move faster.', detail: 'Go past the built-in trackpad limit, up to 3 times the speed. Turn on Faster trackpad cursor in Settings, under General.' },
+      { icon: '⌨️', title: 'Change models without the mouse.', detail: 'Command and / opens the model list, and Command and . steps through your favorites. You can also sort your sidebar, with the agents waiting on you FIRST.' },
+      { icon: '🔌', title: 'Connect a cloud bot in one click.', detail: 'Approve it from the MightyMouse app you are already signed in to, with no email code. It can then work in any open project and message your running agents.' }
+    ]
+  },
+  {
     version: '0.64.2',
     date: '2026-12-27',
     changes: [

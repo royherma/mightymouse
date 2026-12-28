@@ -323,10 +323,11 @@ export function hibernateIdlePtys(
   const eligible = [...entries.values()]
     .filter((e) => {
       if (!e.alive || e.keep) return false
-      if (e.watchers.size > 0) return false
       if (workingIds.has(e.id)) return false
       if (now - e.createdAt < minIdleMs) return false
-      if (now - idleRef(e) < minIdleMs) return false
+      const idleFor = now - idleRef(e)
+      if (idleFor < minIdleMs) return false
+      if (e.watchers.size > 0 && idleFor < maxIdleMs) return false
       return true
     })
     .sort((a, b) => idleRef(b) - idleRef(a))

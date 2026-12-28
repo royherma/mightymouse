@@ -111,6 +111,11 @@ export const CodeAgentPane = memo(function CodeAgentPane({
   const projectName = project?.name ?? cwd?.split('/').pop() ?? ''
   const memoryKey = useId()
   const [starting, setStarting] = useState<Starting | null>(null)
+  const [handoffDraft, setHandoffDraft] = useState<{
+    prompt: string
+    handoffFile?: string
+    key: string
+  } | null>(null)
   const [failure, setFailure] = useState<{ message: string; reason: string } | undefined>()
   const [now, setNow] = useState(() => Date.now())
   const startTokenRef = useRef(0)
@@ -148,6 +153,7 @@ export const CodeAgentPane = memo(function CodeAgentPane({
     const token = ++startTokenRef.current
     const since = Date.now()
     setFailure(undefined)
+    setHandoffDraft(null)
     setStarting({ since, message })
     setNow(since)
     const page = browserPage?.()
@@ -225,13 +231,17 @@ export const CodeAgentPane = memo(function CodeAgentPane({
             cwd,
             projectId: project?.id,
             icon: project?.icon,
-            imagePath: project?.imagePath
+            imagePath: project?.imagePath,
+            agentOnly: Boolean(handoffDraft),
+            initialMessage: handoffDraft?.prompt,
+            initialPaths: handoffDraft?.handoffFile ? [handoffDraft.handoffFile] : undefined,
+            draftKey: handoffDraft?.key
           }}
           projects={projects}
           onSend={start}
           onProjectChange={onProjectChange}
           failure={failure}
-          memoryKey={memoryKey}
+          memoryKey={handoffDraft?.key ?? memoryKey}
           compact
         />
       )
@@ -254,6 +264,14 @@ export const CodeAgentPane = memo(function CodeAgentPane({
         onBack={onClose}
         withRail={false}
         project={project ?? undefined}
+        onHandoff={(handoff) => {
+          setHandoffDraft({
+            prompt: handoff.prompt,
+            handoffFile: handoff.handoffFile,
+            key: `handoff:${Date.now().toString(36)}`
+          })
+          onAgent(undefined)
+        }}
       />
     )
   }

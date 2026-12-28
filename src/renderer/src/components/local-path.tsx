@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { FileText, FolderOpen, Image } from 'lucide-react'
+import { HoverOpenPill, isHoverOpenPath, isImagePath, useHoverOpen, useHoverOpenLinks } from './hover-open-link'
 import { useMediaViewer } from './media-viewer'
 import { hasRail, openFileInRail } from '../hooks/useRailMode'
 import { useStreamText } from '../streamer-mode'
 import type { FileReadResult } from '../../../shared/types'
 import './local-path.css'
 
-const IMAGE = /\.(png|jpe?g|gif|webp|svg|avif|ico|bmp)$/i
 const VIDEO = /\.(mp4|mov|webm|m4v)$/i
 const ABSOLUTE =
   /(?<![\w/.~-])\/(?:Users|private|tmp|var|opt|Volumes|Applications|Library)\/(?:[\w.@%+~-]+\/)*[\w.@%+~-]+(?::\d+(?::\d+)?)?/g
+const HOME_PATH = /(?<![\w/.~-])~\/(?:[\w.@%+~-]+\/)*[\w.@%+~-]+(?::\d+(?::\d+)?)?/g
 const RELATIVE =
   /(?<![\w/.~:-])(?:\.\/)?(?:\.?[\w@-][\w.@-]*\/)+[\w.@-]+\.[A-Za-z][A-Za-z0-9]{0,7}(?::\d+(?::\d+)?)?/g
 const PREVIEW_BYTES = 65535
@@ -27,6 +28,24 @@ function stripLine(raw: string): string {
   return raw.replace(/(?::\d+){1,2}$/, '')
 }
 
+let seenHome: string | undefined
+
+if (typeof window !== 'undefined' && typeof window.api?.codeNoProjectFolder === 'function') {
+  void window.api.codeNoProjectFolder().then((dir) => {
+    const match = dir?.match(/^\/(?:Users|home)\/[^/]+/)?.[0]
+    if (match) seenHome = match
+  }).catch(() => undefined)
+}
+
+function homeOf(cwd?: string): string | undefined {
+  const fromCwd = cwd?.match(/^\/(?:Users|home)\/[^/]+/)?.[0]
+  if (fromCwd) {
+    seenHome = fromCwd
+    return fromCwd
+  }
+  return seenHome
+}
+
 export function findPaths(text: string, cwd?: string): FoundPath[] {
   const found: FoundPath[] = []
   const taken = (at: number): boolean => found.some((f) => at >= f.start && at < f.end)
@@ -34,6 +53,14 @@ export function findPaths(text: string, cwd?: string): FoundPath[] {
   for (const m of unwrapped.matchAll(ABSOLUTE)) {
     const raw = m[0].replace(/[.,:]+$/, '')
     found.push({ start: m.index, end: m.index + raw.length, path: stripLine(raw) })
+  }
+  const home = homeOf(cwd)
+  if (home) {
+    for (const m of unwrapped.matchAll(HOME_PATH)) {
+      if (taken(m.index) || m[0].includes('...')) continue
+      const raw = m[0].replace(/[.,:]+$/, '')
+      found.push({ start: m.index, end: m.index + raw.length, path: home + stripLine(raw).slice(1) })
+    }
   }
   if (cwd) {
     const base = cwd.endsWith('/') ? cwd : `${cwd}/`
@@ -51,7 +78,7 @@ export function findPaths(text: string, cwd?: string): FoundPath[] {
 }
 
 export function isMediaPath(path: string): boolean {
-  return IMAGE.test(path) || VIDEO.test(path)
+  return isImagePath(path) || VIDEO.test(path)
 }
 
 export function mediaIn(said: { text: string; files?: string[] }[], cwd?: string): string[] {
@@ -63,6 +90,8 @@ export function hrefToPath(href: string | undefined, cwd?: string): string | und
   if (!href) return undefined
   if (href.startsWith('file://')) return stripLine(decodeURIComponent(href.slice('file://'.length)))
   if (href.startsWith('/')) return stripLine(decodeURIComponent(href))
+  const home = homeOf(cwd)
+  if (home && href.startsWith('~/')) return home + stripLine(decodeURIComponent(href)).slice(1)
   if (!cwd || /^[a-z][\w+.-]*:|^#/i.test(href)) return undefined
   return `${cwd.replace(/\/$/, '')}/${stripLine(decodeURIComponent(href)).replace(/^\.\//, '')}`
 }
@@ -109,7 +138,7 @@ function Preview(props: {
   hint: string
 }): ReactElement {
   const { path, anchor } = props
-  const kind = IMAGE.test(path) ? 'image' : VIDEO.test(path) ? 'video' : 'text'
+  const kind = isImagePath(path) ? 'image' : VIDEO.test(path) ? 'video' : 'text'
   const [read, setRead] = useState<FileReadResult>()
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -228,12 +257,16 @@ export function LocalPathLink(props: {
   onOpen?: () => void
 }): ReactElement {
   const { anchor, show, hide, keep, dismiss } = useHoverCard()
+  const [hoverOpenLinks] = useHoverOpenLinks()
+  const opensOnHover = hoverOpenLinks && isHoverOpenPath(props.path)
+  const hoverOpen = useHoverOpen(opensOnHover)
   const inRail = (): boolean => !props.onOpen && hasRail() && isFilePath(props.path)
   const openPath = (external: boolean): void => {
     if (props.onOpen) props.onOpen()
     else if (!inRail() || external || !openFileInRail(props.path)) void window.api.openPath(props.path)
   }
   const open = (e: React.MouseEvent): void => {
+    hoverOpen.cancel()
     dismiss()
     openPath(e.metaKey)
   }
@@ -242,9 +275,17 @@ export function LocalPathLink(props: {
       <a
         href={props.path}
         className={`local-path ${props.className ?? ''}`}
-        onMouseEnter={(e) => show(e.currentTarget)}
-        onMouseLeave={hide}
-        onFocus={(e) => show(e.currentTarget)}
+        onMouseEnter={(e) => {
+          if (opensOnHover) hoverOpen.enter(props.path, e.currentTarget.getBoundingClientRect(), () => openPath(false))
+          else show(e.currentTarget)
+        }}
+        onMouseLeave={() => {
+          hoverOpen.leave()
+          hide()
+        }}
+        onFocus={(e) => {
+          if (!opensOnHover) show(e.currentTarget)
+        }}
         onBlur={hide}
         onClick={(e) => {
           e.preventDefault()
@@ -265,6 +306,7 @@ export function LocalPathLink(props: {
           />,
           document.body
         )}
+      <HoverOpenPill state={hoverOpen.state} />
     </>
   )
 }

@@ -10,7 +10,7 @@
 // Spawn/resolve shape mirrors system-audio.ts.
 
 import { ChildProcess, spawn } from 'child_process'
-import { cpSync, existsSync, rmSync } from 'fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { dialog } from 'electron'
@@ -154,19 +154,20 @@ export async function installPhoneMicDevice(): Promise<{ ok: boolean; cancelled?
   // Desktop/Documents/Downloads its `cp` fails with "Operation not permitted"
   // while ours succeeds. Copying here first uses OUR grant, and root then reads
   // from a location TCC does not police.
-  const staged = join(tmpdir(), DRIVER_BUNDLE)
+  const stageDir = mkdtempSync(join(tmpdir(), 'mm-hal-'))
+  chmodSync(stageDir, 0o700)
+  const staged = join(stageDir, DRIVER_BUNDLE)
   try {
-    rmSync(staged, { recursive: true, force: true })
     cpSync(bundle, staged, { recursive: true })
   } catch (err) {
     devLog.warn(`[phone-mic] staging failed: ${(err as Error).message}`)
+    rmSync(stageDir, { recursive: true, force: true })
     return { ok: false }
   }
 
-  // Single osascript so the user sees ONE password sheet, not four. Quoting is
-  // safe here: every path is a build-time constant, never user input.
   const script = [
     `do shell script "`,
+    `codesign --verify --deep --strict '${staged}' && `,
     `mkdir -p '${HAL_DIR}' && `,
     `rm -rf '${HAL_PLUGIN_PATH}' && `,
     `cp -R '${staged}' '${HAL_PLUGIN_PATH}' && `,

@@ -37,6 +37,7 @@ const RELAY_PROMPTS: ReadonlyArray<{ name: string; title: string; description: s
 export interface BuildMcpOptions {
   cloudMode?: boolean
   allowDelegate?: boolean
+  includeTooling?: boolean
 }
 
 /** `derivedFrom` (repo/branch, from the npx shim) is a per-REQUEST fact, never a
@@ -61,7 +62,7 @@ export function buildAgentRelayMcpServer(
     : {
         ...VERB_HANDLERS,
         ...SESSION_HANDLERS,
-        ...TOOLING_HANDLERS,
+        ...(options?.includeTooling ? TOOLING_HANDLERS : {}),
         ...BROWSER_HANDLERS,
         ...SCREEN_HANDLERS,
         ...DELEGATE_HANDLERS,

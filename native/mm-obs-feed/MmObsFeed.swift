@@ -269,7 +269,8 @@ func startHttpServer() throws {
   guard let nwPort = NWEndpoint.Port(rawValue: portNum) else {
     throw NSError(domain: "mm-obs-feed", code: 1)
   }
-  let listener = try NWListener(using: params, on: nwPort)
+  params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
+  let listener = try NWListener(using: params)
   listener.newConnectionHandler = { conn in
     handleHttpConnection(conn)
   }

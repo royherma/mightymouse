@@ -1,11 +1,44 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useSharedFlag } from '../components/ViewModeMenu'
+import { isSidebarSort, type SidebarSort } from '../../../shared/relay-sessions'
 
 const FOLDED_KEY = 'mm.sidebar.folded'
 const CAPS_KEY = 'mm.sidebar.projectCaps'
 const SHOW_CHATS_KEY = 'mm.sidebar.showChats'
 const SHOW_SPECIALISTS_KEY = 'mm.sidebar.showSpecialists'
 const SHOW_MODEL_ICONS_KEY = 'mm.sidebar.showModelIcons'
+const SIDEBAR_SORT_KEY = 'mm.sidebar.sort'
+
+export function useSidebarSort(): [SidebarSort, (next: SidebarSort) => void] {
+  const read = (): SidebarSort => {
+    try {
+      const stored = localStorage.getItem(SIDEBAR_SORT_KEY)
+      return isSidebarSort(stored) ? stored : 'recent'
+    } catch {
+      return 'recent'
+    }
+  }
+  const [sort, setSortState] = useState<SidebarSort>(read)
+  useEffect(() => {
+    const sync = (): void => setSortState(read())
+    window.addEventListener(SIDEBAR_SORT_KEY, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(SIDEBAR_SORT_KEY, sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+  const setSort = useCallback((next: SidebarSort) => {
+    setSortState(next)
+    try {
+      localStorage.setItem(SIDEBAR_SORT_KEY, next)
+    } catch {
+      return
+    }
+    window.dispatchEvent(new Event(SIDEBAR_SORT_KEY))
+  }, [])
+  return [sort, setSort]
+}
 
 export const useShowChats = (): [boolean, (next: boolean) => void] => useSharedFlag(SHOW_CHATS_KEY, false)
 

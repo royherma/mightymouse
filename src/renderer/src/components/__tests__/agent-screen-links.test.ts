@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { findScreenLinks } from '../agent-screen-links'
+import { isHoverOpenPath } from '../hover-open-link'
 
 const hrefs = (lines: string[], cols: number, cwd?: string): string[][] =>
   findScreenLinks(lines, cols, cwd).map((row) => row.map((l) => l.href))
@@ -40,5 +41,27 @@ describe('findScreenLinks', () => {
       ['https://a.com/bbbbbbbbbb']
     ])
     expect(hrefs(['/Users/me/aaaaaaaa/one.ts', 'and more'], 25)).toEqual([['/Users/me/aaaaaaaa/one.ts'], []])
+  })
+
+  it('opens home folder paths as full paths and skips ellipsis placeholders', () => {
+    const row = 'hero: ~/Desktop/shop/.claude/shots/hero.png and cd ~/Desktop/Develop... and ~/...png and ~/...md'
+    const [links] = findScreenLinks([row], 140, '/Users/me/shop')
+    expect(links.map((l) => [row.slice(l.start, l.end), l.href])).toEqual([
+      ['~/Desktop/shop/.claude/shots/hero.png', '/Users/me/Desktop/shop/.claude/shots/hero.png']
+    ])
+  })
+
+  it('auto-opens images, PDFs, videos, and HTML previews on hover, leaving code and text click-only', () => {
+    expect(isHoverOpenPath('/Users/me/a.png')).toBe(true)
+    expect(isHoverOpenPath('/Users/me/a.jpg')).toBe(true)
+    expect(isHoverOpenPath('/Users/me/a.pdf')).toBe(true)
+    expect(isHoverOpenPath('/Users/me/a.mp4')).toBe(true)
+    expect(isHoverOpenPath('/Users/me/a.mov')).toBe(true)
+    expect(isHoverOpenPath('/Users/me/preview.html')).toBe(true)
+    expect(isHoverOpenPath('/Users/me/preview.htm')).toBe(true)
+    expect(isHoverOpenPath('/Users/me/a.md')).toBe(false)
+    expect(isHoverOpenPath('/Users/me/a.ts')).toBe(false)
+    expect(isHoverOpenPath('/Users/me/a.json')).toBe(false)
+    expect(isHoverOpenPath('/Users/me/folder')).toBe(false)
   })
 })

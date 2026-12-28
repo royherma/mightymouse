@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import { execFile, execFileSync } from 'child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs'
 import { basename, join } from 'path'
+import { BUSY_MAX_MS } from '../../shared/relay-status'
 import type { AgentTranscriptTurn } from '../../shared/types'
 import type { TranscriptSession } from './session-transcript'
 
@@ -246,8 +247,11 @@ export function readAntigravityTranscript(session: TranscriptSession, home: stri
 }
 
 const MODEL_LINE = /Propagating selected model override to backend: label="([^"]{1,60})"/g
-const CASCADE_RUNNING = 'CASCADE_RUN_STATUS_RUNNING'
-const CASCADE_IDLE = 'CASCADE_RUN_STATUS_IDLE'
+const CASCADE_ACTIVE = new Set([
+  'CASCADE_RUN_STATUS_RUNNING',
+  'CASCADE_RUN_STATUS_BUSY',
+  'CASCADE_RUN_STATUS_CANCELING'
+])
 const FACTS_TTL_MS = 5000
 const factsCache = new Map<string, { at: number; stamp: string; facts: AntigravityFacts }>()
 const logByPid = new Map<string, string>()
@@ -316,6 +320,20 @@ type SummaryRow = {
   last_user_input_time?: string
 }
 
+function conversationMtime(home: string, conversation: string): number {
+  const base = join(home, '.gemini', 'antigravity-cli', 'conversations', `${conversation}.db`)
+  let latest = 0
+  for (const p of [base, `${base}-wal`]) {
+    try {
+      const m = statSync(p).mtimeMs
+      if (m > latest) latest = m
+    } catch {
+      continue
+    }
+  }
+  return latest
+}
+
 function summaryOf(home: string, conversation: string): Omit<AntigravityFacts, 'model'> {
   try {
     const db = new Database(join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db'), { readonly: true, fileMustExist: true })
@@ -327,12 +345,15 @@ function summaryOf(home: string, conversation: string): Omit<AntigravityFacts, '
       if (title) out.title = title
       const modifiedAt = parseSqlTime(row.last_modified_time)
       const inputAt = parseSqlTime(row.last_user_input_time)
+      const dbMtime = conversationMtime(home, conversation)
+      const latest = Math.max(modifiedAt ?? 0, inputAt ?? 0, dbMtime)
       const running =
         !row.killed &&
-        (row.status === CASCADE_RUNNING || (row.not_fully_idle === 1 && row.status !== CASCADE_IDLE))
+        (CASCADE_ACTIVE.has(row.status ?? '') ||
+          (row.not_fully_idle === 1 && latest > 0 && Date.now() - latest < BUSY_MAX_MS))
       if (running) {
-        const start = inputAt ?? modifiedAt
-        const active = Math.max(modifiedAt ?? 0, inputAt ?? 0) || undefined
+        const start = inputAt ?? modifiedAt ?? (dbMtime || undefined)
+        const active = latest || undefined
         if (start !== undefined) out.busySince = start
         if (active !== undefined) out.lastActivityAt = active
       } else if (modifiedAt !== undefined) {

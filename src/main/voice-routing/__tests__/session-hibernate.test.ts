@@ -41,12 +41,12 @@ describe('parseTmuxPanes', () => {
 
 describe('defaultWarmPoolSize', () => {
   const GiB = 1024 ** 3
-  it('scales warm pool with system RAM between 4 and 24', () => {
+  it('scales warm pool with system RAM between 4 and 8', () => {
     expect(defaultWarmPoolSize(8 * GiB)).toBe(4)
-    expect(defaultWarmPoolSize(16 * GiB)).toBe(6)
-    expect(defaultWarmPoolSize(32 * GiB)).toBe(12)
-    expect(defaultWarmPoolSize(64 * GiB)).toBe(24)
-    expect(defaultWarmPoolSize(128 * GiB)).toBe(24)
+    expect(defaultWarmPoolSize(16 * GiB)).toBe(4)
+    expect(defaultWarmPoolSize(32 * GiB)).toBe(5)
+    expect(defaultWarmPoolSize(64 * GiB)).toBe(8)
+    expect(defaultWarmPoolSize(128 * GiB)).toBe(8)
   })
 })
 

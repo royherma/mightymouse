@@ -56,18 +56,19 @@ describe('agent relay MCP listener Host guard', () => {
 
   afterAll(() => listener.stopAgentRelayMcp())
 
-  it('answers a tool list for a loopback Host', async () => {
+  it('answers a tool list for a loopback Host without exposing relay_resolve', async () => {
     for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) {
       const res = await call('POST', CONFIG.AGENT_RELAY.MCP_ROUTE, host, listTools)
       expect(res.status).toBe(200)
-      expect(res.text).toContain('relay_resolve')
+      expect(res.text).toContain('notify')
+      expect(res.text).not.toContain('relay_resolve')
     }
   })
 
   it('refuses a DNS-rebound page whose Host is its own domain', async () => {
     const res = await call('POST', CONFIG.AGENT_RELAY.MCP_ROUTE, `evil.example:${port}`, listTools)
     expect(res.status).toBe(403)
-    expect(res.text).not.toContain('relay_resolve')
+    expect(res.text).not.toContain('notify')
   })
 
   it('refuses a rebound read of the session list', async () => {

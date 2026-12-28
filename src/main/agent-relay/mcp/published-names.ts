@@ -12,7 +12,7 @@
  * simply finds nothing, and the header path carries the name as it always did.
  */
 
-import { readdirSync, readFileSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 
@@ -20,6 +20,12 @@ import { join } from 'path'
 function nameDir(): string {
   return join(process.env.HOME || homedir(), '.claude', '.session-names')
 }
+
+function scoreDir(): string {
+  return join(nameDir(), '.scores')
+}
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 /** The shim's fallback tag is exactly 8 hex chars — the head of a session id.
  *  Anything else is a name a person or a host already chose, so it is left be. */
@@ -63,5 +69,43 @@ export function publishedNameFor(head: string | undefined): string | undefined {
     return readFileSync(join(nameDir(), match), 'utf8').trim().slice(0, 60) || undefined
   } catch {
     return undefined
+  }
+}
+
+export function manualPublishedNameFor(sessionId: string | undefined): string | undefined {
+  const id = sessionId?.trim()
+  if (!id || !SAFE_ID.test(id)) return undefined
+  if (!existsSync(join(scoreDir(), `${id}.manual`))) return undefined
+  try {
+    return readFileSync(join(nameDir(), id), 'utf8').trim().slice(0, 120) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function publishManualSessionName(sessionId: string, name: string): boolean {
+  const id = sessionId.trim()
+  const clean = name.trim().slice(0, 120)
+  if (!id || !SAFE_ID.test(id) || !clean) return false
+  try {
+    mkdirSync(nameDir(), { recursive: true })
+    writeFileSync(join(nameDir(), id), clean, 'utf8')
+    mkdirSync(scoreDir(), { recursive: true })
+    writeFileSync(join(scoreDir(), `${id}.manual`), '', 'utf8')
+    clearPublishedNameCache()
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function clearManualSessionName(sessionId: string): void {
+  const id = sessionId.trim()
+  if (!id || !SAFE_ID.test(id)) return
+  try {
+    rmSync(join(scoreDir(), `${id}.manual`), { force: true })
+    clearPublishedNameCache()
+  } catch {
+    return
   }
 }

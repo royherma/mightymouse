@@ -297,6 +297,7 @@ export const buildUiLabels = (appName: string) => ({
   CODE_AGENTS_NO_RUNNING: 'No agent is running right now.',
   CODE_AGENTS_NO_ALERTS_OR_RUNNING: 'No agent is running or waiting on you right now.',
   CODE_AGENTS_SIDEBAR_TITLE: 'Projects',
+  CODE_AGENTS_SORT: 'Sort',
   CODE_AGENTS_SEARCH: 'Search agents',
   CODE_AGENTS_NEW_PROJECT: 'New project',
   CODE_SIDEBAR_NEW_SESSION: 'New session',
@@ -796,6 +797,9 @@ export const buildUiLabels = (appName: string) => ({
   FN_LISTEN: 'Use the fn key to talk',
   FN_LISTEN_HINT:
     'Tap fn to start and stop talking, instead of a three-key shortcut.',
+  CURSOR_BOOST: 'Faster trackpad cursor',
+  CURSOR_BOOST_HINT:
+    "Moves your cursor faster than your computer's built-in trackpad limit.",
   AUTO_PASTE: 'Paste what I say',
   AUTO_PASTE_HINT: 'Drops your words straight into whatever app you are in.',
   LISTEN_SCREENSHOT: 'Remember what was on screen',

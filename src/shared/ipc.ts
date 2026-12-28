@@ -263,6 +263,7 @@ export const CHANNELS = Object.freeze({
   settingsSetSuggestions: 'settings-set-suggestions',
   settingsSetClick: 'settings-set-click',
   settingsSetFnListen: 'settings-set-fn-listen',
+  settingsSetCursorBoost: 'settings-set-cursor-boost',
   settingsSetActHighlight: 'settings-set-act-highlight',
   phoneRemoteSetEnabled: 'phone-remote-set-enabled',
   phoneRemoteGetQr: 'phone-remote-get-qr',
@@ -330,6 +331,7 @@ export const CHANNELS = Object.freeze({
   // can offer the jump without waiting for the agent to ask something first.
   agentRelayRevealSession: 'agent-relay-reveal-session',
   agentRelayRenameSession: 'agent-relay-rename-session',
+  agentRelaySetSessionName: 'agent-relay-set-session-name',
   agentRelayRefreshSessionEmojis: 'agent-relay-refresh-session-emojis',
   // Suggested chips for an idle card -- the Mac deck's route to the same
   // generator the phone reaches over WS (`requestSuggestions`).
@@ -381,6 +383,7 @@ export const CHANNELS = Object.freeze({
   // list rather than observing that it already did.
   agentRelayWrapSession: 'agent-relay-wrap-session',
   codeStartAgent: 'code-start-agent',
+  codeBuildHandoff: 'code-build-handoff',
   codeWakeSession: 'code-wake-session',
   codeAdoptSession: 'code-adopt-session',
   codeRouteTask: 'code-route-task',

@@ -460,11 +460,11 @@
   cursor: text;
 }
 .agent-screen[data-cmd] [data-href],
-.agent-screen[data-hover-open] [data-link='url'] {
+.agent-screen[data-hover-open] [data-opens-on-hover] {
   cursor: pointer;
 }
 .agent-screen[data-cmd] [data-href]:is(:hover, [data-link-lit]),
-.agent-screen[data-hover-open] [data-link='url']:is(:hover, [data-link-lit]) {
+.agent-screen[data-hover-open] [data-opens-on-hover]:is(:hover, [data-link-lit]) {
   text-decoration: underline;
   color: var(--accent-text);
 }

@@ -40,6 +40,7 @@ export type SettingKey =
   | 'suggestions'
   | 'click_enabled'
   | 'fn_listen_enabled'
+  | 'cursor_boost'
   | 'act_highlight'
   | 'feedback'
   | 'history_encryption'

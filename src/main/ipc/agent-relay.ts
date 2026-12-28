@@ -54,6 +54,7 @@ import {
   isSessionPinned,
   markSession,
   rememberedSession,
+  renameArchivedSession,
   withRememberedSessions
 } from '../agent-relay/session-archive'
 import {
@@ -83,6 +84,7 @@ import {
 import { track } from '../analytics'
 import { AGENT_SESSIONS } from '../store/agent-sessions'
 import { startHandoffDelivery } from '../agent-relay/coordination/delivery'
+import { buildSessionHandoff } from '../agent-relay/session-handoff'
 import { ANALYTICS_EVENT, type SettingKey } from '../../shared/analytics-events'
 import {
   startAgentRelayMcp,
@@ -113,7 +115,13 @@ import {
   sessionActiveAt,
   splitIdentity
 } from '../../shared/relay-status'
-import { clearPublishedNameCache, publishedNameFor } from '../agent-relay/mcp/published-names'
+import {
+  clearManualSessionName,
+  clearPublishedNameCache,
+  manualPublishedNameFor,
+  publishedNameFor,
+  publishManualSessionName
+} from '../agent-relay/mcp/published-names'
 import { recordOpeningTurn, sendToSession, sentTurnsFor } from './phone-remote-chat'
 import { routeTask } from '../agent-relay/task-router'
 import type { TaskCandidate } from '../../shared/task-route'
@@ -259,6 +267,8 @@ function idHead(label: string): string | undefined {
 }
 
 export function rowName(s: AgentSession, providerTitle?: string): string | undefined {
+  const manual = manualPublishedNameFor(s.sessionId)
+  if (manual) return manual
   const stated = s.stated ?? publishedNameFor(idHead(s.label)) ?? idHead(s.label)
   const { repo, branch } = splitIdentity(s.label)
   if (stated && !isGeneratedTag(stated) && !isPlaceholderName(stated, branch ?? repo)) return stated
@@ -764,6 +774,21 @@ export async function adoptCodeSession(input: {
     resume: input.sessionId,
     inApp: true
   })
+}
+
+export async function buildCodeSessionHandoff(
+  ref: string
+): Promise<
+  | { ok: true; cwd: string; project: string; title: string; fromProvider: string; prompt: string; handoffFile?: string }
+  | { ok: false; reason: string }
+> {
+  const trimmed = ref.trim()
+  if (!trimmed) return { ok: false, reason: 'Pick a conversation first.' }
+  const session = resolveSessionRef(trimmed) ?? codexThreadFor(trimmed) ?? rememberedSession(trimmed)
+  if (!session) return { ok: false, reason: 'That conversation is no longer available.' }
+  const draft = await buildSessionHandoff(session)
+  if (!draft) return { ok: false, reason: 'This conversation has no project folder to hand off.' }
+  return { ok: true, ...draft }
 }
 
 export async function startCodeSession(
@@ -1309,7 +1334,11 @@ export function registerAgentRelayHandlers(): void {
       }
     }
 
-    if (sessionId && name) renameAgentSession(sessionId, name)
+    if (sessionId && name) {
+      clearManualSessionName(sessionId)
+      renameAgentSession(sessionId, name)
+      renameArchivedSession(sessionId, name)
+    }
     if (sessionId && nextTldr) {
       setAgentSessionTldr(sessionId, nextTldr)
       persistSessionTldr(sessionId, nextTldr)
@@ -1329,6 +1358,29 @@ export function registerAgentRelayHandlers(): void {
         broadcastStatus
       )
     return { ok: true as const, name: finalTitle }
+  })
+
+  ipcMain.handle(CHANNELS.agentRelaySetSessionName, (_e, ref: string, rawName: string) => {
+    const clean = typeof rawName === 'string' ? rawName.trim().slice(0, 120) : ''
+    if (typeof ref !== 'string' || !ref.trim() || !clean) return { ok: false as const }
+    const session = resolveSessionRef(ref)
+    const statusRow = currentStatus().agentSessions?.find(
+      (s) =>
+        s.sessionId === ref ||
+        s.stated === ref ||
+        s.origin?.ptyId === ref ||
+        s.origin?.tmuxPane === ref ||
+        s.label === ref
+    )
+    if (!session && !statusRow) return { ok: false as const }
+    const sessionId = session?.sessionId ?? statusRow?.sessionId
+    if (sessionId) {
+      publishManualSessionName(sessionId, clean)
+      renameAgentSession(sessionId, clean)
+    }
+    renameArchivedSession(sessionId ?? ref, clean)
+    broadcastStatus()
+    return { ok: true as const, name: clean }
   })
 
   ipcMain.handle(CHANNELS.agentRelayRefreshSessionEmojis, async (_e, ref: string) => {
@@ -1653,6 +1705,9 @@ export function registerAgentRelayHandlers(): void {
   })
 
   ipcMain.handle(CHANNELS.codeStartAgent, (_e, input: unknown) => startCodeSession(input))
+  ipcMain.handle(CHANNELS.codeBuildHandoff, (_e, ref: unknown) =>
+    buildCodeSessionHandoff(typeof ref === 'string' ? ref : '')
+  )
   ipcMain.handle(CHANNELS.codeWakeSession, (_e, input: Parameters<typeof wakeCodeSession>[0]) =>
     wakeCodeSession(input)
   )

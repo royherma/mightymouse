@@ -322,9 +322,15 @@ const keyHandler: VerbHandler<{
   key: z.ZodString
   ref: z.ZodString
   browser: z.ZodOptional<z.ZodString>
+  user_asked: z.ZodOptional<z.ZodBoolean>
 }> = {
-  description: `Press Enter or Escape on a field in ${ACTIVE} (runs a search box's search). Enter that posts or sends needs the user's say-so.`,
-  inputSchema: { key: z.string().min(1).max(20), ref: refArg, browser: browserArg },
+  description: `Press Enter or Escape on a field in ${ACTIVE} (runs a search box's search). Enter that submits a form needs \`user_asked: true\`.`,
+  inputSchema: {
+    key: z.string().min(1).max(20),
+    ref: refArg,
+    browser: browserArg,
+    user_asked: z.boolean().optional()
+  },
   run: (args) =>
     guarded(args.browser, async (app) => {
       const key = /^esc/i.test(args.key)
@@ -337,10 +343,36 @@ const keyHandler: VerbHandler<{
           'In the real browser only Enter and Escape can be pressed. Use `screen_do` for other keys.',
           true
         )
-      const before = await readNow(app)
+      const { before, target } = await findTarget(app, args.ref)
+      if (!target)
+        return textResult(
+          `Nothing numbered ${args.ref} on the page. Call \`desktop_browser_read\` again.`,
+          true
+        )
+      const cleanRef = args.ref.replace(/[^0-9]/g, '')
+      if (key === 'Enter') {
+        const { needsOwner } = await import('../../actions/computer-use/loop')
+        const formInfo = await chromeRun<{ hasForm: boolean; isPost: boolean; submitLabel: string }>(
+          app,
+          `(() => { const el = document.querySelector('[data-mm-ref="${cleanRef}"]'); if (!el || !el.form) return { hasForm: false, isPost: false, submitLabel: '' }; const btn = el.form.querySelector('button[type="submit"], button:not([type]), input[type="submit"]'); const submitLabel = (btn?.innerText || btn?.value || btn?.getAttribute?.('aria-label') || '').trim(); return { hasForm: true, isPost: (el.form.method || '').toLowerCase() === 'post', submitLabel }; })()`
+        )
+        const checkLabel = formInfo?.submitLabel || target.label
+        if (needsOwner(target.label, false) || (checkLabel && needsOwner(checkLabel, false)))
+          return textResult(`"${checkLabel}" is the user's to submit. Tell them it is ready.`, true)
+        if (
+          !args.user_asked &&
+          (needsOwner(target.label, true) ||
+            (checkLabel && needsOwner(checkLabel, true)) ||
+            formInfo?.isPost)
+        )
+          return textResult(
+            `Pressing Enter here submits "${checkLabel || target.label}". Pass \`user_asked: true\` only if the user told you to.`,
+            true
+          )
+      }
       const ok = await chromeRun<boolean>(
         app,
-        `(() => { const el = document.querySelector('[data-mm-ref="${args.ref.replace(/[^0-9]/g, '')}"]'); if (!el) return false; el.focus(); const o = { key: '${key}', code: '${key}', keyCode: ${key === 'Enter' ? 13 : 27}, which: ${key === 'Enter' ? 13 : 27}, bubbles: true, cancelable: true }; const go = el.dispatchEvent(new KeyboardEvent('keydown', o)); el.dispatchEvent(new KeyboardEvent('keyup', o)); if (go && '${key}' === 'Enter' && el.form) el.form.requestSubmit(); return true; })()`
+        `(() => { const el = document.querySelector('[data-mm-ref="${cleanRef}"]'); if (!el) return false; el.focus(); const o = { key: '${key}', code: '${key}', keyCode: ${key === 'Enter' ? 13 : 27}, which: ${key === 'Enter' ? 13 : 27}, bubbles: true, cancelable: true }; const go = el.dispatchEvent(new KeyboardEvent('keydown', o)); el.dispatchEvent(new KeyboardEvent('keyup', o)); if (go && '${key}' === 'Enter' && el.form) el.form.requestSubmit(); return true; })()`
       )
       if (!ok) return textResult(`Nothing numbered ${args.ref} on the page.`, true)
       return textResult(`Pressed ${key}. ${await changed(app, before)}`)

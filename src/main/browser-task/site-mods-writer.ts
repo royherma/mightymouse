@@ -164,8 +164,8 @@ export async function writeModCode(
       continue
     }
     const verdict = verdictOf(code)
-    if (verdict.level !== 'refuse') return { code: { ...code, css: verdict.css }, reason: '', costUsd }
-    const bad = verdict.refused.join(' and ')
+    if (verdict.level === 'safe') return { code: { ...code, css: verdict.css }, reason: '', costUsd }
+    const bad = [...verdict.refused, ...verdict.asks].join(' and ')
     reason = `it ${bad}, which mods may not do`
     prompt = `${base}\n\nYour last answer was refused because it ${bad}. Do it without that.`
   }

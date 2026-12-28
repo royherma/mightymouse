@@ -24,6 +24,7 @@ export type HelperName =
   | 'app-switcher-list'
   | 'activate-app'
   | 'fn-watch'
+  | 'cursor-boost'
   | 'frontmost-watch'
   | 'window-layout'
   | 'mm-vdisplay'
@@ -48,6 +49,7 @@ const HELPER_DIR: Record<HelperName, string> = {
   'app-switcher-list': 'native/app-switcher-list',
   'activate-app': 'native/activate-app',
   'fn-watch': 'native/fn-watch',
+  'cursor-boost': 'native/cursor-boost',
   'frontmost-watch': 'native/frontmost-watch',
   'window-layout': 'native/window-layout',
   'mm-vdisplay': 'native/mm-vdisplay',

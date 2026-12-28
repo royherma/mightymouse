@@ -41,6 +41,9 @@ export type AgentDraft = {
   icon?: string
   imagePath?: string
   agentOnly?: boolean
+  initialMessage?: string
+  initialPaths?: string[]
+  draftKey?: string
 }
 
 export function AgentDraftPane({
@@ -83,7 +86,10 @@ export function AgentDraftPane({
   useRailBrowserShortcut(Boolean(withRail), () => setRailMode('browser'))
   const sheetRef = useRef<HTMLDivElement>(null)
   const rail = useRailResize(sheetRef, 'agent-projects-grip')
-  const [text, setText] = useRememberedText(memoryKey ?? `draft:${draft.cwd}`, failure?.message)
+  const [text, setText] = useRememberedText(
+    memoryKey ?? draft.draftKey ?? `draft:${draft.cwd}`,
+    failure?.message ?? draft.initialMessage
+  )
   const [problem, setProblem] = useState(failure?.reason ?? '')
   const [failed, setFailed] = useState(false)
   const [dropping, setDropping] = useState(false)
@@ -100,6 +106,14 @@ export function AgentDraftPane({
   useComposerInbox(inputRef, att.addPaths)
   const slash = useSlashMenu({ draft: text, setDraft: setText, inputRef, cwd: draft.cwd, claude: models.selected?.harness === 'claude', newSession: true })
   const L = CONFIG.UI_LABELS
+
+  const seededPathsRef = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    const key = draft.draftKey ?? draft.initialPaths?.join('\0')
+    if (!draft.initialPaths?.length || seededPathsRef.current === key) return
+    seededPathsRef.current = key
+    att.addPaths(draft.initialPaths)
+  }, [draft.draftKey, draft.initialPaths, att])
 
   useEffect(() => {
     inputRef.current?.focus()

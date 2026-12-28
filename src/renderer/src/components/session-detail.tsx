@@ -19,7 +19,7 @@ import { Button } from './Button'
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Archive, ArchiveRestore, ChevronLeft, ExternalLink, Paintbrush, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeftRight, ChevronLeft, ExternalLink, Paintbrush, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
 import { ThemePicker } from './ThemePicker'
 import { CONFIG } from '../../../shared/config'
 import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
@@ -138,6 +138,7 @@ export function SessionDetail(props: {
   subagents?: AgentRelaySessionInfo[]
   onOpenSession?: (session: AgentRelaySessionInfo) => void
   onArchiveFinishedSubagents?: () => void
+  onHandoff?: (draft: { cwd: string; project: string; prompt: string; handoffFile?: string }) => void
 }): React.JSX.Element {
   const { session, history, onRespond, onBack, shared, backLabel, withRail, opening, starting } = props
   const sessionRef = starting ? `start-${starting.since}` : session.sessionId ?? (session.origin?.ptyId || session.origin?.tmuxPane || session.label)
@@ -380,6 +381,25 @@ export function SessionDetail(props: {
     [subprojects, session, transcriptNow.turns]
   )
 
+  const [handoffBusy, setHandoffBusy] = useState(false)
+  const handoffToNewThread = async (): Promise<void> => {
+    if (!props.onHandoff || handoffBusy) return
+    setHandoffBusy(true)
+    try {
+      const result = await window.api.codeBuildHandoff(sessionRef)
+      if (result.ok) {
+        props.onHandoff({
+          cwd: result.cwd,
+          project: result.project,
+          prompt: result.prompt,
+          handoffFile: result.handoffFile
+        })
+      }
+    } finally {
+      setHandoffBusy(false)
+    }
+  }
+
   const actionsBlock = (
     <div className="session-detail-actions">
       {/* Offered ONLY when the origin has something we can actually act on.
@@ -416,6 +436,17 @@ export function SessionDetail(props: {
           This agent has finished. Everything it sent you is below.
         </p>
       ) : null}
+      {session.cwd && props.onHandoff && (
+        <Button
+          variant="bare"
+          className="session-detail-action"
+          onClick={() => void handoffToNewThread()}
+          disabled={handoffBusy}
+        >
+          <ArrowLeftRight size={13} />
+          {handoffBusy ? 'Preparing handoff…' : 'Switch agent'}
+        </Button>
+      )}
       {session.cwd && <FolderActions cwd={session.cwd} title={`Open ${folderName}`} />}
       {props.onArchive && (
         <Button variant="bare" className="session-detail-action" onClick={props.onArchive}>

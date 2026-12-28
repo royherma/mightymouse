@@ -159,7 +159,7 @@ export function PrivacyPage({ s }: { s: SettingsCtx }): JSX.Element {
           <SettingRow
             title={
               <div className="flex items-center gap-2">
-                <div className="font-semibold text-lg">Broadcast mode</div>
+                <div className="font-semibold text-lg">Streamer mode</div>
                 <span
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide"
                   style={
@@ -194,7 +194,7 @@ export function PrivacyPage({ s }: { s: SettingsCtx }): JSX.Element {
             >
               <div className="text-muted text-sm">
                 Blur secrets across your entire display, including Chrome and other apps, while
-                Broadcast mode is on. Runs locally with no browser extension.
+                Streamer mode is on. Runs locally with no browser extension.
               </div>
             </SettingRow>
           </div>
@@ -227,7 +227,7 @@ export function PrivacyPage({ s }: { s: SettingsCtx }): JSX.Element {
               control={<Switch on={autoDetect} onChange={toggleAutoDetect} />}
             >
               <div className="text-muted text-sm">
-                Turn Broadcast mode on automatically when OBS, Screen Studio, Loom, CleanShot, or
+                Turn Streamer mode on automatically when OBS, Screen Studio, Loom, CleanShot, or
                 ScreenFlow is running.
               </div>
             </SettingRow>

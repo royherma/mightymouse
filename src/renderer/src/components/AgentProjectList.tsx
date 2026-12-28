@@ -1,11 +1,19 @@
 import { Button } from './Button'
+import { CMD_ZERO_EVENT } from '../mighty/pane-zoom'
 import { JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Bell, ChevronDown, ChevronRight, CircleDot, FolderPlus, GripVertical, House, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Terminal } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowUpDown, Bell, ChevronDown, ChevronRight, CircleDot, FolderPlus, GripVertical, House, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Terminal } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { ProjectGroupHeader, useProjectReorder } from './ProjectIcon'
 import { matchesSession, sessionHaystack, sessionRow } from '../../../shared/relay-status'
 import type { SessionRow } from '../../../shared/relay-status'
-import { sortEntries, sessionSpoke } from '../../../shared/relay-sessions'
+import {
+  isSidebarSort,
+  SIDEBAR_SORT_LABELS,
+  SIDEBAR_SORTS,
+  sortEntries,
+  sortSidebarEntries,
+  sessionSpoke
+} from '../../../shared/relay-sessions'
 import type { SessionEntry } from '../../../shared/relay-sessions'
 import { mightyProjectForCwd } from '../../../shared/relay-sessions'
 import { writeCodeDrag } from '../../../shared/canvas'
@@ -23,9 +31,9 @@ import './AgentProjects.css'
 import { HoverScroll } from './hover-scroll'
 import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectAvatar'
 import { Tooltip, useTooltip } from './Tooltip'
-import { PROJECT_MENU, SESSION_MENU, showMenu } from './sidebar-menus'
+import { PROJECT_MENU, SESSION_MENU, sessionRef, showMenu } from './sidebar-menus'
 import { FoldChevron } from '../mighty/MightySidebar'
-import { useFolded, useProjectCaps, useShowChats, useShowModelIcons } from '../hooks/useFolded'
+import { useFolded, useProjectCaps, useShowChats, useShowModelIcons, useSidebarSort } from '../hooks/useFolded'
 import { AgentMark, modelVendor } from './AgentMark'
 import { ConductorImport } from './ConductorImport'
 import { ARCHIVED_CHATS, LOOSE_CHATS, PINNED_CHATS, useOneApp } from '../mighty/one-app'
@@ -85,9 +93,7 @@ export type AgentGroup = {
   alerts: number
 }
 
-/** Does this agent want something from the user right now? A card it is blocked
- *  on, or a turn it handed back and nobody has opened. The same two states the
- *  row's dot already claims, so the filter cannot show rows that look quiet. */
+// eslint-disable-next-line react-refresh/only-export-components
 export function sessionHasAlert(entry: SessionEntry): boolean {
   if (entry.row.health === 'ended') return false
   return entry.activity.waiting > 0 || entry.row.health === 'your-turn'
@@ -97,6 +103,7 @@ function sessionIsRunning(entry: SessionEntry): boolean {
   return entry.row.health === 'working'
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function respondingWithoutNumber(
   session: AgentRelaySessionInfo,
   health: SessionRow['health']
@@ -162,6 +169,7 @@ function groupCwd(group: AgentGroup): string | undefined {
 
 
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function groupByProject(
   sessions: AgentRelaySessionInfo[],
   projects: MightyProject[],
@@ -282,6 +290,7 @@ export function AgentProjectList({
   const [folded, fold] = useFolded('agents')
   const [projectCaps, setProjectCap] = useProjectCaps('agents')
   const [showModelIcons, setShowModelIcons] = useShowModelIcons()
+  const [sidebarSort, setSidebarSort] = useSidebarSort()
   const resizeRef = useRef<{ id: string; startY: number; startCount: number; maxCount: number; rowHeight: number } | null>(null)
   const [resizingId, setResizingId] = useState<string | null>(null)
   const projectDrag = useProjectReorder((dragged, target, after) => onMoveProject?.(dragged, target, after))
@@ -290,6 +299,9 @@ export function AgentProjectList({
   const [expandedMasters, setExpandedMasters] = useState<Record<string, boolean>>({})
   const [expandedDoneMasters, setExpandedDoneMasters] = useState<Record<string, boolean>>({})
   const [refreshing, setRefreshing] = useState<Record<string, 'name-and-emoji' | 'emoji'>>({})
+  const [renamingKey, setRenamingKey] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const renameCommitted = useRef(false)
   const [onlyAlerts, setOnlyAlerts] = useState(false)
   const [onlyRunning, setOnlyRunning] = useState(false)
   const only = onlyAlerts || onlyRunning
@@ -358,14 +370,14 @@ export function AgentProjectList({
       return true
     }
     const filtering = archived || only || terms !== ''
-    const kept = groups.map((g) => ({ ...g, entries: g.entries.filter(keep) }))
+    const kept = groups.map((g) => ({ ...g, entries: sortSidebarEntries(g.entries.filter(keep), sidebarSort) }))
     return {
-      pinnedEntries: kept.flatMap((g) => g.entries.filter(pinnedHere)),
+      pinnedEntries: sortSidebarEntries(kept.flatMap((g) => g.entries.filter(pinnedHere)), sidebarSort),
       shownGroups: kept
         .map((g) => ({ ...g, entries: g.entries.filter((e) => !pinnedHere(e)) }))
         .filter((g) => g.entries.length > 0 || (chatCounts?.[g.id] ?? 0) > 0 || (!filtering && g.id !== UNASSIGNED))
     }
-  }, [groups, only, onlyAlerts, onlyRunning, openedWhileFiltering, keyFor, showQuiet, query, archived, pinnedHere, chatCounts])
+  }, [groups, only, onlyAlerts, onlyRunning, openedWhileFiltering, keyFor, showQuiet, query, archived, pinnedHere, chatCounts, sidebarSort])
 
   const liveKeys = new Set(groups.flatMap((g) => g.entries.filter((e) => e.row.health !== 'ended').map((e) => keyFor(e.session))))
   const isSelected = (entry: SessionEntry): boolean =>
@@ -474,7 +486,26 @@ export function AgentProjectList({
       actions.onPick(entry.session)
     }
     window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    const zeroEntry = (): SessionEntry | undefined => {
+      const slot = HOTKEY_DIGITS.indexOf('0')
+      return slot >= 0 ? shortcuts.current.hotkeyOrder[slot] : undefined
+    }
+    const onClaimZero = (e: Event): void => {
+      if (zeroEntry()) e.preventDefault()
+    }
+    const offZoomKey = showSelected
+      ? window.api.mighty.onZoomKey((key) => {
+          if (key !== 'reset') return
+          const entry = zeroEntry()
+          if (entry) shortcuts.current.onPick(entry.session)
+        })
+      : undefined
+    if (showSelected) window.addEventListener(CMD_ZERO_EVENT, onClaimZero)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener(CMD_ZERO_EVENT, onClaimZero)
+      offZoomKey?.()
+    }
   }, [showSelected])
   const commandHeld = useCommandHeld(showSelected)
 
@@ -504,58 +535,22 @@ export function AgentProjectList({
         : liveChildren.length > 0
           ? `${liveChildren.length}/${children.length}`
           : `${children.length} sub`
-    return (
-      <div
-        key={session.sessionId ?? key}
-        className={isChild ? 'agent-sub-item' : undefined}
-      >
-      <div
-        className="agent-session-row-wrap"
-        data-rail-project={pinnedHere(entry) ? groups.find((g) => g.entries.includes(entry))?.id : undefined}
-        data-pin={onPin && !archived && !isChild ? '' : undefined}
-        draggable={!isChild}
-        onDragStart={(e) =>
-          writeCodeDrag(e.dataTransfer, {
-            id: session.sessionId ?? session.stated ?? session.label,
-            title: name,
-            cwd: session.cwd
-          })
-        }
-        onContextMenu={(e) =>
-          void showMenu(e, SESSION_MENU, {
-            session,
-            cwd: session.cwd,
-            ended: row.health === 'ended',
-            archived: archived === true,
-            pinned: pinnedHere(entry),
-            showModelIcons,
-            toggleModelIcons: () => setShowModelIcons(!showModelIcons),
-            open: () => onPick(session),
-            pin: onPin && (() => onPin(session)),
-            archive: onArchive && (() => onArchive(session)),
-            onRefreshStart: (mode) => setRefreshing((prev) => ({ ...prev, [key]: mode })),
-            onRefreshEnd: () =>
-              setRefreshing((prev) => {
-                if (!(key in prev)) return prev
-                const next = { ...prev }
-                delete next[key]
-                return next
-              })
-          })
-        }
-      >
-      <Button variant="bare"
-        type="button"
-        role="treeitem"
-        aria-selected={showSelected && isSelected(entry)}
-        aria-expanded={children.length > 0 ? masterOpen : undefined}
-        data-active={(showSelected && isSelected(entry)) || (!(row.health === 'ended' && liveKeys.has(key)) && isOnScreen?.(session)) || undefined}
-        data-child={isChild ? '' : undefined}
-        className="agent-projects-row"
-        aria-label={refreshing[key] ? `${name}, Refreshing…` : responding ? `${name}, Responding…` : undefined}
-        title={refreshing[key] ? 'Refreshing…' : responding ? 'Responding…' : undefined}
-        onClick={() => onPick(session)}
-      >
+    const isRenaming = renamingKey === key
+    const commitRename = (): void => {
+      if (renameCommitted.current) return
+      renameCommitted.current = true
+      const trimmed = renameDraft.trim()
+      setRenamingKey(null)
+      if (trimmed && trimmed !== name) {
+        void window.api.agentRelaySetSessionName?.(sessionRef(session), trimmed)
+      }
+    }
+    const cancelRename = (): void => {
+      renameCommitted.current = true
+      setRenamingKey(null)
+    }
+    const rowLeading = (
+      <>
         {showModelIcons && vendor && (
           <span className="agent-projects-row-model" title={modelTip} aria-hidden>
             <AgentMark vendor={vendor} size={12} />
@@ -576,6 +571,101 @@ export function AgentProjectList({
             <Terminal size={14} />
           </span>
         ) : null}
+      </>
+    )
+    return (
+      <div
+        key={session.sessionId ?? key}
+        className={isChild ? 'agent-sub-item' : undefined}
+      >
+      <div
+        className="agent-session-row-wrap"
+        data-rail-project={pinnedHere(entry) ? groups.find((g) => g.entries.includes(entry))?.id : undefined}
+        data-pin={onPin && !archived && !isChild ? '' : undefined}
+        draggable={!isChild && !isRenaming}
+        onDragStart={(e) =>
+          writeCodeDrag(e.dataTransfer, {
+            id: session.sessionId ?? session.stated ?? session.label,
+            title: name,
+            cwd: session.cwd
+          })
+        }
+        onContextMenu={(e) =>
+          void showMenu(e, SESSION_MENU, {
+            session,
+            cwd: session.cwd,
+            ended: row.health === 'ended',
+            archived: archived === true,
+            pinned: pinnedHere(entry),
+            showModelIcons,
+            toggleModelIcons: () => setShowModelIcons(!showModelIcons),
+            open: () => onPick(session),
+            pin: onPin && (() => onPin(session)),
+            rename: () => {
+              renameCommitted.current = false
+              setRenamingKey(key)
+              setRenameDraft(name)
+            },
+            archive: onArchive && (() => onArchive(session)),
+            onRefreshStart: (mode) => setRefreshing((prev) => ({ ...prev, [key]: mode })),
+            onRefreshEnd: () =>
+              setRefreshing((prev) => {
+                if (!(key in prev)) return prev
+                const next = { ...prev }
+                delete next[key]
+                return next
+              })
+          })
+        }
+      >
+      {isRenaming ? (
+        <div
+          role="treeitem"
+          aria-selected={showSelected && isSelected(entry)}
+          data-active={(showSelected && isSelected(entry)) || (!(row.health === 'ended' && liveKeys.has(key)) && isOnScreen?.(session)) || undefined}
+          data-child={isChild ? '' : undefined}
+          className="agent-projects-row"
+        >
+          {rowLeading}
+          <span className="agent-projects-row-text min-w-0 flex-1">
+            <input
+              autoFocus
+              aria-label="Rename session"
+              value={renameDraft}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  commitRename()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  cancelRename()
+                }
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              className="w-full min-w-0 bg-surface2 rounded px-1.5 py-0.5 text-sm text-on-surface outline-none focus:shadow-focus"
+            />
+          </span>
+        </div>
+      ) : (
+      <Button variant="bare"
+        type="button"
+        role="treeitem"
+        aria-selected={showSelected && isSelected(entry)}
+        aria-expanded={children.length > 0 ? masterOpen : undefined}
+        data-active={(showSelected && isSelected(entry)) || (!(row.health === 'ended' && liveKeys.has(key)) && isOnScreen?.(session)) || undefined}
+        data-child={isChild ? '' : undefined}
+        className="agent-projects-row"
+        aria-label={refreshing[key] ? `${name}, Refreshing…` : responding ? `${name}, Responding…` : undefined}
+        title={refreshing[key] ? 'Refreshing…' : responding ? 'Responding…' : undefined}
+        onClick={() => onPick(session)}
+      >
+        {rowLeading}
         <span className="agent-projects-row-text min-w-0 flex-1">
           {row.unnamed || refreshing[key] === 'name-and-emoji' ? (
             <span className="session-title-skeleton skeleton" aria-label={refreshing[key] ? 'Refreshing name' : 'Naming this session'} />
@@ -621,6 +711,7 @@ export function AgentProjectList({
           <AgentWorkingMark session={session} health={row.health} compact dot />
         )}
       </Button>
+      )}
       {onPin && !archived && !isChild && (
         <Button variant="icon" className="agent-session-pin" title={pinnedHere(entry) ? 'Unpin' : 'Pin to top'} aria-label={`${pinnedHere(entry) ? 'Unpin' : 'Pin'} ${name}`} onClick={() => onPin(session)}>
           {pinnedHere(entry) ? <PinOff size={15} /> : <Pin size={15} />}
@@ -764,6 +855,25 @@ export function AgentProjectList({
           >
             <CircleDot size={13} />
           </Button>
+          <Button
+            variant="bare"
+            className="agent-projects-tool grid place-items-center rounded-md p-1"
+            data-on={sidebarSort !== 'recent' ? '' : undefined}
+            aria-label={`${CONFIG.UI_LABELS.CODE_AGENTS_SORT}: ${SIDEBAR_SORT_LABELS[sidebarSort]}`}
+            title={`${CONFIG.UI_LABELS.CODE_AGENTS_SORT}: ${SIDEBAR_SORT_LABELS[sidebarSort]}`}
+            onClick={async () => {
+              const picked = await window.api.nativeMenu(
+                SIDEBAR_SORTS.map((id) => ({
+                  id,
+                  label: SIDEBAR_SORT_LABELS[id],
+                  checked: sidebarSort === id
+                }))
+              )
+              if (picked && isSidebarSort(picked)) setSidebarSort(picked)
+            }}
+          >
+            <ArrowUpDown size={13} />
+          </Button>
           {onToggleArchived && (archived || (archivedCount ?? 0) + (one?.counts[ARCHIVED_CHATS] ?? 0) > 0) && (
             <Button
               variant="bare"
@@ -793,7 +903,7 @@ export function AgentProjectList({
               variant="bare"
               onClick={onNewProject}
               className="grid place-items-center rounded-md p-1 transition-colors hover:text-on-surface"
-              title={CONFIG.UI_LABELS.CODE_AGENTS_NEW_PROJECT}
+              title={`${CONFIG.UI_LABELS.CODE_AGENTS_NEW_PROJECT} (⌘O)`}
               aria-label={CONFIG.UI_LABELS.CODE_AGENTS_NEW_PROJECT}
             >
               <FolderPlus size={14} />

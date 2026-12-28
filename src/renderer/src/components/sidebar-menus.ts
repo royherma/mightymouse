@@ -25,6 +25,7 @@ export type SessionMenuContext = {
   toggleModelIcons?: () => void
   open: () => void
   pin?: () => void
+  rename?: () => void
   archive?: () => void
   onRefreshStart?: (mode: SessionRefreshMode) => void
   onRefreshEnd?: () => void
@@ -49,7 +50,7 @@ export type SpecialistsMenuContext = {
   hide?: () => void
 }
 
-const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.ptyId || s.origin?.tmuxPane || s.label)
+export const sessionRef = (s: AgentRelaySessionInfo): string => s.sessionId ?? s.stated ?? (s.origin?.ptyId || s.origin?.tmuxPane || s.label)
 
 const folderEntries = <C extends { cwd?: string }>(): MenuEntry<C>[] => [
   { label: 'Show in Finder', when: (c) => Boolean(c.cwd), run: (c) => window.api.openPath(c.cwd ?? '') },
@@ -59,6 +60,7 @@ const folderEntries = <C extends { cwd?: string }>(): MenuEntry<C>[] => [
 export const SESSION_MENU: MenuEntry<SessionMenuContext>[] = [
   { label: 'Open', run: (c) => c.open() },
   { label: (c) => (c.pinned ? 'Unpin' : 'Pin to top'), when: (c) => Boolean(c.pin) && !c.archived, run: (c) => c.pin?.() },
+  { label: 'Rename…', when: (c) => Boolean(c.rename), run: (c) => c.rename?.() },
   {
     label: 'Refresh title, emoji & project',
     run: async (c) => {

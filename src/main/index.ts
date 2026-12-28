@@ -108,7 +108,7 @@ import { replayFirstRun } from './ftue-replay'
 import { TOUR } from '../shared/tour/constants'
 import type { WelcomeVariant } from '../shared/types'
 import { SETTINGS_SECTION } from '../shared/types'
-import { needsOnboarding, applyLoginShellPath, context } from './platform'
+import { needsOnboarding, applyLoginShellPath, context, input } from './platform'
 import { restoreAllUserWindows } from './agent-relay/origin-resolver'
 import { syncSideBrowserBroadcastBlur } from './side-browser'
 import {
@@ -454,6 +454,8 @@ function startAppTail(welcome?: WelcomeVariant): void {
   // pointer art only draws when the companion pref is on (sent on ready-to-show),
   // so enabling insights alone never shows an uninvited animated pointer.
   if (PREFS.getCursorCompanion() || PREFS.getExperimentalSuggestions()) startCursorCompanion()
+  const cursorBoost = PREFS.getCursorBoost()
+  if (cursorBoost.enabled) input.setCursorBoost(true, cursorBoost.multiplier)
   if (PREFS.getDynamicIsland()) setIslandWindow(true)
   if (PREFS.getLiveMode()) setCompanionWindow(true)
   if (PREFS.getContextLog()) startContextLogging()
@@ -921,7 +923,7 @@ function buildTrayMenu(): Menu {
         }
       },
       {
-        label: 'Broadcast mode',
+        label: 'Streamer mode',
         type: 'checkbox' as const,
         checked: broadcastMode,
         click: (): void => {
@@ -1072,7 +1074,7 @@ function buildTrayMenu(): Menu {
       : []),
     ...(broadcastMode
       ? [
-          { label: 'Broadcast mode ON · hiding sensitive info', enabled: false as const },
+          { label: 'Streamer mode ON · hiding sensitive info', enabled: false as const },
           { type: 'separator' as const }
         ]
       : []),
@@ -1398,6 +1400,53 @@ if (!gotTheLock) {
     // Dev-only: surface a "Vite is down" dialog if a window can't reach :5273,
     // so a dead renderer never masquerades as a blank popup / cross-app conflict.
     installDevServerGuard()
+    const rendererBase = IS_DEV && process.env['ELECTRON_RENDERER_URL']
+      ? new URL(process.env['ELECTRON_RENDERER_URL']).origin
+      : `file://${join(__dirname, '../renderer/')}`
+    const isRendererUrl = (url: string): boolean => {
+      if (!url || url === 'about:blank') return true
+      if (IS_DEV && process.env['ELECTRON_RENDERER_URL']) {
+        try {
+          return new URL(url).origin === rendererBase
+        } catch {
+          return false
+        }
+      }
+      return url.startsWith(rendererBase)
+    }
+    const isCaptureRendererUrl = (url: string): boolean => {
+      if (!isRendererUrl(url) || url === 'about:blank') return false
+      try {
+        return new URL(url).searchParams.get('window') === 'webrtc-capture'
+      } catch {
+        return false
+      }
+    }
+    const allowedDefaultPerms = new Set(['media', 'clipboard-sanitized-write', 'clipboard-read'])
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+      if ((permission as string) === 'display-capture')
+        return isScreenStreamRunning() && isRendererUrl(requestingOrigin)
+      return allowedDefaultPerms.has(permission) && isRendererUrl(requestingOrigin)
+    })
+    session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+      const url = wc.getURL()
+      const reqUrl = details?.requestingUrl || url
+      if (permission === 'display-capture') {
+        callback(isScreenStreamRunning() && isCaptureRendererUrl(url) && isRendererUrl(reqUrl))
+        return
+      }
+      callback(allowedDefaultPerms.has(permission) && isRendererUrl(url) && isRendererUrl(reqUrl))
+    })
+    app.on('web-contents-created', (_event, contents) => {
+      if (contents.session !== session.defaultSession) return
+      contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+      contents.on('will-navigate', (event, url) => {
+        if (!isRendererUrl(url)) event.preventDefault()
+      })
+      contents.on('will-frame-navigate', (event) => {
+        if (!isRendererUrl(event.url)) event.preventDefault()
+      })
+    })
     bindInAppNavigatorKey()
     registerIpcHandlers()
     startResourceRecording()
@@ -1425,7 +1474,11 @@ if (!gotTheLock) {
     // for that digest. WebrtcCaptureApp already catches its own failure and
     // reports it via webrtcCaptureError, so the phone still shows a real mirror
     // error — this only stops a handled situation from looking like a crash.
-    session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+      if (!isScreenStreamRunning() || !isCaptureRendererUrl(request.frame?.url ?? '')) {
+        callback({})
+        return
+      }
       // Electron answers this once. Phone disconnect can destroy the capture
       // window while getSources is still in flight; answering after that throws
       // "One-time callback was called more than once" as an unhandledRejection.
@@ -1744,6 +1797,7 @@ if (!gotTheLock) {
     devLog.log('[quit] will-quit')
     logComputerUseQuit()
     stopCapture()
+    input.stopCursorBoost()
     globalShortcut.unregister('CommandOrControl+Alt+Shift+B')
     stopBroadcastShield()
     stopContextLogging()

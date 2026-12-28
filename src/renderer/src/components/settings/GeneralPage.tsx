@@ -48,6 +48,8 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     companionModel,
     dockIcon,
     fnListenEnabled,
+    cursorBoostEnabled,
+    cursorBoostMultiplier,
     listenAutoPaste,
     listenScreenshot,
     transcriptFormats,
@@ -64,6 +66,8 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     chooseCompanionModel,
     toggleDockIcon,
     toggleFnListen,
+    toggleCursorBoost,
+    setCursorBoostSpeed,
     toggleTranscriptFormat,
     toggleListenAutoPaste,
     toggleListenScreenshot,
@@ -343,6 +347,47 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
           >
             <div className="text-muted text-sm">{CONFIG.UI_LABELS.FN_LISTEN_HINT}</div>
           </SettingRow>
+        </div>
+      </Section>
+
+      <Section
+        sectionKey="cursorBoost"
+        title={SECTIONS.cursorBoost.title}
+        keywords={SECTIONS.cursorBoost.keywords}
+        query={query}
+        collapse={collapse}
+      >
+        <div className={cardCls}>
+          <SettingRow
+            title={CONFIG.UI_LABELS.CURSOR_BOOST}
+            control={<Switch on={cursorBoostEnabled} onChange={toggleCursorBoost} />}
+          >
+            <div className="text-muted text-sm">{CONFIG.UI_LABELS.CURSOR_BOOST_HINT}</div>
+          </SettingRow>
+          {cursorBoostEnabled && (
+            <SettingRow
+              title="Extra speed"
+              control={
+                <div className="flex items-center gap-3">
+                  <span className="text-muted text-xs">Normal</span>
+                  <input
+                    type="range"
+                    min={1.0}
+                    max={3.0}
+                    step={0.05}
+                    value={cursorBoostMultiplier}
+                    onChange={(e) => void setCursorBoostSpeed(Number(e.target.value))}
+                    aria-label="Trackpad cursor boost speed"
+                    className="w-36 accent-[var(--accent)]"
+                  />
+                  <span className="text-sm font-mono w-20 text-right">
+                    {cursorBoostMultiplier.toFixed(2)}× (+
+                    {Math.round((cursorBoostMultiplier - 1) * 100)}%)
+                  </span>
+                </div>
+              }
+            />
+          )}
         </div>
       </Section>
 

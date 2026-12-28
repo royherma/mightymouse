@@ -41,7 +41,7 @@ const FINISHED_FILE = /\/[^/]*\.[A-Za-z][A-Za-z0-9]{1,4}$/
 const BREAK_CHAR = /[-/?&=_%#+]$/
 const NEXT_TOKEN = /^(\s*)([\w\-./?=&%#~+:@,;!$*()[\]]+)/
 const LIST_MARKER = /^(?:[-*+]|\d+[.)])$/
-const NEW_LINK = /^(?:https?:\/\/|\/(?:Users|private|tmp|var|opt|Volumes|Applications|Library)\/)/
+const NEW_LINK = /^(?:https?:\/\/|~\/|\/(?:Users|private|tmp|var|opt|Volumes|Applications|Library)\/)/
 const EDGE_SLACK_COLS = 6
 const EDGE_LOOK_ROWS = 8
 

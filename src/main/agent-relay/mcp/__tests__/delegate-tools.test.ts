@@ -3,7 +3,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Session = { label: string; since: number; sessionId?: string; cwd?: string; origin?: { tmuxPane?: string; tmuxSocket?: string }; facts?: Record<string, string> }
+type Session = { label: string; since: number; sessionId?: string; cwd?: string; staleSince?: number; origin?: { tmuxPane?: string; tmuxSocket?: string }; facts?: Record<string, string> }
 
 const h = vi.hoisted(() => ({
   dir: '',
@@ -204,5 +204,34 @@ describe('cloud bots delegate by project name and poll their own task', () => {
 
     const bad = await run.session_send({ session: 'missing', message: 'hi' })
     expect(bad.isError).toBe(true)
+  })
+
+  it('a project that does not exist is refused instead of running in the wrong folder', async () => {
+    h.projects = [{ id: 'p1', name: 'MightyMouse', repoFolder: '/repo/ShowAndTell' }]
+    const run = await handlers()
+    const res = await run.delegate({ task: 'x', agent: 'codex', project: 'Mighty', wait: 0, ...asParent })
+    expect(res.isError).toBe(true)
+    expect(text(res)).toContain('Available projects: MightyMouse')
+    expect(h.started).toEqual([])
+  })
+
+  it('a project can be an absolute folder, but not a file or a relative path', async () => {
+    const file = join(h.dir, 'notes.txt')
+    writeFileSync(file, '')
+    const run = await handlers()
+    for (const project of [file, 'src', join(h.dir, 'missing')]) {
+      expect((await run.delegate({ task: 'x', agent: 'codex', project, wait: 0, bot: 'Grok Bot' })).isError, project).toBe(true)
+    }
+    await run.delegate({ task: 'x', agent: 'codex', project: h.dir, wait: 0, bot: 'Grok Bot' })
+    await vi.waitFor(() => expect(h.started).toHaveLength(1))
+    expect(h.started[0]).toMatchObject({ cwd: h.dir })
+  })
+
+  it('an ended session is not listed and gets no message typed into its old pane', async () => {
+    h.live = [PARENT, { ...OTHER, staleSince: 1 }]
+    const run = await handlers()
+    expect(text(await run.sessions_list({}))).not.toContain('[other-1]')
+    expect((await run.session_send({ session: 'other-1', message: 'rm it' })).isError).toBe(true)
+    expect(h.sent).toEqual([])
   })
 })

@@ -330,6 +330,8 @@ export function createWindowsInput(toPhysical: PointMapper): InputApi {
     getCursorAppearance: () => ({ size: 1, fill: '#ffffff', outline: '#000000' }),
     setCursorSize: () => false,
     onFnEdge: unsupported('onFnEdge'),
-    stopFnWatch: unsupported('stopFnWatch')
+    stopFnWatch: unsupported('stopFnWatch'),
+    setCursorBoost: () => {},
+    stopCursorBoost: () => {}
   }
 }

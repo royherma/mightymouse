@@ -111,7 +111,7 @@ export function KeyAddSheet({
             className="keys-sheet-eye"
             disabled={redact}
             onClick={() => setShowValue((v) => !v)}
-            title={redact ? 'Hidden in Broadcast mode' : showValue ? 'Hide' : 'Show'}
+            title={redact ? 'Hidden in Streamer mode' : showValue ? 'Hide' : 'Show'}
           >
             {showValue && !redact ? <EyeOff size={14} /> : <Eye size={14} />}
           </Button>

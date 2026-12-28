@@ -444,6 +444,7 @@ export const PATHS = {
   // model only points unless this is explicitly enabled (needs Accessibility).
   CLICK_PREF: join(ROOT_DIR, 'click-enabled-toggle.txt'),
   FN_LISTEN_PREF: join(ROOT_DIR, 'fn-listen-toggle.txt'),
+  CURSOR_BOOST_PREF: join(ROOT_DIR, 'cursor-boost.json'),
   SHIFT_LISTEN_PREF: join(ROOT_DIR, 'shift-listen-toggle.txt'),
   // Dev-only: touch this file to fire the insights pipeline on demand (skips the
   // idle wait). Empty/invalid body → real prediction; a Suggestion[] JSON body →

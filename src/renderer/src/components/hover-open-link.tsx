@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom'
 import { CONFIG } from '../../../shared/config'
 import { cancelRailPreload, preloadInRail } from '../hooks/useRailMode'
+import { fileKind } from './file-kinds'
 import { useSharedFlag } from './ViewModeMenu'
 import './local-path.css'
 
@@ -20,6 +21,17 @@ const PILL_WIDTH = 120
 const PILL_TOP_CLEARANCE = 44
 const RING_RADIUS = 6
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function isImagePath(path: string): boolean {
+  return fileKind(path) === 'image'
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function isHoverOpenPath(path: string): boolean {
+  const kind = fileKind(path)
+  return kind === 'image' || kind === 'video' || kind === 'pdf' || kind === 'html'
+}
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function useHoverOpenLinks(): [boolean, (next: boolean) => void] {
@@ -74,7 +86,8 @@ export function useHoverOpen(enabled: boolean): HoverOpenController {
       if (activeRef.current?.href === href) return
       clearTimer()
       const variant: HoverOpenVariant = options?.variant ?? 'app'
-      preloadInRail(href)
+      if (/^https?:/i.test(href)) preloadInRail(href)
+      else cancelRailPreload()
       activeRef.current = { href, opened: false }
       const id = ++idRef.current
       setState({ id, rect, variant })

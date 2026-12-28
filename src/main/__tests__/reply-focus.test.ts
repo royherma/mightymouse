@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -190,6 +191,8 @@ describe('aimAtFront picks the agent for the browser tab in front', () => {
     writeFileSync(h.tmux, `#!/bin/sh\n[ "$4" = "mm-2" ] && echo '%7'\n`)
     chmodSync(h.cmux, 0o755)
     chmodSync(h.tmux, 0o755)
+    // macOS scans a new script on its first run, which under load outlasts the 2s limit being tested
+    for (const script of [h.cmux, h.tmux]) spawnSync(script)
     h.live = [
       { ...session('pane-3', join(h.root, 'proj')), origin: { tmuxPane: '%3' } },
       { ...session('pane-7', join(h.root, 'proj')), origin: { tmuxPane: '%7' } }

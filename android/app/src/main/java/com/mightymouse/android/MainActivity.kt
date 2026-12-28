@@ -200,7 +200,27 @@ class MainActivity : ComponentActivity() {
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             val host = Uri.parse(error.url).host.orEmpty()
-            if (isPrivateHost(host)) handler.proceed() else handler.cancel()
+            if (!isPrivateHost(host)) {
+                handler.cancel()
+                return
+            }
+            val encoded = error.certificate?.x509Certificate?.encoded
+            if (encoded == null) {
+                handler.cancel()
+                return
+            }
+            val fp = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(encoded)
+                .joinToString("") { "%02x".format(it) }
+            val pinned = prefs.getString("mm_pinned_lan_cert", null)
+            if (pinned == null) {
+                prefs.edit().putString("mm_pinned_lan_cert", fp).apply()
+                handler.proceed()
+            } else if (pinned == fp) {
+                handler.proceed()
+            } else {
+                handler.cancel()
+            }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

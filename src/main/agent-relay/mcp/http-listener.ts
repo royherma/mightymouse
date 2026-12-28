@@ -933,6 +933,9 @@ export function syncAgentSessionActivity(
       }
     } else {
       const wasBusy = session.busySince !== undefined
+      if (wasBusy && patch.lastTurnEndedAt !== undefined && patch.lastTurnEndedAt < session.busySince!) {
+        continue
+      }
       const lastTurnEndedAt =
         patch.lastTurnEndedAt ??
         (wasBusy ? (session.lastActivityAt ?? Date.now()) : session.lastTurnEndedAt)

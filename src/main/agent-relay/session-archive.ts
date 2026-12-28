@@ -140,6 +140,33 @@ export function markSession(session: AgentRelaySessionInfo, change: SessionMark)
   save(markEntry(entries(), session, change, Date.now()))
 }
 
+export function renameArchivedSession(ref: string, name: string): boolean {
+  const clean = name.trim().slice(0, 120)
+  if (!ref || !clean) return false
+  const all = entries()
+  let changed = false
+  const next: ArchiveEntries = {}
+  for (const [key, entry] of Object.entries(all)) {
+    const s = entry.session
+    const hit =
+      s.sessionId === ref ||
+      s.stated === ref ||
+      s.origin?.ptyId === ref ||
+      s.origin?.tmuxPane === ref ||
+      s.label === ref
+    if (!hit) {
+      next[key] = entry
+      continue
+    }
+    const updated: AgentRelaySessionInfo = { ...s, stated: clean }
+    const nextKey = sessionArchiveKey(updated)
+    next[nextKey] = { ...entry, session: updated }
+    changed = true
+  }
+  if (changed) save(next)
+  return changed
+}
+
 export function importSessionArchive(incoming: unknown): void {
   save(importEntries(entries(), parseArchiveEntries(incoming)))
 }

@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, writeFileSync, unlinkSync, copyFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'fs';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { CONFIG } from '../shared/config';
 import { PATHS } from './store/paths';
-import { encryptLine, decryptLine, isEncryptedLine, isEncryptionAvailable } from './store/safe-storage';
+import { encryptLine, decryptLine } from './store/safe-storage';
 import { logStorageKey } from './auth-diagnostic';
 
 /**
@@ -37,19 +37,15 @@ const fsStorage = {
   },
   setItem(_key: string, value: string): void {
     try {
-      // One-time backup before overwriting a still-plaintext session file.
-      if (
-        isEncryptionAvailable() &&
-        existsSync(PATHS.AUTH_SESSION) &&
-        !isEncryptedLine(readFileSync(PATHS.AUTH_SESSION, 'utf-8'))
-      ) {
+      writeFileSync(PATHS.AUTH_SESSION, encryptLine(value), { encoding: 'utf-8', mode: 0o600 });
+      const legacyBak = PATHS.AUTH_SESSION + '.plaintext.bak';
+      if (existsSync(legacyBak)) {
         try {
-          copyFileSync(PATHS.AUTH_SESSION, PATHS.AUTH_SESSION + '.plaintext.bak');
-        } catch {
-          // best-effort backup; don't block the write
+          unlinkSync(legacyBak);
+        } catch (err) {
+          void err;
         }
       }
-      writeFileSync(PATHS.AUTH_SESSION, encryptLine(value), 'utf-8');
     } catch (err) {
       console.error('Failed to persist auth session:', err);
     }
@@ -57,6 +53,8 @@ const fsStorage = {
   removeItem(_key: string): void {
     try {
       if (existsSync(PATHS.AUTH_SESSION)) unlinkSync(PATHS.AUTH_SESSION);
+      const legacyBak = PATHS.AUTH_SESSION + '.plaintext.bak';
+      if (existsSync(legacyBak)) unlinkSync(legacyBak);
     } catch (err) {
       console.error('Failed to clear auth session:', err);
     }

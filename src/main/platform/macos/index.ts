@@ -74,6 +74,7 @@ import {
 import { hideSystemCursor, showSystemCursor } from './hide-cursor'
 import { getCursorAppearance, setCursorSize } from './cursor-appearance'
 import { onFnEdge, stopFnWatch } from './fn-watch'
+import { setCursorBoost, stopCursorBoost } from './cursor-boost'
 import { getSystemVolume, setSystemVolume } from './system-volume'
 import { getBatteryStatus } from './battery-status'
 import { getComputerName, getHostDevice } from './computer-name'
@@ -169,7 +170,9 @@ export const macos: PlatformImpl = {
     getCursorAppearance,
     setCursorSize,
     onFnEdge,
-    stopFnWatch
+    stopFnWatch,
+    setCursorBoost,
+    stopCursorBoost
   },
   system: {
     getSystemVolume,

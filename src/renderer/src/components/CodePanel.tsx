@@ -1008,6 +1008,28 @@ export const CodePanel = memo(function CodePanel(props: {
     !projectsPick && !agentTable && !startInView && !reopening && homeGroup ? draftFor(homeGroup) : null
   const draft = agentDraft ?? projectHomeDraft
 
+  const handleHandoff = (handoff: { cwd: string; project: string; prompt: string; handoffFile?: string }): void => {
+    const owner = mightyProjectForCwd(handoff.cwd, openProjects)
+    setDetailLabel(null)
+    setAgentTableId(null)
+    setAgentFromTable(false)
+    setStartFailure(null)
+    setAwaitingAgent(null)
+    setTab('agents')
+    setAgentDraft({
+      groupId: owner?.id ?? handoff.cwd,
+      name: owner?.name ?? handoff.project,
+      cwd: handoff.cwd,
+      projectId: owner?.id,
+      icon: owner?.icon,
+      imagePath: owner?.imagePath,
+      agentOnly: true,
+      initialMessage: handoff.prompt,
+      initialPaths: handoff.handoffFile ? [handoff.handoffFile] : undefined,
+      draftKey: `handoff:${crypto.randomUUID()}`
+    })
+  }
+
   const startAgentIn = (draft: AgentDraft | null) => async (
     message: string,
     paths: string[],
@@ -1324,17 +1346,21 @@ export const CodePanel = memo(function CodePanel(props: {
     })()
   })
   const searchSessions = (): void => setSearchRequest((n) => n + 1)
-  const shortcutsRef = useRef({ startNewSession, searchSessions })
+  const openNewProject = (): void => setCreatingProject(true)
+  const shortcutsRef = useRef({ startNewSession, searchSessions, openNewProject })
   useLayoutEffect(() => {
-    shortcutsRef.current = { startNewSession, searchSessions }
+    shortcutsRef.current = { startNewSession, searchSessions, openNewProject }
   })
   useEffect(() => {
     if ((!active && !one) || !actionsSlot) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return
-      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      if (!e.metaKey || e.ctrlKey || e.altKey) return
       const k = e.key.toLowerCase()
-      if (k === 'n') shortcutsRef.current.startNewSession()
+      if (k === 'n' && e.shiftKey) shortcutsRef.current.openNewProject()
+      else if (e.shiftKey) return
+      else if (k === 'n') shortcutsRef.current.startNewSession()
+      else if (k === 'o') shortcutsRef.current.openNewProject()
       else if (k === 'f') {
         if (!dispatchThreadFind()) shortcutsRef.current.searchSessions()
       }
@@ -1873,6 +1899,7 @@ export const CodePanel = memo(function CodePanel(props: {
                         subagents={childrenOf(projectsPick)}
                         onOpenSession={pickAgentSession}
                         onArchiveFinishedSubagents={() => archiveFinishedChildren(projectsPick)}
+                        onHandoff={handleHandoff}
                         active={props.active}
                         history={projectsHistory}
                         onRespond={onRespond}
@@ -2102,6 +2129,7 @@ export const CodePanel = memo(function CodePanel(props: {
             subagents={childrenOf(detailSession)}
             onOpenSession={pickAgentSession}
             onArchiveFinishedSubagents={() => archiveFinishedChildren(detailSession)}
+            onHandoff={handleHandoff}
             active={props.active}
             // Everything this agent has sent, newest first -- both lists, since
             // a session's story is its answered cards as much as its open ones.

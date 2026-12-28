@@ -273,8 +273,10 @@ export function setupAutoUpdater(): void {
     debug: () => {}
   }
   trackLatestRequest()
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  // Windows NSIS builds are unsigned (verifyUpdateCodeSignature: false) until a code-signing cert lands.
+  const canAutoUpdate = process.platform !== 'win32'
+  autoUpdater.autoDownload = canAutoUpdate
+  autoUpdater.autoInstallOnAppQuit = canAutoUpdate
 
   autoUpdater.on('checking-for-update', () => broadcastUpdateStatus({ state: 'checking' }))
   autoUpdater.on('update-available', (info: UpdateInfo) => {

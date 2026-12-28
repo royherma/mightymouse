@@ -65,6 +65,25 @@ describe('PREFS', () => {
     expect(PREFS.getDockIcon()).toBe(false)
   })
 
+  it('cursor boost is off until chosen, and a speed outside 1x to 3x is pulled back in', () => {
+    expect(PREFS.getCursorBoost()).toEqual({ enabled: false, multiplier: 1.3 })
+    for (const [asked, kept] of [[50, 3], [0, 1], [-2, 1], [1.52, 1.5], [NaN, 1.3]]) {
+      expect(PREFS.setCursorBoost({ enabled: true, multiplier: asked })).toEqual({ enabled: true, multiplier: kept })
+      expect(PREFS.getCursorBoost()).toEqual({ enabled: true, multiplier: kept })
+    }
+  })
+
+  it('a hand-edited or damaged cursor boost file cannot turn it on or run it at a wild speed', () => {
+    PREFS.setCursorBoost({ enabled: true, multiplier: 2 })
+    const saved = file(readdirSync(appDir)[0])
+    writeFileSync(saved, '{"enabled":true,"multiplier":900}')
+    expect(PREFS.getCursorBoost()).toEqual({ enabled: true, multiplier: 3 })
+    writeFileSync(saved, '{"enabled":"yes","multiplier":"2"}')
+    expect(PREFS.getCursorBoost()).toEqual({ enabled: false, multiplier: 1.3 })
+    writeFileSync(saved, '{"enabled":tr')
+    expect(PREFS.getCursorBoost()).toEqual({ enabled: false, multiplier: 1.3 })
+  })
+
   it('round-trips the dynamic island toggle', () => {
     PREFS.setDynamicIsland(true)
     expect(PREFS.getDynamicIsland()).toBe(true)

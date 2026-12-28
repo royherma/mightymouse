@@ -65,7 +65,7 @@ async function call(headers: Record<string, string> = {}, method = 'POST'): Prom
     end: () => undefined,
     on: () => undefined
   }
-  const req = { method, headers: { 'cf-connecting-ip': '203.0.113.7', ...headers }, socket: {} }
+  const req = { method, headers: { 'cf-connecting-ip': '203.0.113.7', ...headers }, socket: { remoteAddress: '127.0.0.1' } }
   await handleCloudMcp(req as unknown as IncomingMessage, res as unknown as ServerResponse)
   return res.status
 }
@@ -73,6 +73,7 @@ const bearer = (token: string, extra: Record<string, string> = {}): Record<strin
 
 beforeEach(() => {
   h.root = mkdtempSync(join(tmpdir(), 'mm-cloud-mcp-'))
+  setCloudMcpEnabled(true)
   h.signedInAs = 'owner'
   h.tokens = { good: 'owner', stranger: 'someone-else' }
   h.lookups = 0

@@ -18,9 +18,9 @@
  * which Chromium leaves untouched. The renderer builds these via `mediaUrl()`.
  */
 import { protocol } from 'electron'
-import { createReadStream, existsSync, statSync } from 'fs'
+import { createReadStream, existsSync, realpathSync, statSync } from 'fs'
 import { homedir } from 'os'
-import { basename, extname } from 'path'
+import { basename, extname, resolve } from 'path'
 import { Readable } from 'stream'
 import { PATHS } from './store/paths'
 import { PREFS } from './store/prefs'
@@ -55,7 +55,21 @@ const MIME: Record<string, string> = {
 }
 
 const AGENT_SCRATCH_ROOTS = ['/private/tmp/claude-', '/tmp/claude-']
-export const SECRET_FILE = /(^\.env|\.pem$|\.key$|\.p8$|secret|credential|\.keychain)/i
+export const SECRET_FILE = /(^\.env|\.pem$|\.key$|\.p8$|\.p12$|secret|credential|\.keychain)/i
+const FORBIDDEN_PATH =
+  /(^|\/)(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.codex|\.claude|\.scratch-local|\.config\/(gh|gcloud)|Library\/(Keychains|Cookies))(\/|$)|(^|\/)(auth-session\.json(\.plaintext\.bak)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|id_rsa|id_ed25519|id_ecdsa|id_dsa)(\.pub)?$/i
+
+function safeRealpath(p: string): string {
+  try {
+    return realpathSync(p)
+  } catch {
+    return resolve(p)
+  }
+}
+
+function isForbiddenMediaPath(p: string): boolean {
+  return p.includes('..') || SECRET_FILE.test(basename(p)) || FORBIDDEN_PATH.test(p)
+}
 
 function agentFolderRoots(withSlash: (p: string) => string): string[] {
   return listedAgentSessions()
@@ -85,51 +99,62 @@ export function registerMediaScheme(): void {
 /** Wire the handler. Call after app.whenReady. */
 export function registerMediaProtocol(): void {
   protocol.handle(MEDIA_SCHEME, (request) => {
-    // media://file/<encoded-absolute-path> → the path is one opaque segment, so
-    // Chromium's standard-scheme host/case mangling can't touch it. Decode it back.
-    const url = new URL(request.url)
-    const filePath = decodeURIComponent(url.pathname.replace(/^\//, ''))
-    const withSlash = (p: string): string => (p.endsWith('/') ? p : p + '/')
-    // Hard boundary: only files under our own runs / captures / app-icons /
-    // favicons dirs, no path-escape. All app-owned ~/MightyMouse subtrees. runs/ is
-    // where every action (captures included) now lives; captures/ stays for
-    // legacy/un-migrated folders.
-    // NOTE: a new cached-asset dir must be added HERE too, or every request for it
-    // 403s while the cache itself looks perfectly healthy on disk — which is
-    // exactly how the favicon badge shipped invisible the first time.
-    const roots = [
-      withSlash(PATHS.RUNS),
-      withSlash(PATHS.CAPTURES),
-      withSlash(PATHS.APP_ICONS),
-      withSlash(PATHS.FAVICONS),
-      withSlash(PATHS.LINK_PREVIEWS),
-      withSlash(PATHS.MIGHTY_PROJECT_IMAGES),
-      // agent-relay `show --capture` screenshots land here (captureScreenshot
-      // writes to PATHS.TMP), so a relay card's <img> 403s without this — the
-      // failure this NOTE warns about, hit for real.
-      withSlash(PATHS.TMP),
-      withSlash(homedir())
-    ]
-    // Opt-in: the user's macOS screenshot folder is also serveable when OS
-    // screenshots are enabled. Gated on the pref so the boundary only widens when
-    // the user explicitly turned the feature on — never by default.
-    if (PREFS.getOsScreenshots()) roots.push(withSlash(screenshotDir()))
-    roots.push(...agentFolderRoots(withSlash))
-    if (
-      !roots.some((r) => filePath.startsWith(r)) ||
-      filePath.includes('..') ||
-      SECRET_FILE.test(basename(filePath))
-    ) {
+    let filePath: string
+    try {
+      const url = new URL(request.url)
+      filePath = decodeURIComponent(url.pathname.replace(/^\//, ''))
+    } catch {
+      return new Response('Bad Request', { status: 400 })
+    }
+    if (!filePath || filePath.includes('\0') || isForbiddenMediaPath(filePath)) {
       return new Response('Forbidden', { status: 403 })
     }
-    if (!existsSync(filePath) || statSync(filePath).isDirectory()) {
+    const withSlash = (p: string): string => (p.endsWith('/') ? p : p + '/')
+    const expandRoot = (p: string): string[] => {
+      const s = withSlash(p)
+      const r = withSlash(safeRealpath(p))
+      return r === s ? [s] : [s, r]
+    }
+    const appOwnedRoots = [
+      PATHS.RUNS,
+      PATHS.CAPTURES,
+      PATHS.APP_ICONS,
+      PATHS.FAVICONS,
+      PATHS.LINK_PREVIEWS,
+      PATHS.MIGHTY_PROJECT_IMAGES,
+      PATHS.TMP,
+      ...(PREFS.getOsScreenshots() ? [screenshotDir()] : [])
+    ].flatMap(expandRoot)
+    const userRoots = [homedir(), ...agentFolderRoots(withSlash)].flatMap((r) =>
+      r.endsWith('-') ? [r] : expandRoot(r)
+    )
+    const allRoots = [...appOwnedRoots, ...userRoots]
+    if (!allRoots.some((r) => filePath.startsWith(r))) {
+      return new Response('Forbidden', { status: 403 })
+    }
+    if (!existsSync(filePath)) {
       return new Response('Not found', { status: 404 })
     }
+    let realPath: string
+    try {
+      realPath = realpathSync(filePath)
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+    if (isForbiddenMediaPath(realPath) || !allRoots.some((r) => realPath.startsWith(r))) {
+      return new Response('Forbidden', { status: 403 })
+    }
+    if (statSync(realPath).isDirectory()) {
+      return new Response('Not found', { status: 404 })
+    }
+    const ext = extname(realPath).toLowerCase()
+    const underAppOwned = appOwnedRoots.some((r) => realPath.startsWith(r))
+    if (!underAppOwned && !(ext in MIME)) {
+      return new Response('Forbidden', { status: 403 })
+    }
 
-    // Read the file ourselves — net.fetch() rejects the file: scheme. A Node read
-    // stream piped into a web Response keeps video/audio streaming (no full buffer).
-    const size = statSync(filePath).size
-    const type = MIME[extname(filePath).toLowerCase()] ?? 'application/octet-stream'
+    const size = statSync(realPath).size
+    const type = MIME[ext] ?? 'application/octet-stream'
 
     // The renderer runs on a different origin (http://localhost) than this scheme,
     // so a fetch()/XHR is a cross-origin read and is BLOCKED (status 0) unless we
@@ -152,7 +177,7 @@ export function registerMediaProtocol(): void {
             headers: { 'Content-Range': `bytes */${size}`, [ACAO]: '*' }
           })
         }
-        const slice = Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream
+        const slice = Readable.toWeb(createReadStream(realPath, { start, end })) as ReadableStream
         return new Response(slice, {
           status: 206,
           headers: {
@@ -166,7 +191,7 @@ export function registerMediaProtocol(): void {
       }
     }
 
-    const body = Readable.toWeb(createReadStream(filePath)) as ReadableStream
+    const body = Readable.toWeb(createReadStream(realPath)) as ReadableStream
     return new Response(body, {
       headers: {
         'Content-Type': type,

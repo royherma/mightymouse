@@ -106,11 +106,11 @@ export function handleLocalOAuthHandoff(req: IncomingMessage, res: ServerRespons
 }
 
 export function getCloudMcpEnabled(): boolean {
-  if (!existsSync(PATHS.CLOUD_MCP_PREF)) return true
+  if (!existsSync(PATHS.CLOUD_MCP_PREF)) return false
   try {
-    return readFileSync(PATHS.CLOUD_MCP_PREF, 'utf-8').trim() !== '0'
+    return readFileSync(PATHS.CLOUD_MCP_PREF, 'utf-8').trim() === '1'
   } catch {
-    return true
+    return false
   }
 }
 
@@ -148,9 +148,13 @@ const verifiedTokenCache = new Map<string, { userId: string; expiresAt: number }
 const cloudMcpBucket = rateLimitBucket()
 
 function clientIp(req: IncomingMessage): string {
-  const cfIp = req.headers['cf-connecting-ip']
-  if (typeof cfIp === 'string' && cfIp.trim()) return cfIp.trim()
-  return req.socket.remoteAddress ?? 'unknown'
+  const remote = req.socket.remoteAddress ?? 'unknown'
+  const isLoopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'
+  if (isLoopback) {
+    const cfIp = req.headers['cf-connecting-ip']
+    if (typeof cfIp === 'string' && cfIp.trim()) return cfIp.trim()
+  }
+  return remote
 }
 
 function tokenHash(token: string): string {

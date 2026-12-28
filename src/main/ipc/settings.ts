@@ -54,7 +54,7 @@ import { spendableCents } from '../../shared/billing-math'
 import { toCursorStyle } from '../../shared/cursor-styles'
 import { toCompanionRenderer } from '../../shared/companion-renderers'
 import { toCompanionSize } from '../../shared/companion-size'
-import { PERMISSIONS, binaries, shell, capabilities } from '../platform'
+import { PERMISSIONS, binaries, shell, capabilities, input } from '../platform'
 import type { InstallableTool } from '../platform/contract'
 import { route } from '../routing'
 import { lowerOnboardingWindowForGrant } from '../onboarding-window'
@@ -743,6 +743,8 @@ export function registerSettingsHandlers(): void {
     suggestions: PREFS.getExperimentalSuggestions(),
     clickEnabled: PREFS.getClickEnabled(),
     fnListenEnabled: PREFS.getFnListenEnabled(),
+    cursorBoostEnabled: PREFS.getCursorBoost().enabled,
+    cursorBoostMultiplier: PREFS.getCursorBoost().multiplier,
     actHighlight: PREFS.getActHighlight(),
     feedbackEnabled: PREFS.getFeedbackEnabled(),
     historyFilterHidden: PREFS.getHistoryFilterHidden(),
@@ -1016,6 +1018,20 @@ export function registerSettingsHandlers(): void {
     track(ANALYTICS_EVENT.setting_toggled, { key: 'fn_listen_enabled', value: String(next) })
     return next
   })
+
+  ipcMain.handle(
+    CHANNELS.settingsSetCursorBoost,
+    async (_, opts: { enabled: boolean; multiplier: number }) => {
+      const saved = PREFS.setCursorBoost(opts)
+      input.setCursorBoost(saved.enabled, saved.multiplier)
+      if (saved.enabled) PERMISSIONS.hasAccessibility(true)
+      track(ANALYTICS_EVENT.setting_toggled, {
+        key: 'cursor_boost',
+        value: saved.enabled ? String(saved.multiplier) : 'off'
+      })
+      return saved
+    }
+  )
 
   ipcMain.handle(CHANNELS.settingsSetClick, async (_, on: boolean) => {
     const next = on === true

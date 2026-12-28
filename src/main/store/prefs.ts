@@ -2637,6 +2637,41 @@ export const PREFS = {
     }
   },
 
+  getCursorBoost(): { enabled: boolean; multiplier: number } {
+    try {
+      const raw = JSON.parse(readFileSync(PATHS.CURSOR_BOOST_PREF, 'utf-8')) as {
+        enabled?: unknown
+        multiplier?: unknown
+      }
+      const mult =
+        typeof raw.multiplier === 'number' && Number.isFinite(raw.multiplier)
+          ? Math.round(Math.min(3.0, Math.max(1.0, raw.multiplier)) * 20) / 20
+          : 1.3
+      return { enabled: raw.enabled === true, multiplier: mult }
+    } catch {
+      return { enabled: false, multiplier: 1.3 }
+    }
+  },
+
+  setCursorBoost(next: { enabled: boolean; multiplier: number }): {
+    enabled: boolean
+    multiplier: number
+  } {
+    const clean = {
+      enabled: next.enabled === true,
+      multiplier:
+        typeof next.multiplier === 'number' && Number.isFinite(next.multiplier)
+          ? Math.round(Math.min(3.0, Math.max(1.0, next.multiplier)) * 20) / 20
+          : 1.3
+    }
+    try {
+      writeFileSync(PATHS.CURSOR_BOOST_PREF, JSON.stringify(clean), 'utf-8')
+    } catch (err) {
+      console.error('[prefs] setCursorBoost failed:', err)
+    }
+    return clean
+  },
+
   getShiftListenEnabled(): boolean {
     try {
       return readFileSync(PATHS.SHIFT_LISTEN_PREF, 'utf-8').trim() === '1'

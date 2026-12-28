@@ -142,11 +142,15 @@ describe('runSteps never types into secret fields', () => {
 
 describe('runSteps only opens web pages', () => {
   it('refuses file:// and adds https:// to a bare host', async () => {
-    await run([
-      { do: 'open', url: 'file:///etc/passwd', say: 'x' },
-      { do: 'open', url: 'example.com/a', say: 'y' },
-      { do: 'done', answer: 'ok' }
-    ])
+    const { pauses } = await run(
+      [
+        { do: 'open', url: 'file:///etc/passwd', say: 'x' },
+        { do: 'open', url: 'example.com/a', say: 'y' },
+        { do: 'done', answer: 'ok' }
+      ],
+      (ctl) => ctl.command('resume')
+    )
+    expect(pauses).toEqual(['Open example.com? Press Continue to allow'])
     expect(h.loaded).toEqual(['https://example.com/a'])
     expect(h.prompts[2]).toContain('Refused to open file:///etc/passwd')
   })

@@ -13,7 +13,7 @@ import { findScreenLinks, lightWholeLink, type Link, type TerminalMediaAnchor } 
 import { MediaPlayer } from './MediaPlayer'
 import { TerminalDockedMedia, TerminalInlineMedia } from './agent-screen-media'
 import { useMediaViewer } from './media-viewer'
-import { HoverOpenPill, useHoverOpen, useHoverOpenLinks } from './hover-open-link'
+import { HoverOpenPill, isHoverOpenPath, useHoverOpen, useHoverOpenLinks } from './hover-open-link'
 import { ThreadFindBar } from './ThreadFindBar'
 import { THREAD_FIND_EVENT } from '../hooks/useThreadFind'
 import { TERM_ZOOM_EVENT } from '../mighty/pane-zoom'
@@ -339,6 +339,7 @@ function lineSpans(
           key={`${j}.${from}`}
           style={runStyle(run.pen)}
           data-link={link?.kind}
+          data-opens-on-hover={(link && (link.kind === 'url' || isHoverOpenPath(link.href))) || undefined}
           data-href={link?.href}
           data-hl-inline={hl?.kind}
           data-hl-tone={hl?.tone}
@@ -1078,9 +1079,10 @@ export const AgentScreen = memo(function AgentScreen(props: {
       hoverOpen.cancel()
       return
     }
-    if (link?.dataset.link === 'url' && link.dataset.href) {
+    if (link?.dataset.opensOnHover && link.dataset.href) {
       const href = link.dataset.href
-      hoverOpen.enter(href, link.getBoundingClientRect(), () => openTerminalLink('url', href, false), {
+      const kind = link.dataset.link
+      hoverOpen.enter(href, link.getBoundingClientRect(), () => openTerminalLink(kind, href, false), {
         variant: 'terminal'
       })
     } else {

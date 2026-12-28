@@ -216,9 +216,10 @@ async function inject(wc: WebContents, mod: SiteMod): Promise<void> {
     return
   }
   const verdict = mod.builtIn ? null : verdictFor(mod)
-  if (verdict?.level === 'refuse') {
-    devLog.warn(`[site-mods] ${mod.name} refused: ${verdict.refused.join(', ')}`)
-    mod.broken = `it was stopped for safety: it ${verdict.refused[0]}`
+  if (verdict?.level === 'refuse' || (previews.get(wc.id) === mod && verdict?.level === 'ask')) {
+    const why = verdict.refused[0] ?? verdict.asks[0] ?? 'is unsafe'
+    devLog.warn(`[site-mods] ${mod.name} blocked (${verdict.level}): ${why}`)
+    mod.broken = `it was stopped for safety: it ${why}`
     return
   }
   const css = verdict ? verdict.css : mod.css

@@ -17,7 +17,7 @@ export function setHibernateSessionProvider(fn: () => HibernateSession[]): void 
 
 export function defaultWarmPoolSize(totalMemBytes = totalmem()): number {
   const gb = totalMemBytes / 1024 ** 3
-  return Math.max(4, Math.min(24, Math.floor(gb / 2.5)))
+  return Math.max(4, Math.min(8, Math.floor(gb / 6)))
 }
 
 export const HIBERNATE_DEFAULTS = {

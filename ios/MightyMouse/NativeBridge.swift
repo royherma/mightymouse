@@ -579,7 +579,11 @@ final class NativeBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
                  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let host = challenge.protectionSpace.host.lowercased()
         if LanSession.isPrivateHost(host), let trust = challenge.protectionSpace.serverTrust {
-            completionHandler(.useCredential, URLCredential(trust: trust))
+            if LanSession.evaluatePrivateTrust(trust, host: host) {
+                completionHandler(.useCredential, URLCredential(trust: trust))
+            } else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
         } else {
             completionHandler(.performDefaultHandling, nil)
         }

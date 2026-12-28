@@ -665,6 +665,8 @@ interface CustomAPI {
     suggestions: boolean
     clickEnabled: boolean
     fnListenEnabled: boolean
+    cursorBoostEnabled: boolean
+    cursorBoostMultiplier: number
     actHighlight: boolean
     feedbackEnabled: boolean
     historyFilterHidden: string[]
@@ -794,6 +796,10 @@ interface CustomAPI {
   settingsSetSuggestions: (on: boolean) => Promise<boolean>
   settingsSetClick: (on: boolean) => Promise<boolean>
   settingsSetFnListen: (on: boolean) => Promise<boolean>
+  settingsSetCursorBoost: (opts: {
+    enabled: boolean
+    multiplier: number
+  }) => Promise<{ enabled: boolean; multiplier: number }>
   settingsSetActHighlight: (on: boolean) => Promise<boolean>
   phoneRemoteSetEnabled: (on: boolean) => Promise<PhoneRemoteQrResult>
   phoneRemoteGetQr: () => Promise<PhoneRemoteQrResult>
@@ -935,6 +941,10 @@ interface CustomAPI {
     preferInApp?: boolean
   ) => Promise<{ ok: true; via: string } | { ok: false }>
   agentRelayRenameSession: (ref: string) => Promise<{ ok: true; name: string } | { ok: false }>
+  agentRelaySetSessionName: (
+    ref: string,
+    name: string
+  ) => Promise<{ ok: true; name: string } | { ok: false }>
   agentRelayRefreshSessionEmojis: (ref: string) => Promise<{ ok: boolean }>
   /** Suggested chips for an idle card. Empty array is a real answer ("keep the
    *  canned three") -- every failure path resolves that way, never rejects. */
@@ -1073,6 +1083,10 @@ interface CustomAPI {
     plan?: boolean
     ownCopy?: boolean
   }) => Promise<{ ok: true; pane: string } | { ok: false; reason: string }>
+  codeBuildHandoff: (sessionRef: string) => Promise<
+    | { ok: true; cwd: string; project: string; title: string; fromProvider: string; prompt: string; handoffFile?: string }
+    | { ok: false; reason: string }
+  >
   codeWakeSession: (input: {
     project: string
     cwd: string

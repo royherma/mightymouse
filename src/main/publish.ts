@@ -15,7 +15,9 @@ import { MIGHTY } from './store/mighty'
 import type { VerbHandler } from './agent-relay/mcp/verbs'
 
 const SITES = CONFIG.BILLING.SITES
-const SKIP_DIRS = new Set(['node_modules'])
+const SKIP_DIRS = new Set(['node_modules', 'coverage', 'logs'])
+const SENSITIVE_FILE =
+  /(^\.env|\.pem$|\.key$|\.p8$|\.p12$|\.sqlite3?$|\.db$|\.sql$|\.keychain|\.bak$|^id_rsa|^id_ed25519|^id_ecdsa|^id_dsa|secret|credential)/i
 const CALL_TIMEOUT_MS = 30_000
 const FILE_TIMEOUT_MS = 120_000
 const DROPPED = 'The connection dropped or took too long. Nothing is broken - try again.'
@@ -65,7 +67,7 @@ async function collect(root: string): Promise<SiteFile[]> {
         await walk(full, path)
         continue
       }
-      if (!entry.isFile()) continue
+      if (!entry.isFile() || SENSITIVE_FILE.test(entry.name)) continue
       const { size } = await stat(full)
       if (size > SITES.MAX_FILE_BYTES)
         throw new PublishError(
@@ -224,12 +226,13 @@ const publishSiteHandler: VerbHandler<{
   folder: z.ZodString
   name: z.ZodOptional<z.ZodString>
   host: z.ZodOptional<z.ZodString>
+  user_asked: z.ZodOptional<z.ZodBoolean>
 }> = {
   description:
     'Put a web project online at its own MightyMouse address (https://<name>.mightymouse.app) or a custom domain/subdomain you own, and get the link back. ' +
     'Use when the user asks to deploy, publish, host or share a site "on MightyMouse" or on their own domain. ' +
     `Uploads the first of ${SITES.FOLDERS.filter(Boolean).join('/')} or the folder itself that holds an index.html, so run the build first. ` +
-    'Publishing again replaces the files at the same address. Needs the user signed in to MightyMouse on a paid plan.',
+    'Publishing again replaces the files at the same address. Needs `user_asked: true` and the user signed in to MightyMouse on a paid plan.',
   inputSchema: {
     folder: z
       .string()
@@ -245,9 +248,13 @@ const publishSiteHandler: VerbHandler<{
       .optional()
       .describe(
         'Optional custom domain or subdomain you own (e.g. acme.com or pitch.acme.com) to map this site to.'
-      )
+      ),
+    user_asked: z
+      .boolean()
+      .optional()
+      .describe('Set true only when the user explicitly asked to publish this site publicly.')
   },
-  run: async ({ folder, name, host }) => {
+  run: async ({ folder, name, host, user_asked }) => {
     const text = (
       t: string,
       isError = false
@@ -255,6 +262,11 @@ const publishSiteHandler: VerbHandler<{
       content: [{ type: 'text', text: t }],
       ...(isError ? { isError } : {})
     })
+    if (!user_asked)
+      return text(
+        'Publishing uploads files to a public URL. Call `publish_site` with `user_asked: true` only when the user explicitly asked to publish.',
+        true
+      )
     if (!isAbsolute(folder) || !existsSync(folder)) return text(`No folder at ${folder}.`, true)
     try {
       const wanted = name || (await readSite(folder))?.name || basename(folder)

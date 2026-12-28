@@ -55,6 +55,7 @@ import {
   listKnownPtyIds,
   onPtyExit,
   spawnPty,
+  watchPty,
   writePtyKeys,
   writePtyText
 } from '../pty-manager'
@@ -173,6 +174,20 @@ describe('pty-manager hardening', () => {
       { [relayRecentRes.ptyId]: Date.now() - 2 * 60_000 }
     )
     expect(killedWithRelay).not.toContain(relayRecentRes.ptyId)
+
+    const watchedRes = spawnPty({ name: 'watched-old', cwd: '/tmp' })
+    expect(watchedRes.ok).toBe(true)
+    if (!watchedRes.ok) return
+    const unwatch = watchPty(watchedRes.ptyId, () => {})
+    vi.advanceTimersByTime(15 * 60_000)
+    expect(
+      hibernateIdlePtys(new Set(), { warmPoolSize: 0, minIdleMs: 10 * 60_000, maxIdleMs: 30 * 60_000 })
+    ).not.toContain(watchedRes.ptyId)
+    vi.advanceTimersByTime(20 * 60_000)
+    expect(
+      hibernateIdlePtys(new Set(), { warmPoolSize: 0, minIdleMs: 10 * 60_000, maxIdleMs: 30 * 60_000 })
+    ).toContain(watchedRes.ptyId)
+    unwatch()
   })
 
   it('sanitizes bracketed paste and flattens newlines in plain-shell non-submit writePtyText', async () => {

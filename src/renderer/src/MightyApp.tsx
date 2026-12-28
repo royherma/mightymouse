@@ -3,7 +3,6 @@ import { WindowFrame } from './WindowFrame'
 import { Row } from './components/Layout'
 import { Button } from './components/Button'
 import { UpdateNudge } from './components/UpdateNudge'
-import { StreamerStage } from './components/StreamerStage'
 import { ViewModeMenu } from './components/ViewModeMenu'
 import { CodePanel, codeViewTitle } from './components/CodePanel'
 import { dispatchThreadFind } from './hooks/useThreadFind'
@@ -41,6 +40,7 @@ import {
   getBroadcastMode,
   getRedactedSecretCount,
   getStreamerConfig,
+  setStreamerEnabled,
   subscribeStreamer,
   toggleBroadcastMode
 } from './streamer-mode'
@@ -104,9 +104,7 @@ export default function MightyApp(): JSX.Element {
   // Turning the relay off in Settings while standing on Code would otherwise
   // leave the body rendering under a bar that no longer has that tab. Waits for
   // `known` — at startup `enabled` is false only because nothing has answered yet.
-  useEffect(() => {
-    if (tab === 'code' && relay.known && !relay.enabled) setTab('chat')
-  }, [tab, relay.known, relay.enabled])
+  if (tab === 'code' && relay.known && !relay.enabled) setTab('chat')
   // Capture folder the Library tab should select. Bumped with a fresh object on each
   // request so re-opening the SAME capture still re-selects it (a bare string would
   // compare equal and the prop-effect wouldn't fire).
@@ -146,7 +144,9 @@ export default function MightyApp(): JSX.Element {
   }, [])
 
   const tabRef = useRef(tab)
-  tabRef.current = tab
+  useEffect(() => {
+    tabRef.current = tab
+  }, [tab])
   const nav = useTabHistory(tab, setTab)
   const [bubbaRail, setBubbaRail] = useState(false)
   const showBrowserRail = useCallback(() => {
@@ -167,8 +167,10 @@ export default function MightyApp(): JSX.Element {
   useEffect(() => {
     const focus = new URLSearchParams(window.location.search).get('focus')
     if (focus === null) return
-    setTab('library')
-    if (focus !== '') setLibraryFocusReq({ folder: focus })
+    queueMicrotask(() => {
+      setTab('library')
+      if (focus !== '') setLibraryFocusReq({ folder: focus })
+    })
   }, [])
 
   useEffect(
@@ -193,13 +195,17 @@ export default function MightyApp(): JSX.Element {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
     if (q.get('tab') !== 'code') return
-    setTab('code')
     const asked = q.get('codeTab')
-    if (isCodeTab(asked)) setCodeTab(asked)
+    queueMicrotask(() => {
+      setTab('code')
+      if (isCodeTab(asked)) setCodeTab(asked)
+    })
   }, [])
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('tab') === 'settings') setTab('settings')
+    if (new URLSearchParams(window.location.search).get('tab') === 'settings') {
+      queueMicrotask(() => setTab('settings'))
+    }
     return window.api.onSettingsFocusSection(() => setTab('settings'))
   }, [])
 
@@ -350,6 +356,11 @@ export default function MightyApp(): JSX.Element {
         setTab(tab === 'bubba' ? mode : 'bubba')
         return
       }
+      if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        toggleBroadcastMode()
+        return
+      }
       if (e.metaKey && e.altKey && !e.shiftKey && !e.ctrlKey && e.code === 'KeyB') {
         e.preventDefault()
         toggleActiveRightRail()
@@ -401,8 +412,10 @@ export default function MightyApp(): JSX.Element {
 
   const backLabel = nav.back && !(oneApp && (nav.back === 'chat' || nav.back === 'code')) ? tabLabel(nav.back) : null
   const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)
-  const streamer = useSyncExternalStore(subscribeStreamer, getStreamerConfig, getStreamerConfig)
   const redactedCount = useSyncExternalStore(subscribeStreamer, getRedactedSecretCount, getRedactedSecretCount)
+  useEffect(() => {
+    if (getStreamerConfig().enabled) setStreamerEnabled(false)
+  }, [])
   const titleProject =
     tab === 'chat' ? chatProject : tab === 'code' && (codeTab ?? 'agents') === 'agents' ? codeProject : undefined
   const chatActive = tab === 'chat' || gridOnCode
@@ -413,7 +426,6 @@ export default function MightyApp(): JSX.Element {
     <OneAppProvider on={oneApp}>
       <UpdateNudge readyInSidebar={showList && tab !== 'settings'} />
       <RecoveredRecordingSheet onOpen={openCapture} />
-      <StreamerStage />
       <WindowFrame
         className="mighty-desktop"
         leading={
@@ -446,12 +458,12 @@ export default function MightyApp(): JSX.Element {
         }
         action={
           <Row>
-            {broadcastMode && !streamer.enabled && (
+            {broadcastMode && (
               <Button
                 variant="bare"
                 onClick={toggleBroadcastMode}
-                title="Broadcast mode on - hiding sensitive info (⌘⇧B to turn off)"
-                aria-label="Turn off Broadcast mode"
+                title="Streamer mode on - hiding sensitive info (⌘⇧B to turn off)"
+                aria-label="Turn off Streamer mode"
                 className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs font-semibold"
                 style={{
                   color: 'var(--blue)',
@@ -460,7 +472,7 @@ export default function MightyApp(): JSX.Element {
                 }}
               >
                 <Shield size={11} />
-                <span>{redactedCount > 0 ? `Broadcast · ${redactedCount}` : 'Broadcast'}</span>
+                <span>{redactedCount > 0 ? `Streamer · ${redactedCount}` : 'Streamer'}</span>
               </Button>
             )}
             {(tab === 'chat' || tab === 'code') && (

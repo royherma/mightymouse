@@ -2,48 +2,17 @@ appId: com.mightymouse.app
 productName: MightyMouse
 directories:
   buildResources: build
+# ALLOW-LIST: only ship compiled output, runtime resources, package.json, and prod node_modules
+# (electron-builder appends prod node_modules automatically). Never revert to a deny-list.
 files:
-  - '!**/.vscode/*'
-  - '!src/*'
-  - '!electron.vite.config.{js,ts,mjs,cjs}'
-  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
-  - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
-  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
-  # SECRETS - never package these. Re-verify after any change here with:
-  #   npx @electron/asar list <app.asar> | grep -E 'scratch-local|\.claude/|\.env|\.pem'
-  - '!**/.scratch-local/**'
-  - '!**/.claude/**'
+  - 'out/**'
+  - 'resources/**'
+  - 'package.json'
   - '!**/*.env'
   - '!**/*.env.*'
   - '!**/*.pem'
   - '!**/*.p12'
   - '!**/*.key'
-  # BULK — `files` is a DENY-list, so every repo-root dir ships unless named here.
-  # v0.25.0's first build packaged 46,360 entries / 2.0 GB of app.asar: ios/build,
-  # agent-charter/runs, six .worktrees checkouts (unreleased branch source in a
-  # public download), and work/. The app needs only out/, node_modules/, resources/.
-  # Re-verify after any change here — entry count should be ~19k, not ~46k:
-  #   npx @electron/asar list <app.asar> | awk -F/ 'NF>1{print $2}' | sort | uniq -c | sort -rn
-  - '!.worktrees/**'
-  - '!agent-charter/**'
-  - '!work/**'
-  - '!ios/**'
-  - '!prds/**'
-  - '!web/**'
-  - '!portal/**'
-  - '!supabase/**'
-  - '!workers/**'
-  - '!installer/**'
-  - '!coverage/**'
-  - '!docs/**'
-  - '!tools/**'
-  - '!scripts/**'
-  - '!bin/**'
-  - '!outputs/**'
-  - '!.wrangler/**'
-  - '!.native-cache/**'
-  - '!.githooks/**'
-  - '!{.claire,.codex}/**'
 asarUnpack:
   - resources/**
   - '**/node_modules/node-pty/**'

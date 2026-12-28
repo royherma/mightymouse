@@ -40,7 +40,7 @@ vi.mock('../../relay-send', () => ({
 
 async function connectedClient(): Promise<Client> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-  const server = buildAgentRelayMcpServer()
+  const server = buildAgentRelayMcpServer(undefined, undefined, undefined, undefined, undefined, { includeTooling: true })
   await server.connect(serverTransport)
   const client = new Client({ name: 'mm-relay-test', version: '0' })
   await client.connect(clientTransport)

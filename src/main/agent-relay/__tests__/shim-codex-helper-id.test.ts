@@ -30,6 +30,8 @@ function paneSessionId(open: string[]): string {
   writeFileSync(join(dir, 'lsof.txt'), ['p1', ...open.flatMap((path) => ['f23', `n${path}`])].join('\n') + '\n')
   writeFileSync(join(dir, 'lsof'), `#!/bin/sh\ncat '${join(dir, 'lsof.txt')}'\n`)
   chmodSync(join(dir, 'lsof'), 0o755)
+  // macOS scans a new script on its first run, which under load outlasts the 2s limit in the shim
+  execFileSync(join(dir, 'lsof'))
   const part = join(dir, 'part.mjs')
   writeFileSync(
     part,

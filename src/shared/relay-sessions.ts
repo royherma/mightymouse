@@ -26,6 +26,20 @@ export type SessionGroup = (typeof SESSION_GROUPS)[number]
 export const SESSION_SORTS = ['recent', 'waiting', 'age', 'name', 'priority'] as const
 export type SessionSort = (typeof SESSION_SORTS)[number]
 
+export const SIDEBAR_SORTS = ['recent', 'responded', 'created', 'waiting'] as const
+export type SidebarSort = (typeof SIDEBAR_SORTS)[number]
+
+export const SIDEBAR_SORT_LABELS: Record<SidebarSort, string> = {
+  recent: 'Last activity',
+  responded: 'Last responded',
+  created: 'Created',
+  waiting: 'Waiting first'
+}
+
+export function isSidebarSort(value: unknown): value is SidebarSort {
+  return typeof value === 'string' && (SIDEBAR_SORTS as readonly string[]).includes(value)
+}
+
 export const SESSION_DENSITIES = ['grid', 'board', 'list', 'panes'] as const
 export type SessionDensity = (typeof SESSION_DENSITIES)[number]
 
@@ -208,6 +222,20 @@ export function sortEntries(entries: SessionEntry[], sort: SessionSort): Session
     )
   }
   return sorted.sort(byRecent)
+}
+
+export function lastRespondedAt(e: SessionEntry): number {
+  return Math.max(e.session.lastTurnEndedAt ?? 0, e.session.handedBackAt ?? 0)
+}
+
+export function sortSidebarEntries(entries: SessionEntry[], sort: SidebarSort): SessionEntry[] {
+  if (sort === 'recent' || sort === 'waiting') return sortEntries(entries, sort)
+  const byRecent = (a: SessionEntry, b: SessionEntry): number => lastEventAt(b) - lastEventAt(a)
+  const sorted = [...entries]
+  if (sort === 'responded') {
+    return sorted.sort((a, b) => lastRespondedAt(b) - lastRespondedAt(a) || byRecent(a, b))
+  }
+  return sorted.sort((a, b) => (b.session.since ?? 0) - (a.session.since ?? 0) || byRecent(a, b))
 }
 
 export const SESSION_COLUMNS = ['name', 'project', 'model', 'state', 'load', 'activity'] as const

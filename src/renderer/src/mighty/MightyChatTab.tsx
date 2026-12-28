@@ -709,14 +709,14 @@ export const ChatTab = memo(function ChatTab({
       }
       if (!e.metaKey || e.ctrlKey || e.altKey) return
       const k = e.key.toLowerCase()
-      if (unified && !e.shiftKey && (k === 'f' || k === 'n')) return
+      if (unified && ((k === 'n' && e.shiftKey) || (!e.shiftKey && (k === 'f' || k === 'n' || k === 'o')))) return
       if (k === 'f' && !e.shiftKey) {
         e.preventDefault()
         openFilter()
       } else if (k === 'k' && !e.shiftKey) {
         e.preventDefault()
         setSessionShortcutsOpen((open) => !open)
-      } else if (k === 'n' && e.shiftKey) {
+      } else if ((k === 'n' && e.shiftKey) || (k === 'o' && !e.shiftKey)) {
         e.preventDefault()
         setEditingProject({ id: '', name: '', created: '', updated: '' })
       } else if (k === 'n' && !e.shiftKey) {

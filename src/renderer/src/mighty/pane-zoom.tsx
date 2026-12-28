@@ -36,6 +36,7 @@ function subscribe(listener: () => void): () => void {
 }
 
 export const TERM_ZOOM_EVENT = 'mm-term-zoom'
+export const CMD_ZERO_EVENT = 'mm-cmd-zero'
 
 function terminalInUse(): HTMLElement | null {
   const focused = document.activeElement?.closest<HTMLElement>('[data-term-zoom]')
@@ -43,6 +44,7 @@ function terminalInUse(): HTMLElement | null {
 }
 
 async function applyZoomKey(key: ZoomKey): Promise<void> {
+  if (key === 'reset' && !window.dispatchEvent(new CustomEvent(CMD_ZERO_EVENT, { cancelable: true }))) return
   const terminal = terminalInUse()
   if (terminal) {
     terminal.dispatchEvent(new CustomEvent(TERM_ZOOM_EVENT, { detail: key }))

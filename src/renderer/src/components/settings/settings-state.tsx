@@ -184,6 +184,8 @@ export function useSettingsState({
   // Defaults true to match the pref, so the switch doesn't flash off before the
   // first settings payload lands.
   const [fnListenEnabled, setFnListenEnabled] = useState(true)
+  const [cursorBoostEnabled, setCursorBoostEnabled] = useState(false)
+  const [cursorBoostMultiplier, setCursorBoostMultiplier] = useState(1.3)
   const [clickEnabled, setClickEnabled] = useState(false)
   const [actHighlight, setActHighlight] = useState(true)
   const [voiceRoutingMode, setVoiceRoutingMode] = useState<VoiceRoutingMode>('off')
@@ -423,6 +425,8 @@ export function useSettingsState({
       setSuggestions(p.suggestions)
       setClickEnabled(p.clickEnabled)
       setFnListenEnabled(p.fnListenEnabled)
+      setCursorBoostEnabled(p.cursorBoostEnabled)
+      setCursorBoostMultiplier(p.cursorBoostMultiplier)
       setActHighlight(p.actHighlight)
       setFeedbackEnabled(p.feedbackEnabled)
       setListenAutoPaste(p.listenAutoPaste)
@@ -900,6 +904,27 @@ export function useSettingsState({
     if (next) refresh()
   }
 
+  const toggleCursorBoost = async (next: boolean): Promise<void> => {
+    setCursorBoostEnabled(next)
+    const confirmed = await window.api.settingsSetCursorBoost({
+      enabled: next,
+      multiplier: cursorBoostMultiplier
+    })
+    setCursorBoostEnabled(confirmed.enabled)
+    setCursorBoostMultiplier(confirmed.multiplier)
+    if (next) refresh()
+  }
+
+  const setCursorBoostSpeed = async (next: number): Promise<void> => {
+    setCursorBoostMultiplier(next)
+    const confirmed = await window.api.settingsSetCursorBoost({
+      enabled: cursorBoostEnabled,
+      multiplier: next
+    })
+    setCursorBoostEnabled(confirmed.enabled)
+    setCursorBoostMultiplier(confirmed.multiplier)
+  }
+
   const toggleClickEnabled = async (next: boolean): Promise<void> => {
     setClickEnabled(next) // optimistic
     // Main fires the Accessibility prompt on enable; refresh the permission
@@ -1067,7 +1092,7 @@ export function useSettingsState({
   const recordSoundTrigger = async (): Promise<void> => {
     if (soundTriggerBusy) return
     setSoundTriggerBusy(true)
-    setSoundTriggerMsg('Listening for 1.8s — make your sound now…')
+    setSoundTriggerMsg('Listening for 1.8s - make your sound now…')
     try {
       const res = await window.api.soundTriggerRecord()
       if (res.ok) {
@@ -1635,6 +1660,8 @@ export function useSettingsState({
     setSuggestions,
     fnListenEnabled,
     setFnListenEnabled,
+    cursorBoostEnabled,
+    cursorBoostMultiplier,
     clickEnabled,
     setClickEnabled,
     actHighlight,
@@ -1791,6 +1818,8 @@ export function useSettingsState({
     chooseCompanionModel,
     toggleDockIcon,
     toggleFnListen,
+    toggleCursorBoost,
+    setCursorBoostSpeed,
     toggleClickEnabled,
     toggleActHighlight,
     grantAccessibility,

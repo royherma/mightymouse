@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Brain, Check, ChevronDown, Download, Star } from 'lucide-react'
 import { Button, type ButtonVariant } from '../ui/Button'
 import { ProviderIcon as BaseProviderIcon, type ProviderIconId } from '../provider-icon'
+import { FAVORITES_KEY, readIdSet, usePickerShortcut } from './picker-shortcut'
 import './model-picker.css'
 
 const MENU_GAP = 4
@@ -57,7 +58,31 @@ export function usePopover(width: number, maxH: number, align: 'left' | 'right',
   if (!active && open) setOpenState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const prevFocusRef = useRef<HTMLElement | null>(null)
+  const wasOpenRef = useRef(false)
   const [pos, setPos] = useState({ top: 0, left: 0, maxHeight: maxH, width })
+
+  const setOpen = useCallback((fn: (v: boolean) => boolean): void => {
+    const el = document.activeElement
+    if (el instanceof HTMLElement && !menuRef.current?.contains(el)) {
+      prevFocusRef.current = el
+    }
+    setOpenState(fn)
+  }, [])
+
+  useEffect(() => {
+    if (!open && wasOpenRef.current) {
+      const prev = prevFocusRef.current
+      prevFocusRef.current = null
+      if (prev && prev.isConnected) {
+        const activeEl = document.activeElement
+        if (!activeEl || activeEl === document.body || menuRef.current?.contains(activeEl)) {
+          prev.focus()
+        }
+      }
+    }
+    wasOpenRef.current = open
+  }, [open])
 
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return
@@ -80,12 +105,12 @@ export function usePopover(width: number, maxH: number, align: 'left' | 'right',
     if (!open) return
     const onDown = (e: MouseEvent): void => {
       const t = e.target as Node
-      if (!menuRef.current?.contains(t) && !btnRef.current?.contains(t)) setOpenState(false)
+      if (!menuRef.current?.contains(t) && !btnRef.current?.contains(t)) setOpen(() => false)
     }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      setOpenState(false)
+      setOpen(() => false)
     }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey, true)
@@ -93,13 +118,12 @@ export function usePopover(width: number, maxH: number, align: 'left' | 'right',
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey, true)
     }
-  }, [open])
+  }, [open, setOpen])
 
-  return { open, setOpen: setOpenState, btnRef, menuRef, pos }
+  return { open, setOpen, btnRef, menuRef, pos }
 }
 
 const COLLAPSED_KEY = 'mm.picker.collapsed'
-const FAVORITES_KEY = 'mm.picker.favorites'
 const FAVORITES_GROUP = 'favorites'
 
 const GROUP_HOVER = 'group\u0000'
@@ -108,15 +132,6 @@ export function parseGroupHover(id: string): { group: string; section?: string }
   if (!id.startsWith(GROUP_HOVER)) return null
   const [group, section] = id.slice(GROUP_HOVER.length).split('\u0000')
   return { group, section: section || undefined }
-}
-
-function readIdSet(key: string): Set<string> {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return new Set(Array.isArray(saved) ? saved.filter((k): k is string => typeof k === 'string') : [])
-  } catch {
-    return new Set()
-  }
 }
 
 function GroupHead({ open, count, onToggle, onHover, sub = false, children }: {
@@ -151,15 +166,17 @@ function writeIdSet(key: string, ids: Set<string>): void {
   }
 }
 
-const MenuRow = memo(function MenuRow({ item, on, onPick, onHover, favOn, onToggleFav }: {
+const MenuRow = memo(function MenuRow({ item, on, active, rowKey, onPick, onHover, favOn, onToggleFav }: {
   item: MenuItem
   on: boolean
+  active?: boolean
+  rowKey?: string
   onPick: (id: string) => void
   onHover?: (id: string) => void
   favOn?: boolean
   onToggleFav?: (id: string) => void
 }): JSX.Element {
-  const row = <MenuRowButton item={item} on={on} onPick={onPick} onHover={onHover} />
+  const row = <MenuRowButton item={item} on={on} active={active} rowKey={rowKey} onPick={onPick} onHover={onHover} />
   if (!onToggleFav || item.hero) return row
   const starred = favOn === true
   const label = starred ? `Remove ${item.label} from favorites` : `Add ${item.label} to favorites`
@@ -181,13 +198,15 @@ const MenuRow = memo(function MenuRow({ item, on, onPick, onHover, favOn, onTogg
   )
 })
 
-const MenuRowButton = memo(function MenuRowButton({ item, on, onPick, onHover }: { item: MenuItem; on: boolean; onPick: (id: string) => void; onHover?: (id: string) => void }): JSX.Element {
+const MenuRowButton = memo(function MenuRowButton({ item, on, active, rowKey, onPick, onHover }: { item: MenuItem; on: boolean; active?: boolean; rowKey?: string; onPick: (id: string) => void; onHover?: (id: string) => void }): JSX.Element {
   const ProviderIcon = useContext(PickerIcon)
   return (
     <Button
       variant="bare"
       role="option"
       aria-selected={on}
+      data-active={active || undefined}
+      data-pick-key={rowKey}
       onClick={() => onPick(item.id)}
       onMouseEnter={() => onHover?.(item.id)}
       onFocus={() => onHover?.(item.id)}
@@ -210,6 +229,7 @@ export const MenuList = memo(function MenuList({
   items,
   selectedId,
   onPick,
+  onClose,
   setupRows = [],
   searchable = true,
   onHover,
@@ -220,6 +240,7 @@ export const MenuList = memo(function MenuList({
   items: MenuItem[]
   selectedId: string | null
   onPick: (id: string) => void
+  onClose?: () => void
   setupRows?: MenuSetupRow[]
   searchable?: boolean
   onHover?: (id: string | null) => void
@@ -230,6 +251,7 @@ export const MenuList = memo(function MenuList({
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(() => readIdSet(COLLAPSED_KEY))
   const [localFavorites, setLocalFavorites] = useState(() => readIdSet(FAVORITES_KEY))
+  const listRef = useRef<HTMLDivElement>(null)
   const favorites = useMemo(
     () => (sharedFavorites ? new Set(sharedFavorites) : localFavorites),
     [sharedFavorites, localFavorites]
@@ -282,6 +304,115 @@ export const MenuList = memo(function MenuList({
     }
   }, [groups, items, q, searching, favorites])
   const favoritesOpen = !collapsed.has(FAVORITES_GROUP)
+  const visibleEntries = useMemo(() => {
+    const out: Array<{ key: string; item: MenuItem }> = []
+    if (favoriteItems.length > 0 && favoritesOpen) {
+      for (const item of favoriteItems) out.push({ key: `fav:${item.id}`, item })
+    }
+    for (const g of shownGroups) {
+      const rows = groupBuckets.get(g.key) ?? []
+      for (const item of rows) {
+        if (item.hero) out.push({ key: item.id, item })
+      }
+      const rest = rows.filter((o) => !o.hero)
+      if (rest.length > 0 && (searching || !collapsed.has(g.key))) {
+        for (const section of [...new Set(rest.map((o) => o.section))]) {
+          const sectionKey = `${g.key}/${section}`
+          if (searching || section === undefined || !collapsed.has(sectionKey)) {
+            for (const item of rest) {
+              if (item.section === section) out.push({ key: item.id, item })
+            }
+          }
+        }
+      }
+    }
+    return out
+  }, [favoriteItems, favoritesOpen, shownGroups, groupBuckets, searching, collapsed])
+
+  const [activeKey, setActiveKey] = useState<string | null>(null)
+  const resolvedActiveKey = useMemo(() => {
+    if (visibleEntries.length === 0) return null
+    if (activeKey && visibleEntries.some((e) => e.key === activeKey)) return activeKey
+    if (searching) return visibleEntries[0].key
+    const sel = selectedId ? visibleEntries.find((e) => e.item.id === selectedId) : undefined
+    return sel?.key ?? visibleEntries[0].key
+  }, [visibleEntries, activeKey, searching, selectedId])
+
+  const navRef = useRef({
+    visibleEntries,
+    resolvedActiveKey,
+    favoriteItems,
+    q,
+    onPick,
+    onClose,
+    onHover
+  })
+  useEffect(() => {
+    navRef.current = { visibleEntries, resolvedActiveKey, favoriteItems, q, onPick, onClose, onHover }
+  }, [visibleEntries, resolvedActiveKey, favoriteItems, q, onPick, onClose, onHover])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const { visibleEntries: entries, resolvedActiveKey: curKey, favoriteItems: favs, q: queryText, onPick: pickItem, onClose: closeMenu, onHover: hoverItem } = navRef.current
+      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        const fav = favs[Number(e.key) - 1]
+        if (!fav) return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        pickItem(fav.id)
+        closeMenu?.()
+        return
+      }
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && queryText === '' && /^[1-9]$/.test(e.key)) {
+        const fav = favs[Number(e.key) - 1]
+        if (!fav) return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        pickItem(fav.id)
+        closeMenu?.()
+        return
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const targetEl = e.target instanceof HTMLElement ? e.target : null
+      if (targetEl?.closest('.mm-dial')) return
+      if (e.key === 'ArrowDown' || (e.key === 'Tab' && !e.shiftKey)) {
+        if (entries.length === 0) return
+        e.preventDefault()
+        e.stopPropagation()
+        const idx = entries.findIndex((x) => x.key === curKey)
+        const next = entries[(idx + 1) % entries.length]
+        setActiveKey(next.key)
+        hoverItem?.(next.item.id)
+        const el = listRef.current?.querySelector<HTMLElement>(`[data-pick-key="${CSS.escape(next.key)}"]`)
+        el?.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      if (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey)) {
+        if (entries.length === 0) return
+        e.preventDefault()
+        e.stopPropagation()
+        const idx = entries.findIndex((x) => x.key === curKey)
+        const next = entries[(idx <= 0 ? entries.length : idx) - 1]
+        setActiveKey(next.key)
+        hoverItem?.(next.item.id)
+        const el = listRef.current?.querySelector<HTMLElement>(`[data-pick-key="${CSS.escape(next.key)}"]`)
+        el?.scrollIntoView({ block: 'nearest' })
+        return
+      }
+      if (e.key === 'Enter') {
+        if (targetEl?.closest('button, [role="switch"], [role="slider"], [role="radio"]') && !targetEl.closest('.mm-pick-row')) return
+        const target = entries.find((x) => x.key === curKey) ?? entries[0]
+        if (!target) return
+        e.preventDefault()
+        e.stopPropagation()
+        pickItem(target.item.id)
+        closeMenu?.()
+      }
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [])
+
   const setupShown = useMemo(
     () => setupRows.filter((r) => q === '' || `${r.name} ${r.key} local`.toLowerCase().includes(q)),
     [setupRows, q]
@@ -292,15 +423,15 @@ export const MenuList = memo(function MenuList({
       {searchable && <input
         autoFocus
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && shown[0]) onPick(shown[0].id)
+        onChange={(e) => {
+          setQuery(e.target.value)
+          setActiveKey(null)
         }}
         placeholder="Search models"
         aria-label="Search models"
         className="mm-pick-search"
       />}
-      <div className="mm-pick-list" onMouseLeave={() => onHover?.(null)}>
+      <div ref={listRef} className="mm-pick-list" onMouseLeave={() => onHover?.(null)}>
         {shown.length === 0 && setupShown.length === 0 && (
           <div className="px-3 py-3 text-sm text-muted">No model matches "{query}"</div>
         )}
@@ -314,7 +445,25 @@ export const MenuList = memo(function MenuList({
             </div>
             {favoritesOpen && (
               <div className="mm-pick-grid">
-                {favoriteItems.map((o) => <MenuRow key={`fav:${o.id}`} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} favOn={favorites.has(o.id)} onToggleFav={toggleFavorite} />)}
+                {favoriteItems.map((o) => {
+                  const rowKey = `fav:${o.id}`
+                  return (
+                    <MenuRow
+                      key={rowKey}
+                      rowKey={rowKey}
+                      item={o}
+                      on={o.id === selectedId}
+                      active={rowKey === resolvedActiveKey}
+                      onPick={onPick}
+                      onHover={(id) => {
+                        setActiveKey(rowKey)
+                        onHover?.(id)
+                      }}
+                      favOn={favorites.has(o.id)}
+                      onToggleFav={toggleFavorite}
+                    />
+                  )
+                })}
               </div>
             )}
           </div>
@@ -324,7 +473,20 @@ export const MenuList = memo(function MenuList({
           const rest = rows.filter((o) => !o.hero)
           return (
             <div key={g.key}>
-              {rows.filter((o) => o.hero).map((o) => <MenuRow key={o.id} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} />)}
+              {rows.filter((o) => o.hero).map((o) => (
+                <MenuRow
+                  key={o.id}
+                  rowKey={o.id}
+                  item={o}
+                  on={o.id === selectedId}
+                  active={o.id === resolvedActiveKey}
+                  onPick={onPick}
+                  onHover={(id) => {
+                    setActiveKey(o.id)
+                    onHover?.(id)
+                  }}
+                />
+              ))}
               {rest.length > 0 && (
                 <>
                   <div className="mm-pick-headrow">
@@ -352,7 +514,22 @@ export const MenuList = memo(function MenuList({
                         )}
                         {open && (
                           <div className="mm-pick-grid">
-                            {inSection.map((o) => <MenuRow key={o.id} item={o} on={o.id === selectedId} onPick={onPick} onHover={onHover} favOn={favorites.has(o.id)} onToggleFav={toggleFavorite} />)}
+                            {inSection.map((o) => (
+                              <MenuRow
+                                key={o.id}
+                                rowKey={o.id}
+                                item={o}
+                                on={o.id === selectedId}
+                                active={o.id === resolvedActiveKey}
+                                onPick={onPick}
+                                onHover={(id) => {
+                                  setActiveKey(o.id)
+                                  onHover?.(id)
+                                }}
+                                favOn={favorites.has(o.id)}
+                                onToggleFav={toggleFavorite}
+                              />
+                            ))}
                           </div>
                         )}
                       </div>
@@ -440,6 +617,7 @@ export interface ModelMenuProps {
   favorites?: string[]
   onFavorite?: (id: string, on: boolean) => void
   active?: boolean
+  shortcut?: boolean
 }
 
 export function ModelMenu({
@@ -461,7 +639,8 @@ export function ModelMenu({
   onHover,
   favorites,
   onFavorite,
-  active = true
+  active = true,
+  shortcut = false
 }: ModelMenuProps): JSX.Element {
   const { open, setOpen, btnRef, menuRef, pos } = usePopover(
     (wide ? WIDE_MENU_W : MENU_W) + (side ? SIDE_W : 0),
@@ -483,6 +662,18 @@ export function ModelMenu({
     },
     [setOpen]
   )
+  const close = useCallback(() => setOpen(() => false), [setOpen])
+  usePickerShortcut({
+    enabled: shortcut,
+    active,
+    open,
+    setOpen,
+    btnRef,
+    items,
+    selectedId,
+    favorites,
+    onPick: (id) => onPickRef.current(id)
+  })
 
   return (
     <>
@@ -504,6 +695,7 @@ export function ModelMenu({
             items={items}
             selectedId={selectedId}
             onPick={pick}
+            onClose={close}
             setupRows={setupRows}
             searchable={searchable}
             onHover={onHover}
