@@ -101,6 +101,21 @@ Each one is a single adapter in [`src/main/backend/adapters.ts`](src/main/backen
 <table>
   <tr>
     <td width="50%" valign="top">
+      <img src=".github/assets/desktop-tactile-bar.webp" alt="Tactile Mode over a live coding agent pane with the XY crosshair and three one-tap next moves along the bottom bar">
+      <h3>Tactile Mode: steer agents without typing</h3>
+      <p>Point at any agent pane and tap <kbd>1</kbd>, <kbd>2</kbd> or <kbd>3</kbd> to send the right next move, or tap <kbd>4</kbd> for fresh ideas. Approvals and choices appear instantly; AI moves run fast on MightyMouse API, Claude, Gemini, OpenRouter, Ollama or Rapid-MLX.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src=".github/assets/desktop-tactile-deck.webp" alt="Tactile Mode 3-column Command Deck opened with Command+Shift+M, charging option 2 to 100x with a rising vertical power gauge">
+      <h3>Hold to charge: 10x, 100x, 1000x deeper</h3>
+      <p>Press <kbd>⌘⇧M</kbd> to open the 3-column deck over your agent. Tap a card for a quick move, or hold 1s, 2s or 3s to charge it deeper into a full audit, edge-case pass or bigger build without rewriting your prompt.</p>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
       <img src=".github/assets/talk-and-it-types.webp" alt="Holding fn and talking types an email">
       <h3>Talk and it types, or go hands-free</h3>
       <p>Hold <kbd>fn</kbd> and talk, or say "Hey Mighty" to talk hands-free and send straight to an agent. Speech turns into text on your own computer, so it is free and stays private.</p>
