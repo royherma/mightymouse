@@ -7,7 +7,7 @@ import { PREFS } from '../store/prefs'
 import { CONFIG } from '../../shared/config'
 import { shell } from '../platform'
 import { cleanOutput } from './parse'
-import { BACKENDS, BackendId, PriorMessage } from './adapters'
+import { BACKENDS, BackendId, BinaryNotFoundError, PriorMessage } from './adapters'
 import type { AppMode, MediaAttachment, RunEvent } from '../../shared/types'
 import { getSupabase } from '../supabase'
 import { trackError } from '../analytics'
@@ -536,11 +536,8 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   const transport =
     typeof adapter.transport === 'function' ? adapter.transport(opts.mode) : adapter.transport
 
-  // ── Transport branch (ONE place in the entire codebase) ─────────────────────
-  // HTTP adapters own their entire request lifecycle (fetch + stream + error handling).
-  // Shell adapters fall through to the spawn path below. Never branch on adapter id.
-  if (transport === 'http' && adapter.runHttp) {
-    void adapter.runHttp({
+  const dispatchHttp = (): void => {
+    void adapter.runHttp!({
       runId,
       systemPrompt,
       userPrompt,
@@ -580,6 +577,10 @@ export async function runBackend(opts: RunOptions): Promise<void> {
       onThinkingResolved: opts.onThinkingResolved,
       onDone
     })
+  }
+
+  if (transport === 'http' && adapter.runHttp) {
+    dispatchHttp()
     return
   }
 
@@ -638,6 +639,10 @@ export async function runBackend(opts: RunOptions): Promise<void> {
       forkSession: opts.forkSession
     })
   } catch (err) {
+    if (err instanceof BinaryNotFoundError && adapter.runHttp) {
+      dispatchHttp()
+      return
+    }
     // e.g. BinaryNotFoundError when the CLI isn't installed / not on PATH.
     const msg = err instanceof Error ? err.message : 'Failed to build backend command'
     console.error('buildCommand failed:', err)

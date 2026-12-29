@@ -176,6 +176,7 @@ export const PATHS = {
   // app.dock.show()/hide() with no restart.
   DOCK_ICON_PREF: join(ROOT_DIR, 'dock-icon-enabled.txt'),
   CONVERSATION_EMOJIS_PREF: join(ROOT_DIR, 'conversation-emojis-enabled.txt'),
+  MAX_PANES_PREF: join(ROOT_DIR, 'max-panes.txt'),
   SESSION_EMOJIS: join(ROOT_DIR, 'session-emojis.json'),
   // Live Voice Companion overlay toggle ("Live mode"). Absent/0 = off (opt-in), 1 = on.
   COMPANION_PREF: join(ROOT_DIR, 'live-companion-enabled.txt'),

@@ -2,7 +2,7 @@ import { JSX, memo, type ComponentProps, useCallback, useEffect, useLayoutEffect
 import { createPortal } from 'react-dom'
 import { Check, FolderPlus, Folders, LayoutGrid, Loader2, MessageSquare, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, SquarePen } from 'lucide-react'
 import { Button } from '../components/Button'
-import { ProjectGroupHeader, moveProject, useProjectReorder } from '../components/ProjectIcon'
+import { ProjectAvatar, ProjectGroupHeader, moveProject, useProjectReorder } from '../components/ProjectIcon'
 
 // The user's tree has 1,234 chats in one group - rendering them all is what made the sidebar crawl.
 const SIDEBAR_CHAT_CAP = 5
@@ -46,7 +46,7 @@ import { SessionRow, ProjectSettingsModal } from './MightySessionNavigation'
 import { ARCHIVED_CHATS, groupChats, HomeChats, homeChats, LOOSE_CHATS, PINNED_CHATS, useOneApp } from './one-app'
 import { AllProjectsModal } from './AllProjectsModal'
 import { SidebarRow, SidebarSection } from './MightySidebar'
-import { useFolded } from '../hooks/useFolded'
+import { useFolded, useShowPinnedProjectIcons } from '../hooks/useFolded'
 import { ContextRail } from './MightyConversationView'
 import { ChatDetails } from './chat-details'
 import { RailModeSwitch, SideBrowser } from '../components/side-browser'
@@ -868,11 +868,29 @@ export const ChatTab = memo(function ChatTab({
     return numberedRows.length
   }
 
-  const renderRow = (s: MightySession, place: 'pinned' | 'loose' | 'project'): JSX.Element => (
-    <SessionRow
-      key={s.id}
-      s={s}
-      leading={place === 'pinned' || unified ? <MessageSquare size={14} /> : undefined}
+  const [showPinnedProjectIcons] = useShowPinnedProjectIcons()
+
+  const renderRow = (s: MightySession, place: 'pinned' | 'loose' | 'project'): JSX.Element => {
+    const pinnedProject =
+      place === 'pinned' && showPinnedProjectIcons && s.projectId
+        ? projects.find((p) => p.id === s.projectId)
+        : undefined
+    return (
+      <SessionRow
+        key={s.id}
+        s={s}
+        leading={
+          pinnedProject ? (
+            <ProjectAvatar
+              icon={pinnedProject.icon}
+              imagePath={pinnedProject.imagePath}
+              size={15}
+              className="rounded-[4px]"
+            />
+          ) : place === 'pinned' || unified ? (
+            <MessageSquare size={14} />
+          ) : undefined
+        }
       shortcut={rowNumber(s.id)}
       nested={place === 'project' || (unified && place === 'pinned')}
       slim={unified}
@@ -895,8 +913,9 @@ export const ChatTab = memo(function ChatTab({
         setPendingProjectFor(s.id)
         setEditingProject({ id: '', name: '', created: '', updated: '' })
       }}
-    />
-  )
+      />
+    )
+  }
 
   const draftProjectId =
     draftTitle !== null && !sessions.some((s) => s.id === activePane?.sessionId)

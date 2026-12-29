@@ -725,6 +725,10 @@ export const buildUiLabels = (appName: string) => ({
   CONVERSATION_EMOJIS_HINT: 'Show 1 to 3 bespoke emojis next to each conversation so you can spot it at a glance.',
   SIDEBAR_MODEL_ICONS: 'Model icons in sidebar',
   SIDEBAR_MODEL_ICONS_HINT: 'Show which AI is running each chat.',
+  SIDEBAR_PINNED_PROJECT_ICONS: 'Project icons in Pinned',
+  SIDEBAR_PINNED_PROJECT_ICONS_HINT: 'Show which project each pinned item belongs to.',
+  MAX_PANES: 'Max panes per page',
+  MAX_PANES_HINT: 'Limit how many agents show side by side in Panes view so each pane stays roomy.',
   // Selection bar. Benefit, not mechanic: the user gets a rewrite without
   // reaching for a hotkey, so the label says what appears and what it does.
   SELECTION_BAR: 'Offer to fix text I highlight',

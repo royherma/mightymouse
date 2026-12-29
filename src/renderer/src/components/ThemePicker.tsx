@@ -3,10 +3,14 @@ import { createPortal } from 'react-dom'
 import { Check, Crosshair, Plus, RotateCcw, Save, Share2, Shield, Volume2, VolumeX, X } from 'lucide-react'
 import { Button } from './Button'
 import {
+  TACTILE_CHARGE_SOUNDS,
+  cycleTactileChargeSound,
   cycleTactileLayout,
   getTactilePrefs,
   subscribeTactileMode,
+  toggleTactileCrosshair,
   toggleTactileEmojis,
+  toggleTactileFx,
   toggleTactileMode,
   toggleTactileNumbers,
   toggleTactileSound
@@ -330,6 +334,17 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
                 <Button
                   variant="bare"
                   className="theme-demo-btn"
+                  data-active={tactilePrefs.crosshair}
+                  aria-pressed={tactilePrefs.crosshair}
+                  onClick={toggleTactileCrosshair}
+                  title="Show XY crosshair lines over the active pane"
+                >
+                  <Crosshair size={12} />
+                  Crosshair
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
                   data-active={tactilePrefs.sound}
                   aria-pressed={tactilePrefs.sound}
                   onClick={toggleTactileSound}
@@ -338,6 +353,16 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
                   {tactilePrefs.sound ? <Volume2 size={12} /> : <VolumeX size={12} />}
                   Sound
                 </Button>
+                {tactilePrefs.sound && (
+                  <Button
+                    variant="bare"
+                    className="theme-demo-btn"
+                    onClick={cycleTactileChargeSound}
+                    title="Cycle Tactile Mode charge instrument (Kalimba, Music Box, Harp, Marimba, Celesta, Cyber Koto)"
+                  >
+                    Tone: {TACTILE_CHARGE_SOUNDS.find((s) => s.id === tactilePrefs.chargeSound)?.label ?? 'Kalimba'}
+                  </Button>
+                )}
                 <Button
                   variant="bare"
                   className="theme-demo-btn"
@@ -357,6 +382,16 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
                   title="Show 1-4 keycap badges on Tactile Mode options"
                 >
                   Numbers
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  data-active={tactilePrefs.fx}
+                  aria-pressed={tactilePrefs.fx}
+                  onClick={toggleTactileFx}
+                  title="Projectile laser bolt and explosion particles on fire"
+                >
+                  FX
                 </Button>
                 <Button
                   variant="bare"

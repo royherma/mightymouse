@@ -23,6 +23,8 @@ export type SessionMenuContext = {
   pinned: boolean
   showModelIcons?: boolean
   toggleModelIcons?: () => void
+  showPinnedProjectIcons?: boolean
+  togglePinnedProjectIcons?: () => void
   open: () => void
   pin?: () => void
   rename?: () => void
@@ -41,6 +43,11 @@ export type ProjectMenuContext = {
   edit?: () => void
   showSubprojectIcons?: boolean
   toggleSubprojectIcons?: () => void
+}
+
+export type PinnedMenuContext = {
+  showPinnedProjectIcons: boolean
+  togglePinnedProjectIcons: () => void
 }
 
 export type SpecialistsMenuContext = {
@@ -84,6 +91,11 @@ export const SESSION_MENU: MenuEntry<SessionMenuContext>[] = [
     when: (c) => Boolean(c.toggleModelIcons),
     run: (c) => c.toggleModelIcons?.()
   },
+  {
+    label: (c) => (c.showPinnedProjectIcons ? 'Hide project icons in Pinned' : 'Show project icons in Pinned'),
+    when: (c) => c.pinned && Boolean(c.togglePinnedProjectIcons),
+    run: (c) => c.togglePinnedProjectIcons?.()
+  },
   SEPARATOR,
   {
     label: 'Open terminal',
@@ -108,6 +120,13 @@ export const PROJECT_MENU: MenuEntry<ProjectMenuContext>[] = [
   },
   SEPARATOR,
   ...folderEntries<ProjectMenuContext>()
+]
+
+export const PINNED_MENU: MenuEntry<PinnedMenuContext>[] = [
+  {
+    label: (c) => (c.showPinnedProjectIcons ? 'Hide project icons in Pinned' : 'Show project icons in Pinned'),
+    run: (c) => c.togglePinnedProjectIcons()
+  }
 ]
 
 export const SPECIALISTS_MENU: MenuEntry<SpecialistsMenuContext>[] = [

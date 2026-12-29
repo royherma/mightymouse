@@ -4,7 +4,7 @@ import type { ReactNode, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Lock, Maximize2, MessageSquare, Plus, Shapes, SquareTerminal, Unlock, X } from 'lucide-react'
 import { getLockedPanes, getStreamerConfig, subscribeStreamer, togglePanePrivacy } from '../streamer-mode'
-import { getTactileMode, setTactileMode, subscribeTactileMode, useTactileCommand } from '../tactile-mode'
+import { getTactileMode, setTactileMode, subscribeTactileMode, useTactileCommand, useTactileLongPressDeck } from '../tactile-mode'
 import { TactilePaneBar, TactileXyLayer } from './TactileCommandOverlay'
 import { Button } from './Button'
 import { AgentSettingsChip, useAgentModels } from './AgentModelPicker'
@@ -13,7 +13,7 @@ import { useTerminalView } from './ViewModeMenu'
 import { sessionRow } from '../../../shared/relay-status'
 import { PANE_INPUT_SELECTOR, PREFIX_HELP, cmuxCommand, paneInDirection, usePanePrefixKeys, type CmuxCommand, type PrefixCommand } from '../mighty/pane-prefix-keys'
 import { isTypingTarget } from '../mighty/mighty-shared'
-import type { AgentModelChoice, AgentRelaySessionInfo, SessionLoad } from '../../../shared/types'
+import { DEFAULT_MAX_PANES, type AgentModelChoice, type AgentRelaySessionInfo, type MaxPanesCount, type SessionLoad } from '../../../shared/types'
 import type { ReasoningEffort } from '../../../shared/model-sources'
 
 export type NewSessionPick = { harness?: AgentModelChoice['harness']; model?: string; effort?: ReasoningEffort; plan?: boolean }
@@ -344,6 +344,24 @@ function Divider(props: {
   )
 }
 
+function useMaxPanes(): MaxPanesCount {
+  const [maxPanes, setMaxPanes] = useState<MaxPanesCount>(DEFAULT_MAX_PANES)
+  useEffect(() => {
+    let live = true
+    void window.api?.settingsGetPrefs?.().then((p) => {
+      if (live && p?.maxPanes) setMaxPanes(p.maxPanes)
+    })
+    const off = window.api?.onMaxPanesChanged?.((next) => {
+      if (live) setMaxPanes(next)
+    })
+    return () => {
+      live = false
+      off?.()
+    }
+  }, [])
+  return maxPanes
+}
+
 export function SessionPanes(props: {
   sessions: AgentRelaySessionInfo[]
   loads: Record<string, SessionLoad>
@@ -407,8 +425,9 @@ export function SessionPanes(props: {
   const hiddenCount = all.filter((s) => closedSet.has(paneKey(s))).length
   const sessions = ordered(newestEmpty ? [...used, newestEmpty] : used, order).filter((s) => !closedSet.has(paneKey(s)))
 
+  const maxPanes = useMaxPanes()
   const rows = Math.max(1, Math.min(MAX_ROWS, Math.floor(((fit ?? 0) - (props.barSlot ? 0 : 36)) / ROW_MIN_PX)))
-  const perGroup = COLS * rows
+  const perGroup = Math.min(maxPanes, COLS * rows)
   const bucketOrder = props.bucketOf ? [...new Set(all.map(props.bucketOf))] : []
   const pages = paginate(sessions, perGroup, bucketOrder, props.bucketOf, props.bucketMark)
   const groups = pages.map((p) => p.items)
@@ -500,6 +519,12 @@ export function SessionPanes(props: {
     paneKey,
     needsYou,
     onZoom: zoomInto
+  })
+
+  useTactileLongPressDeck(gridRef, tactileOn, (target) => {
+    const pane = target.closest<HTMLElement>('.session-pane[data-pane-key]')
+    const key = pane?.dataset.paneKey
+    if (key) tactile.lockPane(key)
   })
 
   const barInner = (
@@ -674,27 +699,40 @@ export function SessionPanes(props: {
                   </Button>
                 </span>
               )}
-              {isTactileLocked && tactile.visibleOptions.length > 0 && (
+              {tactileOn && (isTactileLocked || tactile.optionsFor(session).length > 0) && (
                 <TactilePaneBar
-                  options={tactile.visibleOptions}
-                  page={tactile.safePage}
-                  totalPages={tactile.totalPages}
-                  charging={tactile.charging}
+                  options={isTactileLocked ? tactile.visibleOptions : tactile.optionsFor(session)}
+                  page={isTactileLocked ? tactile.safePage : 0}
+                  totalPages={isTactileLocked ? tactile.totalPages : 1}
+                  charging={isTactileLocked ? tactile.charging : null}
+                  refreshing={isTactileLocked ? tactile.refreshing : false}
+                  activePane={isTactileLocked}
                   emojisOn={tactile.emojisOn}
                   layout={tactile.layout}
                   docked
                   onHover={tactile.playHoverTick}
                   onCycle={() => tactile.cyclePage(1)}
-                  onStartCharge={(idx, opt, e) => {
+                  onStartCharge={(idx, opt, e, steer) => {
+                    tactile.lockPane(key)
                     const r = gridRef.current?.getBoundingClientRect()
-                    tactile.startCharge(idx, opt, r ? { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) } : undefined)
+                    tactile.startCharge(
+                      idx,
+                      opt,
+                      r ? { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) } : undefined,
+                      steer
+                    )
                   }}
+                  onSetChargeSteer={tactile.setChargeSteer}
                   onReleaseCharge={tactile.releaseCharge}
                   onCancelCharge={tactile.cancelCharge}
                 />
               )}
               {tactile.sentFlash?.key === key && (
-                <div className="tactile-sent-flash">SENT · {tactile.sentFlash.text}</div>
+                <div className="tactile-sent-flash">
+                  {tactile.sentFlash.text.startsWith('CANCELED')
+                    ? tactile.sentFlash.text
+                    : `${tactile.sentFlash.failed ? 'NOT SENT' : 'SENT'} · ${tactile.sentFlash.text}`}
+                </div>
               )}
               {isPrivate && (
                 <div className="session-pane-privacy-veil">

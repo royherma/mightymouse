@@ -7,6 +7,7 @@ const CAPS_KEY = 'mm.sidebar.projectCaps'
 const SHOW_CHATS_KEY = 'mm.sidebar.showChats'
 const SHOW_SPECIALISTS_KEY = 'mm.sidebar.showSpecialists'
 const SHOW_MODEL_ICONS_KEY = 'mm.sidebar.showModelIcons'
+const SHOW_PINNED_PROJECT_ICONS_KEY = 'mm.sidebar.showPinnedProjectIcons'
 const SIDEBAR_SORT_KEY = 'mm.sidebar.sort'
 
 export function useSidebarSort(): [SidebarSort, (next: SidebarSort) => void] {
@@ -47,6 +48,9 @@ export const useShowSpecialists = (): [boolean, (next: boolean) => void] =>
 
 export const useShowModelIcons = (): [boolean, (next: boolean) => void] =>
   useSharedFlag(SHOW_MODEL_ICONS_KEY, true)
+
+export const useShowPinnedProjectIcons = (): [boolean, (next: boolean) => void] =>
+  useSharedFlag(SHOW_PINNED_PROJECT_ICONS_KEY, true)
 
 export function useFolded(scope: string): [Record<string, boolean>, (id: string, shut: boolean) => void] {
   const storageKey = `${FOLDED_KEY}.${scope}`

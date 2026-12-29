@@ -590,7 +590,7 @@ export function getBroadcastScreenConfigsSnapshot(): Record<string, BroadcastScr
 export function setBroadcastProtectedSites(raw: string): void {
   protectedPatterns = raw
     .split(/[,\n]+/)
-    .map((s) => s.trim().toLowerCase())
+    .map((s) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, ''))
     .filter(Boolean)
   reapplyLastFrames()
   refreshAllPills()
@@ -637,14 +637,15 @@ function bestMatchLen(haystack: string, patterns: readonly string[]): number {
 }
 
 const ADDRESS_RE =
-  /(?<![a-z0-9.@-])((?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*|localhost)(?![a-z0-9@-])(?::\d+)?(?:(\/\S*)|[?#]\S*)?/g
+  /(?<![a-z0-9.@-])((?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*|(?:\d{1,3}\.){3}\d{1,3}|localhost)(?![a-z0-9@-])(:\d+)?(?:(\/\S*)|[?#]\S*)?/g
 
-function addressesIn(text: string): { host: string; path: string }[] {
+function addressesIn(text: string): { host: string; port: string; path: string }[] {
   const lower = text.trim().toLowerCase()
-  if (lower.startsWith('file://')) return [{ host: 'localhost', path: lower.slice(7) }]
+  if (lower.startsWith('file://')) return [{ host: 'localhost', port: '', path: lower.slice(7) }]
   return [...lower.matchAll(ADDRESS_RE)].map((m) => ({
     host: m[1].replace(/^www\./, ''),
-    path: m[2] ?? ''
+    port: m[2] ?? '',
+    path: m[3] ?? ''
   }))
 }
 
@@ -661,7 +662,7 @@ function whitelistMatchLen(text: string): number {
       const hostOk = site.includes('.')
         ? host === site || host.endsWith(`.${site}`)
         : host === site || host === `${site}.localhost`
-      if (hostOk && path.startsWith(prefix)) best = Math.max(best, entry.length)
+      if (hostOk && path.startsWith(prefix)) best = Math.max(best, site.length + prefix.length)
     }
     return best
   })
@@ -672,8 +673,12 @@ function protectedMatchLen(text: string): number {
   const addresses = addressesIn(text)
   if (!addresses.length) return 0
   let best = 0
-  for (const { host, path } of addresses) {
-    best = Math.max(best, bestMatchLen(`${host}${path}`, protectedPatterns))
+  for (const { host, port, path } of addresses) {
+    best = Math.max(
+      best,
+      bestMatchLen(`${host}${path}`, protectedPatterns),
+      bestMatchLen(`${host}${port}${path}`, protectedPatterns)
+    )
   }
   return best
 }

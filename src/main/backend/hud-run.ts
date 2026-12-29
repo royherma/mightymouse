@@ -513,7 +513,9 @@ function runActTurn(opts: HudRunOptions): void {
   try {
     mkdirSync(runDir, { recursive: true })
     writeFileSync(PATHS.LATEST_ACT, runDir, 'utf-8')
-  } catch {}
+  } catch {
+    void 0
+  }
 
   const auditPath = join(PATHS.ACTS_AUDITS, `${stamp}-${basename}.json`)
   const runJsonPath = join(runDir, 'run.json')
@@ -528,7 +530,9 @@ function runActTurn(opts: HudRunOptions): void {
       const enc = JSON.stringify(enriched, null, 2)
       writeFileSync(runJsonPath, enc, 'utf-8')
       writeFileSync(auditPath, enc, 'utf-8')
-    } catch {}
+    } catch {
+      void 0
+    }
   }
 
   // Act runs get one History row, result = the agent's summary.
@@ -764,10 +768,14 @@ function runActTurn(opts: HudRunOptions): void {
       if (result) {
         try {
           writeFileSync(resultFile, result, 'utf-8')
-        } catch {}
+        } catch {
+          void 0
+        }
       }
 
-      const act = parseActResult(result || '')
+      const parsedAct = parseActResult(result || '')
+      const trimmedResult = (result || '').trim()
+      const act = parsedAct ?? (trimmedResult ? { summary: trimmedResult, outputPath: null } : null)
       if (!act) {
         writeAudit({
           ts: new Date().toISOString(),
@@ -796,7 +804,7 @@ function runActTurn(opts: HudRunOptions): void {
       }
 
       const baseSummary = act.summary || 'done'
-      const isFailure = baseSummary.toLowerCase().includes('failed')
+      const isFailure = parsedAct ? baseSummary.toLowerCase().includes('failed') : false
       // Fall back to the run dir so "click to reveal" always works. revealIsDir
       // tells the renderer to label the button "Open run folder" vs "Show in Finder",
       // and makes the no-output case obvious instead of a mystery file path.
@@ -1226,7 +1234,7 @@ function runAskOrRewriteTurn(opts: HudRunOptions): void {
       // opened the progress sheet for, same as chatChunk vs an open thread.
       if (isPhoneRun(runId)) sendToPhone({ type: 'actProgress', runId, phase, detail })
     },
-    onDone: async (result, exitCode, _stdOut, stdErr, duration, _promptFile, _outFile) => {
+    onDone: async (result, exitCode, _stdOut, stdErr, duration) => {
       EVENTS.append({
         run_id: opts.historyRunId,
         event: 'cli_completed',

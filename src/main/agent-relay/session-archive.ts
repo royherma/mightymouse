@@ -144,27 +144,28 @@ export function renameArchivedSession(ref: string, name: string): boolean {
   const clean = name.trim().slice(0, 120)
   if (!ref || !clean) return false
   const all = entries()
-  let changed = false
+  const byId = Object.keys(all).filter((key) => all[key].session.sessionId === ref)
+  const byRef = Object.keys(all).filter((key) => {
+    const s = all[key].session
+    return (
+      !s.sessionId &&
+      (s.stated === ref || s.origin?.ptyId === ref || s.origin?.tmuxPane === ref || s.label === ref)
+    )
+  })
+  const hits = byId.length ? byId : byRef.length === 1 ? byRef : []
+  if (!hits.length) return false
   const next: ArchiveEntries = {}
   for (const [key, entry] of Object.entries(all)) {
-    const s = entry.session
-    const hit =
-      s.sessionId === ref ||
-      s.stated === ref ||
-      s.origin?.ptyId === ref ||
-      s.origin?.tmuxPane === ref ||
-      s.label === ref
-    if (!hit) {
+    if (!hits.includes(key)) {
       next[key] = entry
       continue
     }
-    const updated: AgentRelaySessionInfo = { ...s, stated: clean }
+    const updated: AgentRelaySessionInfo = { ...entry.session, stated: clean }
     const nextKey = sessionArchiveKey(updated)
     next[nextKey] = { ...entry, session: updated }
-    changed = true
   }
-  if (changed) save(next)
-  return changed
+  save(next)
+  return true
 }
 
 export function importSessionArchive(incoming: unknown): void {

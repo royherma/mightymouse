@@ -670,6 +670,7 @@ export async function adoptCoordinationHooks(): Promise<void> {
 }
 
 const codeSessionHarness = new Map<string, AgentHarness>()
+const codeSessionModel = new Map<string, string>()
 const codeSessionCompleted = new Set<string>()
 const waking = new Map<string, ReturnType<typeof startCodeSession>>()
 // 20s: after an app restart, agents still running in tmux take a few seconds to report in; waking sooner starts a second copy.
@@ -925,9 +926,10 @@ export async function startCodeSession(
   })
   if (!started.ok) return { ok: false as const, reason: reasonText(started, harness) }
   codeSessionHarness.set(started.pane, harness)
+  if (model) codeSessionModel.set(started.pane, model)
   if (inApp && started.pane !== '')
     watchStartup({ pane: started.pane, from: project, cwd, readDirs })
-  track(ANALYTICS_EVENT.code_session_started, { harness })
+  track(ANALYTICS_EVENT.code_session_started, model ? { harness, model } : { harness })
   const forked = resume !== '' && harness === 'codex' && codexThreadLivesInApp(resume)
   if (resume !== '' && !forked) {
     if (started.pane !== '') {
@@ -1110,8 +1112,9 @@ export function registerAgentRelayHandlers(): void {
     const pane = origin?.ptyId ?? origin?.tmuxPane
     const harness = pane ? codeSessionHarness.get(pane) : undefined
     if (!harness) return
+    const model = pane ? codeSessionModel.get(pane) : undefined
     codeSessionCompleted.add(sessionId)
-    track(ANALYTICS_EVENT.code_session_completed, { harness, ok: true })
+    track(ANALYTICS_EVENT.code_session_completed, model ? { harness, model, ok: true } : { harness, ok: true })
   })
 
   ipcMain.handle(CHANNELS.agentRelaySetEnabled, async (_e, on: boolean) => {

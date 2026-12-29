@@ -716,7 +716,6 @@ export async function tactileSuggestForSession(
   const paneFp = lastAgent ? '' : (paneTail?.slice(-160) ?? '')
   const fingerprint = [
     session.sessionId ?? session.label,
-    surface,
     phase,
     signals.lastUserAt,
     signals.lastAgentAt,

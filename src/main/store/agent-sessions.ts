@@ -15,8 +15,11 @@ function append(entry: AgentSessionEntry): void {
 }
 
 export const AGENT_SESSIONS = {
-  started(): void {
-    track(ANALYTICS_EVENT.relay_session_started)
+  started(meta?: { agent?: string; model?: string }): void {
+    const props: { agent?: string; model?: string } = {}
+    if (meta?.agent) props.agent = meta.agent
+    if (meta?.model) props.model = meta.model
+    track(ANALYTICS_EVENT.relay_session_started, props)
     append({ ts: new Date().toISOString(), kind: 'started' })
   },
 

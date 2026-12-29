@@ -8,7 +8,7 @@ import { getModelCatalog } from '../model-catalog'
 import { clearAntigravityModelCache } from '../voice-routing/agent-models'
 import { relayoutHuds } from '../hud-window'
 import { broadcastStatus as broadcastAgentRelayStatus } from './agent-relay'
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import { existsSync } from 'fs'
 import { homedir } from 'os'
 import { spawn } from 'child_process'
@@ -30,6 +30,9 @@ import {
 } from '../backend/plan-logins'
 import {
   PermissionKey,
+  DEFAULT_MAX_PANES,
+  MAX_PANES_OPTIONS,
+  MaxPanesCount,
   SettingsState,
   SettingsPatch,
   StoredSettings,
@@ -731,6 +734,7 @@ export function registerSettingsHandlers(): void {
     showTiming: PREFS.getShowTiming(),
     dynamicIsland: PREFS.getDynamicIsland(),
     conversationEmojis: PREFS.getConversationEmojis(),
+    maxPanes: PREFS.getMaxPanes(),
     selectionBar: PREFS.getSelectionBar(),
     selectionBarFast: PREFS.getSelectionBarFast(),
     dockIcon: PREFS.getDockIcon(),
@@ -865,6 +869,18 @@ export function registerSettingsHandlers(): void {
     PREFS.setConversationEmojis(next)
     broadcastAgentRelayStatus()
     track(ANALYTICS_EVENT.setting_toggled, { key: 'conversation_emojis', value: String(next) })
+    return next
+  })
+
+  ipcMain.handle(CHANNELS.settingsSetMaxPanes, async (_, count: number) => {
+    const next: MaxPanesCount = (MAX_PANES_OPTIONS as readonly number[]).includes(count)
+      ? (count as MaxPanesCount)
+      : DEFAULT_MAX_PANES
+    PREFS.setMaxPanes(next)
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(CHANNELS.maxPanesChanged, next)
+    }
+    track(ANALYTICS_EVENT.setting_toggled, { key: 'max_panes', value: String(next) })
     return next
   })
 

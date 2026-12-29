@@ -82,7 +82,11 @@ export const SECTIONS = {
   island: { title: 'Dynamic Island', keywords: 'dynamic island notch live activity' },
   conversationEmojis: {
     title: CONFIG.UI_LABELS.CONVERSATION_EMOJIS,
-    keywords: 'conversation emojis model provider icon icons claude gemini codex visual remember sidebar session badge three'
+    keywords: 'conversation emojis model provider project pinned icon icons claude gemini codex visual remember sidebar session badge three'
+  },
+  panes: {
+    title: CONFIG.UI_LABELS.MAX_PANES,
+    keywords: 'panes max grid layout columns four two six 2x2 per page side by side'
   },
   selectionBar: {
     title: 'Highlight to fix',
@@ -223,7 +227,7 @@ export const BUCKETS = {
     'suggestions'
   ],
   // Everyday app behavior — how it looks and sounds, not what it captures.
-  general: ['darkMode', 'conversationEmojis', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'cursorBoost', 'autoPaste'],
+  general: ['darkMode', 'conversationEmojis', 'panes', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'cursorBoost', 'autoPaste'],
   // What gets remembered, logged, or written to disk.
   privacy: ['broadcastMode', 'feedback', 'agentPhotos', 'decisionCards', 'incognito', 'privacy'],
   advanced: [

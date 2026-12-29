@@ -15,6 +15,7 @@ import type {
 import type { ReasoningEffort } from '../shared/model-sources'
 import {
   HistoryItem,
+  MaxPanesCount,
   SettingsState,
   SettingsPatch,
   SoundTriggerRecordResult,
@@ -298,6 +299,7 @@ interface CustomAPI {
   codeStartupReveal: (pane: string) => Promise<boolean>
   onIncognitoChanged: (callback: (on: boolean) => void) => () => void
   onBroadcastModeChanged: (callback: (on: boolean) => void) => () => void
+  onMaxPanesChanged: (callback: (count: MaxPanesCount) => void) => () => void
   onViewAsUserChanged: (callback: (on: boolean) => void) => () => void
   onBackendChanged: (callback: (backend: BackendId) => void) => () => void
   getModelCatalog: () => Promise<ModelCatalogEntry[]>
@@ -653,6 +655,7 @@ interface CustomAPI {
     showTiming: boolean
     dynamicIsland: boolean
     conversationEmojis: 0 | 1 | 2 | 3
+    maxPanes: MaxPanesCount
     selectionBar: boolean
     selectionBarFast: boolean
     dockIcon: boolean
@@ -702,6 +705,7 @@ interface CustomAPI {
   settingsSetShowTiming: (on: boolean) => Promise<boolean>
   settingsSetDynamicIsland: (on: boolean) => Promise<boolean>
   settingsSetConversationEmojis: (count: 0 | 1 | 2 | 3) => Promise<0 | 1 | 2 | 3>
+  settingsSetMaxPanes: (count: MaxPanesCount) => Promise<MaxPanesCount>
   settingsSetSelectionBar: (on: boolean) => Promise<boolean>
   settingsSetSelectionBarFast: (on: boolean) => Promise<boolean>
   settingsSetDockIcon: (on: boolean) => Promise<boolean>

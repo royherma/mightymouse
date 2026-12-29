@@ -5,10 +5,16 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { publishedNameFor, clearPublishedNameCache } from '../published-names'
+import {
+  clearManualSessionName,
+  clearPublishedNameCache,
+  manualPublishedNameFor,
+  publishManualSessionName,
+  publishedNameFor
+} from '../published-names'
 
 let home: string
 const realHome = process.env.HOME
@@ -63,5 +69,36 @@ describe('names published by the naming hook', () => {
   it('treats an empty name file as no name, not as a blank row', () => {
     publish('e94e9f25-0000-0000-0000-000000000000', '   ')
     expect(publishedNameFor('e94e9f25')).toBeUndefined()
+  })
+})
+
+describe('a name the user typed', () => {
+  const ID = '3fc9b195-7b8a-4724-9586-b138cb945ce0'
+
+  it('replaces the hook name at once and counts as manual', () => {
+    publish(ID, 'mm-hook-name')
+    expect(publishedNameFor('3fc9b195')).toBe('mm-hook-name')
+    expect(manualPublishedNameFor(ID)).toBeUndefined()
+    expect(publishManualSessionName(ID, '  Fix login  ')).toBe(true)
+    expect(manualPublishedNameFor(ID)).toBe('Fix login')
+    expect(publishedNameFor('3fc9b195')).toBe('Fix login')
+  })
+
+  it('shows up at once for an agent that had no name when last looked up', () => {
+    expect(publishedNameFor('3fc9b195')).toBeUndefined()
+    publishManualSessionName(ID, 'Fix login')
+    expect(publishedNameFor('3fc9b195')).toBe('Fix login')
+  })
+
+  it('stops being manual once cleared, so automatic naming can take over', () => {
+    publishManualSessionName(ID, 'Fix login')
+    clearManualSessionName(ID)
+    expect(manualPublishedNameFor(ID)).toBeUndefined()
+  })
+
+  it('refuses a blank name and an id that points outside the names folder', () => {
+    expect(publishManualSessionName(ID, '   ')).toBe(false)
+    expect(publishManualSessionName('../settings', 'pwned')).toBe(false)
+    expect(existsSync(join(home, '.claude', 'settings'))).toBe(false)
   })
 })

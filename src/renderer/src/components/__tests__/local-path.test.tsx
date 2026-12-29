@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Markdown } from '../Markdown'
-import { InlineMedia } from '../local-path'
+import { InlineMedia, hrefToPath } from '../local-path'
 
 const CWD = '/Users/roy/Dev/App'
 ;(globalThis as { window?: unknown }).window = {
@@ -42,5 +42,10 @@ describe('local paths in agent text', () => {
       <InlineMedia text={'[cut.mp4](file:///Users/roy/Dev/App/out/cut.mp4)'} cwd={CWD} />
     )
     expect(html.match(/<video/g)?.length).toBe(1)
+  })
+
+  it('opens a ~/ link in the home folder, not inside the project', () => {
+    expect(hrefToPath('~/Desktop/my%20shot.png:12', CWD)).toBe('/Users/roy/Desktop/my shot.png')
+    expect(hrefToPath('https://example.com/~/a.png', CWD)).toBeUndefined()
   })
 })

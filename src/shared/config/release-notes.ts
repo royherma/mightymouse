@@ -4,6 +4,25 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.66.0',
+    date: '2026-12-29',
+    changes: [
+      { icon: '🕹️', title: 'Hold to steer, charge, and feel every reply.', detail: 'Hold any suggestion to bloom the Steering Deck, steer Ambitious, Better, or Faster, and charge up to 1000x with sound and impact FX. Also suggests live moves MID-RUN.' },
+      { icon: '🤖', title: 'Gemini Helium and GPT-6.2 Cyber are here.', detail: 'Pick Gemini Helium or GPT-6.2 Cyber right in your model picker, with Nano Banana 3 now set as the default for images.' },
+      { icon: '🧩', title: 'Keep panes roomy and spot pinned projects faster.', detail: 'Set Max panes per page to 2, 4, or 6 in Settings so split views stay readable, and show project icons next to Pinned items.' }
+    ]
+  },
+  {
+    version: '0.65.0',
+    date: '2026-12-29',
+    changes: [
+      { icon: '⌨️', title: 'Answer your agents with one tap.', detail: 'Press Command, Shift and M, rest on any agent, and tap 1, 2 or 3 to send the next step. Hold the key longer for a DEEPER pass, or press 4 for fresh ideas.' },
+      { icon: '📄', title: 'Preview PDFs and videos by resting on them.', detail: 'Hold your cursor on a picture, PDF, video or web page file in any conversation and it opens. Turn on Hover to open links in Settings, under Chat.' },
+      { icon: '🧭', title: 'Rename any conversation yourself.', detail: 'Right-click it in the sidebar, choose Rename, and type the name you want. The details panel also stays the way YOU left it after a restart.' },
+      { icon: '🎥', title: 'Broadcast mode is now called Streamer mode.', detail: 'Same blur, clearer name. It now goes by the page you have OPEN, so the title of a background tab no longer blurs a page you chose to show.' }
+    ]
+  },
+  {
     version: '0.64.4',
     date: '2026-12-28',
     changes: [

@@ -79,6 +79,9 @@ import {
   isPhoneRemoteMirrorPlacement,
   VoiceRoutingMode,
   ConversationEmojiCount,
+  DEFAULT_MAX_PANES,
+  MAX_PANES_OPTIONS,
+  MaxPanesCount,
   MightyMode,
   isMightyMode
 } from '../../shared/types'
@@ -1292,6 +1295,29 @@ export const PREFS = {
       writeFileSync(PATHS.CONVERSATION_EMOJIS_PREF, String(clamped), 'utf-8')
     } catch (err) {
       console.error('Failed to write conversation emojis count:', err)
+    }
+  },
+
+  getMaxPanes(): MaxPanesCount {
+    if (!existsSync(PATHS.MAX_PANES_PREF)) return DEFAULT_MAX_PANES
+    try {
+      const n = Number(readFileSync(PATHS.MAX_PANES_PREF, 'utf-8').trim())
+      return (MAX_PANES_OPTIONS as readonly number[]).includes(n)
+        ? (n as MaxPanesCount)
+        : DEFAULT_MAX_PANES
+    } catch {
+      return DEFAULT_MAX_PANES
+    }
+  },
+
+  setMaxPanes(count: MaxPanesCount): void {
+    const valid: MaxPanesCount = (MAX_PANES_OPTIONS as readonly number[]).includes(count)
+      ? count
+      : DEFAULT_MAX_PANES
+    try {
+      writeFileSync(PATHS.MAX_PANES_PREF, String(valid), 'utf-8')
+    } catch (err) {
+      console.error('Failed to write max panes:', err)
     }
   },
 

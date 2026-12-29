@@ -70,9 +70,13 @@ const QUESTION_LEAD_RE =
 const EDIT_SIGNAL_RE =
   /\b(?:edited|updated|created|modified|fixed|committed|pushed|deployed|wrote|added|removed|refactored|patched)\b/i
 
+const EMPHASIS_RE = /(?<![\w/*])(\*{1,3}|_{1,2}|~~)(?=\S)(.+?)(?<=\S)\1(?!\w|\.\w)/g
+
 function truncateLabel(raw: string, max = MAX_LABEL_CHARS): string {
   const clean = raw
-    .replace(/[`*_~]/g, '')
+    .replace(/`/g, '')
+    .replace(EMPHASIS_RE, '$2')
+    .replace(/^\*{2,}|\*{2,}$/g, '')
     .replace(/\s+/g, ' ')
     .replace(/^[-:\u2013\u2014•\s]+|[-:\u2013\u2014•\s]+$/g, '')
     .trim()
@@ -208,30 +212,6 @@ export function deterministicTactileOptions(ctx: TactileSuggestContext): Tactile
       phase: ctx.phase,
       source: 'deterministic',
       primary,
-      secondary: []
-    }
-  }
-
-  if (ctx.phase === 'working_early' || ctx.phase === 'working_long') {
-    return {
-      phase: ctx.phase,
-      source: 'deterministic',
-      primary: [
-        {
-          id: 'work-status',
-          label: '1-line status',
-          emoji: '📋',
-          sendText: 'Give me a 1-line status update.',
-          chargeable: false,
-          escalations: [
-            'Give me a 3-bullet status update with what changed so far.',
-            'Give me a clear breakdown of progress, blockers, and remaining steps.',
-            'Pause and give a full audit of everything done, risks found, and next moves.'
-          ]
-        },
-        { id: 'work-pause', label: 'Pause after step', emoji: '⏸️', sendText: 'Pause after this step and check in.', chargeable: false },
-        { id: 'work-cancel', label: 'Cancel run', emoji: '⏹️', action: 'cancel', chargeable: false }
-      ],
       secondary: []
     }
   }

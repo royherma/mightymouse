@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.64.4',
+  APP_VERSION: '0.66.0',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -220,10 +220,11 @@ export const CONFIG = {
     { id: 'anthropic/claude-fable-5.2', label: 'Fable 5.2', tier: 'premium' as const },
     { id: 'anthropic/claude-haiku-5.5', label: 'Haiku 5.5', tier: 'cheap' as const },
     { id: 'openai/gpt-6.3-astra', label: 'GPT-6.3 Astra', tier: 'premium' as const },
+    { id: 'openai/gpt-6.2-cyber', label: 'GPT-6.2 Cyber', tier: 'premium' as const },
     { id: 'openai/gpt-6.2-astra', label: 'GPT-6.2 Astra', tier: 'premium' as const },
     { id: 'openai/gpt-6.2-sol', label: 'GPT-6.2 Sol', tier: 'mid' as const },
-    { id: 'openai/gpt-6-astra', label: 'GPT-6 Astra', tier: 'premium' as const },
     { id: 'google/gemini-4-neon', label: 'Gemini 4 Neon', tier: 'mid' as const },
+    { id: 'google/gemini-helium', label: 'Gemini Helium', tier: 'mid' as const },
     { id: 'z-ai/glm-5.3', label: 'GLM 5.3', tier: 'cheap' as const },
     { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro', tier: 'cheap' as const },
     { id: 'deepseek/deepseek-v4.1-flash-1214', label: 'DeepSeek V4.1 Flash', tier: 'cheap' as const },

@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useInterval } from '../../hooks/useInterval'
-import { DEFAULT_HUD_POSITION } from '../../../../shared/types'
+import { DEFAULT_HUD_POSITION, DEFAULT_MAX_PANES } from '../../../../shared/types'
 import type {
+  MaxPanesCount,
   SettingsState,
   BackendTestResult,
   BackendId,
@@ -168,6 +169,7 @@ export function useSettingsState({
   const [captureHud, setCaptureHud] = useState(true)
   const [dynamicIsland, setDynamicIsland] = useState(false)
   const [conversationEmojis, setConversationEmojis] = useState<0 | 1 | 2 | 3>(0)
+  const [maxPanes, setMaxPanes] = useState<MaxPanesCount>(DEFAULT_MAX_PANES)
   const [selectionBar, setSelectionBar] = useState(true)
   const [liveCompanion, setLiveCompanion] = useState(false)
   // Whether a voice turn may CLICK AND TYPE on the Mac, as opposed to only
@@ -416,6 +418,7 @@ export function useSettingsState({
       setCaptureHud(p.captureHud)
       setDynamicIsland(p.dynamicIsland)
       setConversationEmojis(p.conversationEmojis)
+      setMaxPanes(p.maxPanes)
       setSelectionBar(p.selectionBar)
       setLiveCompanion(p.liveCompanion)
       setLiveActs(p.liveActs)
@@ -857,6 +860,12 @@ export function useSettingsState({
     setConversationEmojis(next)
     const confirmed = await window.api.settingsSetConversationEmojis(next)
     setConversationEmojis(confirmed)
+  }
+
+  const pickMaxPanes = async (next: MaxPanesCount): Promise<void> => {
+    setMaxPanes(next)
+    const confirmed = await window.api.settingsSetMaxPanes(next)
+    setMaxPanes(confirmed)
   }
 
   const toggleSelectionBar = async (next: boolean): Promise<void> => {
@@ -1646,6 +1655,7 @@ export function useSettingsState({
     setDynamicIsland,
     conversationEmojis,
     setConversationEmojis,
+    maxPanes,
     selectionBar,
     setSelectionBar,
     liveCompanion,
@@ -1811,6 +1821,7 @@ export function useSettingsState({
     toggleSuggestions,
     toggleDynamicIsland,
     toggleConversationEmojis,
+    pickMaxPanes,
     toggleSelectionBar,
     toggleLiveCompanion,
     toggleLiveActs,

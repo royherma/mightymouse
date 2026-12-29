@@ -3,7 +3,7 @@ import { CMD_ZERO_EVENT } from '../mighty/pane-zoom'
 import { JSX, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowUpDown, Bell, ChevronDown, ChevronRight, CircleDot, FolderPlus, GripVertical, House, MessageSquare, Pencil, Pin, PinOff, Plus, Search, Terminal } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
-import { ProjectGroupHeader, useProjectReorder } from './ProjectIcon'
+import { ProjectAvatar, ProjectGroupHeader, useProjectReorder } from './ProjectIcon'
 import { matchesSession, sessionHaystack, sessionRow } from '../../../shared/relay-status'
 import type { SessionRow } from '../../../shared/relay-status'
 import {
@@ -31,9 +31,16 @@ import './AgentProjects.css'
 import { HoverScroll } from './hover-scroll'
 import { SubprojectAvatar, matchSubproject, useSubprojects } from './SubprojectAvatar'
 import { Tooltip, useTooltip } from './Tooltip'
-import { PROJECT_MENU, SESSION_MENU, sessionRef, showMenu } from './sidebar-menus'
+import { PINNED_MENU, PROJECT_MENU, SESSION_MENU, sessionRef, showMenu } from './sidebar-menus'
 import { FoldChevron } from '../mighty/MightySidebar'
-import { useFolded, useProjectCaps, useShowChats, useShowModelIcons, useSidebarSort } from '../hooks/useFolded'
+import {
+  useFolded,
+  useProjectCaps,
+  useShowChats,
+  useShowModelIcons,
+  useShowPinnedProjectIcons,
+  useSidebarSort
+} from '../hooks/useFolded'
 import { AgentMark, modelVendor } from './AgentMark'
 import { ConductorImport } from './ConductorImport'
 import { ARCHIVED_CHATS, LOOSE_CHATS, PINNED_CHATS, useOneApp } from '../mighty/one-app'
@@ -290,6 +297,7 @@ export function AgentProjectList({
   const [folded, fold] = useFolded('agents')
   const [projectCaps, setProjectCap] = useProjectCaps('agents')
   const [showModelIcons, setShowModelIcons] = useShowModelIcons()
+  const [showPinnedProjectIcons, setShowPinnedProjectIcons] = useShowPinnedProjectIcons()
   const [sidebarSort, setSidebarSort] = useSidebarSort()
   const resizeRef = useRef<{ id: string; startY: number; startCount: number; maxCount: number; rowHeight: number } | null>(null)
   const [resizingId, setResizingId] = useState<string | null>(null)
@@ -511,7 +519,12 @@ export function AgentProjectList({
 
   const renderEntry = (entry: SessionEntry, children: SessionEntry[] = [], isChild = false): JSX.Element => {
     const session = entry.session
-    const iconsFrom = groups.find((g) => g.showSubprojectIcons && g.entries.includes(entry))
+    const ownerGroup = groups.find((g) => g.entries.includes(entry))
+    const iconsFrom = ownerGroup?.showSubprojectIcons ? ownerGroup : undefined
+    const pinnedProject =
+      showPinnedProjectIcons && !isChild && pinnedHere(entry) && ownerGroup && ownerGroup.id !== UNASSIGNED
+        ? ownerGroup
+        : undefined
     const key = keyFor(session)
     const row = entry.row
     const vendor = modelVendor(session.model) ?? row.vendor
@@ -556,6 +569,16 @@ export function AgentProjectList({
             <AgentMark vendor={vendor} size={12} />
           </span>
         )}
+        {pinnedProject && (
+          <span className="agent-projects-row-sub" title={pinnedProject.name} aria-hidden>
+            <ProjectAvatar
+              icon={pinnedProject.icon}
+              imagePath={pinnedProject.imagePath}
+              size={16}
+              className="rounded-[4px]"
+            />
+          </span>
+        )}
         {iconsFrom && !isChild && <RowSubproject projectId={iconsFrom.id} session={session} />}
         {refreshing[key] ? (
           <span
@@ -580,7 +603,7 @@ export function AgentProjectList({
       >
       <div
         className="agent-session-row-wrap"
-        data-rail-project={pinnedHere(entry) ? groups.find((g) => g.entries.includes(entry))?.id : undefined}
+        data-rail-project={pinnedHere(entry) ? ownerGroup?.id : undefined}
         data-pin={onPin && !archived && !isChild ? '' : undefined}
         draggable={!isChild && !isRenaming}
         onDragStart={(e) =>
@@ -599,6 +622,8 @@ export function AgentProjectList({
             pinned: pinnedHere(entry),
             showModelIcons,
             toggleModelIcons: () => setShowModelIcons(!showModelIcons),
+            showPinnedProjectIcons,
+            togglePinnedProjectIcons: () => setShowPinnedProjectIcons(!showPinnedProjectIcons),
             open: () => onPick(session),
             pin: onPin && (() => onPin(session)),
             rename: () => {
@@ -766,7 +791,15 @@ export function AgentProjectList({
       {(pinnedEntries.length > 0 || chatsIn(PINNED_CHATS) > 0) && (
         <div className="mb-2 max-h-[40%] shrink-0 overflow-y-auto overflow-x-hidden">
           <div className="agent-projects-group" data-rail-project={PINNED_SESSIONS_TABLE}>
-            <div className="group/pinned flex items-center gap-1.5 px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted">
+            <div
+              className="group/pinned flex items-center gap-1.5 px-2.5 pb-[5px] pt-4 text-[11.5px] font-semibold text-muted"
+              onContextMenu={(e) =>
+                void showMenu(e, PINNED_MENU, {
+                  showPinnedProjectIcons,
+                  togglePinnedProjectIcons: () => setShowPinnedProjectIcons(!showPinnedProjectIcons)
+                })
+              }
+            >
               <Button
                 variant="bare"
                 onClick={() => onOpenTable(PINNED_SESSIONS_TABLE)}

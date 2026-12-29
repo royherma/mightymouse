@@ -37,6 +37,7 @@ export type SettingKey =
   | 'selection_bar_fast'
   | 'dock_icon'
   | 'conversation_emojis'
+  | 'max_panes'
   | 'suggestions'
   | 'click_enabled'
   | 'fn_listen_enabled'
@@ -459,9 +460,9 @@ export interface AnalyticsEventMap {
    *  rising `asked` means the agent outlives the wait and the row self-reaps,
    *  which reads to the user as a wrap that did nothing. */
   relay_session_wrap_finished: { source: RelaySessionWrapSource; outcome: string };
-  relay_session_started: NoProps;
-  code_session_started: { harness: string };
-  code_session_completed: { harness: string; ok: boolean };
+  relay_session_started: { agent?: string; model?: string };
+  code_session_started: { harness: string; model?: string };
+  code_session_completed: { harness: string; model?: string; ok: boolean };
   code_project_added: { first: boolean; has_folder: boolean };
   agents_imported: { count: number };
   ftue_path_picked: { path: 'talk' | 'phone' | 'code' | 'skip' };

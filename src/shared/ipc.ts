@@ -202,6 +202,8 @@ export const CHANNELS = Object.freeze({
   settingsSetShowTiming: 'settings-set-show-timing',
   settingsSetDynamicIsland: 'settings-set-dynamic-island',
   settingsSetConversationEmojis: 'settings-set-conversation-emojis',
+  settingsSetMaxPanes: 'settings-set-max-panes',
+  maxPanesChanged: 'max-panes-changed',
   // Selection bar (pops over highlighted text). Starts/stops the mouse watcher
   // live, same as settingsSetDynamicIsland shows/hides its window.
   settingsSetSelectionBar: 'settings-set-selection-bar',

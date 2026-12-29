@@ -42,6 +42,17 @@ describe('parseActResult', () => {
     const result = parseActResult(text)
     expect(result).toEqual({ summary: 'resized image', outputPath: '/tmp/out.png' })
   })
+
+  it('markdown-wrapped ACT_RESULT line', () => {
+    expect(parseActResult('**ACT_RESULT:** opened Chrome | OUTPUT:')).toEqual({
+      summary: 'opened Chrome',
+      outputPath: null
+    })
+    expect(parseActResult('- `ACT_RESULT: saved file | OUTPUT: /tmp/a.txt`')).toEqual({
+      summary: 'saved file',
+      outputPath: '/tmp/a.txt'
+    })
+  })
 })
 
 describe('cleanOutput', () => {

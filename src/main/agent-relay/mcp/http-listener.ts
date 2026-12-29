@@ -612,7 +612,7 @@ function registerPresence(req: IncomingMessage, res: ServerResponse): void {
   // exceeds -- so the disk cache is what carries `since` across one. Ordered
   // after it because a live blip has the fresher answer of the two.
   const known = reclaimed?.since ?? interimSince ?? launchedSince ?? recallSessionStart(reclaimKey)
-  if (known === undefined) AGENT_SESSIONS.started()
+  if (known === undefined) AGENT_SESSIONS.started({ agent: facts?.agent, model: facts?.model })
   const since = known ?? Date.now()
   rememberSessionStart(reclaimKey, since)
   const pendingBusyAt = takePendingBusyPane(origin?.ptyId ?? origin?.tmuxPane)

@@ -27,7 +27,9 @@ export function parseClaudeJsonOutput(raw: string): string | null {
         }
       }
     }
-  } catch {}
+  } catch {
+    void 0
+  }
 
   // Fallback: try newline-separated JSON (NDJSON)
   try {
@@ -40,9 +42,13 @@ export function parseClaudeJsonOutput(raw: string): string | null {
         if (el && el.type === 'result' && typeof el.result === 'string') {
           return el.result
         }
-      } catch {}
+      } catch {
+        continue
+      }
     }
-  } catch {}
+  } catch {
+    return null
+  }
 
   return null
 }
@@ -50,25 +56,22 @@ export function parseClaudeJsonOutput(raw: string): string | null {
 export function parseActResult(text: string): ActResult | null {
   if (!text) return null
   const lines = text.split('\n')
-  let lastLine = ''
+  let content: string | null = null
   for (const line of lines) {
-    if (line.trim().startsWith('ACT_RESULT:')) {
-      lastLine = line.trim()
-    }
+    const m = line.trim().match(/^[*_`>\-\s]*ACT_RESULT:[*_`\s]*(.*)$/)
+    if (m) content = m[1]
   }
-  if (!lastLine) return null
+  if (content === null) return null
 
-  // Format: "ACT_RESULT: <summary> | OUTPUT: <path>"
-  const content = lastLine.substring('ACT_RESULT:'.length)
   const parts = content.split('|')
   let summary = ''
   let outputPath = ''
 
   if (parts.length >= 1) {
-    summary = parts[0].trim()
+    summary = parts[0].replace(/[*_`]+$/, '').trim()
   }
   if (parts.length >= 2) {
-    const outPart = parts[1].trim()
+    const outPart = parts[1].replace(/[*_`]+$/, '').trim()
     if (outPart.startsWith('OUTPUT:')) {
       outputPath = outPart.substring('OUTPUT:'.length).trim()
     } else {

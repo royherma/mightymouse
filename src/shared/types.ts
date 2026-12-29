@@ -3868,6 +3868,10 @@ export interface AgentRelaySessionInfo {
 
 export type ConversationEmojiCount = 0 | 1 | 2 | 3
 
+export const MAX_PANES_OPTIONS = [2, 4, 6] as const
+export type MaxPanesCount = (typeof MAX_PANES_OPTIONS)[number]
+export const DEFAULT_MAX_PANES: MaxPanesCount = 6
+
 /** MCP clients we can configure for the user. */
 export type McpClientId = 'claude-code' | 'codex' | 'cursor' | 'vscode' | 'grok-build'
 

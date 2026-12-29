@@ -66,3 +66,25 @@ describe('rememberedSession', () => {
     expect(store.rememberedSession('nobody')).toBeUndefined()
   })
 })
+
+describe('renameArchivedSession', () => {
+  it('renames only the agent with that id, keeps its pin, and saves it', async () => {
+    const store = await freshStore([named('s-1', 'Fix login'), named('s-2', 'Fix login')])
+    store.markSession(named('s-1', 'Fix login'), { pinned: true })
+    expect(store.renameArchivedSession('s-1', '  Login done  ')).toBe(true)
+    expect(store.isSessionPinned(named('s-1', 'Login done'))).toBe(true)
+    await store.flushSessionArchive()
+    const saved = Object.values(JSON.parse(readFileSync(file, 'utf8')) as Record<string, { session: AgentRelaySessionInfo }>)
+    expect(Object.fromEntries(saved.map((e) => [e.session.sessionId, e.session.stated]))).toEqual({
+      's-1': 'Login done',
+      's-2': 'Fix login'
+    })
+  })
+
+  it('changes nothing for a blank name or an agent it does not know', async () => {
+    const store = await freshStore([named('s-1', 'Fix login')])
+    expect(store.renameArchivedSession('s-1', '  ')).toBe(false)
+    expect(store.renameArchivedSession('nobody', 'New name')).toBe(false)
+    expect(store.rememberedSession('s-1')?.stated).toBe('Fix login')
+  })
+})

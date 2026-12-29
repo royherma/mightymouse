@@ -293,6 +293,12 @@ const api = {
     ipcRenderer.on(CHANNELS.broadcastModeChanged, handler)
     return () => ipcRenderer.removeListener(CHANNELS.broadcastModeChanged, handler)
   },
+  onMaxPanesChanged: (callback: (count: import('../shared/types').MaxPanesCount) => void) => {
+    const handler = (_: unknown, count: import('../shared/types').MaxPanesCount): void =>
+      callback(count)
+    ipcRenderer.on(CHANNELS.maxPanesChanged, handler)
+    return () => ipcRenderer.removeListener(CHANNELS.maxPanesChanged, handler)
+  },
   // "View as user" flipped from any surface (tray or Settings) — keep every
   // window's admin surfaces in sync instead of only the one that toggled it.
   onViewAsUserChanged: (callback: (on: boolean) => void) => {
@@ -1046,6 +1052,8 @@ const api = {
     ipcRenderer.invoke(CHANNELS.settingsSetDynamicIsland, on),
   settingsSetConversationEmojis: (count: 0 | 1 | 2 | 3) =>
     ipcRenderer.invoke(CHANNELS.settingsSetConversationEmojis, count),
+  settingsSetMaxPanes: (count: import('../shared/types').MaxPanesCount) =>
+    ipcRenderer.invoke(CHANNELS.settingsSetMaxPanes, count),
   settingsSetSelectionBar: (on: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetSelectionBar, on),
   settingsSetSelectionBarFast: (on: boolean) =>

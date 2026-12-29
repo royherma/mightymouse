@@ -1,5 +1,6 @@
 import { JSX, useEffect, useState } from 'react'
 import { CONFIG } from '../../../../shared/config'
+import { MAX_PANES_OPTIONS, type MaxPanesCount } from '../../../../shared/types'
 import { Switch } from '../Switch'
 import { SegmentedControl } from '../SegmentedControl'
 import { Button } from '../Button'
@@ -11,7 +12,7 @@ import { TRANSCRIPT_FORMATS } from '../../../../shared/transcript-format'
 import { cardCls, bucketCls, inputCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
 import { useOneAppSwitch } from '../../mighty/one-app'
-import { useShowModelIcons } from '../../hooks/useFolded'
+import { useShowModelIcons, useShowPinnedProjectIcons } from '../../hooks/useFolded'
 
 function OpenAtLoginRow(): JSX.Element {
   const [on, setOn] = useState(false)
@@ -36,11 +37,13 @@ function OpenAtLoginRow(): JSX.Element {
 export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
   const [oneApp, setOneApp] = useOneAppSwitch()
   const [showModelIcons, setShowModelIcons] = useShowModelIcons()
+  const [showPinnedProjectIcons, setShowPinnedProjectIcons] = useShowPinnedProjectIcons()
   const {
     query,
     soundEnabled,
     dynamicIsland,
     conversationEmojis,
+    maxPanes,
     selectionBar,
     liveCompanion,
     liveActs,
@@ -59,6 +62,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
     toggleSound,
     toggleDynamicIsland,
     toggleConversationEmojis,
+    pickMaxPanes,
     toggleSelectionBar,
     toggleLiveCompanion,
     toggleLiveActs,
@@ -151,6 +155,37 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={showModelIcons} onChange={setShowModelIcons} />}
           >
             <div className="text-muted text-sm">{CONFIG.UI_LABELS.SIDEBAR_MODEL_ICONS_HINT}</div>
+          </SettingRow>
+          <SettingRow
+            className="mt-4 pt-4 border-t border-surface3"
+            title={CONFIG.UI_LABELS.SIDEBAR_PINNED_PROJECT_ICONS}
+            control={<Switch on={showPinnedProjectIcons} onChange={setShowPinnedProjectIcons} />}
+          >
+            <div className="text-muted text-sm">{CONFIG.UI_LABELS.SIDEBAR_PINNED_PROJECT_ICONS_HINT}</div>
+          </SettingRow>
+        </div>
+      </Section>
+
+      <Section
+        sectionKey="panes"
+        title={SECTIONS.panes.title}
+        keywords={SECTIONS.panes.keywords}
+        query={query}
+        collapse={collapse}
+      >
+        <div className={cardCls}>
+          <SettingRow
+            title={CONFIG.UI_LABELS.MAX_PANES}
+            control={
+              <SegmentedControl<`${MaxPanesCount}`>
+                items={MAX_PANES_OPTIONS.map((n) => ({ id: `${n}` as `${MaxPanesCount}`, label: String(n) }))}
+                active={`${maxPanes}` as `${MaxPanesCount}`}
+                onChange={(id) => void pickMaxPanes(Number(id) as MaxPanesCount)}
+                textSize="text-xs"
+              />
+            }
+          >
+            <div className="text-muted text-sm">{CONFIG.UI_LABELS.MAX_PANES_HINT}</div>
           </SettingRow>
         </div>
       </Section>
