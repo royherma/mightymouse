@@ -15,7 +15,7 @@
   pointer-events: none;
   opacity: 0;
   will-change: transform;
-  background: color-mix(in srgb, var(--terminal-fg, var(--on-surface)) 48%, transparent);
+  background: color-mix(in srgb, var(--t-fg, var(--on-surface)) 48%, transparent);
 }
 
 .tactile-xy-h {
@@ -39,9 +39,9 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   padding: 2px 6px;
-  background: var(--terminal-fg, var(--on-surface));
-  color: var(--terminal-bg, var(--window-bg));
-  border: 1px solid var(--terminal-fg, var(--on-surface));
+  background: var(--t-fg, var(--on-surface));
+  color: var(--t-bg, var(--window-bg));
+  border: 1px solid var(--t-fg, var(--on-surface));
   white-space: nowrap;
 }
 
@@ -57,9 +57,10 @@
   position: absolute;
   transform: translate(-50%, -50%);
   padding: 4px 10px;
-  background: var(--on-surface);
-  color: var(--window-bg);
-  border: 1.5px solid var(--terminal-fg, var(--on-surface));
+  background: var(--t-fg, var(--on-surface));
+  color: var(--t-bg, var(--window-bg));
+  border: 1.5px solid var(--t-bg, var(--window-bg));
+  box-shadow: 0 0 0 1.5px var(--t-fg, var(--on-surface));
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 13px;
   font-weight: 900;
@@ -71,11 +72,11 @@
 }
 
 .tactile-impact-stamp[data-level='2'] {
-  border-color: var(--amber);
+  border-color: var(--t-amber, var(--amber));
 }
 
 .tactile-impact-stamp[data-level='3'] {
-  border-color: var(--red);
+  border-color: var(--t-red, var(--red));
   font-size: 15px;
 }
 
@@ -102,7 +103,7 @@
   position: absolute;
   width: 22px;
   height: 22px;
-  border: 1.5px solid var(--terminal-fg, var(--on-surface));
+  border: 1.5px solid var(--t-fg, var(--on-surface));
   transform: translate(-50%, -50%) scale(0.35);
   animation: tactile-snap 300ms cubic-bezier(0.2, 0.9, 0.2, 1) forwards;
 }
@@ -115,13 +116,13 @@
 
 .tactile-hold-ring-track {
   fill: none;
-  stroke: color-mix(in srgb, var(--terminal-fg, var(--on-surface)) 24%, transparent);
+  stroke: color-mix(in srgb, var(--t-fg, var(--on-surface)) 24%, transparent);
   stroke-width: 2;
 }
 
 .tactile-hold-ring-fill {
   fill: none;
-  stroke: var(--terminal-fg, var(--on-surface));
+  stroke: var(--t-fg, var(--on-surface));
   stroke-width: 2.5;
   stroke-linecap: butt;
 }
@@ -138,12 +139,29 @@
 }
 
 .session-panes[data-tactile='on'],
-.code-detail-scroll[data-tactile='on'] {
+.code-detail-scroll[data-tactile='on'],
+.agent-draft[data-tactile='on'] {
   position: relative;
+  --t-bg: var(--term-shell, var(--terminal-bg, var(--window-bg)));
+  --t-fg: var(--term-head-fg, var(--term-fg, var(--terminal-fg, var(--on-surface))));
+  --t-blue: color-mix(in srgb, var(--blue) 48%, var(--t-fg));
+  --t-amber: color-mix(in srgb, var(--amber) 42%, var(--t-fg));
+  --t-red: color-mix(in srgb, var(--red) 48%, var(--t-fg));
+}
+
+.session-detail:not([data-terminal]) .code-detail-scroll[data-tactile='on'],
+.agent-draft:not([data-terminal])[data-tactile='on'],
+:root[data-theme='light'] .session-panes[data-tactile='on']:not(:has(.session-detail[data-terminal])),
+:root[data-theme='light'] .session-panes[data-tactile='on'] .session-pane:not(:has(.session-detail[data-terminal])) {
+  --t-bg: var(--window-bg);
+  --t-fg: var(--on-surface);
+  --t-blue: color-mix(in srgb, var(--blue) 78%, var(--t-fg));
+  --t-amber: color-mix(in srgb, var(--amber) 78%, var(--t-fg));
+  --t-red: color-mix(in srgb, var(--red) 78%, var(--t-fg));
 }
 
 .session-panes[data-tactile='on'] .session-pane[data-tactile-locked='on'] {
-  outline: 1.5px solid var(--on-surface);
+  outline: 1.5px solid var(--t-fg);
   outline-offset: -1.5px;
 }
 
@@ -155,7 +173,7 @@
   height: 10px;
   pointer-events: none;
   z-index: 26;
-  border-color: var(--on-surface);
+  border-color: var(--t-fg);
   border-style: solid;
 }
 
@@ -187,22 +205,31 @@
   bottom: auto;
   flex-shrink: 0;
   padding: 3px 4px;
-  background: var(--window-bg);
-  border-top: 1px solid color-mix(in srgb, var(--on-surface) 24%, transparent);
+  background: var(--t-bg, var(--window-bg));
+  border-top: 1px solid color-mix(in srgb, var(--t-fg, var(--on-surface)) 24%, transparent);
 }
 
 .tactile-bar-wrap[data-docked='true'] .tactile-bar {
   box-shadow: none;
 }
 
+.tactile-bar-wrap[data-docked='true'] .tactile-charge-hud {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: calc(100% + 4px);
+  margin-bottom: 0;
+  z-index: 44;
+}
+
 .tactile-bar {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 4px;
-  padding: 3px 4px;
-  background: var(--on-surface);
-  border: 1px solid var(--on-surface);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--window-bg) 55%, transparent);
+  padding: calc(3px * var(--tactile-bar-scale, 1)) calc(4px * var(--tactile-bar-scale, 1));
+  background: var(--t-fg, var(--on-surface));
+  border: 1px solid var(--t-fg, var(--on-surface));
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--t-bg, var(--window-bg)) 55%, transparent);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
@@ -217,6 +244,30 @@
   gap: 3px;
   flex: 1;
   min-width: 0;
+}
+
+.tactile-bar[data-draft='true'] .tactile-bar-opts,
+.tactile-bar[data-idle='true'] .tactile-bar-opts {
+  grid-template-columns: 1fr;
+}
+
+.tactile-opt-idle {
+  cursor: default;
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.tactile-draft-tag {
+  flex-shrink: 0;
+  padding: 0 calc(4px * var(--tactile-bar-scale, 1));
+  border: 1px solid currentColor;
+  font-size: calc(9px * var(--tactile-scale, 1) * var(--tactile-bar-scale, 1));
+  line-height: 1.3;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  opacity: 0.85;
+  position: relative;
+  z-index: 1;
 }
 
 .tactile-bar[data-layout='stack'] .tactile-bar-opts {
@@ -244,14 +295,16 @@
   overflow: hidden;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: calc(5px * var(--tactile-bar-scale, 1));
   min-width: 0;
-  padding: 3px 6px;
-  border: 1px solid color-mix(in srgb, var(--window-bg) 22%, transparent);
-  background: color-mix(in srgb, var(--window-bg) 7%, transparent);
-  color: var(--window-bg);
+  min-height: calc(22px * var(--tactile-scale, 1) * var(--tactile-bar-scale, 1));
+  padding: calc(3px * var(--tactile-bar-scale, 1)) calc(6px * var(--tactile-bar-scale, 1));
+  border: 1px solid color-mix(in srgb, var(--t-bg, var(--window-bg)) 26%, transparent);
+  background: color-mix(in srgb, var(--t-bg, var(--window-bg)) 9%, transparent);
+  color: var(--t-bg, var(--window-bg));
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: calc(11px * var(--tactile-scale, 1));
+  font-size: calc(11px * var(--tactile-scale, 1) * var(--tactile-bar-scale, 1));
+  line-height: 1.25;
   font-weight: 700;
   text-align: left;
   cursor: pointer;
@@ -259,11 +312,11 @@
 }
 
 .tactile-charge-hud {
-  --charge-color: var(--blue);
+  --charge-color: var(--t-blue, var(--blue));
   margin-bottom: 5px;
   padding: 6px 8px 7px;
-  background: var(--window-bg);
-  color: var(--on-surface);
+  background: var(--t-bg, var(--window-bg));
+  color: var(--t-fg, var(--on-surface));
   border: 1.5px solid var(--charge-color);
   box-shadow: 0 0 18px color-mix(in srgb, var(--charge-color) 32%, transparent);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -272,18 +325,18 @@
 }
 
 .tactile-charge-hud[data-level='1'] {
-  --charge-color: var(--blue);
+  --charge-color: var(--t-blue, var(--blue));
 }
 
 .tactile-charge-hud[data-level='2'] {
-  --charge-color: var(--amber);
-  box-shadow: 0 0 24px color-mix(in srgb, var(--amber) 45%, transparent);
+  --charge-color: var(--t-amber, var(--amber));
+  box-shadow: 0 0 24px color-mix(in srgb, var(--t-amber, var(--amber)) 45%, transparent);
 }
 
 .tactile-charge-hud[data-level='3'] {
-  --charge-color: var(--red);
-  background: color-mix(in srgb, var(--accent) 18%, var(--window-bg));
-  box-shadow: 0 0 30px color-mix(in srgb, var(--red) 58%, transparent);
+  --charge-color: var(--t-red, var(--red));
+  background: color-mix(in srgb, var(--t-red, var(--red)) 6%, var(--t-bg, var(--window-bg)));
+  box-shadow: 0 0 30px color-mix(in srgb, var(--t-red, var(--red)) 58%, transparent);
   animation: tactile-god-buzz 140ms linear infinite;
 }
 
@@ -337,7 +390,7 @@
 
 .tactile-charge-hint {
   font-size: 9.5px;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--t-fg, var(--on-surface)) 72%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -347,14 +400,20 @@
   position: relative;
   height: 16px;
   border: 1px solid color-mix(in srgb, var(--charge-color) 65%, transparent);
-  background: color-mix(in srgb, var(--charge-color) 10%, var(--window-bg));
+  background: color-mix(in srgb, var(--charge-color) 10%, var(--t-bg, var(--window-bg)));
   overflow: hidden;
 }
 
 .tactile-charge-bar {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(90deg, var(--blue), var(--amber), var(--accent), var(--red), var(--blue));
+  background: linear-gradient(
+    90deg,
+    var(--t-blue, var(--blue)),
+    var(--t-amber, var(--amber)),
+    var(--t-red, var(--red)),
+    var(--t-blue, var(--blue))
+  );
   background-size: 200% 100%;
   animation: tactile-shimmer 1.1s linear infinite;
   opacity: 0.9;
@@ -364,49 +423,61 @@
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
+  padding: 0 4px;
+  border-radius: 2px;
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  color: var(--on-surface);
-  opacity: 0.45;
+  color: var(--t-fg, var(--on-surface));
+  background: color-mix(in srgb, var(--t-bg, var(--window-bg)) 78%, transparent);
+  opacity: 0.65;
   pointer-events: none;
   transition: opacity 140ms ease, transform 140ms ease;
 }
 
 .tactile-charge-tick[data-lit='on'] {
   opacity: 1;
-  transform: translate(-50%, -50%) scale(1.1);
+  transform: translate(-50%, -50%) scale(1.08);
 }
 
 .tactile-opt:hover {
-  background: var(--window-bg);
-  color: var(--on-surface);
-  border-color: var(--window-bg);
+  background: var(--t-bg, var(--window-bg));
+  color: var(--t-fg, var(--on-surface));
+  border-color: var(--t-bg, var(--window-bg));
 }
 
 .tactile-opt[data-charged='1'] {
-  border-color: var(--blue);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--blue) 45%, transparent);
+  border-color: var(--t-blue, var(--blue));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--t-blue, var(--blue)) 45%, transparent);
 }
 
 .tactile-opt[data-charged='2'] {
-  border-color: var(--amber);
-  box-shadow: 0 0 16px color-mix(in srgb, var(--amber) 55%, transparent);
+  border-color: var(--t-amber, var(--amber));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--t-amber, var(--amber)) 55%, transparent);
 }
 
 .tactile-opt[data-charged='3'] {
-  background: var(--window-bg);
-  color: var(--on-surface);
-  border-color: var(--red);
-  box-shadow: 0 0 20px color-mix(in srgb, var(--red) 65%, transparent);
+  background: var(--t-bg, var(--window-bg));
+  color: var(--t-fg, var(--on-surface));
+  border-color: var(--t-red, var(--red));
+  box-shadow: 0 0 20px color-mix(in srgb, var(--t-red, var(--red)) 65%, transparent);
 }
 
 .tactile-charge-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 55%, transparent), color-mix(in srgb, var(--amber) 60%, transparent), color-mix(in srgb, var(--red) 65%, transparent));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--t-blue, var(--blue)) 42%, transparent),
+    color-mix(in srgb, var(--t-amber, var(--amber)) 46%, transparent),
+    color-mix(in srgb, var(--t-red, var(--red)) 50%, transparent)
+  );
   pointer-events: none;
   z-index: 0;
+}
+
+.tactile-opt[data-charged='3'] .tactile-charge-fill {
+  opacity: 0.4;
 }
 
 .tactile-opt-key,
@@ -418,27 +489,27 @@
 
 .tactile-opt-emoji {
   flex-shrink: 0;
-  font-size: calc(11px * var(--tactile-scale, 1));
+  font-size: calc(11px * var(--tactile-scale, 1) * var(--tactile-bar-scale, 1));
   line-height: 1;
 }
 
 .tactile-opt-key {
   flex-shrink: 0;
-  min-width: calc(16px * var(--tactile-scale, 1));
-  height: calc(16px * var(--tactile-scale, 1));
+  min-width: calc(16px * var(--tactile-scale, 1) * var(--tactile-bar-scale, 1));
+  height: calc(16px * var(--tactile-scale, 1) * var(--tactile-bar-scale, 1));
   padding: 0 3px;
   display: inline-grid;
   place-items: center;
   border: 1px solid currentColor;
-  font-size: calc(10px * var(--tactile-scale, 1));
+  font-size: calc(10px * var(--tactile-scale, 1) * var(--tactile-bar-scale, 1));
   font-weight: 700;
   opacity: 0.85;
 }
 
 .tactile-opt-key[data-alt='on'] {
-  background: var(--window-bg);
-  color: var(--on-surface);
-  border-color: var(--window-bg);
+  background: var(--t-bg, var(--window-bg));
+  color: var(--t-fg, var(--on-surface));
+  border-color: var(--t-bg, var(--window-bg));
   opacity: 1;
 }
 
@@ -452,32 +523,30 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 3px 6px;
-  border: 1px solid color-mix(in srgb, var(--window-bg) 28%, transparent);
+  padding: calc(3px * var(--tactile-bar-scale, 1)) calc(6px * var(--tactile-bar-scale, 1));
+  border: 1px solid color-mix(in srgb, var(--t-bg, var(--window-bg)) 30%, transparent);
   background: transparent;
-  color: var(--window-bg);
+  color: var(--t-bg, var(--window-bg));
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 10px;
+  font-size: calc(10px * var(--tactile-bar-scale, 1));
   font-weight: 700;
   cursor: pointer;
 }
 
 .tactile-cycle:hover {
-  background: var(--window-bg);
-  border-color: var(--window-bg);
-  color: var(--on-surface);
+  background: var(--t-bg, var(--window-bg));
+  border-color: var(--t-bg, var(--window-bg));
+  color: var(--t-fg, var(--on-surface));
 }
 
 .tactile-deck-backdrop {
-  --t-bg: var(--term-shell, var(--terminal-bg, var(--window-bg)));
-  --t-fg: var(--term-head-fg, var(--term-fg, var(--terminal-fg, var(--on-surface))));
   position: absolute;
   inset: 0;
-  z-index: 38;
+  z-index: 45;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 40px 8px 8px;
+  padding: 10px 8px 8px;
   background: color-mix(in srgb, var(--t-bg) 58%, transparent);
   backdrop-filter: blur(4px);
   container-type: size;
@@ -501,15 +570,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: color-mix(in srgb, var(--t-bg) 86%, transparent);
-  color: color-mix(in srgb, var(--t-fg) 68%, transparent);
-  border: 1px solid color-mix(in srgb, var(--t-fg) 20%, transparent);
+  background: color-mix(in srgb, var(--t-bg) 88%, transparent);
+  color: color-mix(in srgb, var(--t-fg) 82%, transparent);
+  border: 1px solid color-mix(in srgb, var(--t-fg) 24%, transparent);
   border-radius: 2px;
-}
-
-.tactile-deck-tile[data-dimmed='true'] {
-  opacity: 0.2;
-  transition: opacity 140ms ease;
 }
 
 .tactile-deck-zones {
@@ -530,8 +594,8 @@
   justify-content: center;
   gap: 6px;
   padding: 10px 14px;
-  border-bottom: 1px dashed color-mix(in srgb, var(--on-surface) 28%, transparent);
-  background: color-mix(in srgb, var(--window-bg) 52%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--t-fg) 28%, transparent);
+  background: color-mix(in srgb, var(--t-bg) 52%, transparent);
   transition: background 100ms ease, opacity 100ms ease;
   opacity: 0.58;
 }
@@ -542,7 +606,7 @@
 
 .tactile-deck-zone[data-active='on'] {
   opacity: 1;
-  background: color-mix(in srgb, var(--window-bg) 82%, transparent);
+  background: color-mix(in srgb, var(--t-bg) 82%, transparent);
 }
 
 .tactile-zone-aura {
@@ -582,15 +646,16 @@
   gap: 10px;
   padding: 6px 14px;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--window-bg) 88%, transparent);
-  border: 1.5px solid color-mix(in srgb, var(--on-surface) 28%, transparent);
+  background: color-mix(in srgb, var(--t-bg) 88%, transparent);
+  color: var(--t-fg);
+  border: 1.5px solid color-mix(in srgb, var(--t-fg) 28%, transparent);
   transition: transform 110ms ease, background 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 
 .tactile-deck-zone[data-active='on'] .tactile-deck-zone-center {
-  background: var(--on-surface);
-  color: var(--window-bg);
-  border-color: var(--on-surface);
+  background: var(--t-fg);
+  color: var(--t-bg);
+  border-color: var(--t-fg);
   transform: scale(1.08);
 }
 
@@ -611,16 +676,16 @@
   font-weight: 900;
   padding: 2px 6px;
   border-radius: 2px;
-  background: var(--blue);
-  color: var(--window-bg);
+  background: var(--t-blue, var(--blue));
+  color: var(--t-bg);
 }
 
 .tactile-deck-zone-tier[data-level='2'] {
-  background: var(--amber);
+  background: var(--t-amber, var(--amber));
 }
 
 .tactile-deck-zone-tier[data-level='3'] {
-  background: var(--red);
+  background: var(--t-red, var(--red));
 }
 
 .tactile-deck-zone-sub {
@@ -631,8 +696,8 @@
   font-weight: 700;
   line-height: 1.35;
   text-align: center;
-  color: var(--on-surface);
-  background: color-mix(in srgb, var(--window-bg) 86%, transparent);
+  color: var(--t-fg);
+  background: color-mix(in srgb, var(--t-bg) 86%, transparent);
   padding: 2px 8px;
 }
 
@@ -646,8 +711,8 @@
   font-size: 10px;
   font-weight: 800;
   padding: 3px 10px;
-  background: var(--on-surface);
-  color: var(--window-bg);
+  background: var(--t-fg);
+  color: var(--t-bg);
   pointer-events: none;
 }
 
@@ -657,8 +722,9 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px 12px;
-  background: var(--window-bg);
-  border: 1px solid var(--on-surface);
+  background: var(--t-bg);
+  color: var(--t-fg);
+  border: 1px solid var(--t-fg);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
@@ -677,23 +743,23 @@
 .tactile-steer-pos {
   font-size: 10px;
   font-weight: 700;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--t-fg) 72%, transparent);
   text-transform: uppercase;
 }
 
 .tactile-steer-input {
   height: 26px;
   padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--on-surface) 28%, transparent);
-  background: color-mix(in srgb, var(--on-surface) 5%, var(--window-bg));
-  color: var(--on-surface);
+  border: 1px solid color-mix(in srgb, var(--t-fg) 28%, transparent);
+  background: color-mix(in srgb, var(--t-fg) 6%, var(--t-bg));
+  color: var(--t-fg);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 11px;
   outline: none;
 }
 
 .tactile-steer-input:focus {
-  border-color: var(--on-surface);
+  border-color: var(--t-fg);
 }
 
 .tactile-steer-actions {
@@ -704,8 +770,8 @@
 }
 
 .tactile-steer-save {
-  background: var(--on-surface);
-  color: var(--window-bg);
+  background: var(--t-fg);
+  color: var(--t-bg);
 }
 
 .tactile-deck-grid {
@@ -717,6 +783,10 @@
   grid-template-rows: 1fr;
   gap: 6px;
   width: 100%;
+}
+
+.tactile-deck-grid[data-draft='true'] {
+  grid-template-columns: 1fr;
 }
 
 .tactile-deck-tile {
@@ -776,8 +846,37 @@
   transition: opacity 100ms ease, border-color 90ms ease;
 }
 
+.tactile-spine-v[data-clickable='true'] {
+  pointer-events: auto;
+}
+
+.tactile-spine-v[data-clickable='true'] .tactile-pw-seg {
+  cursor: pointer;
+}
+
+.tactile-spine-v[data-clickable='true']:hover {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--t-fg) 56%, transparent);
+}
+
+.tactile-pw-seg[data-preview='true'][data-tier='0'] {
+  background: color-mix(in srgb, var(--t-fg) 22%, transparent);
+}
+
+.tactile-pw-seg[data-preview='true'][data-tier='1'] {
+  background: color-mix(in srgb, var(--t-fg) 28%, transparent);
+}
+
+.tactile-pw-seg[data-preview='true'][data-tier='2'] {
+  background: color-mix(in srgb, var(--t-fg) 52%, transparent);
+}
+
+.tactile-pw-seg[data-preview='true'][data-tier='3'] {
+  background: var(--t-fg);
+}
+
 .tactile-deck-tile[data-hover='true'] .tactile-spine-v {
-  opacity: 0.42;
+  opacity: 0.72;
 }
 
 .tactile-deck-tile[data-held='true'] .tactile-spine-v {
@@ -864,7 +963,7 @@
   z-index: 2;
   font-size: 9px;
   font-weight: 900;
-  color: color-mix(in srgb, var(--t-fg) 48%, transparent);
+  color: color-mix(in srgb, var(--t-fg) 68%, transparent);
   writing-mode: vertical-rl;
   transform: rotate(180deg);
   padding: 2px 3px;
@@ -887,12 +986,151 @@
   background: var(--t-fg);
 }
 
-.tactile-spine-h {
+.tactile-tick-short {
+  display: none;
+}
+
+.tactile-col-charge-track {
   position: absolute;
+  top: 0;
+  bottom: 0;
   left: 44px;
   right: 12px;
-  top: max(6px, calc(50% - 92px));
-  height: 28px;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.tactile-col-charge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 33.333%;
+  border-left: 1px dashed color-mix(in srgb, var(--t-fg) 24%, transparent);
+  border-right: 1px dashed color-mix(in srgb, var(--t-fg) 24%, transparent);
+  background: color-mix(in srgb, var(--t-fg) 4%, transparent);
+  transition: left 70ms ease;
+}
+
+.tactile-col-charge-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--t-fg) 18%, transparent),
+    color-mix(in srgb, var(--t-fg) 10%, transparent)
+  );
+  border-top: 2px solid color-mix(in srgb, var(--t-fg) 82%, transparent);
+  box-shadow: 0 -4px 16px color-mix(in srgb, var(--t-fg) 32%, transparent);
+}
+
+.tactile-col-charge[data-lvl='2'] .tactile-col-charge-fill {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--t-fg) 28%, transparent),
+    color-mix(in srgb, var(--t-fg) 16%, transparent)
+  );
+  border-top: 2.5px solid var(--t-fg);
+  box-shadow: 0 -6px 22px color-mix(in srgb, var(--t-fg) 46%, transparent);
+}
+
+.tactile-col-charge[data-lvl='3'] .tactile-col-charge-fill {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--t-fg) 40%, transparent),
+    color-mix(in srgb, var(--t-fg) 22%, transparent)
+  );
+  border-top: 3px solid var(--t-fg);
+  box-shadow: 0 -8px 28px color-mix(in srgb, var(--t-fg) 62%, transparent);
+}
+
+.tactile-col-step {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--t-fg) 32%, transparent);
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.tactile-col-step[data-step='2'] {
+  bottom: 33.33%;
+}
+
+.tactile-col-step[data-step='3'] {
+  bottom: 66.67%;
+}
+
+.tactile-col-step > span {
+  position: relative;
+  top: -13px;
+  padding: 0 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: color-mix(in srgb, var(--t-fg) 56%, transparent);
+}
+
+.tactile-col-step[data-hit='true'] {
+  border-top: 2px solid var(--t-fg);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--t-fg) 75%, transparent);
+  animation: tactile-col-step-hit 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.tactile-col-step[data-hit='true'] > span {
+  color: var(--t-fg);
+}
+
+@keyframes tactile-col-step-hit {
+  0% {
+    opacity: 1;
+    transform: scaleY(1.8);
+  }
+  28% {
+    opacity: 0.95;
+    transform: scaleY(1);
+  }
+  100% {
+    opacity: 0.22;
+    transform: scaleY(1);
+  }
+}
+
+.tactile-deck-body {
+  --tactile-tap-h: 26px;
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(26px, 1fr) auto minmax(26px, 1fr);
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tactile-deck-mid {
+  grid-column: 1;
+  grid-row: 2;
+  padding-top: 32px;
+  min-width: 0;
+  width: 100%;
+  z-index: 2;
+}
+
+.tactile-spine-h {
+  position: relative;
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
+  width: 100%;
+  height: 26px;
+  flex-shrink: 0;
   z-index: 4;
   border: 1px solid color-mix(in srgb, var(--t-fg) 22%, transparent);
   border-radius: 2px;
@@ -906,9 +1144,38 @@
   transition: opacity 100ms ease;
 }
 
+.tactile-spine-h[data-row='3'] {
+  grid-row: 1 / -1;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc((100% - var(--tactile-tap-h, 26px)) / 6);
+  transform: translateY(-50%);
+}
+
+.tactile-spine-h[data-row='2'] {
+  grid-row: 2;
+  align-self: start;
+}
+
+.tactile-spine-h[data-row='1'] {
+  grid-row: 1 / -1;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc((100% - var(--tactile-tap-h, 26px)) * 5 / 6);
+  transform: translateY(-50%);
+}
+
 .tactile-deck-tile[data-hover='true'] .tactile-spine-h {
-  opacity: 0.68;
-  border-style: dashed;
+  opacity: 0.92;
+  border-style: solid;
+}
+
+.tactile-deck-tile[data-hover='true'] .tactile-spine-h[data-active='true'] {
+  opacity: 1;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--t-fg) 68%, transparent);
 }
 
 .tactile-deck-tile[data-held='true'] .tactile-spine-h {
@@ -921,15 +1188,40 @@
   border-color: color-mix(in srgb, var(--t-fg) 52%, transparent);
 }
 
+.tactile-spine-h[data-clickable='true'] {
+  pointer-events: auto;
+}
+
+.tactile-spine-h[data-clickable='true']:hover {
+  opacity: 1;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--t-fg) 56%, transparent);
+}
+
+.tactile-spine-h[data-clickable='true'] .tactile-steer-tick {
+  cursor: pointer;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
 .tactile-steer-cursor {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 33.33%;
   z-index: 1;
+  opacity: 0;
   background: color-mix(in srgb, var(--t-fg) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t-fg) 72%, transparent);
-  transition: left 70ms ease, background 90ms ease, box-shadow 90ms ease;
+  transition: left 70ms ease, opacity 90ms ease, background 90ms ease, box-shadow 90ms ease;
+}
+
+.tactile-spine-h[data-active='true'] .tactile-steer-cursor,
+.tactile-deck-tile[data-held='true'] .tactile-steer-cursor {
+  opacity: 1;
 }
 
 .tactile-deck-tile[data-armed='true'] .tactile-steer-cursor {
@@ -942,7 +1234,7 @@
   z-index: 2;
   font-size: 9.5px;
   font-weight: 800;
-  color: color-mix(in srgb, var(--t-fg) 44%, transparent);
+  color: color-mix(in srgb, var(--t-fg) 68%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1034,7 +1326,7 @@
 }
 
 .tactile-deck-gauge {
-  --gauge-color: var(--blue);
+  --gauge-color: var(--t-blue, var(--blue));
   position: absolute;
   left: 0;
   right: 0;
@@ -1061,20 +1353,20 @@
 }
 
 .tactile-deck-gauge[data-level='1'] {
-  --gauge-color: var(--blue);
+  --gauge-color: var(--t-blue, var(--blue));
 }
 
 .tactile-deck-gauge[data-level='2'] {
-  --gauge-color: var(--amber);
+  --gauge-color: var(--t-amber, var(--amber));
 }
 
 .tactile-deck-gauge[data-level='3'] {
-  --gauge-color: var(--red);
+  --gauge-color: var(--t-red, var(--red));
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--red) 55%, transparent),
-    color-mix(in srgb, var(--amber) 32%, transparent),
-    color-mix(in srgb, var(--accent) 22%, transparent)
+    color-mix(in srgb, var(--t-red, var(--red)) 55%, transparent),
+    color-mix(in srgb, var(--t-amber, var(--amber)) 32%, transparent),
+    color-mix(in srgb, var(--t-blue, var(--blue)) 22%, transparent)
   );
 }
 
@@ -1083,13 +1375,13 @@
   left: 0;
   right: 0;
   padding: 0 10px 2px;
-  border-bottom: 1px dashed color-mix(in srgb, var(--on-surface) 22%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--t-fg) 24%, transparent);
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-align: right;
-  color: var(--on-surface);
-  opacity: 0.4;
+  color: var(--t-fg);
+  opacity: 0.48;
   pointer-events: none;
   z-index: 1;
   transition: opacity 120ms ease, border-color 120ms ease;
@@ -1097,11 +1389,11 @@
 
 .tactile-deck-tick[data-lit='on'] {
   opacity: 0.95;
-  border-bottom-color: var(--on-surface);
+  border-bottom-color: var(--t-fg);
 }
 
 .tactile-deck-charge-readout {
-  --tier-color: var(--blue);
+  --tier-color: var(--t-blue, var(--blue));
   position: absolute;
   inset: 0 0 60% 0;
   display: flex;
@@ -1116,15 +1408,15 @@
 }
 
 .tactile-deck-charge-readout[data-level='1'] {
-  --tier-color: var(--blue);
+  --tier-color: var(--t-blue, var(--blue));
 }
 
 .tactile-deck-charge-readout[data-level='2'] {
-  --tier-color: var(--amber);
+  --tier-color: var(--t-amber, var(--amber));
 }
 
 .tactile-deck-charge-readout[data-level='3'] {
-  --tier-color: var(--red);
+  --tier-color: var(--t-red, var(--red));
 }
 
 .tactile-deck-charge-num {
@@ -1150,15 +1442,15 @@
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.12em;
-  color: var(--on-surface);
-  background: color-mix(in srgb, var(--window-bg) 78%, transparent);
+  color: var(--t-fg);
+  background: color-mix(in srgb, var(--t-bg) 82%, transparent);
   padding: 2px 8px;
 }
 
 .tactile-deck-charge-esc {
   font-size: 9.5px;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--window-bg) 72%, transparent);
+  color: color-mix(in srgb, var(--t-fg) 72%, transparent);
+  background: color-mix(in srgb, var(--t-bg) 78%, transparent);
   padding: 1px 6px;
 }
 
@@ -1170,11 +1462,12 @@
   justify-content: center;
   gap: 5px;
   width: 100%;
-  height: 112px;
+  min-height: 96px;
   min-width: 0;
   overflow: hidden;
   padding: 12px 14px;
   background: color-mix(in srgb, var(--t-bg) 88%, transparent);
+  color: var(--t-fg);
   border: 1px solid color-mix(in srgb, var(--t-fg) 22%, transparent);
   border-radius: 3px;
   transition: background 90ms ease, color 90ms ease, border-color 90ms ease;
@@ -1204,9 +1497,15 @@
 }
 
 .tactile-deck-key[data-alt='on'] {
-  background: var(--on-surface);
-  color: var(--window-bg);
-  border-color: var(--on-surface);
+  background: var(--t-fg);
+  color: var(--t-bg);
+  border-color: var(--t-fg);
+}
+
+.tactile-deck-tile[data-held='true'] .tactile-deck-key[data-alt='on'] {
+  background: var(--t-bg);
+  color: var(--t-fg);
+  border-color: var(--t-bg);
 }
 
 .tactile-deck-emoji {
@@ -1227,69 +1526,101 @@
 
 .tactile-deck-label {
   min-width: 0;
+  width: 100%;
   font-size: calc(15px * var(--tactile-scale, 1));
   font-weight: 800;
   line-height: 1.25;
   letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 .tactile-deck-preview {
   min-width: 0;
+  width: 100%;
   font-size: calc(11px * var(--tactile-scale, 1));
   line-height: 1.38;
   opacity: 0.78;
+  overflow: hidden;
+}
+
+.tactile-deck-preview[data-draft='true'] {
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
-@container (max-width: 560px) {
-  .tactile-deck-backdrop {
-    padding: 34px 6px 6px;
+@container (max-width: 720px), (max-height: 360px) {
+  .tactile-deck-legend {
+    display: none;
   }
 
-  .tactile-deck-foot {
-    padding: 8px 9px;
+  .tactile-deck-grid {
+    gap: 5px;
+  }
+
+  .tactile-deck-tile {
+    padding: 8px 8px 8px 26px;
+  }
+
+  .tactile-col-charge-track {
+    left: 26px;
+    right: 8px;
+  }
+
+  .tactile-spine-v {
+    left: 4px;
+    top: 8px;
+    bottom: 8px;
+    width: 18px;
+    grid-template-rows: 1fr 1fr 1fr 20px;
+  }
+
+  .tactile-tick-full {
+    display: none;
+  }
+
+  .tactile-tick-short {
+    display: inline;
+  }
+
+  .tactile-steer-label {
+    display: none;
+  }
+
+  .tactile-spine-h {
+    height: 22px;
+  }
+
+  .tactile-deck-body {
+    --tactile-tap-h: 20px;
+    grid-template-rows: minmax(22px, 1fr) auto minmax(22px, 1fr);
+  }
+
+  .tactile-deck-mid {
+    padding-top: 26px;
   }
 
   .tactile-deck-badge {
     display: none;
   }
 
+  .tactile-deck-foot {
+    min-height: 68px;
+    padding: 8px 10px;
+    gap: 3px;
+  }
+
   .tactile-deck-label {
-    font-size: calc(12.5px * var(--tactile-scale, 1));
+    font-size: calc(12px * var(--tactile-scale, 1));
   }
 
   .tactile-deck-preview {
     font-size: calc(10px * var(--tactile-scale, 1));
+  }
+
+  .tactile-deck-preview[data-draft='true'] {
     -webkit-line-clamp: 2;
-  }
-}
-
-@container (max-height: 420px) {
-  .tactile-deck-grid {
-    gap: 4px;
-  }
-
-  .tactile-deck-foot {
-    padding: 6px 10px;
-    gap: 2px;
-  }
-
-  .tactile-deck-label {
-    font-size: calc(13px * var(--tactile-scale, 1));
-    -webkit-line-clamp: 1;
-  }
-
-  .tactile-deck-preview {
-    -webkit-line-clamp: 1;
   }
 
   .tactile-deck-charge-num {
@@ -1301,20 +1632,107 @@
   }
 }
 
-@container (max-height: 290px) {
-  .tactile-deck-preview,
-  .tactile-deck-badge {
+@container (max-width: 440px), (max-height: 260px) {
+  .tactile-deck-toolbar {
     display: none;
   }
 
-  .tactile-deck-foot {
-    height: 78px;
-    padding: 8px 10px;
+  .tactile-deck-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .tactile-deck-grid[data-draft='true'] {
+    grid-template-rows: 1fr;
+  }
+
+  .tactile-deck-tile {
+    padding: 4px 6px 4px 26px;
+    justify-content: center;
+  }
+
+  .tactile-col-charge-track {
+    left: 26px;
+    right: 6px;
+  }
+
+  .tactile-spine-v {
+    left: 4px;
+    top: 4px;
+    bottom: 4px;
+    width: 18px;
+    grid-template-rows: 1fr 1fr 1fr;
+  }
+
+  .tactile-spine-v .tactile-pw-seg[data-tier='0'] {
+    display: none;
+  }
+
+  .tactile-spine-v .tactile-pw-seg[data-tier='1'] {
+    border-bottom: 0;
+  }
+
+  .tactile-deck-body {
+    grid-template-rows: auto;
+    align-content: center;
+  }
+
+  .tactile-deck-mid {
+    grid-row: 1;
+    padding-top: 26px;
   }
 
   .tactile-spine-h {
-    top: max(4px, calc(50% - 71px));
     height: 22px;
+  }
+
+  .tactile-spine-h[data-row='3'],
+  .tactile-spine-h[data-row='2'],
+  .tactile-spine-h[data-row='1'] {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    transform: none;
+    grid-row: 1;
+    align-self: start;
+  }
+
+  .tactile-deck-foot {
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 3px;
+  }
+
+  .tactile-deck-tile-head {
+    gap: 4px;
+  }
+
+  .tactile-deck-emoji {
+    font-size: calc(13px * var(--tactile-scale, 1));
+  }
+
+  .tactile-deck-label {
+    font-size: calc(12.5px * var(--tactile-scale, 1));
+  }
+}
+
+@container (max-height: 340px) {
+  .tactile-deck-preview {
+    display: none;
+  }
+
+  .tactile-spine-h {
+    height: 18px;
+  }
+
+  .tactile-deck-mid {
+    padding-top: 22px;
+  }
+
+  .tactile-deck-foot {
+    padding: 5px 8px;
   }
 }
 
@@ -1344,9 +1762,9 @@
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  background: var(--window-bg);
-  color: var(--blue);
-  border: 1px solid var(--blue);
+  background: var(--t-bg, var(--window-bg));
+  color: var(--t-blue, var(--blue));
+  border: 1px solid var(--t-blue, var(--blue));
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 10px;
   font-weight: 700;
@@ -1358,9 +1776,9 @@
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
-  border: 1px solid var(--blue);
-  color: var(--blue);
-  background: var(--window-bg);
+  border: 1px solid var(--t-blue, var(--blue));
+  color: var(--t-blue, var(--blue));
+  background: var(--t-bg, var(--window-bg));
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: calc(10px * var(--tactile-scale, 1));
   font-weight: 700;
@@ -1402,14 +1820,14 @@
 
 @keyframes tactile-decode-flash {
   0% {
-    background: var(--window-bg);
-    color: var(--on-surface);
-    border-color: var(--window-bg);
+    background: var(--t-bg, var(--window-bg));
+    color: var(--t-fg, var(--on-surface));
+    border-color: var(--t-bg, var(--window-bg));
   }
   100% {
-    background: color-mix(in srgb, var(--window-bg) 7%, transparent);
-    color: var(--window-bg);
-    border-color: color-mix(in srgb, var(--window-bg) 22%, transparent);
+    background: color-mix(in srgb, var(--t-bg, var(--window-bg)) 9%, transparent);
+    color: var(--t-bg, var(--window-bg));
+    border-color: color-mix(in srgb, var(--t-bg, var(--window-bg)) 26%, transparent);
   }
 }
 
@@ -1438,8 +1856,10 @@
   left: 12px;
   z-index: 43;
   padding: 2px 7px;
-  background: var(--on-surface);
-  color: var(--window-bg);
+  background: var(--t-fg, var(--on-surface));
+  color: var(--t-bg, var(--window-bg));
+  border: 1px solid var(--t-bg, var(--window-bg));
+  box-shadow: 0 0 0 1px var(--t-fg, var(--on-surface));
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 10px;
   font-weight: 700;
@@ -1457,9 +1877,9 @@
   align-items: center;
   gap: 8px;
   padding: 3px 8px;
-  background: var(--on-surface);
-  color: var(--window-bg);
-  border: 1px solid var(--on-surface);
+  background: var(--t-fg, var(--on-surface));
+  color: var(--t-bg, var(--window-bg));
+  border: 1px solid var(--t-fg, var(--on-surface));
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 10px;
   font-weight: 700;

@@ -31,6 +31,7 @@ import { useSlashMenu } from './composer-slash-menu'
 import { ProjectIdeas } from './ProjectIdeas'
 import { AGENT_QUICK_START_PROMPTS } from '../mighty/mighty-shared'
 import { droppedText } from './agent-screen'
+import { clearTactileDraft, setTactileDraft } from '../tactile-draft'
 import { ThreadFindBar } from './ThreadFindBar'
 import { useDomThreadFind } from '../hooks/useThreadFind'
 import { AgentMark } from './AgentMark'
@@ -661,6 +662,8 @@ export function SessionThread(props: {
   fillTerminal?: (text: string) => void
   pasteTerminal?: (text: string) => void
   hidePulse?: boolean
+  autoFocus?: boolean
+  focusSignal?: number
   onKeepPollingChange?: (on: boolean) => void
   onTranscriptRefresh?: (turns: AgentTranscriptTurn[]) => void
 }): React.JSX.Element {
@@ -681,6 +684,8 @@ export function SessionThread(props: {
     fillTerminal,
     pasteTerminal,
     hidePulse,
+    autoFocus,
+    focusSignal,
     onKeepPollingChange,
     onTranscriptRefresh
   } = props
@@ -692,6 +697,18 @@ export function SessionThread(props: {
   useLayoutEffect(() => {
     draftRef.current = draft
   }, [draft])
+  const clearDraftRef = useRef(() => setDraft(''))
+  useLayoutEffect(() => {
+    clearDraftRef.current = () => setDraft('')
+  }, [setDraft])
+  useEffect(() => {
+    const trimmed = draft.trim()
+    setTactileDraft(
+      sessionRef,
+      trimmed ? { text: trimmed, source: 'composer', clear: () => clearDraftRef.current() } : null
+    )
+  }, [sessionRef, draft])
+  useEffect(() => () => clearTactileDraft(sessionRef), [sessionRef])
   const [predictedReply, setPredictedReply] = useState<string | undefined>(undefined)
   const [draftEvidence, setDraftEvidence] = useState<AgentTranscriptTurn | undefined>(undefined)
   const [sendFailed, setSendFailed] = useState(false)
@@ -1013,6 +1030,15 @@ export function SessionThread(props: {
   const find = useDomThreadFind(threadRef, turnsRef, sessionRef)
   const projectName = session.cwd?.split('/').filter(Boolean).pop() ?? session.label
   const showStop = thinking && canReply && !draft.trim() && att.attachments.length === 0
+
+  useEffect(() => {
+    if (!autoFocus || !tabActive || fillTerminal || !canReply) return
+    const input = inputRef.current
+    if (!input || input === document.activeElement) return
+    const current = document.activeElement
+    if (current instanceof HTMLElement && current.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
+    input.focus({ preventScroll: true })
+  }, [autoFocus, focusSignal, tabActive, fillTerminal, canReply, sessionRef])
 
   return (
     <div

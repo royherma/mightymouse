@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest'
-import { matchesTarget, shortcutTargets, SCREEN_TARGETS, type NavigatorTarget } from '../navigator-targets'
+import { formatRecency, matchesTarget, relevanceScore, shortcutTargets, SCREEN_TARGETS, type NavigatorTarget } from '../navigator-targets'
 
 const target = (over: Partial<NavigatorTarget> = {}): NavigatorTarget => ({
   id: 'screen:x',
@@ -63,6 +63,50 @@ describe('matchesTarget', () => {
     expect(matchesTarget(app, 'openspeak')).toBe(true)
     expect(matchesTarget(app, 'OpenSpeak')).toBe(true)
     expect(matchesTarget(app, 'openspeaker')).toBe(false)
+  })
+})
+
+describe('formatRecency', () => {
+  const MIN = 60_000
+  const HOUR = 60 * MIN
+  const DAY = 24 * HOUR
+  const now = new Date(2026, 5, 15, 12).getTime()
+
+  it.each([
+    [MIN - 1, 'Just now'],
+    [MIN, '1m ago'],
+    [HOUR - 1, '59m ago'],
+    [HOUR, '1h ago'],
+    [DAY - 1, '23h ago'],
+    [DAY, 'Yesterday'],
+    [2 * DAY, '2d ago'],
+    [6 * DAY, '6d ago']
+  ])('%i ms ago reads %s', (ago, text) => {
+    expect(formatRecency(now - ago, now)).toBe(text)
+  })
+
+  it('shows the year only once the date is from another year', () => {
+    const january = new Date(2026, 0, 5, 12).getTime()
+    expect(formatRecency(new Date(2026, 5, 8, 12).getTime(), now)).not.toContain('2026')
+    expect(formatRecency(new Date(2025, 11, 20, 12).getTime(), january)).toContain('2025')
+  })
+})
+
+describe('relevanceScore', () => {
+  it('ranks a name that starts with the query over a mid-name hit, a hidden keyword, then a body-only hit', () => {
+    const prefix = relevanceScore(target({ label: 'Deploy notes' }), 'deploy')
+    const middle = relevanceScore(target({ label: 'Fix deploy' }), 'deploy')
+    const keyword = relevanceScore(target({ keywords: 'deploy' }), 'deploy')
+    const body = relevanceScore(target({ label: 'Deploy' }), 'deploy', true)
+    const scores = [prefix, middle, keyword, body]
+    expect(scores).toEqual([...scores].sort((a, b) => b - a))
+    expect(new Set(scores).size).toBe(4)
+  })
+
+  it('ignores case and surrounding spaces, and finds a name typed without its space', () => {
+    const t = target({ label: 'Open Speak' })
+    expect(relevanceScore(t, '  OPEN speak ')).toBe(relevanceScore(t, 'open'))
+    expect(relevanceScore(t, 'openspeak')).toBeGreaterThan(relevanceScore(t, 'pairing'))
   })
 })
 

@@ -51,7 +51,7 @@ const RANK = { pass: 0, skip: 1, warn: 2, fail: 3 }
 
 // ── load the real code under test ───────────────────────────────────────────────
 const { BACKENDS } = await jiti.import(resolve(repoRoot, 'src/main/backend/adapters.ts'))
-const { mightBeRecall, mightBeTimelineRecall, mightBeConnectorRecall } = await jiti.import(
+const { mightBeRecall, mightBeTimelineRecall } = await jiti.import(
   resolve(repoRoot, 'src/main/backend/recall-classifier.ts')
 )
 
@@ -110,7 +110,6 @@ function probe(bin, args, timeoutMs = 8000) {
 // keyword gates (the free-backend recall path) shows up here.
 const RECALL_Q = 'what did i work on yesterday'
 const TIMELINE_Q = 'recap my week'
-const CONNECTOR_Q = 'what did sarah email me about pricing'
 
 // ── per-provider check groups ───────────────────────────────────────────────────
 
@@ -169,7 +168,8 @@ function checkWiring(adapter) {
           outFile: '/tmp/mm-check/out.txt',
           addDirs: ['/tmp/mm-check'],
           attachments: [],
-          shellQuote: (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+          shellQuote: SQ,
+          shellFileText: SFT
         })
         const okCmd = typeof cmd === 'string' && cmd.trim().length > 0
         rows.push(row('buildCommand', okCmd ? 'pass' : 'fail', okCmd ? dim(cmd.slice(0, 60) + '…') : 'empty'))
@@ -208,6 +208,7 @@ function checkWiring(adapter) {
 
 // A shellQuote impl matching the runner's (single-quote, escape embedded quotes).
 const SQ = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+const SFT = (p) => `"$(cat ${SQ(p)})"`
 
 // Build a command with a given attachment list, returning {cmd, threw}.
 function tryBuild(adapter, attachments, extra = {}) {
@@ -219,6 +220,7 @@ function tryBuild(adapter, attachments, extra = {}) {
       addDirs: ['/tmp/mm-check'],
       attachments,
       shellQuote: SQ,
+      shellFileText: SFT,
       ...extra
     })
     return { cmd: typeof cmd === 'string' ? cmd : '', threw: null }
@@ -329,9 +331,6 @@ function checkRecall() {
   const rows = []
   rows.push(row('recall gate', mightBeRecall(RECALL_Q) ? 'pass' : 'fail', `"${RECALL_Q}"`))
   rows.push(row('timeline gate', mightBeTimelineRecall(TIMELINE_Q) ? 'pass' : 'fail', `"${TIMELINE_Q}"`))
-  rows.push(
-    row('connector gate', mightBeConnectorRecall(CONNECTOR_Q) ? 'pass' : 'fail', `"${CONNECTOR_Q}"`)
-  )
   return rows
 }
 
@@ -363,7 +362,8 @@ function checkLive(adapter) {
       outFile: '/tmp/mm-check-out.txt',
       addDirs: [repoRoot],
       attachments: [],
-      shellQuote: (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+      shellQuote: SQ,
+      shellFileText: SFT
     })
     // buildCommand reads the prompt from promptFile via $(cat ...). We swapped in
     // /dev/stdin, so feed the prompt on stdin. 45s ceiling — a real agent turn.
@@ -426,7 +426,8 @@ async function checkLiveRecall(adapter, recall) {
       outFile: '/tmp/mm-check-recall.txt',
       addDirs: [repoRoot],
       attachments: [],
-      shellQuote: SQ
+      shellQuote: SQ,
+      shellFileText: SFT
     })
     const r = spawnSync('/bin/zsh', ['-lc', cmd], {
       input: fullPrompt,

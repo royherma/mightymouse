@@ -51,12 +51,27 @@ function isOnScreen(b: WindowBounds): boolean {
   })
 }
 
-// Persist the current window rectangle. Debounced by the caller's event cadence is
-// enough — resize/move fire rapidly, but a write-through of a tiny JSON is cheap and
-// the last write (on settle) is the one that matters.
+const BOUNDS_SAVE_DEBOUNCE_MS = 200
+let boundsSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearBoundsSaveTimer(): void {
+  if (!boundsSaveTimer) return
+  clearTimeout(boundsSaveTimer)
+  boundsSaveTimer = null
+}
+
 function saveBounds(win: BrowserWindow): void {
-  if (win.isDestroyed() || win.isMinimized() || win.isMaximized()) return
+  clearBoundsSaveTimer()
+  if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return
   PREFS.setMightyWindowBounds(win.getBounds())
+}
+
+function scheduleSaveBounds(win: BrowserWindow): void {
+  clearBoundsSaveTimer()
+  boundsSaveTimer = setTimeout(() => {
+    boundsSaveTimer = null
+    saveBounds(win)
+  }, BOUNDS_SAVE_DEBOUNCE_MS)
 }
 
 function mightyWindowOptions(bounds: WindowBounds): Electron.BrowserWindowConstructorOptions {
@@ -73,9 +88,7 @@ function mightyWindowOptions(bounds: WindowBounds): Electron.BrowserWindowConstr
     minimizable: true,
     maximizable: true,
     show: false,
-    ...(dark
-      ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const, backgroundColor: '#00000000' }
-      : { backgroundColor: CONFIG.THEME_TOKENS.windowBg }),
+    backgroundColor: dark ? '#101012' : CONFIG.THEME_TOKENS.windowBg,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -249,11 +262,13 @@ export function showMightyWindow(
     mightyWindow?.focus()
   })
 
-  // Remember size + position. `resized`/`moved` fire once per gesture-settle (not
-  // per pixel), so this is cheap; a final save on close catches any last change.
   const win = mightyWindow
+  win.on('resize', () => scheduleSaveBounds(win))
+  win.on('move', () => scheduleSaveBounds(win))
   win.on('resized', () => saveBounds(win))
   win.on('moved', () => saveBounds(win))
+  win.on('maximize', () => saveBounds(win))
+  win.on('unmaximize', () => saveBounds(win))
   win.on('show', clearHiddenTeardown)
 
   win.on('close', (event) => {
@@ -264,6 +279,7 @@ export function showMightyWindow(
     scheduleHiddenTeardown(win)
   })
   win.on('closed', () => {
+    clearBoundsSaveTimer()
     clearHiddenTeardown()
     mightyWindow = null
   })
@@ -319,8 +335,8 @@ export function applyMightyAppearance(): void {
   nativeTheme.themeSource = dark ? 'dark' : 'system'
   const win = getMightyWindow()
   if (!win) return
-  win.setVibrancy(dark ? 'under-window' : null)
-  win.setBackgroundColor(dark ? '#00000000' : CONFIG.THEME_TOKENS.windowBg)
+  win.setVibrancy(null)
+  win.setBackgroundColor(dark ? '#101012' : CONFIG.THEME_TOKENS.windowBg)
 }
 
 const copies = new Set<BrowserWindow>()

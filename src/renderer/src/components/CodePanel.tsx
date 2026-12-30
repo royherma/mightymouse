@@ -598,6 +598,7 @@ export const CodePanel = memo(function CodePanel(props: {
     variant === 'tab' ? (new URLSearchParams(window.location.search).get('codeSession') ?? savedTrail?.at.label ?? null) : null
   )
   const [detailLabel, setDetailLabel] = useState<string | null>(reopenLabel)
+  const [detailFocusSignal, setDetailFocusSignal] = useState(0)
   useEffect(() => console.log('[code-nav] panel mounted'), [])
   const [reopening, setReopening] = useState(reopenLabel !== null)
   const [agentsProjectFocus, setAgentsProjectFocus] = useState<string | undefined>(undefined)
@@ -1380,6 +1381,7 @@ export const CodePanel = memo(function CodePanel(props: {
     setAgentFromTable(false)
     setAgentDraft(null)
     setDetailLabel(sessionRef(session))
+    setDetailFocusSignal((n) => n + 1)
     const key = senderMatchKey(session.stated ?? session.label)
     const group = agentGroups.find((g) =>
       g.entries.some((e) => senderMatchKey(e.session.stated ?? e.session.label) === key)
@@ -1901,6 +1903,8 @@ export const CodePanel = memo(function CodePanel(props: {
                         onArchiveFinishedSubagents={() => archiveFinishedChildren(projectsPick)}
                         onHandoff={handleHandoff}
                         active={props.active}
+                        autoFocus
+                        focusSignal={detailFocusSignal}
                         history={projectsHistory}
                         onRespond={onRespond}
                         opening={openingFor(projectsPick)}
@@ -2131,6 +2135,8 @@ export const CodePanel = memo(function CodePanel(props: {
             onArchiveFinishedSubagents={() => archiveFinishedChildren(detailSession)}
             onHandoff={handleHandoff}
             active={props.active}
+            autoFocus
+            focusSignal={detailFocusSignal}
             // Everything this agent has sent, newest first -- both lists, since
             // a session's story is its answered cards as much as its open ones.
             history={[...pending, ...previous]

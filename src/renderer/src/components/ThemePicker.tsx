@@ -6,7 +6,9 @@ import {
   TACTILE_CHARGE_SOUNDS,
   cycleTactileChargeSound,
   cycleTactileLayout,
+  cycleTactileSize,
   getTactilePrefs,
+  stepTactileSize,
   subscribeTactileMode,
   toggleTactileCrosshair,
   toggleTactileEmojis,
@@ -400,6 +402,32 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
                   title="Cycle Tactile Mode bar layout: Auto (stacks in narrow panes), Stack, or Row"
                 >
                   Layout: {tactilePrefs.layout === 'auto' ? 'Auto' : tactilePrefs.layout === 'stack' ? 'Stack' : 'Row'}
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  onClick={() => stepTactileSize(-0.15)}
+                  title="Decrease Tactile Mode bar size"
+                  aria-label="Decrease Tactile Mode bar size"
+                >
+                  −
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  onClick={cycleTactileSize}
+                  title="Cycle Tactile Mode bar size (100%-220%)"
+                >
+                  Size: {Math.round(tactilePrefs.size * 100)}%
+                </Button>
+                <Button
+                  variant="bare"
+                  className="theme-demo-btn"
+                  onClick={() => stepTactileSize(0.15)}
+                  title="Increase Tactile Mode bar size"
+                  aria-label="Increase Tactile Mode bar size"
+                >
+                  +
                 </Button>
               </div>
             )}

@@ -221,4 +221,30 @@ describe('turning it off', () => {
     shield.setBroadcastProtectedSites('app.example.org')
     expect(openPillMenu(1).map((i) => i.label)).toContain('✓ Protecting app.example.org (click to skip)')
   })
+
+  it('sends lightweight geometry-only boxes without base64 img payloads', async () => {
+    await start()
+    frame(1, [row('mail.google.com/mail/u/0', BAR_Y), SECRET])
+    const boxes = boxesOn(1) as Array<Record<string, unknown>>
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0].img).toBeUndefined()
+  })
+
+  it('pushes off/bar/full scan modes to the native daemon over stdin', async () => {
+    await start(2)
+    const writes = (): Record<string, string>[] => {
+      const mock = (world.daemon as unknown as { stdin: { write: ReturnType<typeof vi.fn> } }).stdin.write
+      return mock.mock.calls.map(([line]: [string]) => JSON.parse(line.trim()).modes)
+    }
+    shield.setBroadcastScreenConfigs({
+      '1': { scope: 'off', blurStyle: 'auto' },
+      '2': { scope: 'sensitive', blurStyle: 'auto' }
+    })
+    shield.setBroadcastScreenMode('per-screen')
+    browse('https://news.example.org/')
+    frame(2, [row('news.example.org', BAR_Y), SECRET])
+    expect(writes().at(-1)).toEqual({ '1': 'off', '2': 'bar' })
+    browse('https://dashboard.stripe.com/customers')
+    expect(writes().at(-1)).toEqual({ '1': 'off', '2': 'full' })
+  })
 })

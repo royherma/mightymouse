@@ -23,6 +23,7 @@ import { useRememberedText } from '../hooks/useRememberedText'
 import { useSlashMenu } from './composer-slash-menu'
 import './AgentProjects.css'
 import { SponsorCard } from './sponsor-card'
+import { TactileDraftHost } from './TactileCommandOverlay'
 import { useStreamText } from '../streamer-mode'
 import type { AgentModelChoice, AgentRelaySessionInfo, MightyProject } from '../../../shared/types'
 
@@ -85,6 +86,7 @@ export function AgentDraftPane({
   const browserKey = draftBrowserKey(railKey)
   useRailBrowserShortcut(Boolean(withRail), () => setRailMode('browser'))
   const sheetRef = useRef<HTMLDivElement>(null)
+  const draftHostRef = useRef<HTMLDivElement>(null)
   const rail = useRailResize(sheetRef, 'agent-projects-grip')
   const [text, setText] = useRememberedText(
     memoryKey ?? draft.draftKey ?? `draft:${draft.cwd}`,
@@ -119,11 +121,11 @@ export function AgentDraftPane({
     inputRef.current?.focus()
   }, [draft.cwd])
 
-  const submit = async (): Promise<void> => {
-    const message = text.trim()
+  const submit = async (overrideMessage?: string): Promise<boolean> => {
+    const message = (overrideMessage ?? text).trim()
     const files = att.attachments
     // An attachment on its own is a message: the agent opens the file itself.
-    if ((!message && files.length === 0) || sending) return
+    if ((!message && files.length === 0) || sending) return false
     setFailed(false)
     setProblem('')
     if (anything) setSending(true)
@@ -136,13 +138,15 @@ export function AgentDraftPane({
         compact ? 1 : agents,
         models.plan
       )
-      if (sent === false) return
+      if (sent === false) return false
       setText('')
       att.clear()
       if (!compact) releaseDraftBrowserKey(railKey)
+      return true
     } catch {
       setFailed(true)
       setTimeout(() => setFailed(false), 2600)
+      return false
     } finally {
       setSending(false)
     }
@@ -168,6 +172,7 @@ export function AgentDraftPane({
       style={rail.style}
     >
       <div
+        ref={draftHostRef}
         className="agent-draft"
         data-terminal={terminal ? '' : undefined}
         onDragOver={(e) => {
@@ -414,6 +419,14 @@ export function AgentDraftPane({
               {!compact && <SponsorCard seed={draft.cwd ?? 'home'} row className="agent-draft-resume" />}
             </div>
           </>
+        )}
+        {!compact && (
+          <TactileDraftHost
+            draftKey={memoryKey ?? draft.draftKey ?? `draft:${draft.cwd}`}
+            text={text}
+            hostRef={draftHostRef}
+            onSubmit={submit}
+          />
         )}
       </div>
       {withRail && (

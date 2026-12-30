@@ -40,6 +40,7 @@ function paneSessionId(open: string[]): string {
       "import { closeSync, openSync, readSync } from 'fs'",
       "let codexPaneId = ''",
       'let codexPaneCheckedAt = 0',
+      'let underCodex = true',
       'const agentPid = () => 1',
       fn('rolloutRootId'),
       fn('codexPaneSessionId'),

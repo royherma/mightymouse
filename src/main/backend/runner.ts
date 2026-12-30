@@ -447,6 +447,7 @@ export interface RunOptions {
    *  caller can label its history row with the real slug instead of a guess.
    *  Never fires for backends whose model resolveRunModel() already knows. */
   onModelResolved?: (model: string) => void
+  onTransportResolved?: (transport: 'shell' | 'http' | 'http_fallback') => void
   /** Called with whether the run actually reasoned before answering. Only the
    *  `local` adapter fires it; every other backend leaves the caller's default. */
   onThinkingResolved?: (thinking: boolean) => void
@@ -536,7 +537,8 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   const transport =
     typeof adapter.transport === 'function' ? adapter.transport(opts.mode) : adapter.transport
 
-  const dispatchHttp = (): void => {
+  const dispatchHttp = (resolved: 'http' | 'http_fallback'): void => {
+    opts.onTransportResolved?.(resolved)
     void adapter.runHttp!({
       runId,
       systemPrompt,
@@ -580,7 +582,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   }
 
   if (transport === 'http' && adapter.runHttp) {
-    dispatchHttp()
+    dispatchHttp('http')
     return
   }
 
@@ -640,7 +642,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
     })
   } catch (err) {
     if (err instanceof BinaryNotFoundError && adapter.runHttp) {
-      dispatchHttp()
+      dispatchHttp('http_fallback')
       return
     }
     // e.g. BinaryNotFoundError when the CLI isn't installed / not on PATH.
@@ -704,6 +706,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   if (planLogin) spawnEnv = { ...spawnEnv, ...planLogin.env }
   if (opts.extraEnv) spawnEnv = { ...spawnEnv, ...opts.extraEnv }
 
+  opts.onTransportResolved?.('shell')
   // Log execution
   const logMsg = `[${new Date().toLocaleString()}] [${runId}] ${backend} spawn: ${cmd}\n`
   logRun(`=== RUN ${runId} ===\n${logMsg}`)

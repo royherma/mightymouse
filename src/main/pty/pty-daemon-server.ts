@@ -143,10 +143,21 @@ function handleMethod(socket: Socket, method: string, params: Record<string, unk
         clientWatchers.set(socket, watchers)
       }
       if (!watchers.has(id)) {
-        const unsub = watchPty(id, () => {
-          sendJson(socket, { event: 'changed', ptyId: id, alive: isPtyAlive(id) })
+        let timer: ReturnType<typeof setTimeout> | null = null
+        const unsubPty = watchPty(id, () => {
+          if (timer) return
+          timer = setTimeout(() => {
+            timer = null
+            sendJson(socket, { event: 'changed', ptyId: id, alive: isPtyAlive(id) })
+          }, 40)
         })
-        watchers.set(id, unsub)
+        watchers.set(id, () => {
+          if (timer) {
+            clearTimeout(timer)
+            timer = null
+          }
+          unsubPty()
+        })
       }
       return true
     }

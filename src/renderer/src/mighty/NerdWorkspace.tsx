@@ -15,6 +15,7 @@ import { PANE_INPUT_SELECTOR, PREFIX_HELP, paneInDirection, usePanePrefixKeys, t
 import { switchBinding } from './pane-binding'
 import { effectiveProjectIdForPane } from './effective-project'
 import { CLOSE_PANEL_EVENT } from '../hooks/useRailMode'
+import { TabActiveProvider, useTabActive } from '../hooks/useInterval'
 import type { ChatPaneRef, ChatWorkspaceTab, MightySession, PaneLayoutState, PaneViewMode } from '../../../shared/types'
 
 const PANE_CHROME_CLASS = 'shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity'
@@ -275,6 +276,7 @@ export function NerdWorkspace({
   onExit: () => void
   renderPane: (tab: ChatWorkspaceTab, pane: ChatPaneRef, chrome: PaneChrome) => JSX.Element
 }): JSX.Element {
+  const parentActive = useTabActive()
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null
   const focusMode = activeTab !== null && tabDisplayViewMode(activeTab) === 'single' && activeTab.panes.length > 1
   const rootRef = useRef<HTMLDivElement>(null)
@@ -449,24 +451,25 @@ export function NerdWorkspace({
           )
         }
         return (
-          <div
-            key={t.id}
-            className={`flex-1 min-h-0 ${viewMode !== 'single' && many ? 'p-2' : ''} ${t.id === activeTabId ? '' : 'hidden'}`}
-          >
-            <div className="h-full flex flex-col gap-1.5">
-              <div className="flex-1 min-h-0">
-                <PaneGrid
-                  paneIds={t.panes.map((p) => p.id)}
-                  layout={t.layout}
-                  viewMode={viewMode}
-                  soloPaneId={focusedId}
-                  observeLayout={t.id === activeTabId}
-                  onLayoutChange={(layout) => actions.setTabLayout(t.id, layout)}
-                  renderPane={renderCell}
-                />
+          <TabActiveProvider key={t.id} active={parentActive && t.id === activeTabId}>
+            <div
+              className={`flex-1 min-h-0 ${viewMode !== 'single' && many ? 'p-2' : ''} ${t.id === activeTabId ? '' : 'hidden'}`}
+            >
+              <div className="h-full flex flex-col gap-1.5">
+                <div className="flex-1 min-h-0">
+                  <PaneGrid
+                    paneIds={t.panes.map((p) => p.id)}
+                    layout={t.layout}
+                    viewMode={viewMode}
+                    soloPaneId={focusedId}
+                    observeLayout={t.id === activeTabId}
+                    onLayoutChange={(layout) => actions.setTabLayout(t.id, layout)}
+                    renderPane={renderCell}
+                  />
+                </div>
               </div>
             </div>
-          </div>
+          </TabActiveProvider>
         )
       })}
       {prefix.phase === 'armed' && <div className="absolute bottom-3 right-3 z-50 rounded-md border border-accent bg-surface2 px-2 py-1 text-xs text-accent-text pointer-events-none">Ctrl-B</div>}

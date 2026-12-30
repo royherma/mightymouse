@@ -38,6 +38,7 @@ export interface NavigatorContentHit {
   id: string
   title: string
   snippet: Snippet | null
+  updatedAt?: number
 }
 
 export interface NavigatorTarget {
@@ -56,6 +57,7 @@ export interface NavigatorTarget {
   named?: boolean
   active?: boolean
   searchOnly?: boolean
+  updatedAt?: number
 }
 
 // Icon per shortcut. A shortcut without a row here falls back to Command.
@@ -238,6 +240,35 @@ export function matchesTarget(t: NavigatorTarget, query: string): boolean {
   const hay = `${t.label} ${t.detail ?? ''} ${t.keywords ?? ''}`.toLowerCase()
   const joined = hay.replace(/\s+/g, '')
   return q.split(/\s+/).every((word) => hay.includes(word) || joined.includes(word))
+}
+
+const DAY_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const DAY_YEAR_FORMAT = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+
+export function formatRecency(at: number, now: number): string {
+  const mins = Math.floor(Math.max(0, now - at) / 60_000)
+  if (mins < 1) return 'Just now'
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  const days = Math.max(1, Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000))
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return `${days}d ago`
+  const d = new Date(at)
+  return d.getFullYear() === new Date(now).getFullYear() ? DAY_FORMAT.format(d) : DAY_YEAR_FORMAT.format(d)
+}
+
+export function relevanceScore(t: NavigatorTarget, query: string, isBodyMatch = false): number {
+  const q = query.trim().toLowerCase()
+  if (!q) return 0
+  if (isBodyMatch) return 1
+  const label = t.label.toLowerCase()
+  const labelJoined = label.replace(/\s+/g, '')
+  const words = q.split(/\s+/)
+  if (words.every((w) => label.includes(w) || labelJoined.includes(w))) {
+    return label === q || label.startsWith(q) ? 4 : 3
+  }
+  return 2
 }
 
 export const ADMIN_SCREEN_IDS = new Set(

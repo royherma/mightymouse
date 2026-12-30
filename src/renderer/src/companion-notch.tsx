@@ -211,12 +211,14 @@ function CausticOrb({
         ctx.stroke()
       }
 
-      raf = requestAnimationFrame(draw)
+      if (st !== 'idle' || out) {
+        raf = requestAnimationFrame(draw)
+      }
     }
 
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [theme, size])
+  }, [theme, size, state, outcome])
 
   return <canvas ref={ref} style={{ width: size, height: size, display: 'block' }} />
 }

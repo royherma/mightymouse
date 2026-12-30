@@ -61,6 +61,76 @@ const FORBIDDEN_KEYS = new Set(['credential', 'token', 'secret', 'password', 'd'
 const MAX_DETAIL_CHARS = 200
 const MAX_HOST_CHARS = 256
 
+export type ConnectFailureClass = 'unreachable' | 'auth' | 'conflict' | 'rate-limited' | 'bridge'
+
+export type ConnectFailureReport = {
+  failure_class: ConnectFailureClass
+  last_outcome: ConnectOutcome
+  last_detail: string
+  outcomes: string
+  attempts: number
+  max_attempt: number
+  had_credential: boolean
+  opened: boolean | null
+  shell: string
+  bridge_missing: boolean
+}
+
+export function isBridgeHandlerMissing(entry: ConnectAttempt): boolean {
+  return entry.handler === false && entry.bootstrap === true
+}
+
+function classifyAttempt(
+  entry: ConnectAttempt,
+  dialFailCount: number
+): ConnectFailureClass | null {
+  if (isBridgeHandlerMissing(entry)) return 'bridge'
+  switch (entry.outcome) {
+    case 'unpaired-self':
+    case 'no-stored-credential':
+      return null
+    case 'rejected':
+      if (entry.detail === 'no-credential' && !entry.hadCredential) return null
+      if (entry.detail === 'credential-revoked' || entry.detail === 'no-credential') return 'auth'
+      return 'unreachable'
+    case 'cleared-credential':
+      return 'auth'
+    case 'rate-limited':
+      return 'rate-limited'
+    case 'conflict':
+      return 'conflict'
+    case 'no-host-found':
+    case 'gave-up':
+      return 'unreachable'
+    case 'dial-failed':
+      return entry.attempt >= 1 || dialFailCount >= 2 ? 'unreachable' : null
+  }
+}
+
+export function classifyConnectBatch(entries: ConnectAttempt[]): ConnectFailureReport | null {
+  if (entries.length === 0) return null
+  const dialFailCount = entries.filter((e) => e.outcome === 'dial-failed').length
+  let chosen: { entry: ConnectAttempt; failureClass: ConnectFailureClass } | null = null
+  for (const entry of entries) {
+    const failureClass = classifyAttempt(entry, dialFailCount)
+    if (failureClass) chosen = { entry, failureClass }
+  }
+  if (!chosen) return null
+  const { entry, failureClass } = chosen
+  return {
+    failure_class: failureClass,
+    last_outcome: entry.outcome,
+    last_detail: (entry.detail ?? '').slice(0, MAX_DETAIL_CHARS),
+    outcomes: [...new Set(entries.map((e) => e.outcome))].join(','),
+    attempts: entries.length,
+    max_attempt: Math.max(...entries.map((e) => e.attempt)),
+    had_credential: entry.hadCredential,
+    opened: typeof entry.opened === 'boolean' ? entry.opened : null,
+    shell: entry.shell ?? '',
+    bridge_missing: isBridgeHandlerMissing(entry)
+  }
+}
+
 export function formatAttempt(entry: ConnectAttempt): string {
   const parts: string[] = [entry.outcome]
   if (entry.detail) parts.push(entry.detail)
@@ -68,10 +138,7 @@ export function formatAttempt(entry: ConnectAttempt): string {
   parts.push(`cred=${entry.hadCredential ? 'yes' : 'no'}`)
   if (typeof entry.opened === 'boolean') parts.push(`opened=${entry.opened ? 'yes' : 'no'}`)
   if (entry.shell) parts.push(`shell=${entry.shell}`)
-  // Only when they disagree with the shell they produced -- a native app
-  // missing its handler, or a bootstrap with no handler. The healthy cases add
-  // nothing, so the row stays short and the broken one is unmissable.
-  if (entry.handler === false && entry.bootstrap === true) parts.push('BRIDGE-HANDLER-MISSING')
+  if (isBridgeHandlerMissing(entry)) parts.push('BRIDGE-HANDLER-MISSING')
   if (entry.attempt > 0) parts.push(`try=${entry.attempt}`)
   return parts.join(' ')
 }

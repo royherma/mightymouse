@@ -132,7 +132,7 @@ const CREATED = /(?:Created|Resuming) conversation ([0-9a-f-]{36})/
 const OPEN_CONV = /\/antigravity-cli\/conversations\/([0-9a-f-]{36})\.db/
 const convByPid = new Map<string, string>()
 const OPEN_FILES_TTL_MS = 30_000
-const OPEN_FILES_UNLINKED_TTL_MS = 2_000
+const OPEN_FILES_UNLINKED_TTL_MS = 15_000
 const openFilesByPid = new Map<string, { at: number; out: string }>()
 const openFilesPending = new Set<string>()
 function openFiles(pid: number, key: string): string {

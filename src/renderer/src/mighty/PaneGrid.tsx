@@ -11,6 +11,7 @@ import {
   shouldUseStackedLayout
 } from './pane-layout'
 import { paneLifecycleLog, type PaneLayoutMode } from './pane-lifecycle-log'
+import { TabActiveProvider, useTabActive } from '../hooks/useInterval'
 import { CONFIG } from '../../../shared/config'
 
 export interface PaneGridProps {
@@ -48,6 +49,7 @@ export function PaneGrid({
   soloPaneId,
   observeLayout = true
 }: PaneGridProps): React.ReactElement {
+  const parentActive = useTabActive()
   const count = paneIds.length
   if (count === 0) {
     return (
@@ -164,14 +166,15 @@ export function PaneGrid({
     return (
       <div ref={containerRef} className="h-full w-full min-w-0 min-h-0">
         {paneIds.map((id) => (
-          <div
-            key={id}
-            className={`group relative h-full w-full overflow-hidden ${
-              id === solo ? '' : 'hidden'
-            }`}
-          >
-            {renderPane(id)}
-          </div>
+          <TabActiveProvider key={id} active={parentActive && id === solo}>
+            <div
+              className={`group relative h-full w-full overflow-hidden ${
+                id === solo ? '' : 'hidden'
+              }`}
+            >
+              {renderPane(id)}
+            </div>
+          </TabActiveProvider>
         ))}
       </div>
     )

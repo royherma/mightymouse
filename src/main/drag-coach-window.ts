@@ -172,7 +172,7 @@ export async function showDragCoachWindow(key: PermissionKey): Promise<void> {
     // sheet rather than a web page: the panel picks up the desktop behind it
     // the same way a real system dialog does.
     ...chrome.windowOptions('vibrant'),
-    visualEffectState: 'active',
+    visualEffectState: 'followWindow',
     roundedCorners: true,
     alwaysOnTop: true,
     skipTaskbar: true,

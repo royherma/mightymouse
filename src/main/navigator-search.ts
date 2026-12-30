@@ -165,11 +165,13 @@ function searchChats(words: string[]): NavigatorContentHit[] {
       const title = s.title.toLowerCase()
       const match = matchAll(doc, words)
       if (!match && !words.every((w) => title.includes(w))) return []
+      const updatedAt = Date.parse(s.updated)
       return [
         {
           id: `chat:${s.id}`,
           title: s.title || CONFIG.UI_LABELS.UNTITLED_CHAT,
-          snippet: match ? snippet(doc, match) : null
+          snippet: match ? snippet(doc, match) : null,
+          ...(Number.isFinite(updatedAt) ? { updatedAt } : {})
         }
       ]
     })

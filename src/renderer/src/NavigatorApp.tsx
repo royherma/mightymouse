@@ -48,7 +48,9 @@ import { hasRealExchange, type AgentRelaySessionInfo, type MightyProject } from 
 import {
   CONTEXT_ID_SEP,
   SCREEN_TARGETS,
+  formatRecency,
   matchesTarget,
+  relevanceScore,
   shortcutTargets,
   type NavigatorCategory,
   type NavigatorContentHit,
@@ -119,6 +121,8 @@ function groupRows(rows: NavigatorTarget[]): { cat: NavigatorCategory; rows: Nav
 }
 const IDLE_SESSIONS = 10
 const sessionTargetId = (s: AgentRelaySessionInfo): string => `session:${sessionRef(s)}`
+const sessionTouchedAt = (s: AgentRelaySessionInfo): number =>
+  Math.max(s.lastActivityAt ?? 0, s.lastTurnEndedAt ?? 0, s.handedBackAt ?? 0, s.busySince ?? 0, s.since ?? 0)
 const SEARCH_DEBOUNCE_MS = 120
 const MARKER = 'bg-yellow/50 text-on-surface font-semibold rounded-[3px] px-0.5'
 const NEW_CHAT_ID = 'screen:newChat'
@@ -136,6 +140,7 @@ export default function NavigatorApp(): JSX.Element {
   const [query, setQuery] = useState('')
   const [lastQuery, setLastQuery] = useState('')
   const [opens, setOpens] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
   const queryRef = useRef('')
   const [rawPos, setPos] = useState<{ col: 0 | 1; i: number; auto?: boolean }>({ col: 0, i: 0, auto: true })
   const [chats, setChats] = useState<NavigatorTarget[]>([])
@@ -158,12 +163,20 @@ export default function NavigatorApp(): JSX.Element {
       .then((sessions) => {
         if (!alive) return
         setChats(
-          sessions.filter(hasRealExchange).slice(0, 8).map((s) => ({
-            id: `chat:${s.id}`,
-            category: 'chat' as const,
-            label: s.title || CONFIG.UI_LABELS.UNTITLED_CHAT,
-            icon: 'MessageSquare'
-          }))
+          sessions
+            .filter(hasRealExchange)
+            .sort((a, b) => (Date.parse(b.updated) || 0) - (Date.parse(a.updated) || 0))
+            .slice(0, 8)
+            .map((s) => {
+              const updatedAt = Date.parse(s.updated)
+              return {
+                id: `chat:${s.id}`,
+                category: 'chat' as const,
+                label: s.title || CONFIG.UI_LABELS.UNTITLED_CHAT,
+                icon: 'MessageSquare',
+                updatedAt: Number.isFinite(updatedAt) ? updatedAt : undefined
+              }
+            })
         )
       })
       .catch(() => {})
@@ -203,7 +216,10 @@ export default function NavigatorApp(): JSX.Element {
     void window.api
       .agentRelayGetStatus()
       .then((status) => {
-        if (alive) setAgentSessions(status.agentSessions ?? [])
+        if (alive) {
+          setAgentSessions(status.agentSessions ?? [])
+          setNow(Date.now())
+        }
       })
       .catch(() => {})
     return () => {
@@ -222,6 +238,7 @@ export default function NavigatorApp(): JSX.Element {
     const onFocus = (): void => {
       clear()
       setMode(readLastTab())
+      setNow(Date.now())
       setOpens((n) => n + 1)
       inputRef.current?.focus()
     }
@@ -250,10 +267,7 @@ export default function NavigatorApp(): JSX.Element {
   )
 
   const sessions = useMemo<NavigatorTarget[]>(() => {
-    const now = Date.now()
-    const recent = [...agentSessions].sort(
-      (a, b) => (b.lastActivityAt ?? b.since ?? 0) - (a.lastActivityAt ?? a.since ?? 0)
-    )
+    const recent = [...agentSessions].sort((a, b) => sessionTouchedAt(b) - sessionTouchedAt(a))
     const seen = new Set<string>()
     return recent.flatMap((s) => {
       if (seen.has(sessionTargetId(s))) return []
@@ -263,6 +277,7 @@ export default function NavigatorApp(): JSX.Element {
       if (!label || row.unnamed) return []
       const project = mightyProjectForCwd(s.cwd, projectList)
       const named = !!row.name && !isPlaceholderName(row.name, row.branch ?? row.repo)
+      const touchedAt = sessionTouchedAt(s)
       return [{
         id: sessionTargetId(s),
         named,
@@ -271,14 +286,19 @@ export default function NavigatorApp(): JSX.Element {
         detail: project?.name ?? row.repo,
         keywords: [row.tldr, row.agent, row.model, s.agent].filter(Boolean).join(' '),
         icon: 'SquareTerminal',
-        avatar: { icon: project?.icon, imagePath: project?.imagePath }
+        avatar: { icon: project?.icon, imagePath: project?.imagePath },
+        updatedAt: touchedAt > 0 ? touchedAt : undefined
       }]
     })
-  }, [agentSessions, projectList, firstAsks])
+  }, [agentSessions, projectList, firstAsks, now])
 
   const searchRefs = useMemo<NavigatorSearchRef[]>(
     () =>
-      [...new Map(agentSessions.map((s) => [sessionTargetId(s), { id: sessionTargetId(s), sessionId: sessionRef(s), cwd: s.cwd ?? '' }])).values()],
+      [...new Map(
+        [...agentSessions]
+          .sort((a, b) => sessionTouchedAt(b) - sessionTouchedAt(a))
+          .map((s) => [sessionTargetId(s), { id: sessionTargetId(s), sessionId: sessionRef(s), cwd: s.cwd ?? '' }])
+      ).values()],
     [agentSessions]
   )
 
@@ -335,21 +355,31 @@ export default function NavigatorApp(): JSX.Element {
     [contextTargets, projects, isAdmin, mode, query]
   )
   const recent = useMemo(() => {
-    const shownSessions = query.trim() ? sessions : sessions.slice(0, IDLE_SESSIONS)
+    const trimmed = query.trim()
+    const shownSessions = trimmed ? sessions : sessions.slice(0, IDLE_SESSIONS)
     const both = mode === 'code' ? [...shownSessions, ...chats] : [...chats, ...shownSessions]
     const byTitle = both.filter((t) => matchesTarget(t, query))
-    if (hits.query !== query.trim()) return byTitle
+    const first = mode === 'code' ? 'session' : 'chat'
+    const rank = (items: NavigatorTarget[], bodyIds: Set<string>): NavigatorTarget[] =>
+      [...items].sort(
+        (a, b) =>
+          Number(b.category === first) - Number(a.category === first) ||
+          (trimmed ? relevanceScore(b, trimmed, bodyIds.has(b.id)) - relevanceScore(a, trimmed, bodyIds.has(a.id)) : 0) ||
+          (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+      )
+    if (hits.query !== trimmed) return rank(byTitle, new Set())
     const shown = new Set(byTitle.map((t) => t.id))
     const sessionById = new Map(sessions.map((t) => [t.id, t]))
+    const bodyIds = new Set<string>()
     const inside = hits.found.flatMap<NavigatorTarget>((h) => {
       if (shown.has(h.id)) return []
+      bodyIds.add(h.id)
       const session = sessionById.get(h.id)
       if (session) return [{ ...session, label: (!session.named && h.title) || session.label, detail: h.snippet?.text || session.detail }]
       if (!h.id.startsWith('chat:')) return []
-      return [{ id: h.id, category: 'chat', label: h.title, detail: h.snippet?.text, icon: 'MessageSquare' }]
+      return [{ id: h.id, category: 'chat', label: h.title, detail: h.snippet?.text, icon: 'MessageSquare', updatedAt: h.updatedAt }]
     })
-    const first = mode === 'code' ? 'session' : 'chat'
-    return [...byTitle, ...inside].sort((a, b) => Number(b.category === first) - Number(a.category === first))
+    return rank([...byTitle, ...inside], bodyIds)
   }, [sessions, chats, mode, query, hits])
 
   const snippetById = useMemo(
@@ -479,8 +509,20 @@ export default function NavigatorApp(): JSX.Element {
                   )}
                 </span>
                 {t.active && <span className="text-[11px] text-muted shrink-0">Current</span>}
-                {t.keys && <Kbd glyphs={t.keys} />}
-                {c === 1 && i < QUICK_PICKS && <Kbd glyphs={['Cmd', String(i + 1)]} />}
+                {(t.updatedAt !== undefined || t.keys || (c === 1 && i < QUICK_PICKS)) && (
+                  <span className="flex items-center gap-2 shrink-0">
+                    {t.updatedAt !== undefined && (
+                      <span
+                        className="text-[11px] text-muted tabular-nums whitespace-nowrap"
+                        title={new Date(t.updatedAt).toLocaleString()}
+                      >
+                        {formatRecency(t.updatedAt, now)}
+                      </span>
+                    )}
+                    {t.keys && <Kbd glyphs={t.keys} />}
+                    {c === 1 && i < QUICK_PICKS && <Kbd glyphs={['Cmd', String(i + 1)]} />}
+                  </span>
+                )}
               </Button>
             )
           })}

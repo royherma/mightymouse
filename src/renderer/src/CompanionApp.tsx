@@ -436,7 +436,7 @@ export default function CompanionApp(): JSX.Element {
   // while listening. Its own getUserMedia tap coexists with VAD's (browsers
   // share the mic device across consumers). Only meaningful while listening;
   // gated on liveEnabled so the tap tears down when Live mode is off.
-  const { norm: micLevel } = useMicLevel(micWanted)
+  const { norm: micLevel } = useMicLevel(micWanted && (state === 'listening' || speaking))
 
   // Settle back to idle once the real TTS clip finishes playing — the primary
   // path for how long `talking` lasts when audio is present (see the module

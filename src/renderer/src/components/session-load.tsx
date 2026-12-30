@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTabActive } from '../hooks/useInterval'
 import type { SessionLoad } from '../../../shared/types'
 
-const POLL_MS = 3000
+const POLL_MS = 10_000
 const BUSY_PCT = 25
 const WARM_PCT = 5
 

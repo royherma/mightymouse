@@ -4,6 +4,24 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.66.2',
+    date: '2026-12-30',
+    changes: [
+      { icon: '⚡', title: 'MightyMouse stays cool and light all day.', detail: 'Idle CPU and GPU work drop WAY down when the window is in the background or hidden, and screen capture uses less power while staying snappy.' },
+      { icon: '🕹️', title: 'Resize Tactile Mode and use it on new drafts.', detail: 'Pick a bar size from 100% to 220%, charge suggestions right from split panes or fresh drafts, and enjoy QUIETER updates that wait until your agent finishes.' },
+      { icon: '🤖', title: 'Agents recover cleanly when your sign-in expires.', detail: 'If an agent signs out mid-session, MightyMouse recovers smoothly and tells you what went wrong instead of stalling.' }
+    ]
+  },
+  {
+    version: '0.66.1',
+    date: '2026-12-30',
+    changes: [
+      { icon: '🕹️', title: 'Charge up the message you already typed.', detail: 'With Tactile Mode on, a message you have not sent yet shows up as YOUR INPUT. Tap to send it, or hold to push it 10x to 1000x further.' },
+      { icon: '🧭', title: 'Jump back into the right conversation faster.', detail: 'Search puts the closest match first and shows when each conversation was last active. Switch to an agent and you can start typing right away, no extra click.' },
+      { icon: '🪟', title: 'Your window stays the way you left it.', detail: 'Its size, its spot, and whether it filled the screen now carry over after a restart.' }
+    ]
+  },
+  {
     version: '0.66.0',
     date: '2026-12-29',
     changes: [

@@ -50,12 +50,23 @@ ipcMain.handle(
   })
 )
 
-function broadcastCursorSuggestions(state: SuggestState): void {
+let pointerEnabledState = false
+let suggestVisible = false
+
+function syncCursorWindowVisibility(): void {
   if (!cursorWindow || cursorWindow.isDestroyed()) return
-  // Seed a fresh cursor position alongside the suggestion so the bubble has real
-  // coords even if the cursor hasn't moved since the overlay opened (the poll
-  // loop is movement-gated, so a dead-still cursor never sends a frame on its
-  // own — which left the loading bubble pinned offscreen at the -100,-100 init).
+  const needed = pointerEnabledState || suggestVisible
+  if (needed) {
+    if (!cursorWindow.isVisible()) cursorWindow.showInactive()
+  } else if (cursorWindow.isVisible()) {
+    cursorWindow.hide()
+  }
+}
+
+function broadcastCursorSuggestions(state: SuggestState): void {
+  suggestVisible = state.phase !== 'hidden'
+  syncCursorWindowVisibility()
+  if (!cursorWindow || cursorWindow.isDestroyed()) return
   const pt = screen.getCursorScreenPoint()
   const b = cursorWindow.getBounds()
   cursorWindow.webContents.send(CHANNELS.cursorPos, { x: pt.x - b.x, y: pt.y - b.y })
@@ -219,14 +230,9 @@ export function startCursorCompanion(): void {
   }
   cursorWindow.on('ready-to-show', () => {
     if (cursorWindow && !cursorWindow.isDestroyed()) {
-      cursorWindow.showInactive()
-      // Style + pointer-on are NOT pushed here: ready-to-show can beat the
-      // renderer's effect subscriptions, and a send with no listener is dropped
-      // silently — that race left the pointer invisible until a restart. The
-      // overlay pulls both via CHANNELS.cursorGetState once it's listening.
+      pointerEnabledState = PREFS.getCursorCompanion()
+      syncCursorWindowVisibility()
       startPolling()
-      // Re-sync once more after show in case the suggestion arrived between load
-      // and show (covers both orderings of the async window bring-up).
       replayBubbleState()
     }
   })
@@ -294,6 +300,8 @@ export function setCursorFocusable(focusable: boolean): void {
 // Toggle the pointer art on the live overlay (companion on/off) without tearing
 // the window down — insights may still need the window for the bubble.
 export function broadcastCursorPointerEnabled(enabled: boolean): void {
+  pointerEnabledState = enabled
+  syncCursorWindowVisibility()
   if (cursorWindow && !cursorWindow.isDestroyed()) {
     cursorWindow.webContents.send(CHANNELS.cursorPointerEnabled, enabled)
   }

@@ -50,7 +50,6 @@ const FOLLOW = 0.2
 
 // Shared pulse (breathing) for idle styles.
 const REST_SPEED = 0.05
-const REST_FRAME_MS = 66
 const PULSE_SPEED = 0.0022 // ~one breath / 2.8s
 
 // ── "Point at" glide ────────────────────────────────────────────────────────
@@ -174,6 +173,7 @@ export default function CursorApp(): React.ReactElement {
   const particles = useRef<Particle[]>([])
   const particleSeq = useRef(0)
   const lastSpawn = useRef(0)
+  const wakeLoopRef = useRef<(() => void) | null>(null)
 
   // Live style switch from Settings.
   useEffect(() => {
@@ -188,6 +188,7 @@ export default function CursorApp(): React.ReactElement {
     const off = window.api.onCursorFlyTo((p) => {
       glide.current = { x: p.x, y: p.y, arrivedTs: null }
       if (!visible) setVisible(true)
+      wakeLoopRef.current?.()
     })
     return off
   }, [visible])
@@ -262,65 +263,59 @@ export default function CursorApp(): React.ReactElement {
     const off = window.api.onCursorPointerEnabled((on) => {
       pointerEnabledRef.current = on
       setPointerEnabled(on)
+      if (on) wakeLoopRef.current?.()
     })
-    // Pull the real state now that the listener above is attached. Main can't
-    // safely push it at window-open — ready-to-show races this effect and a push
-    // with no listener yet is dropped silently, which is what left the pointer
-    // invisible until a restart. Subscribe first, then ask: no ordering to lose.
     void window.api.cursorGetState().then((s) => {
       pointerEnabledRef.current = s.pointerEnabled
       setPointerEnabled(s.pointerEnabled)
       setStyle(toCursorStyle(s.style))
+      if (s.pointerEnabled) wakeLoopRef.current?.()
     })
     return off
   }, [])
 
   useEffect(() => {
+    const startLoop = (): void => {
+      if (rafId.current) return
+      rafId.current = requestAnimationFrame(tick)
+    }
+    wakeLoopRef.current = startLoop
+
     const off = window.api.onCursorPos((p) => {
       target.current = { x: p.x, y: p.y }
       if (!visible) setVisible(true)
+      if (pointerEnabledRef.current || glide.current) startLoop()
     })
 
-    let lastRestDraw = 0
     const tick = (ts: number): void => {
+      rafId.current = 0
       if (startTs.current === null) {
         startTs.current = ts
         pos.current = { ...target.current }
       }
 
-      // While pointing, the glyph eases toward the GLIDE destination (snappier
-      // than normal follow) instead of the cursor; the ring pulses at the target.
-      // Once it arrives we hold for GLIDE_HOLD_MS, then release back to the cursor.
-      // The art is drawn at pos + OFFSET, so aim `pos` at (target - OFFSET) to land
-      // the glyph ON the point rather than offset from it.
+      if (!pointerEnabledRef.current && !glide.current) return
+
       const g = glide.current
       const follow = g ? GLIDE_FOLLOW : FOLLOW
       const aim = g ? { x: g.x - OFFSET_X, y: g.y - OFFSET_Y } : target.current
 
-      // Ease follower toward the aim point; derive velocity from the step we took.
       const dx = (aim.x - pos.current.x) * follow
       const dy = (aim.y - pos.current.y) * follow
       pos.current.x += dx
       pos.current.y += dy
       const speed = Math.hypot(dx, dy)
-      // Smooth the speed a touch so stretch/glow don't jitter.
       vel.current.speed = vel.current.speed * 0.7 + speed * 0.3
       if (speed > 0.4) vel.current.angle = Math.atan2(dy, dx)
 
-      // Glide bookkeeping: mark arrival, draw the ring, release after the hold.
-      // `bounceY` is the upward hop applied to the drawn glyph (not the ring, which
-      // stays pinned to the true target so it marks the exact spot through the hop).
       let bounceY = 0
       if (g) {
         renderGlideRing(g.x, g.y, ts, g.arrivedTs)
-        // Glyph is drawn at pos + OFFSET; arrival = that drawn point near target.
         const glyphX = pos.current.x + OFFSET_X
         const glyphY = pos.current.y + OFFSET_Y
         const near = Math.hypot(g.x - glyphX, g.y - glyphY) < GLIDE_ARRIVE_PX
         if (near && g.arrivedTs === null) g.arrivedTs = ts
         if (g.arrivedTs !== null) {
-          // Damped sine: |sin| gives clean hops; the linear decay envelope settles
-          // it to rest by BOUNCE_MS so the glyph ends exactly on the target.
           const t = ts - g.arrivedTs
           if (t < BOUNCE_MS) {
             const decay = 1 - t / BOUNCE_MS
@@ -335,34 +330,22 @@ export default function CursorApp(): React.ReactElement {
         glideRingRef.current.style.opacity = '0'
       }
 
-      const phase = (ts - startTs.current) * PULSE_SPEED
-      const wave = (Math.sin(phase) + 1) / 2 // 0..1
-      const x = pos.current.x + OFFSET_X
-      // Subtract the arrival hop so the glyph springs UP off the target and settles.
-      const y = pos.current.y + OFFSET_Y - bounceY
-      const sp = vel.current.speed
-      const angleDeg = (vel.current.angle * 180) / Math.PI
-
-      // Pointer art is gated on the companion pref. When off, skip all drawing
-      // (the bubble is separate React state and renders regardless).
       if (!pointerEnabledRef.current) {
-        rafId.current = requestAnimationFrame(tick)
+        if (glide.current) rafId.current = requestAnimationFrame(tick)
         return
       }
 
+      const sp = vel.current.speed
       const resting = !g && sp < REST_SPEED && particles.current.length === 0
-      if (resting && ts - lastRestDraw < REST_FRAME_MS) {
-        rafId.current = requestAnimationFrame(tick)
-        return
-      }
-      lastRestDraw = ts
+      const phase = (ts - startTs.current) * PULSE_SPEED
+      const wave = resting ? 0.5 : (Math.sin(phase) + 1) / 2
+      const x = pos.current.x + OFFSET_X
+      const y = pos.current.y + OFFSET_Y - bounceY
+      const angleDeg = (vel.current.angle * 180) / Math.PI
 
       if (style === 'comet') {
         renderComet(x, y, sp, wave, angleDeg)
       } else if (style === 'mouseHead') {
-        // Vector from the glyph (drawn at x,y) to the REAL pointer (target).
-        // When still it's ~ -OFFSET; when moving the eased lag makes it swing +
-        // lengthen, so the lasers aim at the pointer and intensify with motion.
         const toPointerX = target.current.x - x
         const toPointerY = target.current.y - y
         renderMouse(x, y, sp, wave, angleDeg, toPointerX, toPointerY)
@@ -372,14 +355,17 @@ export default function CursorApp(): React.ReactElement {
         renderHeatTrail(x, y, sp, wave, ts)
       }
 
-      rafId.current = requestAnimationFrame(tick)
+      if (!resting) {
+        rafId.current = requestAnimationFrame(tick)
+      }
     }
 
-    rafId.current = requestAnimationFrame(tick)
+    if (pointerEnabledRef.current || glide.current) startLoop()
     return () => {
       off()
+      wakeLoopRef.current = null
       cancelAnimationFrame(rafId.current)
-      // Drop any lingering particle nodes when the style changes / unmounts.
+      rafId.current = 0
       for (const p of particles.current) p.el.remove()
       particles.current = []
       lastHeatPoint.current = null

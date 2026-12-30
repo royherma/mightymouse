@@ -245,7 +245,7 @@ export function useConnection(): UseConnectionResult {
     // Who called this is the whole question: it deletes the credential, and a
     // tap is only ONE of its paths in.
     nativeBridge.log(
-      `UNPAIR SELF called — stack: ${new Error().stack?.replace(/\s+/g, ' ').slice(0, 500)}`,
+      `UNPAIR SELF called - stack: ${new Error().stack?.replace(/\s+/g, ' ').slice(0, 500)}`,
       'error'
     )
     recordAttempt('unpaired-self', {
@@ -495,7 +495,8 @@ export function useConnection(): UseConnectionResult {
             attempt,
             opened: false
           })
-          void flushAttemptsToHost(host)
+          // Wait until retry #1 fails before flushing over HTTP; attempt 0 is usually a phone wake-up blip.
+          if (attempt >= 1) void flushAttemptsToHost(host)
         }
         if (attempt >= CONFIG.PHONE_REMOTE.RECONNECT_ESCALATE_AFTER) {
           dispatch({ type: 'socketClosed', reason: null })

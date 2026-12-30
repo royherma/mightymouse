@@ -33,8 +33,8 @@ describe('Codex CLI session identity', () => {
   it('recovers a terminal thread from the parent process open transcript', () => {
     const execFileSync = vi.fn<(...args: unknown[]) => string>().mockReturnValue(`p123\nn/Users/me/.codex/sessions/2026/10/03/rollout-2026-10-03T16-39-46-${id}.jsonl\n`)
     expect(runInNewContext(identity + '\nsessionId()', {
-      process: { env: { TMUX_PANE: '%97' }, ppid: 123 },
-      claudeSessionId: () => '', detectAgent: () => '', agentPid: () => 123, execFileSync
+      process: { env: { TMUX_PANE: '%97' }, ppid: 123, uptime: () => 0 },
+      claudeSessionId: () => '', detectAgent: () => 'codex', agentPid: () => 123, execFileSync
     })).toBe(id)
     expect(execFileSync.mock.calls[0][1]).toContain('123')
   })

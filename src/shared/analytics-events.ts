@@ -286,6 +286,7 @@ export interface AnalyticsEventMap {
      *  queryable in prod instead of only on the user's own machine. Present
      *  only when ok=false and stderr had something to say. */
     reason_detail?: string;
+    transport?: 'shell' | 'http' | 'http_fallback';
     pipeline_id?: string;
   };
   backend_switched: { to: string };
@@ -362,10 +363,16 @@ export interface AnalyticsEventMap {
     total_devices: number;
   };
   phone_connect_failed: {
+    failure_class: 'unreachable' | 'auth' | 'conflict' | 'rate-limited' | 'bridge';
     last_outcome: string;
     last_detail: string;
     outcomes: string;
     attempts: number;
+    max_attempt: number;
+    had_credential: boolean;
+    opened: boolean | null;
+    shell: string;
+    bridge_missing: boolean;
     device: string;
   };
   phone_device_revoked: {

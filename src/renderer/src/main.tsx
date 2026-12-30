@@ -175,6 +175,14 @@ if (windowType === 'panel') {
   document.body.classList.add('panel-window')
 }
 
+const syncWindowInactive = (): void => {
+  document.body.classList.toggle('mm-window-inactive', document.hidden || !document.hasFocus())
+}
+syncWindowInactive()
+window.addEventListener('blur', syncWindowInactive)
+window.addEventListener('focus', syncWindowInactive)
+document.addEventListener('visibilitychange', syncWindowInactive)
+
 const rootElement = document.getElementById('root')!
 
 // Dev-only: replaces Vite's always-on-top error wall with a dismissible toast.

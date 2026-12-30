@@ -64,8 +64,10 @@
   overflow: hidden;
   height: calc(var(--rows) * var(--line));
   transform-origin: 0 0;
-  will-change: transform;
   position: relative;
+}
+.agent-screen[data-zoomed] .agent-screen-glass {
+  will-change: transform;
 }
 .agent-screen-glass[data-has-inline-media] {
   height: auto;

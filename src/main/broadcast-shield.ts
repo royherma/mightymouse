@@ -3,7 +3,6 @@ import {
   BrowserWindow,
   clipboard,
   Menu,
-  nativeImage,
   screen,
   shell,
   type Display
@@ -132,11 +131,30 @@ const OVERLAY_HTML = `<!doctype html>
     border-radius: 4px;
     overflow: hidden;
     pointer-events: none;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 5px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
-  .mm-shield-box canvas {
-    display: block;
-    width: 100%;
-    height: 100%;
+  .mm-shield-box.soft {
+    background: linear-gradient(135deg, rgba(28, 32, 42, 0.95), rgba(18, 21, 28, 0.95));
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  .mm-shield-box.strong {
+    background: ${CONFIG.THEME_TOKENS.curtainBlack};
+  }
+  .mm-shield-box.fake {
+    background: #eef0f4;
+    color: ${CONFIG.THEME_TOKENS.curtainBlack};
+    box-shadow: inset 0 0 0 1px rgba(15, 20, 30, 0.08);
+    font-weight: 600;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  .mm-shield-box.fake.mono {
+    font-weight: 500;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 </style>
 </head>
@@ -145,124 +163,51 @@ const OVERLAY_HTML = `<!doctype html>
 <script>
   let currentStyle = 'soft'
   let currentBoxes = []
-  let renderSeq = 0
-  const drawFakeBox = (canvas, imgEl, w, h, fakeText, mono) => {
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    let bgR = 245, bgG = 246, bgB = 248
-    if (imgEl) {
-      const sample = document.createElement('canvas')
-      sample.width = Math.max(4, w)
-      sample.height = Math.max(4, h)
-      const sctx = sample.getContext('2d')
-      if (sctx) {
-        sctx.drawImage(imgEl, 0, 0, sample.width, sample.height)
-        const sw = sample.width
-        const sh = sample.height
-        const pts = [[1, 1], [sw - 2, 1], [1, sh - 2], [sw - 2, sh - 2]]
-        let r = 0, g = 0, b = 0
-        for (const [px, py] of pts) {
-          const d = sctx.getImageData(px, py, 1, 1).data
-          r += d[0]; g += d[1]; b += d[2]
-        }
-        bgR = Math.round(r / 4)
-        bgG = Math.round(g / 4)
-        bgB = Math.round(b / 4)
-      }
-    }
-    ctx.fillStyle = 'rgb(' + bgR + ',' + bgG + ',' + bgB + ')'
-    ctx.fillRect(0, 0, w, h)
-    const luma = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB
-    ctx.fillStyle = luma > 135
-      ? ${JSON.stringify(CONFIG.THEME_TOKENS.curtainBlack)}
-      : ${JSON.stringify(CONFIG.THEME_TOKENS.surfaceSolid)}
-    const family = mono
-      ? 'ui-monospace, SFMono-Regular, Menlo, monospace'
-      : '-apple-system, BlinkMacSystemFont, sans-serif'
-    let size = Math.max(9, Math.min(Math.round(h * 0.64), 15))
-    ctx.font = (mono ? '500 ' : '600 ') + size + 'px ' + family
-    const pad = 4
-    const maxW = Math.max(10, w - pad * 2)
-    while (size > 8 && ctx.measureText(fakeText).width > maxW) {
-      size -= 1
-      ctx.font = (mono ? '500 ' : '600 ') + size + 'px ' + family
-    }
-    ctx.textBaseline = 'middle'
-    ctx.textAlign = 'left'
-    ctx.fillText(fakeText, pad, h / 2 + 0.5, maxW)
-  }
-  const drawBox = (canvas, imgEl, w, h, style, fakeText, mono) => {
-    if (style === 'fake' && fakeText) {
-      drawFakeBox(canvas, imgEl, w, h, fakeText, mono)
-      return
-    }
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    const strong = style === 'strong'
-    const factorX = strong ? 11 : 6.5
-    const factorY = strong ? 8 : 4.5
-    const sw = Math.max(2, Math.round(w / factorX))
-    const sh = Math.max(2, Math.round(h / factorY))
-    const tmp = document.createElement('canvas')
-    tmp.width = sw
-    tmp.height = sh
-    const tctx = tmp.getContext('2d')
-    if (!tctx) return
-    tctx.imageSmoothingEnabled = true
-    tctx.imageSmoothingQuality = 'high'
-    tctx.drawImage(imgEl, 0, 0, sw, sh)
-    ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(tmp, 0, 0, sw, sh, 0, 0, w, h)
-    if (strong) {
-      ctx.globalAlpha = 0.72
-      ctx.fillStyle = ${JSON.stringify(CONFIG.THEME_TOKENS.curtainBlack)}
-      ctx.fillRect(0, 0, w, h)
-      ctx.globalAlpha = 1
-    }
-  }
-  const loadImage = (src) => new Promise((resolve) => {
-    if (!src) { resolve(null); return }
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => resolve(null)
-    img.src = src
-  })
-  const render = async () => {
+  const pool = []
+  const render = () => {
     const layer = document.getElementById('layer')
     if (!layer) return
-    const seq = ++renderSeq
     const style = currentStyle
     const boxes = currentBoxes
-    const loaded = await Promise.all(boxes.map((b) => loadImage(b.img)))
-    if (seq !== renderSeq) return
-    const frag = document.createDocumentFragment()
-    for (let i = 0; i < boxes.length; i++) {
-      const b = boxes[i]
+    while (pool.length < boxes.length) {
       const el = document.createElement('div')
       el.className = 'mm-shield-box'
+      layer.appendChild(el)
+      pool.push(el)
+    }
+    for (let i = 0; i < pool.length; i++) {
+      const el = pool[i]
+      if (i >= boxes.length) {
+        el.style.display = 'none'
+        continue
+      }
+      const b = boxes[i]
+      const useFake = style === 'fake' && Boolean(b.fake)
+      const cls = useFake
+        ? (b.mono ? 'mm-shield-box fake mono' : 'mm-shield-box fake')
+        : (style === 'strong' ? 'mm-shield-box strong' : 'mm-shield-box soft')
+      if (el.className !== cls) el.className = cls
+      el.style.display = 'flex'
       el.style.left = b.x + 'px'
       el.style.top = b.y + 'px'
       el.style.width = b.w + 'px'
       el.style.height = b.h + 'px'
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, b.w)
-      canvas.height = Math.max(1, b.h)
-      if (loaded[i] || (style === 'fake' && b.fake)) {
-        drawBox(canvas, loaded[i], canvas.width, canvas.height, style, b.fake || '', Boolean(b.mono))
+      if (useFake) {
+        const size = Math.max(9, Math.min(Math.round(b.h * 0.64), 14))
+        el.style.fontSize = size + 'px'
+        if (el.textContent !== b.fake) el.textContent = b.fake
+      } else if (el.textContent) {
+        el.textContent = ''
       }
-      el.appendChild(canvas)
-      frag.appendChild(el)
     }
-    layer.replaceChildren(frag)
   }
   window.__mmSetShieldStyle = (style) => {
     currentStyle = style === 'strong' || style === 'fake' ? style : 'soft'
-    void render()
+    render()
   }
   window.__mmSetShieldBoxes = (boxes) => {
     currentBoxes = boxes
-    void render()
+    render()
   }
 </script>
 </body>
@@ -406,7 +351,7 @@ interface PendingAiFrame {
 }
 
 const SHIELD_BIN = 'mm-shield'
-const DAEMON_INTERVAL_MS = 220
+const DAEMON_INTERVAL_MS = 350
 const AI_COOLDOWN_MS = 1_500
 const overlays = new Map<number, OverlayEntry>()
 let shieldRunning = false
@@ -415,6 +360,7 @@ let obsFeedEnabled = false
 let obsFeedProc: ChildProcess | null = null
 let obsFeedDisplayId: number | null = null
 let shieldDaemon: ChildProcess | null = null
+let lastDaemonModesPayload = ''
 let aiWorker: ChildProcess | null = null
 let aiWorkerReady = false
 let aiReqSeq = 0
@@ -531,6 +477,7 @@ export function setBroadcastScope(scope: BroadcastScope): void {
   broadcastScope = scope === 'everywhere' ? 'everywhere' : 'sensitive'
   reapplyLastFrames()
   refreshAllPills()
+  syncDaemonModes()
 }
 
 export function setBroadcastScreenMode(mode: BroadcastScreenMode): void {
@@ -549,6 +496,7 @@ export function setBroadcastScreenMode(mode: BroadcastScreenMode): void {
   }
   reapplyLastFrames()
   refreshAllPills()
+  syncDaemonModes()
 }
 
 export function setBroadcastScreenConfigs(configs: Record<string, BroadcastScreenConfig>): void {
@@ -564,6 +512,7 @@ export function setBroadcastScreenConfigs(configs: Record<string, BroadcastScree
   }
   reapplyLastFrames()
   refreshAllPills()
+  syncDaemonModes()
 }
 
 export function getBroadcastScreensInfo(): BroadcastScreenInfo[] {
@@ -594,6 +543,7 @@ export function setBroadcastProtectedSites(raw: string): void {
     .filter(Boolean)
   reapplyLastFrames()
   refreshAllPills()
+  syncDaemonModes()
 }
 
 export function setBroadcastWhitelist(raw: string): void {
@@ -605,6 +555,7 @@ export function setBroadcastWhitelist(raw: string): void {
   whitelistTerms = entries.filter((e) => !e.includes('.') && !e.includes('/'))
   reapplyLastFrames()
   refreshAllPills()
+  syncDaemonModes()
 }
 
 function hostOf(url: string): string {
@@ -772,7 +723,10 @@ function pollActiveBrowserUrl(): void {
   lastFrontBundle = frontBundle
   if (!frontBundle || !BROWSER_BUNDLES.has(frontBundle)) {
     activeBrowserUrl = ''
-    if (frontChanged) reapplyLastFrames('keep-covered')
+    if (frontChanged) {
+      reapplyLastFrames('keep-covered')
+      syncDaemonModes()
+    }
     return
   }
   let script = ''
@@ -794,6 +748,7 @@ function pollActiveBrowserUrl(): void {
     if (nextUrl !== activeBrowserUrl) {
       activeBrowserUrl = nextUrl
       reapplyLastFrames('keep-covered')
+      syncDaemonModes()
     }
   })
 }
@@ -1376,18 +1331,57 @@ function pushBoxes(
   renderPillForEntry(entry)
 }
 
+function syncDaemonModes(): void {
+  if (!shieldDaemon?.stdin) return
+  const modes: Record<string, 'full' | 'bar' | 'off'> = {}
+  const frontBundle = context.currentForeignFrontmostBundleId()
+  const frontSensitive = Boolean(frontBundle && SENSITIVE_APP_BUNDLES.has(frontBundle))
+  const activeUrlVerdict = activeBrowserUrl ? classifyUrlOrBar(activeBrowserUrl) : 'none'
+  for (const d of screen.getAllDisplays()) {
+    const cfg = effectiveConfigForDisplay(d.id)
+    if (cfg.scope === 'off') {
+      modes[String(d.id)] = 'off'
+      continue
+    }
+    if (frontSensitive || activeUrlVerdict === 'protect') {
+      modes[String(d.id)] = 'full'
+      continue
+    }
+    const entry = overlays.get(d.id)
+    const st = entry?.lastStatus
+    if (st && (st.kind === 'whitelisted' || st.kind === 'sensitive-standby')) {
+      modes[String(d.id)] = 'bar'
+    } else if (cfg.scope === 'sensitive' && activeUrlVerdict === 'skip') {
+      modes[String(d.id)] = 'bar'
+    } else {
+      modes[String(d.id)] = 'full'
+    }
+  }
+  const payload = JSON.stringify({ modes })
+  if (payload === lastDaemonModesPayload) return
+  lastDaemonModesPayload = payload
+  try {
+    shieldDaemon.stdin.write(payload + '\n')
+  } catch {
+    /* ignore */
+  }
+}
+
 function applyFrameToDisplay(
   display: Display,
-  imgPath: string,
+  _imgPath: string,
   rects: DaemonRect[],
   elapsedMs: number,
-  extraSpans?: Map<number, [number, number][]>
+  extraSpans?: Map<number, [number, number][]>,
+  frameW?: number,
+  frameH?: number
 ): { displayId: number; ocrLines: number; blurred: number; ms: number; changed: boolean } {
   const entry = ensureOverlay(display)
   const verdict = evaluateDisplayProtection(display.id, rects)
   if (!verdict.protect) {
     pushObsBoxes(display.id, [], 0, 0)
     pushBoxes(entry, [], verdict.status)
+    syncDaemonModes()
     const changed = entry.lastCount !== 0
     entry.lastCount = 0
     return { displayId: display.id, ocrLines: rects.length, blurred: 0, ms: elapsedMs, changed }
@@ -1456,22 +1450,13 @@ function applyFrameToDisplay(
   const offX = winBounds.x - display.bounds.x
   const offY = winBounds.y - display.bounds.y
   const readyBoxes: BlurBox[] = []
-  if (merged.length > 0 && imgPath) {
-    const fullImg = nativeImage.createFromPath(imgPath)
-    const imgSize = fullImg.getSize()
-    const scaleX = imgSize.width > 0 ? display.bounds.width / imgSize.width : 1
-    const scaleY = imgSize.height > 0 ? display.bounds.height / imgSize.height : 1
+  if (merged.length > 0) {
+    const scaleX = frameW && frameW > 0 ? display.bounds.width / frameW : 1
+    const scaleY = frameH && frameH > 0 ? display.bounds.height / frameH : 1
     for (const b of merged) {
       const absX = display.bounds.x + Math.round(b.x * scaleX)
       const absY = display.bounds.y + Math.round(b.y * scaleY)
       if (isInsideOwnAppWindow(absX, absY)) continue
-      if (imgSize.width > 0 && imgSize.height > 0) {
-        const cx = Math.max(0, Math.min(b.x, imgSize.width - 1))
-        const cy = Math.max(0, Math.min(b.y, imgSize.height - 1))
-        const cw = Math.max(1, Math.min(b.w, imgSize.width - cx))
-        const ch = Math.max(1, Math.min(b.h, imgSize.height - cy))
-        b.img = fullImg.crop({ x: cx, y: cy, width: cw, height: ch }).toDataURL()
-      }
       b.x = Math.round(b.x * scaleX - offX)
       b.y = Math.round(b.y * scaleY - offY)
       b.w = Math.round(b.w * scaleX)
@@ -1481,6 +1466,7 @@ function applyFrameToDisplay(
   }
   pushObsBoxes(display.id, readyBoxes, offX, offY)
   pushBoxes(entry, readyBoxes)
+  syncDaemonModes()
   const changed = readyBoxes.length !== entry.lastCount
   entry.lastCount = readyBoxes.length
   return {
@@ -1630,6 +1616,8 @@ function startDaemonLoop(bin: string): void {
     { stdio: ['pipe', 'pipe', 'pipe'] }
   )
   shieldDaemon = proc
+  lastDaemonModesPayload = ''
+  syncDaemonModes()
   let buf = ''
   proc.stdout.on('data', (chunk: Buffer) => {
     if (!shieldRunning) return
@@ -1648,7 +1636,15 @@ function startDaemonLoop(bin: string): void {
         const rects = frame.rects ?? []
         const imgPath = frame.imgPath ?? ''
         lastFrameByDisplay.set(display.id, { display, imgPath, rects })
-        const res = applyFrameToDisplay(display, imgPath, rects, frame.ms)
+        const res = applyFrameToDisplay(
+          display,
+          imgPath,
+          rects,
+          frame.ms,
+          undefined,
+          frame.w,
+          frame.h
+        )
         dispatchAiFrame(display, imgPath, rects)
         const now = Date.now()
         if (res.changed || now - lastLogAt >= LOG_HEARTBEAT_MS) {
@@ -1801,6 +1797,7 @@ export function stopBroadcastShield(): void {
       /* ignore */
     }
     shieldDaemon = null
+    lastDaemonModesPayload = ''
   }
   if (aiWorker) {
     try {

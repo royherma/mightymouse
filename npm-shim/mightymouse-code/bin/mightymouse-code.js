@@ -412,6 +412,7 @@ function agySessionId() {
 
 let codexPaneId = ''
 let codexPaneCheckedAt = 0
+let underCodex = null
 
 // A subagent's rollout carries its parent's id as session_id, so helpers resolve to the one main thread.
 function rolloutRootId(path) {
@@ -427,6 +428,9 @@ function rolloutRootId(path) {
 }
 
 function codexPaneSessionId() {
+  underCodex ??= (process.env.AI_AGENT || detectAgent()) === 'codex'
+  if (!underCodex) return ''
+  if (codexPaneId || process.uptime() > 60) return codexPaneId
   if (!(process.env.TMUX_PANE || process.env.MM_PTY_ID) || Date.now() - codexPaneCheckedAt < 5000) return codexPaneId
   codexPaneCheckedAt = Date.now()
   try {

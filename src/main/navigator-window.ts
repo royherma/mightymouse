@@ -21,7 +21,7 @@ function buildWindow(): BrowserWindow {
     frame: false,
     transparent: true,
     ...chrome.windowOptions('vibrant'),
-    visualEffectState: 'active',
+    visualEffectState: 'followWindow',
     alwaysOnTop: true,
     skipTaskbar: true,
     show: false,

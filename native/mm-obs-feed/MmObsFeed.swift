@@ -119,16 +119,30 @@ final class FeedState {
     return (chosen, BoxSnapshot(ts: newest.ts, style: style, boxes: relevant.flatMap(\.boxes)))
   }
 
-  func addClient(_ conn: NWConnection) {
+  func addClient(_ conn: NWConnection) -> Bool {
     lock.lock()
+    let wasEmpty = clients.isEmpty
     clients[ObjectIdentifier(conn)] = conn
     lock.unlock()
+    return wasEmpty
   }
 
-  func removeClient(_ conn: NWConnection) {
+  func removeClient(_ conn: NWConnection) -> Bool {
     lock.lock()
     clients.removeValue(forKey: ObjectIdentifier(conn))
+    let nowEmpty = clients.isEmpty
+    if nowEmpty {
+      frames.removeAll(keepingCapacity: false)
+    }
     lock.unlock()
+    return nowEmpty
+  }
+
+  func hasClients() -> Bool {
+    lock.lock()
+    let ok = !clients.isEmpty
+    lock.unlock()
+    return ok
   }
 
   func activeClients() -> [NWConnection] {
@@ -149,6 +163,48 @@ final class FeedState {
 
 let state = FeedState()
 let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+
+actor CaptureController {
+  private var filter: SCContentFilter?
+  private var cfg: SCStreamConfiguration?
+  private var stream: SCStream?
+  private var starting = false
+
+  func configure(filter: SCContentFilter, cfg: SCStreamConfiguration) {
+    self.filter = filter
+    self.cfg = cfg
+  }
+
+  func isCapturing() -> Bool {
+    stream != nil
+  }
+
+  func startIfNeeded() async {
+    guard stream == nil, !starting, let filter = filter, let cfg = cfg else { return }
+    starting = true
+    defer { starting = false }
+    do {
+      let s = SCStream(filter: filter, configuration: cfg, delegate: nil)
+      try s.addStreamOutput(outputDelegate, type: .screen, sampleHandlerQueue: outputQueue)
+      try await s.startCapture()
+      if state.hasClients() {
+        stream = s
+      } else {
+        try? await s.stopCapture()
+      }
+    } catch {
+      FileHandle.standardError.write("[mm-obs-feed] capture start err: \(error)\n".data(using: .utf8)!)
+    }
+  }
+
+  func stopIfIdle() async {
+    guard !state.hasClients(), let s = stream else { return }
+    stream = nil
+    try? await s.stopCapture()
+  }
+}
+
+let captureController = CaptureController()
 
 func compositeBlurred(_ base: CGImage, snap: BoxSnapshot?, dispW: Double, dispH: Double) -> CGImage {
   guard let snap = snap, !snap.boxes.isEmpty else { return base }
@@ -200,7 +256,7 @@ func encodeJpeg(_ cg: CGImage) -> Data? {
 
 final class StreamOutput: NSObject, SCStreamOutput {
   func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-    guard type == .screen, sampleBuffer.isValid else { return }
+    guard type == .screen, sampleBuffer.isValid, state.hasClients() else { return }
     guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
     let ci = CIImage(cvPixelBuffer: pb)
     if let cg = ciContext.createCGImage(ci, from: ci.extent) {
@@ -244,17 +300,30 @@ func handleHttpConnection(_ conn: NWConnection) {
           conn.cancel()
           return
         }
-        state.addClient(conn)
+        let becameActive = state.addClient(conn)
+        if becameActive {
+          Task { await captureController.startIfNeeded() }
+        }
         conn.stateUpdateHandler = { st in
-          if case .failed = st { state.removeClient(conn) }
-          else if case .cancelled = st { state.removeClient(conn) }
+          if case .failed = st {
+            if state.removeClient(conn) {
+              Task { await captureController.stopIfIdle() }
+            }
+          } else if case .cancelled = st {
+            if state.removeClient(conn) {
+              Task { await captureController.stopIfIdle() }
+            }
+          }
         }
       })
     } else if path.hasPrefix("/health") {
-      let st = state.stats()
-      let body = "{\"ok\":true,\"delayMs\":\(delayMs),\"fps\":\(fpsTarget),\"clients\":\(st.clients),\"buffered\":\(st.buffered)}"
-      let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
-      conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
+      Task {
+        let st = state.stats()
+        let capturing = await captureController.isCapturing()
+        let body = "{\"ok\":true,\"delayMs\":\(delayMs),\"fps\":\(fpsTarget),\"clients\":\(st.clients),\"buffered\":\(st.buffered),\"capturing\":\(capturing)}"
+        let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+        conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
+      }
     } else {
       let body = INDEX_HTML
       let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
@@ -297,7 +366,6 @@ DispatchQueue.global(qos: .background).async {
 
 let outputDelegate = StreamOutput()
 let outputQueue = DispatchQueue(label: "mm-obs-feed.capture", qos: .userInitiated)
-var activeStream: SCStream?
 
 Task {
   do {
@@ -328,16 +396,21 @@ Task {
     cfg.showsCursor = true
     cfg.pixelFormat = kCVPixelFormatType_32BGRA
 
-    let stream = SCStream(filter: filter, configuration: cfg, delegate: nil)
-    try stream.addStreamOutput(outputDelegate, type: .screen, sampleHandlerQueue: outputQueue)
-    try await stream.startCapture()
-    activeStream = stream
+    await captureController.configure(filter: filter, cfg: cfg)
+    if state.hasClients() {
+      await captureController.startIfNeeded()
+    }
 
     let ready = "{\"ready\":true,\"port\":\(portNum),\"delayMs\":\(delayMs),\"displayId\":\(display.displayID),\"width\":\(cfg.width),\"height\":\(cfg.height)}\n"
     FileHandle.standardOutput.write(ready.data(using: .utf8)!)
 
     let tickNs = UInt64(1_000_000_000 / max(1, fpsTarget))
+    let idleNs: UInt64 = 250_000_000
     while true {
+      if !state.hasClients() {
+        try? await Task.sleep(nanoseconds: idleNs)
+        continue
+      }
       if let (frame, snap) = state.popMatureFrame(at: nowMs()) {
         let clients = state.activeClients()
         if !clients.isEmpty {
@@ -354,7 +427,9 @@ Task {
             for conn in clients {
               conn.send(content: packet, completion: .contentProcessed { err in
                 if err != nil {
-                  state.removeClient(conn)
+                  if state.removeClient(conn) {
+                    Task { await captureController.stopIfIdle() }
+                  }
                   conn.cancel()
                 }
               })

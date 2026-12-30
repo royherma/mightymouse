@@ -137,14 +137,26 @@ describe('POST /connect-log', () => {
     expect((await call('GET')).status).toBe(405)
   })
 
-  it('writes phone-attempt rows without a WebSocket', async () => {
+  it('writes phone-attempt rows without a WebSocket, and only tracks real failures in analytics', async () => {
     const before = journal().length
-    const res = await call('POST', { body: JSON.stringify({ entries: [SAMPLE] }) })
-    expect(res.status).toBe(200)
+    const benign = await call('POST', { body: JSON.stringify({ entries: [SAMPLE] }) })
+    expect(benign.status).toBe(200)
+    expect(JSON.parse(benign.body)).toMatchObject({ ok: true, n: 1, tracked: false })
     const rows = journal().slice(before)
     expect(rows.some((e) => e.event === 'phone-attempt' && e.detail === formatAttempt(SAMPLE))).toBe(
       true
     )
+
+    const realFail: ConnectAttempt = {
+      ...SAMPLE,
+      outcome: 'no-host-found',
+      detail: null,
+      hadCredential: true,
+      attempt: 2
+    }
+    const real = await call('POST', { body: JSON.stringify({ entries: [realFail] }) })
+    expect(real.status).toBe(200)
+    expect(JSON.parse(real.body)).toMatchObject({ ok: true, n: 1, tracked: true })
   })
 
   it('rejects a body that carries a credential field', async () => {

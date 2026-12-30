@@ -21,9 +21,18 @@ const ZOOM = 2
 const RENDER_TIMEOUT_MS = 4000
 
 let win: BrowserWindow | null = null
+let disposeTimer: ReturnType<typeof setTimeout> | null = null
 let cacheKey = ''
 let cache: NativeImage[] = []
 let pendingKey = ''
+
+function scheduleDispose(): void {
+  if (disposeTimer) clearTimeout(disposeTimer)
+  disposeTimer = setTimeout(() => {
+    disposeTimer = null
+    if (!pendingKey) disposeUsageRenderWindow()
+  }, 10_000)
+}
 
 function renderWindow(): BrowserWindow {
   if (win && !win.isDestroyed()) return win
@@ -47,6 +56,10 @@ function renderWindow(): BrowserWindow {
 }
 
 export function disposeUsageRenderWindow(): void {
+  if (disposeTimer) {
+    clearTimeout(disposeTimer)
+    disposeTimer = null
+  }
   if (win && !win.isDestroyed()) win.destroy()
   win = null
 }
@@ -123,10 +136,12 @@ export function usageRowPictures(rows: UsageRowSpec[], dark: boolean, onReady: (
         if (!images) return
         cacheKey = key
         cache = images
+        scheduleDispose()
         onReady()
       })
       .catch(() => {
         if (pendingKey === key) pendingKey = ''
+        scheduleDispose()
       })
   }
   return cache.length === rows.length ? cache : null

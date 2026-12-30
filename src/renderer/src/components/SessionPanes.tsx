@@ -699,7 +699,7 @@ export function SessionPanes(props: {
                   </Button>
                 </span>
               )}
-              {tactileOn && (isTactileLocked || tactile.optionsFor(session).length > 0) && (
+              {tactileOn && (
                 <TactilePaneBar
                   options={isTactileLocked ? tactile.visibleOptions : tactile.optionsFor(session)}
                   page={isTactileLocked ? tactile.safePage : 0}
@@ -710,6 +710,7 @@ export function SessionPanes(props: {
                   emojisOn={tactile.emojisOn}
                   layout={tactile.layout}
                   docked
+                  gridPane
                   onHover={tactile.playHoverTick}
                   onCycle={() => tactile.cyclePage(1)}
                   onStartCharge={(idx, opt, e, steer) => {
@@ -725,6 +726,16 @@ export function SessionPanes(props: {
                   onSetChargeSteer={tactile.setChargeSteer}
                   onReleaseCharge={tactile.releaseCharge}
                   onCancelCharge={tactile.cancelCharge}
+                  onFireAtLevel={(opt, level, e, steer) => {
+                    tactile.lockPane(key)
+                    const r = gridRef.current?.getBoundingClientRect()
+                    tactile.fireAtLevel(
+                      opt,
+                      level,
+                      r ? { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) } : undefined,
+                      steer
+                    )
+                  }}
                 />
               )}
               {tactile.sentFlash?.key === key && (

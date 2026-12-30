@@ -18,7 +18,7 @@ export interface ProviderFacts {
 }
 
 const DEBOUNCE_MS = 300
-const POLL_MS = 2_000
+const POLL_MS = 10_000
 const AGY_SUMMARY_PREFIX = 'conversation_summaries.db'
 const OPENCODE_DB_PREFIX = 'opencode.db'
 
@@ -65,7 +65,8 @@ export function syncProviderStates(home = homedir()): boolean {
   const live = liveAgentSessions()
   const now = Date.now()
   let anyChanged = false
-  const codexById = new Map(codexThreadRows().map((r) => [r.sessionId, r]))
+  const hasCodex = live.some((s) => (s.facts?.agent?.toLowerCase() ?? '').includes('codex'))
+  const codexById = hasCodex ? new Map(codexThreadRows().map((r) => [r.sessionId, r])) : new Map()
   for (const session of live) {
     const agent = session.facts?.agent?.toLowerCase() ?? ''
     if (agent.includes('codex')) {
@@ -131,7 +132,7 @@ export function watchProviderStates(onChange: () => void, home = homedir()): voi
     timer = setTimeout(() => {
       timer = null
       const changed = syncProviderStates(home)
-      if (changed || clearAgy) onChange()
+      if (changed) onChange()
     }, DEBOUNCE_MS)
   }
 

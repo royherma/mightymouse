@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CONNECT_LOG_MAX_ENTRIES,
+  classifyConnectBatch,
   formatAttempt,
   parseConnectLogBody,
   type ConnectAttempt
@@ -78,5 +79,63 @@ describe('parseConnectLogBody', () => {
     expect(
       parseConnectLogBody({ entries: Array.from({ length: CONNECT_LOG_MAX_ENTRIES + 1 }, () => attempt()) })
     ).toBeNull()
+  })
+})
+
+describe('classifyConnectBatch', () => {
+  it('returns null for expected first-pair no-credential, unpair-self, and single wake-up blip', () => {
+    expect(
+      classifyConnectBatch([
+        attempt({ outcome: 'no-stored-credential', detail: null, hadCredential: false, attempt: 0 }),
+        attempt({ outcome: 'rejected', detail: 'no-credential', hadCredential: false, attempt: 0 })
+      ])
+    ).toBeNull()
+    expect(
+      classifyConnectBatch([attempt({ outcome: 'unpaired-self', detail: null, hadCredential: true, attempt: 0 })])
+    ).toBeNull()
+    expect(
+      classifyConnectBatch([attempt({ outcome: 'dial-failed', detail: 'close 1006', hadCredential: true, attempt: 0 })])
+    ).toBeNull()
+  })
+
+  it('classifies bridge-handler-missing even when cred=no', () => {
+    const report = classifyConnectBatch([
+      attempt({ outcome: 'rejected', detail: 'no-credential', hadCredential: false, shell: 'pwa', handler: false, bootstrap: true })
+    ])
+    expect(report).toMatchObject({
+      failure_class: 'bridge',
+      bridge_missing: true,
+      had_credential: false,
+      shell: 'pwa'
+    })
+  })
+
+  it('classifies auth, unreachable, conflict, rate-limited, and repeated dial-failed', () => {
+    expect(
+      classifyConnectBatch([attempt({ outcome: 'rejected', detail: 'no-credential', hadCredential: true })])
+    )?.toMatchObject({ failure_class: 'auth', had_credential: true })
+
+    expect(
+      classifyConnectBatch([attempt({ outcome: 'cleared-credential', detail: 'credential-revoked', hadCredential: true, opened: true })])
+    )?.toMatchObject({ failure_class: 'auth', last_outcome: 'cleared-credential', opened: true })
+
+    expect(
+      classifyConnectBatch([attempt({ outcome: 'no-host-found', detail: null, hadCredential: true, attempt: 2 })])
+    )?.toMatchObject({ failure_class: 'unreachable', last_outcome: 'no-host-found', max_attempt: 2 })
+
+    expect(
+      classifyConnectBatch([
+        attempt({ outcome: 'dial-failed', detail: 'close 1006', hadCredential: true, attempt: 0 }),
+        attempt({ outcome: 'dial-failed', detail: 'close 1006', hadCredential: true, attempt: 1 })
+      ])
+    )?.toMatchObject({ failure_class: 'unreachable', last_outcome: 'dial-failed', attempts: 2, max_attempt: 1 })
+
+    expect(
+      classifyConnectBatch([attempt({ outcome: 'conflict', detail: 'busy', hadCredential: true })])
+    )?.toMatchObject({ failure_class: 'conflict' })
+
+    expect(
+      classifyConnectBatch([attempt({ outcome: 'rate-limited', detail: null, hadCredential: false })])
+    )?.toMatchObject({ failure_class: 'rate-limited' })
   })
 })

@@ -62,6 +62,7 @@ vi.mock('../../store/mighty', () => ({
     appendTurn: vi.fn(() => 'session-1'),
     startTurn: vi.fn(() => 'session-1'),
     resolveTurn: vi.fn(),
+    setSessionBackend: vi.fn(),
     addArtifact: vi.fn(),
     upsertJob: vi.fn()
   }
@@ -75,7 +76,8 @@ vi.mock('../../backend/context-memory', () => ({ buildMemoryBlob: () => '' }))
 vi.mock('../../backend/parse', () => ({ parseActResult: vi.fn(() => null), stripResultLine: (s: string) => s }))
 vi.mock('../../backend/audio-transcribe', () => ({ transcribeAttachments: vi.fn(async () => '') }))
 vi.mock('../../../shared/attachments', () => ({ summarizeAttachments: vi.fn() }))
-vi.mock('../../analytics', () => ({ track: vi.fn() }))
+const trackMock = vi.fn()
+vi.mock('../../analytics', () => ({ track: (...a: unknown[]) => trackMock(...a) }))
 vi.mock('fs', () => ({
   mkdirSync: vi.fn(),
   writeFileSync: vi.fn(),
@@ -107,6 +109,7 @@ async function runWithExit(exitCode: number, stdErr = ''): Promise<Record<string
 beforeEach(() => {
   runBackend.mockReset()
   historyAppend.mockReset()
+  trackMock.mockReset()
   runBackend.mockImplementation(() => Promise.resolve())
 })
 
@@ -158,5 +161,26 @@ describe('a failed Mighty run records why', () => {
     expect(res.error).toBe('spawn_failed')
     // A pre-spawn throw is the most diagnosable failure there is — keep the message.
     expect(String(lastRow().result_detail)).toContain('command not found')
+    const tracked = trackMock.mock.calls.at(-1)?.[1] as Record<string, unknown>
+    expect(tracked.reason_detail).toContain('command not found')
+  })
+
+  it('classifies HTTP 401 and signed-out stderr as signed_out with actionable copy', async () => {
+    const done = runMighty({ message: 'do the thing', source: 'chat', backend: 'mightymouse' })
+    await tick()
+    const opts = runBackend.mock.calls.at(-1)?.[0] as {
+      onDone: (...a: unknown[]) => void
+      onTransportResolved?: (t: string) => void
+    }
+    opts.onTransportResolved?.('http_fallback')
+    opts.onDone(null, 401, '', 'Bearer eyJhbGciOiJIUzI1NiJ9.payloadpayload.sigsigsigsig unauthorized', 1)
+    const res = (await done) as unknown as Record<string, unknown>
+    expect(res.error).toBe('signed_out')
+    expect(String(res.answer)).toContain('Sign in to MightyMouse')
+    const tracked = trackMock.mock.calls.at(-1)?.[1] as Record<string, unknown>
+    expect(tracked.reason).toBe('signed_out')
+    expect(tracked.transport).toBe('http_fallback')
+    expect(String(tracked.reason_detail)).toContain('Bearer [redacted]')
+    expect(String(tracked.reason_detail)).not.toContain('eyJhbGci')
   })
 })

@@ -88,7 +88,7 @@ export const CONFIG = {
   RELEASE_PAGE_URL: `https://github.com/${RELEASES_REPO}/releases/latest`,
   RELEASE_LATEST_API: `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`,
   // Keep in sync with package.json "version". Shown in Settings footer.
-  APP_VERSION: '0.66.0',
+  APP_VERSION: '0.66.2',
 
   // mightymouse:// in prod/dev; mightymouse-staging:// in a staging packaged build
   // (registered in main/index.ts, matched in deeplink.ts — read PROTOCOL_SCHEME
@@ -1648,7 +1648,7 @@ export const CONFIG = {
     PANE_PREVIEW_POLL_MS: 10_000,
     PANE_SCREEN_POLL_MS: 300,
     PANE_SCREEN_CONTROL_POLL_MS: 80,
-    PANE_SCREEN_STREAM_FRAME_MS: 16,
+    PANE_SCREEN_STREAM_FRAME_MS: 50,
     PANE_SCREEN_WATCH_FRAME_MS: 66,
     REPO_ROOT_CACHE_MS: 60_000,
     SESSION_CLOCK_MS: 15_000,

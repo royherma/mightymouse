@@ -10,6 +10,8 @@ swiftc \
   -target arm64-apple-macos14 \
   -framework ScreenCaptureKit \
   -framework CoreGraphics \
+  -framework CoreImage \
+  -framework CoreMedia \
   -framework ImageIO \
   -framework UniformTypeIdentifiers \
   -framework Foundation \

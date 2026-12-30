@@ -17,7 +17,7 @@ import { devLog } from '../shared/env'
 import { cachedBuilt } from './built/scan'
 import { mentionCounts } from './mention-counts'
 
-const POLL_MS = 700
+const POLL_MS = 3000
 const CMUX_POLL_MS = 2000
 const READ_MS = 2000
 const SHOT_MS = 1500
@@ -284,7 +284,7 @@ function noteFocus(ref: string | undefined): void {
 }
 
 async function tick(): Promise<void> {
-  if (polling || !WATCHED_APPS.has(frontBundle)) return
+  if (polling || !WATCHED_APPS.has(frontBundle) || !autoSwitchOn()) return
   if (frontBundle === CMUX_APP) {
     if (Date.now() - lastCmuxRead < CMUX_POLL_MS) return
     lastCmuxRead = Date.now()

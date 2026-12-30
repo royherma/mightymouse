@@ -133,6 +133,8 @@ export function SessionDetail(props: {
   headActions?: React.ReactNode
   hideViewToggle?: boolean
   active?: boolean
+  autoFocus?: boolean
+  focusSignal?: number
   onZoomOut?: () => void
   onZoomTo?: (index: number) => boolean
   parentSession?: AgentRelaySessionInfo
@@ -510,6 +512,8 @@ export function SessionDetail(props: {
         onTranscriptRefresh={refreshTranscript}
         fillTerminal={terminal && canStepIn ? fillTerminal : undefined}
         pasteTerminal={terminal && canStepIn ? pasteTerminal : undefined}
+        autoFocus={props.autoFocus}
+        focusSignal={props.focusSignal}
       />
     </ConversationMediaProvider>
   )
@@ -644,7 +648,7 @@ export function SessionDetail(props: {
           <div ref={terminalRef} className="session-detail-terminal">
             {canStepIn ? (
               <ConversationMediaProvider value={media}>
-                <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} mediaAnchors={terminalMediaAnchors} fill active={active} />
+                <AgentScreen key={sessionRef} sessionRef={sessionRef} cwd={session.cwd} mediaAnchors={terminalMediaAnchors} fill active={active} autoFocus={props.autoFocus} focusSignal={props.focusSignal} />
               </ConversationMediaProvider>
             ) : (
               <div className="session-detail-terminal-boot">

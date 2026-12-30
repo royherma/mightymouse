@@ -18,6 +18,7 @@ import { ThreadFindBar } from './ThreadFindBar'
 import { THREAD_FIND_EVENT } from '../hooks/useThreadFind'
 import { TERM_ZOOM_EVENT } from '../mighty/pane-zoom'
 import { useCopyOnSelect, useTerminalMediaMode, useTerminalMediaSize, type TerminalMediaSize } from '../mighty/chat-view-flags'
+import { clearTactileDraft, extractTerminalDraft, setTactileDraft } from '../tactile-draft'
 import type { ZoomKey } from '../../../shared/types'
 import './AgentScreen.css'
 
@@ -494,6 +495,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
   fill?: boolean
   cwd?: string
   active?: boolean
+  autoFocus?: boolean
+  focusSignal?: number
   mediaAnchors?: readonly TerminalMediaAnchor[]
   onHide?: () => void
 }): React.JSX.Element | null {
@@ -565,7 +568,20 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const active = props.active !== false && tabActive
 
   useEffect(() => {
-    if (!active) return
+    if (!props.autoFocus || !active || !hasScreen) return
+    const box = boxRef.current
+    if (!box || box.contains(document.activeElement)) return
+    const current = document.activeElement
+    if (current instanceof HTMLElement && current.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
+    box.focus({ preventScroll: true })
+  }, [props.autoFocus, props.focusSignal, active, hasScreen, props.sessionRef])
+
+  useEffect(() => {
+    if (!active) {
+      controllingRef.current = false
+      setControlling(false)
+      return
+    }
     let alive = true
     let timer: ReturnType<typeof setTimeout> | undefined
     setScreen(LAST_SCREENS.get(props.sessionRef) ?? null)
@@ -641,7 +657,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
     }
     const offChanged = window.api.onAgentRelaySessionScreenChanged((ref) => {
       if (ref !== props.sessionRef || paced) return
-      const wait = controllingRef.current ? 0 : lastTick + CONFIG.AGENT_RELAY.PANE_SCREEN_WATCH_FRAME_MS - Date.now()
+      const frameMs = controllingRef.current ? 33 : CONFIG.AGENT_RELAY.PANE_SCREEN_WATCH_FRAME_MS
+      const wait = lastTick + frameMs - Date.now()
       if (wait <= 0) void tick()
       else paced = setTimeout(() => {
         paced = undefined
@@ -1109,6 +1126,16 @@ export const AgentScreen = memo(function AgentScreen(props: {
 
   const redact = useSyncExternalStore(subscribeStreamer, isSecretRedactionOn, isSecretRedactionOn)
   const screenText = screen?.text
+  useEffect(() => {
+    if (back !== 0 || !screenText) {
+      clearTactileDraft(props.sessionRef)
+      return
+    }
+    const draft = extractTerminalDraft(screenText)
+    setTactileDraft(props.sessionRef, draft ? { text: draft, source: 'terminal' } : null)
+  }, [props.sessionRef, screenText, back])
+
+  useEffect(() => () => clearTactileDraft(props.sessionRef), [props.sessionRef])
   const screenCols = screen?.cols ?? 0
   const findNeedle = findOpen ? findQuery.trim().toLowerCase() : ''
   const activeFindMatch = findOpen && findResult ? findResult.matches[findIndex] : undefined

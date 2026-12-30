@@ -33,3 +33,17 @@ describe('navigator search: Recent chats are real conversations only', () => {
     expect(hits.map((h) => h.id)).toEqual(['chat:later'])
   })
 })
+
+describe('navigator search: a chat carries when it was last touched', () => {
+  it('passes the time on, and leaves it off when the saved date is unreadable', async () => {
+    const dated = session('dated', 'garden plan', [turn('garden plan', 'Start with tomatoes.')])
+    const broken = session('broken', 'garden tools', [turn('garden tools', 'A spade.')])
+    dated.updated = '2026-11-20T05:00:00Z'
+    broken.updated = 'not a date'
+    sessions.splice(0, sessions.length, dated, broken)
+    const byId = new Map((await searchConversations('garden', [])).map((h) => [h.id, h]))
+    expect(byId.get('chat:dated')?.updatedAt).toBe(Date.UTC(2026, 10, 20, 5))
+    expect(byId.get('chat:broken')).toBeDefined()
+    expect(byId.get('chat:broken')).not.toHaveProperty('updatedAt')
+  })
+})

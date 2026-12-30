@@ -77,12 +77,30 @@ const MIGHTY_SKILLS: Array<{ cmd: string; what: string }> = [
  * Never returns undefined — an unclassifiable failure is `'error'`, recorded
  * explicitly so it's distinguishable from a row that predates this field.
  */
-function classifyFailure(exitCode: number, answer: string, backend: string): RunFailReason {
+function isSignedOutStderr(backend: string, exitCode: number, stdErr: string): boolean {
+  if (backend !== 'mightymouse') return false
+  if (exitCode === 401) return true
+  return /\b(not signed in|signed out|sign in|unauthorized|auth token)\b/i.test(stdErr)
+}
+
+function scrubReasonDetail(raw: string): string | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return undefined
+  const scrubbed = trimmed
+    .replace(/\bBearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [redacted]')
+    .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, 'sk-[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[jwt-redacted]')
+    .replace(/\s+/g, ' ')
+  return scrubbed.slice(0, 240)
+}
+
+function classifyFailure(exitCode: number, answer: string, backend: string, stdErr = ''): RunFailReason {
   if (exitCode === EXIT_TIMEOUT) return 'timeout'
   if (exitCode === EXIT_STOPPED) return 'stopped'
   if (exitCode === -2) return 'out_of_credits'
-  // The paid backend reports "sign in" through the answer body, not an exit code.
-  if (backend === 'mightymouse' && answer.toLowerCase().includes('sign')) return 'signed_out'
+  if (isSignedOutStderr(backend, exitCode, stdErr) || (backend === 'mightymouse' && answer.toLowerCase().includes('sign'))) {
+    return 'signed_out'
+  }
   return 'error'
 }
 
@@ -580,6 +598,7 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
 
     const browserTools = (opts.source === 'chat' || opts.source === 'voice') && process.platform === 'darwin' ? await chatBrowserTools() : null
     const endBrowserRun = browserTools ? chatBrowserRun(() => void abortRun(runId)) : undefined
+    let ranTransport: 'shell' | 'http' | 'http_fallback' | undefined
 
     void runBackend({
       backend,
@@ -613,6 +632,7 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
       lean: true,
       mcpConfig: browserTools ?? undefined,
       selectedModelOverride: project?.defaultModel,
+      onTransportResolved: (t) => { ranTransport = t },
       onPhase: (phase, detail) => {
         // Forward the friendly headline ("Reading…", "Writing") AND the adapter's
         // specific subject (the filename, the command) to the caller so a surface
@@ -674,6 +694,7 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
         const missingCliMsg = stdErr.trim().endsWith(' in Settings.')
           ? stdErr.trim()
           : null
+        const signedOut = !ok && isSignedOutStderr(backend, exitCode, stdErr)
         const providerMsg = ok ? null : (BACKENDS[backend].explainFailure?.(_stdOut) ?? null)
         const answer = ok
           ? body !== ''
@@ -687,16 +708,15 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
               ? stoppedReply(streamedText, CONFIG.MIGHTY.STOPPED_REPLY)
               : exitCode === -2
                 ? CONFIG.UI_LABELS.RUN_FAIL_REASON.out_of_credits
-                : (missingCliMsg ?? providerMsg ?? 'Something went wrong on that run.')
+                : signedOut
+                  ? 'Sign in to MightyMouse in Settings to run this.'
+                  : (missingCliMsg ?? providerMsg ?? 'Something went wrong on that run.')
 
-        // Classify ONCE, here, and feed both stores from it. The display string
-        // above is copy for a human; this is the machine-readable record. They
-        // used to be the same value, which is why 423 failed runs are unreadable.
         const reason: RunFailReason | undefined = ok
           ? undefined
           : missingCliMsg !== null
             ? 'spawn_failed'
-            : classifyFailure(exitCode, answer, backend)
+            : classifyFailure(exitCode, answer, backend, stdErr)
 
         // Detect newly-created files (named on ACT_RESULT or just appeared in workspace).
         // A path that already existed but whose mtime/size moved was OVERWRITTEN by this
@@ -780,6 +800,7 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
         // through hud-run, so without this every Mighty run was invisible to the
         // fleet dashboards — and its failures never reached admin-stats' fail-reason
         // rollup, which is why that panel rendered empty.
+        const reasonDetail = ok ? undefined : scrubReasonDetail(stdErr || providerMsg || '')
         track(ANALYTICS_EVENT.run_completed, {
           mode: 'act',
           backend,
@@ -790,7 +811,8 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
           turns: 0,
           ctx: false,
           source: opts.source,
-          ...(ok ? {} : { reason, exit_code: exitCode })
+          ...(ranTransport ? { transport: ranTransport } : {}),
+          ...(ok ? {} : { reason, exit_code: exitCode, ...(reasonDetail ? { reason_detail: reasonDetail } : {}) })
         })
 
         finish({
@@ -849,6 +871,7 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
       })
       // exit_code -1 = the runner's spawn/IO failure sentinel; nothing ever ran to
       // produce a real one here.
+      const catchDetail = scrubReasonDetail(err instanceof Error ? err.message : String(err))
       track(ANALYTICS_EVENT.run_completed, {
         mode: 'act',
         backend,
@@ -859,8 +882,10 @@ export function runMighty(opts: RunMightyOpts): Promise<MightyChatResult> {
         turns: 0,
         ctx: false,
         source: opts.source,
+        ...(ranTransport ? { transport: ranTransport } : {}),
         reason: 'spawn_failed',
-        exit_code: -1
+        exit_code: -1,
+        ...(catchDetail ? { reason_detail: catchDetail } : {})
       })
       finish({ answer, sessionId: landedSession, artifacts: [], error: 'spawn_failed' })
     })

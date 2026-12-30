@@ -343,6 +343,13 @@
   }
 }
 
+body.mm-window-inactive .agent-projects-live > span,
+body.mm-window-inactive .mighty-chat-sidebar .animate-pulse,
+body.mm-window-inactive .mighty-chat-sidebar .animate-spin,
+body.mm-window-inactive .session-pulse-beat {
+  animation-play-state: paused !important;
+}
+
 .mighty-chat-sidebar .agent-projects-list [data-project] > [data-finished] .agent-projects-row {
   padding-left: 34px;
 }

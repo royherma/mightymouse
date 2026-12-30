@@ -6,7 +6,7 @@ import { createHash } from 'crypto'
 import { join, dirname, extname, resolve, sep } from 'path'
 import { app } from 'electron'
 import { CONFIG } from '../../shared/config'
-import { formatAttempt, parseConnectLogBody } from '../../shared/phone-connect-log'
+import { classifyConnectBatch, formatAttempt, parseConnectLogBody } from '../../shared/phone-connect-log'
 import { IS_DEV, devLog } from '../../shared/env'
 import { parseDeviceIdentity, formatDeviceLabel } from './device-identity'
 import { recordJournal } from './connection-journal'
@@ -227,17 +227,14 @@ export function handleConnectLog(req: IncomingMessage, res: ServerResponse): voi
     for (const entry of entries) {
       recordJournal('phone-attempt', { label, detail: formatAttempt(entry) })
     }
-    const last = entries.at(-1)
-    if (last) {
+    const report = classifyConnectBatch(entries)
+    if (report) {
       track(ANALYTICS_EVENT.phone_connect_failed, {
-        last_outcome: last.outcome,
-        last_detail: (last.detail ?? '').slice(0, 200),
-        outcomes: [...new Set(entries.map((e) => e.outcome))].join(','),
-        attempts: entries.length,
+        ...report,
         device: label
       })
     }
-    reply(200, { ok: true, n: entries.length })
+    reply(200, { ok: true, n: entries.length, tracked: Boolean(report) })
   })
 }
 
