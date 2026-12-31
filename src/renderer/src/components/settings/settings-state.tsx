@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEscape } from '../../hooks/useEscape'
 import { useInterval } from '../../hooks/useInterval'
 import { DEFAULT_HUD_POSITION, DEFAULT_MAX_PANES } from '../../../../shared/types'
 import type {
@@ -23,6 +24,7 @@ import type {
 import type { UsageMeter } from '../../../../shared/billing-math'
 import { derivePairing } from '../../../../shared/phone-remote-pairing'
 import { CONFIG } from '../../../../shared/config'
+import { SOUND_TRIGGER_THRESHOLDS } from '../../../../shared/transcript-format'
 import type { FullAccessProvider } from '../../../../shared/model-sources'
 import type { RelayVerbWire } from '../../../../shared/phone-remote-protocol'
 import {
@@ -60,15 +62,19 @@ import { useUpdateNotifications } from '../../hooks/useUpdateNotifications'
 import { ShieldCheck, BarChart3, Eye } from 'lucide-react'
 import { SETUP_COPY, SETUP_FAIL_COPY } from './settings-consts'
 
+let cachedSettingsState: SettingsState | null = null
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- inferred: ~300 settings values
 export function useSettingsState({
   onBack,
+  modal = false,
   chat
 }: {
   onBack?: () => void
+  modal?: boolean
   chat: ChatSettingsHooks
 }) {
-  const [state, setState] = useState<SettingsState | null>(null)
+  const [state, setState] = useState<SettingsState | null>(() => cachedSettingsState)
   // Platform-specific "no installer" sentence; the Mac default paints until it lands.
   const [ffmpegInstallHint, setFfmpegInstallHint] = useState(CONFIG.CAPTURE_ERROR.brewMissing)
   const [query, setQuery] = useState('')
@@ -204,7 +210,9 @@ export function useSettingsState({
   const [startPhrases, setStartPhrases] = useState('')
   const [pastePhrases, setPastePhrases] = useState('')
   const [soundTriggerEnabled, setSoundTriggerEnabled] = useState(false)
-  const [soundTriggerThreshold, setSoundTriggerThreshold] = useState(0.46)
+  const [soundTriggerThreshold, setSoundTriggerThreshold] = useState<number>(
+    SOUND_TRIGGER_THRESHOLDS.balanced
+  )
   const [soundTriggerCount, setSoundTriggerCount] = useState(0)
   const [soundTriggerBusy, setSoundTriggerBusy] = useState(false)
   const [soundTriggerMsg, setSoundTriggerMsg] = useState<string | null>(null)
@@ -389,20 +397,26 @@ export function useSettingsState({
     setSoundTriggerCount(s.soundTriggerCount)
   }, [])
 
+  const seededRef = useRef(false)
   const apply = useCallback(
     (s: SettingsState) => {
+      cachedSettingsState = s
+      seededRef.current = true
       setState(s)
       seedForm(s)
     },
     [seedForm]
   )
 
-  // Live status poll: refresh permission/status state only, never the editable
-  // form fields (those are owned by the user until Save).
   const refresh = useCallback(async () => {
     const s = await window.api.settingsGet()
+    cachedSettingsState = s
     setState(s)
-  }, [])
+    if (!seededRef.current) {
+      seededRef.current = true
+      seedForm(s)
+    }
+  }, [seedForm])
 
   useEffect(() => {
     refresh()
@@ -627,20 +641,19 @@ export function useSettingsState({
     setSearchOpen(false)
     setQuery('')
   }, [])
+  useEscape(closeSearch, searchOpen)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         openSearch()
-      } else if (e.key === 'Escape' && searchOpen) {
-        closeSearch()
-      } else if (e.key === 'Escape') {
+      } else if (!modal && e.key === 'Escape' && !searchOpen) {
         onBack?.()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [openSearch, closeSearch, searchOpen, onBack])
+  }, [openSearch, searchOpen, onBack, modal])
 
   // Opens the Stripe checkout for a pack OR a plan and polls balance every 5s
   // for up to 60s so the UI reflects the webhook grant without the user having

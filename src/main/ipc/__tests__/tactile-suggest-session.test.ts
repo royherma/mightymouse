@@ -14,7 +14,23 @@ const h = vi.hoisted(() => ({
 
 vi.mock('electron', () => {
   const stub: Record<string, unknown> = new Proxy({}, { get: () => () => stub })
-  return { default: stub, nativeImage: stub, app: { getPath: () => '/tmp', isPackaged: false, on: () => {}, getVersion: () => '0' }, ipcMain: { handle: () => {}, on: () => {} }, BrowserWindow: class {}, screen: stub, shell: stub, systemPreferences: stub, nativeTheme: stub, Menu: stub, Tray: class {}, clipboard: stub, globalShortcut: stub, powerMonitor: stub, Notification: class {} }
+  return {
+    default: stub,
+    nativeImage: stub,
+    app: { getPath: () => '/tmp', isPackaged: false, on: () => {}, getVersion: () => '0' },
+    ipcMain: { handle: () => {}, on: () => {} },
+    BrowserWindow: class {},
+    screen: stub,
+    shell: stub,
+    systemPreferences: stub,
+    nativeTheme: stub,
+    Menu: stub,
+    Tray: class {},
+    clipboard: stub,
+    globalShortcut: stub,
+    powerMonitor: stub,
+    Notification: class {}
+  }
 })
 vi.mock('../../phone-remote/server', () => ({ sendToPhone: () => {} }))
 vi.mock('../../agent-relay/picker-keys', () => ({
@@ -36,13 +52,20 @@ vi.mock('../../backend/runner', () => ({
 import { tactileSuggestForSession } from '../phone-remote-chat'
 
 const runs = h.runs as Run[]
-const AI = JSON.stringify([{ emoji: '🧪', label: 'Test the parser', sendText: 'Run parser.test.ts', chargeable: false }])
+const AI = JSON.stringify([
+  { emoji: '🧪', label: 'Test the parser', sendText: 'Run parser.test.ts', chargeable: false }
+])
 let n = 0
 
 beforeEach(() => {
   runs.length = 0
   h.pane = ''
-  h.session = { label: 'proj', sessionId: `s-${++n}`, since: 1, origin: { tmuxPane: '%1' } } as unknown as AgentSession
+  h.session = {
+    label: 'proj',
+    sessionId: `s-${++n}`,
+    since: 1,
+    origin: { tmuxPane: '%1' }
+  } as unknown as AgentSession
   h.turns = [{ role: 'agent', text: 'Refactored the parser and pushed.', at: 10 }]
 })
 
@@ -53,7 +76,10 @@ async function startRun(at = 1): Promise<Run> {
 
 describe('tactileSuggestForSession spends a model call only when it has to', () => {
   it('two windows asking at once share one call, and the answer is reused after', async () => {
-    const both = Promise.all([tactileSuggestForSession('proj', 'grid'), tactileSuggestForSession('proj', 'grid')])
+    const both = Promise.all([
+      tactileSuggestForSession('proj', 'grid'),
+      tactileSuggestForSession('proj', 'grid')
+    ])
     ;(await startRun()).onDone(AI, 0, '', '')
     const [a, b] = await both
     expect(a.primary.map((p) => p.sendText)).toEqual(['Run parser.test.ts'])
@@ -88,6 +114,18 @@ describe('tactileSuggestForSession spends a model call only when it has to', () 
     expect((await tactileSuggestForSession('proj', 'grid')).phase).toBe('permission_prompt')
     h.session = undefined
     expect((await tactileSuggestForSession('proj', 'grid')).phase).toBe('fresh_empty')
+    expect(runs).toHaveLength(0)
+  })
+
+  it('skips AI suggestions mid-turn after the user sends and before the agent replies', async () => {
+    h.turns = [
+      { role: 'agent', text: 'Refactored the parser and pushed.', at: 10 },
+      { role: 'you', text: 'Also add a test for empty input', at: 20 }
+    ]
+    const res = await tactileSuggestForSession('proj', 'grid')
+    expect(res.phase).toBe('working_early')
+    expect(res.source).toBe('deterministic')
+    expect(res.primary).toEqual([])
     expect(runs).toHaveLength(0)
   })
 })

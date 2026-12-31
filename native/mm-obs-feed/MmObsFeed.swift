@@ -215,11 +215,10 @@ func compositeBlurred(_ base: CGImage, snap: BoxSnapshot?, dispW: Double, dispH:
   let sx = imgW / dispW
   let sy = imgH / dispH
   let strong = snap.style == "strong"
+  let radius = strong ? 18.0 : 12.0
+  let pad = radius * 3.0
   let baseCI = CIImage(cgImage: base)
-  let blurredFull = baseCI
-    .clampedToExtent()
-    .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: strong ? 18.0 : 12.0])
-    .cropped(to: baseCI.extent)
+  let clamped = baseCI.clampedToExtent()
 
   var current = baseCI
   for b in snap.boxes {
@@ -230,7 +229,11 @@ func compositeBlurred(_ base: CGImage, snap: BoxSnapshot?, dispW: Double, dispH:
     let ry = max(0, imgH - ryTop - rh)
     if rw < 2 || rh < 2 { continue }
     let rect = CGRect(x: rx, y: ry, width: rw, height: rh)
-    var patch = blurredFull.cropped(to: rect)
+    let padded = rect.insetBy(dx: -pad, dy: -pad)
+    var patch = clamped
+      .cropped(to: padded)
+      .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
+      .cropped(to: rect)
     if strong {
       let dark = CIImage(color: CIColor(red: 0.055, green: 0.063, blue: 0.086, alpha: 0.72)).cropped(to: rect)
       patch = dark.composited(over: patch)

@@ -58,8 +58,10 @@ function syncCursorWindowVisibility(): void {
   const needed = pointerEnabledState || suggestVisible
   if (needed) {
     if (!cursorWindow.isVisible()) cursorWindow.showInactive()
+    startPolling()
   } else if (cursorWindow.isVisible()) {
     cursorWindow.hide()
+    if (!PREFS.getExperimentalSuggestions()) stopPolling()
   }
 }
 
@@ -67,9 +69,11 @@ function broadcastCursorSuggestions(state: SuggestState): void {
   suggestVisible = state.phase !== 'hidden'
   syncCursorWindowVisibility()
   if (!cursorWindow || cursorWindow.isDestroyed()) return
-  const pt = screen.getCursorScreenPoint()
-  const b = cursorWindow.getBounds()
-  cursorWindow.webContents.send(CHANNELS.cursorPos, { x: pt.x - b.x, y: pt.y - b.y })
+  if (cursorWindow.isVisible()) {
+    const pt = screen.getCursorScreenPoint()
+    const b = cursorWindow.getBounds()
+    cursorWindow.webContents.send(CHANNELS.cursorPos, { x: pt.x - b.x, y: pt.y - b.y })
+  }
   cursorWindow.webContents.send(CHANNELS.cursorSuggest, state)
 }
 
@@ -142,14 +146,19 @@ function pollTick(): void {
   pollTimer = null
   if (!cursorWindow || cursorWindow.isDestroyed()) return
 
+  const visible = cursorWindow.isVisible()
+  const experimental = PREFS.getExperimentalSuggestions()
+  if (!visible && !experimental) return
+
   const pt = screen.getCursorScreenPoint()
 
-  // handleCursorSample owns the idle-suggestion timer, so it must run every tick, moved or not.
-  handleCursorSample(pt)
-  if (!cursorWindow || cursorWindow.isDestroyed()) return
+  if (experimental) {
+    handleCursorSample(pt)
+    if (!cursorWindow || cursorWindow.isDestroyed()) return
+  }
 
   const now = Date.now()
-  if (!lastSent || pt.x !== lastSent.x || pt.y !== lastSent.y) {
+  if (visible && (!lastSent || pt.x !== lastSent.x || pt.y !== lastSent.y)) {
     lastMoveAt = now
     const display = screen.getDisplayNearestPoint(pt)
 
@@ -175,8 +184,9 @@ function pollTick(): void {
     lastSent = { x: pt.x, y: pt.y }
   }
 
-  const delayMs =
-    now - lastMoveAt < CONFIG.CURSOR_COMPANION.IDLE_AFTER_MS
+  const delayMs = !visible
+    ? CONFIG.CURSOR_COMPANION.IDLE_POLL_MS
+    : now - lastMoveAt < CONFIG.CURSOR_COMPANION.IDLE_AFTER_MS
       ? CONFIG.CURSOR_COMPANION.ACTIVE_POLL_MS
       : CONFIG.CURSOR_COMPANION.IDLE_POLL_MS
   schedulePoll(delayMs)
@@ -200,7 +210,10 @@ function stopPolling(): void {
 }
 
 export function startCursorCompanion(): void {
-  if (cursorWindow && !cursorWindow.isDestroyed()) return
+  if (cursorWindow && !cursorWindow.isDestroyed()) {
+    if (cursorWindow.isVisible() || PREFS.getExperimentalSuggestions()) startPolling()
+    return
+  }
   cursorWindow = buildWindow()
   // Register the senders NOW (synchronously), before the caller fires the first
   // suggestion. The window/renderer load async, so a 'loading' broadcast lands
@@ -232,7 +245,7 @@ export function startCursorCompanion(): void {
     if (cursorWindow && !cursorWindow.isDestroyed()) {
       pointerEnabledState = PREFS.getCursorCompanion()
       syncCursorWindowVisibility()
-      startPolling()
+      if (cursorWindow.isVisible() || PREFS.getExperimentalSuggestions()) startPolling()
       replayBubbleState()
     }
   })

@@ -2,14 +2,51 @@ import { SuggestedReplyActions } from './SessionPriority'
 import { HoverScroll } from './hover-scroll'
 /** The conversation half of the session sheet: the turns and the box you answer in. */
 
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, ChevronRight, ListChecks, MessageCircleQuestion, Pencil, RefreshCw, RotateCcw, Sparkles, Square, Timer, Undo2, X } from 'lucide-react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
+import {
+  ArrowUp,
+  Check,
+  ChevronRight,
+  ListChecks,
+  MessageCircleQuestion,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Timer,
+  Undo2,
+  X
+} from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
 import { suggestContext, type Suggestion } from '../../../shared/swipe-suggest'
 import { agentVendor, isInterruptMarker, sessionCanReply } from '../../../shared/relay-status'
-import { foldSteps, screenError, stepDoing, stepsSummary, toolParts, waitingWords, type StepRow } from '../../../shared/session-steps'
+import {
+  foldSteps,
+  screenError,
+  stepDoing,
+  stepsSummary,
+  toolParts,
+  waitingWords,
+  type StepRow
+} from '../../../shared/session-steps'
 import { cardSummary, formatDuration, resolvedOutcome } from '../../../shared/relay-cards'
-import type { AgentHelper, AgentRelaySessionInfo, AgentTranscriptTurn, TurnUndoState } from '../../../shared/types'
+import type {
+  AgentHelper,
+  AgentRelaySessionInfo,
+  AgentTranscriptTurn,
+  TurnUndoState
+} from '../../../shared/types'
 import { agentMessageKey, toAttachment } from '../../../shared/attachments'
 import type { RelayRequestWire, RelayResponseWire } from '../../../shared/phone-remote-protocol'
 import { Markdown } from './Markdown'
@@ -32,6 +69,7 @@ import { ProjectIdeas } from './ProjectIdeas'
 import { AGENT_QUICK_START_PROMPTS } from '../mighty/mighty-shared'
 import { droppedText } from './agent-screen'
 import { clearTactileDraft, setTactileDraft } from '../tactile-draft'
+import { dismissTactileOptions } from '../tactile-mode'
 import { ThreadFindBar } from './ThreadFindBar'
 import { useDomThreadFind } from '../hooks/useThreadFind'
 import { AgentMark } from './AgentMark'
@@ -47,7 +85,14 @@ const BTW_HINT_EVERY = 3
 type Turn =
   | { kind: 'card'; at: number; request: RelayRequestWire }
   | { kind: 'sent'; at: number; text: string; files?: string[] }
-  | { kind: 'said'; at: number; role: AgentTranscriptTurn['role']; text: string; files?: string[]; undo?: TurnUndoState }
+  | {
+      kind: 'said'
+      at: number
+      role: AgentTranscriptTurn['role']
+      text: string
+      files?: string[]
+      undo?: TurnUndoState
+    }
 
 function emptyTranscript(status: 'loading' | 'failed' | 'ready', ended: boolean): string {
   if (status === 'loading') return 'Reading what it said…'
@@ -62,7 +107,8 @@ type Row = StepRow<Turn>
 function recentRows(rows: Row[]): Row[] {
   const recent = rows.slice(-TIMELINE_MAX)
   const first = rows[0]
-  const opening = first && (first.kind === 'sent' || (first.kind === 'said' && first.role === 'you'))
+  const opening =
+    first && (first.kind === 'sent' || (first.kind === 'said' && first.role === 'you'))
   return opening && recent[0] !== first ? [first, ...recent] : recent
 }
 
@@ -71,22 +117,42 @@ function SentFiles(props: { files?: string[] }): React.JSX.Element | null {
   return <AttachBar attachments={props.files.map(toAttachment)} onOpen={openLocal} />
 }
 
-function MessageActions(props: { text: string; onEdit?: () => void; onResend?: () => void; onUndo?: () => void }): React.JSX.Element {
+function MessageActions(props: {
+  text: string
+  onEdit?: () => void
+  onResend?: () => void
+  onUndo?: () => void
+}): React.JSX.Element {
   return (
     <div className="session-msg-actions">
       <CopyButton label="Copy message" text={props.text} />
       {props.onEdit && (
-        <Button variant="quiet" title="Edit and send again" aria-label="Edit message" onClick={props.onEdit}>
+        <Button
+          variant="quiet"
+          title="Edit and send again"
+          aria-label="Edit message"
+          onClick={props.onEdit}
+        >
           <Pencil size={ICON_SIZE} />
         </Button>
       )}
       {props.onResend && (
-        <Button variant="quiet" title="Send again" aria-label="Send message again" onClick={props.onResend}>
+        <Button
+          variant="quiet"
+          title="Send again"
+          aria-label="Send message again"
+          onClick={props.onResend}
+        >
           <RotateCcw size={ICON_SIZE} />
         </Button>
       )}
       {props.onUndo && (
-        <Button variant="quiet" title="Undo file changes from here" aria-label="Undo file changes from here" onClick={props.onUndo}>
+        <Button
+          variant="quiet"
+          title="Undo file changes from here"
+          aria-label="Undo file changes from here"
+          onClick={props.onUndo}
+        >
           <Undo2 size={ICON_SIZE} />
         </Button>
       )}
@@ -125,7 +191,9 @@ function StepGroup(props: { texts: string[] }): React.JSX.Element {
         </span>
       </Button>
       {open &&
-        props.texts.map((text, i) => <ToolTurn text={text} nested key={`${i}-${text.slice(0, 24)}`} />)}
+        props.texts.map((text, i) => (
+          <ToolTurn text={text} nested key={`${i}-${text.slice(0, 24)}`} />
+        ))}
     </>
   )
 }
@@ -143,7 +211,11 @@ function clockTime(at: number): string {
     : when.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
-function TurnRow(props: { at: number; prevAt?: number; children: React.ReactNode }): React.JSX.Element {
+function TurnRow(props: {
+  at: number
+  prevAt?: number
+  children: React.ReactNode
+}): React.JSX.Element {
   const gap = props.prevAt && props.prevAt > 0 ? props.at - props.prevAt : 0
   return (
     <div className="turn-row">
@@ -154,7 +226,11 @@ function TurnRow(props: { at: number; prevAt?: number; children: React.ReactNode
               {formatDuration(gap)}
             </span>
           )}
-          <time className="turn-time" dateTime={new Date(props.at).toISOString()} title={new Date(props.at).toLocaleString()}>
+          <time
+            className="turn-time"
+            dateTime={new Date(props.at).toISOString()}
+            title={new Date(props.at).toLocaleString()}
+          >
             {clockTime(props.at)}
           </time>
         </div>
@@ -186,7 +262,6 @@ function ToolTurn(props: { text: string; nested?: boolean }): React.JSX.Element 
     </Button>
   )
 }
-
 
 const AUTO_PICK_KEY = 'mm.code.autoPickSecs'
 const AUTO_PICK_CHOICES = [0, 10, 30, 60, 120]
@@ -221,7 +296,12 @@ function useAutoPickSecs(): number {
   return secs
 }
 
-function useAutoPick(first: string | undefined, key: string, busy: boolean, send: (text: string) => void): AutoPick {
+function useAutoPick(
+  first: string | undefined,
+  key: string,
+  busy: boolean,
+  send: (text: string) => void
+): AutoPick {
   const tabActive = useTabActive()
   const storedSecs = useAutoPickSecs()
   const [fallbackSecs, setFallbackSecs] = useState<number | null>(null)
@@ -273,7 +353,8 @@ function useAutoPick(first: string | undefined, key: string, busy: boolean, send
     }
     window.dispatchEvent(new Event(AUTO_PICK_KEY))
   }
-  const leftMs = active && clock.id === armedId ? Math.max(0, totalMs - (clock.now - clock.start)) : undefined
+  const leftMs =
+    active && clock.id === armedId ? Math.max(0, totalMs - (clock.now - clock.start)) : undefined
   return { secs, setSecs, leftMs, totalMs, stop: () => setStoppedKey(key) }
 }
 
@@ -304,7 +385,10 @@ function AutoPickControl({ auto }: { auto: AutoPick }): React.JSX.Element {
     )
   }
   return (
-    <div className="session-detail-suggest-auto-wrap" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
+    <div
+      className="session-detail-suggest-auto-wrap"
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
+    >
       <Button
         variant="bare"
         className="session-detail-suggest-chip session-detail-suggest-again session-detail-suggest-auto"
@@ -408,7 +492,9 @@ function ReplySuggestions(props: {
             ))}
           </>
         ) : items.length === 0 ? (
-          <span className="session-detail-suggest-hint">{CONFIG.UI_LABELS.CODE_SESSION_SUGGEST_NONE}</span>
+          <span className="session-detail-suggest-hint">
+            {CONFIG.UI_LABELS.CODE_SESSION_SUGGEST_NONE}
+          </span>
         ) : (
           items.map((item, i) => (
             <Button
@@ -419,7 +505,9 @@ function ReplySuggestions(props: {
               data-auto={(i === 0 && auto.leftMs !== undefined) || undefined}
               style={{
                 animationDelay: `${i * 70}ms`,
-                ...(i === 0 && auto.leftMs !== undefined ? { ['--auto-ms' as string]: `${auto.totalMs}ms` } : {}),
+                ...(i === 0 && auto.leftMs !== undefined
+                  ? { ['--auto-ms' as string]: `${auto.totalMs}ms` }
+                  : {})
               }}
               aria-pressed={draft === item.text}
               onClick={() => {
@@ -466,13 +554,27 @@ function ReplySuggestions(props: {
 
 type Aside = { question: string; at: number; answer?: string; failed?: string }
 
-function SideQuestion({ item, cwd, onClose }: { item: Aside; cwd?: string; onClose: () => void }): React.JSX.Element {
+function SideQuestion({
+  item,
+  cwd,
+  onClose
+}: {
+  item: Aside
+  cwd?: string
+  onClose: () => void
+}): React.JSX.Element {
   return (
     <div className="session-btw" aria-live="polite">
       <div className="session-btw-head">
         <MessageCircleQuestion size={13} />
         <span className="session-btw-question">{item.question}</span>
-        <Button variant="icon" className="session-btw-close" aria-label={CONFIG.UI_LABELS.CODE_SESSION_BTW_CLOSE} title={CONFIG.UI_LABELS.CODE_SESSION_BTW_CLOSE} onClick={onClose}>
+        <Button
+          variant="icon"
+          className="session-btw-close"
+          aria-label={CONFIG.UI_LABELS.CODE_SESSION_BTW_CLOSE}
+          title={CONFIG.UI_LABELS.CODE_SESSION_BTW_CLOSE}
+          onClick={onClose}
+        >
           <X size={13} />
         </Button>
       </div>
@@ -506,7 +608,13 @@ export const writeRecapOpen = (open: boolean): void => {
   }
 }
 
-export function FloatingRecap({ text, onSize }: { text: string; onSize: (px: number) => void }): React.JSX.Element {
+export function FloatingRecap({
+  text,
+  onSize
+}: {
+  text: string
+  onSize: (px: number) => void
+}): React.JSX.Element {
   const [open, setOpenState] = useState(readRecapOpen)
   const setOpen = (next: boolean): void => {
     setOpenState(next)
@@ -528,7 +636,9 @@ export function FloatingRecap({ text, onSize }: { text: string; onSize: (px: num
       <Button
         variant="bare"
         className="session-recap-toggle"
-        title={open ? CONFIG.UI_LABELS.CODE_SESSION_RECAP_HIDE : CONFIG.UI_LABELS.CODE_SESSION_RECAP_SHOW}
+        title={
+          open ? CONFIG.UI_LABELS.CODE_SESSION_RECAP_HIDE : CONFIG.UI_LABELS.CODE_SESSION_RECAP_SHOW
+        }
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
@@ -553,13 +663,16 @@ function useRunningHelpers(sessionRef: string, active: boolean): AgentHelper[] {
     const load = (): void => {
       void window.api.agentRelaySessionHelpers(sessionRef).then(
         (next) => {
-          if (live) setHelpers((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+          if (live)
+            setHelpers((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
         },
         () => undefined
       )
     }
     load()
-    const poll = setInterval(() => { if (!document.hidden) load() }, CONFIG.AGENT_RELAY.THREAD_POLL_MS)
+    const poll = setInterval(() => {
+      if (!document.hidden) load()
+    }, CONFIG.AGENT_RELAY.THREAD_POLL_MS)
     return () => {
       live = false
       clearInterval(poll)
@@ -572,7 +685,9 @@ function helperStep(doing: string | undefined): string {
   if (!doing) return 'Starting'
   const { name, detail } = toolParts(doing)
   const words = stepDoing(name)
-  return words ? words.charAt(0).toLowerCase() + words.slice(1) : `${name} ${detail.split('\n').pop() ?? ''}`.trim()
+  return words
+    ? words.charAt(0).toLowerCase() + words.slice(1)
+    : `${name} ${detail.split('\n').pop() ?? ''}`.trim()
 }
 
 function HandedOff(props: { helper: AgentHelper; now: number }): React.JSX.Element {
@@ -582,7 +697,9 @@ function HandedOff(props: { helper: AgentHelper; now: number }): React.JSX.Eleme
       <AgentMark vendor={helper.agent} size={13} />
       <b className="shrink-0 font-medium text-fg">{helper.task}</b>
       <span className="min-w-0 truncate">{helperStep(helper.doing)}</span>
-      <span className="shrink-0 tabular-nums">{formatDuration(Math.max(0, props.now - helper.since))}</span>
+      <span className="shrink-0 tabular-nums">
+        {formatDuration(Math.max(0, props.now - helper.since))}
+      </span>
       <span className="session-detail-thinking-dots" aria-hidden="true">
         <i />
         <i />
@@ -597,9 +714,7 @@ function RunningHelpers(props: { helpers: AgentHelper[] }): React.JSX.Element | 
   if (count === 0) return null
   return (
     <div className="flex max-w-full flex-col gap-1 self-start text-xs text-muted">
-      <span>
-        {count === 1 ? '1 helper working' : `${count} helpers working`}
-      </span>
+      <span>{count === 1 ? '1 helper working' : `${count} helpers working`}</span>
       {props.helpers.map((helper) => {
         const step = helperStep(helper.doing)
         return (
@@ -618,12 +733,23 @@ function RunningHelpers(props: { helpers: AgentHelper[] }): React.JSX.Element | 
 export type BrowserPage = { url: string; title: string }
 export const BrowserPageContext = createContext<(() => BrowserPage | undefined) | null>(null)
 
-export type ReplyScreen = { path?: string; on: boolean; setOn: (on: boolean) => void; clear: () => void; fresh: () => Promise<string | undefined> }
+export type ReplyScreen = {
+  path?: string
+  on: boolean
+  setOn: (on: boolean) => void
+  clear: () => void
+  fresh: () => Promise<string | undefined>
+}
 export const ReplyScreenContext = createContext<ReplyScreen | undefined>(undefined)
 
 const SUBAGENT_PREFIX = 'Do this in a subagent so you stay free for my next message:\n\n'
 
-export function ReplyToggle(props: { label: string; title: string; on: boolean; setOn: (on: boolean) => void }): React.JSX.Element {
+export function ReplyToggle(props: {
+  label: string
+  title: string
+  on: boolean
+  setOn: (on: boolean) => void
+}): React.JSX.Element {
   return (
     <label
       title={props.title}
@@ -738,7 +864,9 @@ export function SessionThread(props: {
         if (!live || turns.length === 0) return
         setSent((prev) => {
           const known = new Set(turns.map((t) => agentMessageKey(t.text)))
-          const mine = prev.filter((t) => inFlight.current.has(t.at) && !known.has(agentMessageKey(t.text)))
+          const mine = prev.filter(
+            (t) => inFlight.current.has(t.at) && !known.has(agentMessageKey(t.text))
+          )
           const next = mine.length ? [...turns, ...mine] : turns
           return JSON.stringify(prev) === JSON.stringify(next) ? prev : next
         })
@@ -746,7 +874,9 @@ export function SessionThread(props: {
     }
     load()
     const poll = setInterval(
-      () => { if (!document.hidden) load() },
+      () => {
+        if (!document.hidden) load()
+      },
       working ? CONFIG.AGENT_RELAY.THREAD_POLL_BUSY_MS : CONFIG.AGENT_RELAY.THREAD_POLL_MS
     )
     return () => {
@@ -757,60 +887,68 @@ export function SessionThread(props: {
     // between polls back off the screen until the next read puts it back.
   }, [sessionRef, working, tabActive])
 
-  // The same message reaches us twice -- once from main's store as it is typed,
-  // then again off the agent's own transcript once the CLI has written it down.
-  // The transcript is what the agent actually received, so it wins and the
-  // locally-recorded copy drops out rather than rendering a twin bubble.
-  const echoed = new Set(spoken.filter((t) => t.role === 'you').map((t) => agentMessageKey(t.text)))
   const [undoNow, setUndoNow] = useState<Map<number, TurnUndoState>>(new Map())
   const [undoError, setUndoError] = useState<{ at: number; error: string }>()
   useEffect(() => setUndoNow(new Map()), [spoken])
   const toggleUndo = async (at: number): Promise<void> => {
     setUndoError(undefined)
-    const result = await window.api.repoTurnUndo(sessionRef, at).catch((e: unknown) => ({ ok: false as const, error: String(e) }))
+    const result = await window.api
+      .repoTurnUndo(sessionRef, at)
+      .catch((e: unknown) => ({ ok: false as const, error: String(e) }))
     if (result.ok) setUndoNow((prev) => new Map(prev).set(at, result.state))
     else setUndoError({ at, error: result.error })
   }
-  // A pasted image reaches the transcript as `[Image #1]` with no path; our record has it.
-  const sentFiles = new Map(
-    sent.filter((t) => t.files?.length).map((t) => [agentMessageKey(t.text), t.files])
-  )
-
-  // Held until one of the real sources carries it: main records it once the
-  // spawn returns, and the agent's own transcript picks it up after that.
-  const known = new Set([...echoed, ...sent.map((t) => agentMessageKey(t.text))])
-  const pending = opening && !known.has(agentMessageKey(opening.text)) ? opening : undefined
 
   const waiting = history.find((r) => r.status === 'pending')
   const openWaiting = (id: string): void => {
     const card = turnsRef.current?.querySelector<HTMLElement>(`[data-request-id="${id}"]`)
     card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    card?.querySelector<HTMLElement>('[tabindex="-1"], textarea, button')?.focus({ preventScroll: true })
+    card
+      ?.querySelector<HTMLElement>('[tabindex="-1"], textarea, button')
+      ?.focus({ preventScroll: true })
   }
 
-  // Oldest first and interleaved: an answer above its question reads as two loose lines.
-  const turns: Turn[] = [
-    ...history.map((request): Turn => ({ kind: 'card', at: request.createdAt, request })),
-    ...(pending ? [{ kind: 'sent' as const, at: 0, text: pending.text, files: pending.files }] : []),
-    ...sent
-      .filter((t) => !echoed.has(agentMessageKey(t.text)))
-      .map((t): Turn => ({ kind: 'sent', at: t.at, text: t.text, files: t.files })),
-    ...spoken.map((t): Turn => ({
-      kind: 'said',
-      at: t.at,
-      role: t.role,
-      text: t.text,
-      files: t.role === 'you' ? (t.files ?? sentFiles.get(agentMessageKey(t.text))) : undefined,
-      undo: undoNow.get(t.at) ?? t.undo
-    }))
-  ].sort((a, b) => a.at - b.at)
+  const turns = useMemo<Turn[]>(() => {
+    const echoed = new Set(
+      spoken.filter((t) => t.role === 'you').map((t) => agentMessageKey(t.text))
+    )
+    const sentFiles = new Map(
+      sent.filter((t) => t.files?.length).map((t) => [agentMessageKey(t.text), t.files])
+    )
+    const known = new Set([...echoed, ...sent.map((t) => agentMessageKey(t.text))])
+    const pending = opening && !known.has(agentMessageKey(opening.text)) ? opening : undefined
+
+    return [
+      ...history.map((request): Turn => ({ kind: 'card', at: request.createdAt, request })),
+      ...(pending
+        ? [{ kind: 'sent' as const, at: 0, text: pending.text, files: pending.files }]
+        : []),
+      ...sent
+        .filter((t) => !echoed.has(agentMessageKey(t.text)))
+        .map((t): Turn => ({ kind: 'sent', at: t.at, text: t.text, files: t.files })),
+      ...spoken.map(
+        (t): Turn => ({
+          kind: 'said',
+          at: t.at,
+          role: t.role,
+          text: t.text,
+          files: t.role === 'you' ? (t.files ?? sentFiles.get(agentMessageKey(t.text))) : undefined,
+          undo: undoNow.get(t.at) ?? t.undo
+        })
+      )
+    ].sort((a, b) => a.at - b.at)
+  }, [history, opening, sent, spoken, undoNow])
+
+  const visibleRows = useMemo(() => recentRows(foldSteps(turns, showSteps)), [turns, showSteps])
 
   // The agent's own busy stamp is dropped on the first turn -- it is keyed on a
   // sessionId the shim has not registered yet (http-listener.ts) -- so the
   // thread decides for itself: your message sitting last means a reply is owed.
   const recap = spoken.findLast((t) => t.recap)?.recap
   const last = turns[turns.length - 1]
-  const lastAsk = turns.findLast((t) => t.kind === 'sent' || (t.kind === 'said' && t.role === 'you'))
+  const lastAsk = turns.findLast(
+    (t) => t.kind === 'sent' || (t.kind === 'said' && t.role === 'you')
+  )
   const turnEndedSinceAsk = (session.lastTurnEndedAt ?? 0) >= (lastAsk?.at ?? Infinity)
   const awaitingReply =
     (!ended || resumed !== undefined) &&
@@ -822,11 +960,14 @@ export function SessionThread(props: {
     (stoppedAt !== undefined && (last?.at ?? 0) <= stoppedAt) ||
     (last?.kind === 'said' && isInterruptMarker(last.text))
   const thinking = (working || awaitingReply) && !stopHeld
-  const askCount = turns.filter((t) => t.kind === 'sent' || (t.kind === 'said' && t.role === 'you')).length
+  const askCount = turns.filter(
+    (t) => t.kind === 'sent' || (t.kind === 'said' && t.role === 'you')
+  ).length
   const showBtwHint = askCount % BTW_HINT_EVERY === 1
   const helpers = useRunningHelpers(sessionRef, thinking)
   const agentSpokeLast = !thinking && last?.kind === 'said' && last.role === 'agent'
-  const unanswered = !thinking && (last?.kind === 'sent' || (last?.kind === 'said' && last.role === 'you'))
+  const unanswered =
+    !thinking && (last?.kind === 'sent' || (last?.kind === 'said' && last.role === 'you'))
   const [failure, setFailure] = useState<string>()
   useEffect(() => {
     setFailure(undefined)
@@ -876,7 +1017,9 @@ export function SessionThread(props: {
   const viaResume = onResume !== undefined && (ended || !sessionCanReply(session))
   const canReply = (!ended && sessionCanReply(session)) || (viaResume && !resumed)
 
-  const resumeAnswered = resumed !== undefined && turns.some((t) => t.at > resumed.at && t.kind === 'said' && t.role === 'agent')
+  const resumeAnswered =
+    resumed !== undefined &&
+    turns.some((t) => t.at > resumed.at && t.kind === 'said' && t.role === 'agent')
   const autoPickOn = useAutoPickSecs() > 0
   const keepPolling = Boolean(resumed && viaResume && !resumeAnswered) || autoPickOn
   useEffect(() => {
@@ -926,8 +1069,19 @@ export function SessionThread(props: {
   )
   usePasteToComposer(inputRef, att.paste, appendDraft, canReply)
   useComposerInbox(inputRef, att.addPaths, canReply)
-  const isClaude = agentVendor(session.agent) === 'claude'
-  const slash = useSlashMenu({ draft, setDraft, inputRef, cwd: session.cwd, claude: isClaude })
+  const vendor = agentVendor(session.agent)
+  const isClaude = vendor === 'claude'
+  const rawAgent = session.agent?.trim().toLowerCase() ?? ''
+  const harness =
+    vendor === 'gemini'
+      ? 'antigravity'
+      : (vendor ??
+        (rawAgent.includes('cursor')
+          ? 'cursor'
+          : rawAgent.includes('ollama')
+            ? 'ollama'
+            : undefined))
+  const slash = useSlashMenu({ draft, setDraft, inputRef, cwd: session.cwd, harness })
   const [asides, setAsides] = useState<Aside[]>([])
   const askAside = (question: string): void => {
     const at = Date.now()
@@ -936,7 +1090,13 @@ export function SessionThread(props: {
     void window.api
       .agentRelaySessionBtw(sessionRef, question)
       .catch(() => ({ ok: false as const, reason: 'No answer came back. Try again.' }))
-      .then((r) => setAsides((prev) => prev.map((x) => (x.at !== at ? x : r.ok ? { ...x, answer: r.answer } : { ...x, failed: r.reason }))))
+      .then((r) =>
+        setAsides((prev) =>
+          prev.map((x) =>
+            x.at !== at ? x : r.ok ? { ...x, answer: r.answer } : { ...x, failed: r.reason }
+          )
+        )
+      )
   }
 
   const sendingRef = useRef(false)
@@ -946,9 +1106,14 @@ export function SessionThread(props: {
   const [asSubagent, setAsSubagent] = useState(false)
   const submit = async (override?: string): Promise<boolean> => {
     const typed = (override ?? draft).trim()
-    const text = asSubagent && typed && !typed.startsWith('/') ? `${SUBAGENT_PREFIX}${typed}` : typed
+    if (slash.intercept(typed)) return true
+    const text =
+      asSubagent && typed && !typed.startsWith('/') ? `${SUBAGENT_PREFIX}${typed}` : typed
     const files = att.attachments
-    const paths = [...files.map((a) => a.path), ...(replyScreen?.on && replyScreen.path ? [replyScreen.path] : [])]
+    const paths = [
+      ...files.map((a) => a.path),
+      ...(replyScreen?.on && replyScreen.path ? [replyScreen.path] : [])
+    ]
     const aside = isClaude && !ended ? /^\/btw(?:\s+([\s\S]*))?$/i.exec(typed) : null
     if (aside) {
       if (!aside[1]?.trim() || !canReply) return false
@@ -957,7 +1122,8 @@ export function SessionThread(props: {
     }
     // An attachment on its own is a message: the agent opens the file and has
     // something to work on without a word of prose.
-    if ((!text && paths.length === 0 && !replyScreen?.on) || !canReply || sendingRef.current) return false
+    if ((!text && paths.length === 0 && !replyScreen?.on) || !canReply || sendingRef.current)
+      return false
     sendingRef.current = true
     if (replyScreen?.on && !replyScreen.path) {
       const shot = await replyScreen.fresh()
@@ -971,7 +1137,9 @@ export function SessionThread(props: {
     setResumeFailed(undefined)
     const sentAt = Date.now()
     if (viaResume && onResume) {
-      const reason = await onResume(text, paths).finally(() => { sendingRef.current = false })
+      const reason = await onResume(text, paths).finally(() => {
+        sendingRef.current = false
+      })
       if (reason !== null) {
         setResumeFailed(reason)
         return false
@@ -980,18 +1148,18 @@ export function SessionThread(props: {
     }
     const typedDraft = override ?? draft
     setDraft('')
+    dismissTactileOptions(sessionRef)
     inFlight.current.add(sentAt)
     setSent((prev) => [...prev, { text, at: sentAt, files: paths }])
-    const result = viaResume ? { ok: true } : await window.api.agentRelaySessionReply(
-      sessionRef,
-      text,
-      paths,
-      draftEvidence,
-      browserPage?.()
-    ).catch(() => ({ ok: false as const })).finally(() => {
-      sendingRef.current = false
-      inFlight.current.delete(sentAt)
-    })
+    const result = viaResume
+      ? { ok: true }
+      : await window.api
+          .agentRelaySessionReply(sessionRef, text, paths, draftEvidence, browserPage?.())
+          .catch(() => ({ ok: false as const }))
+          .finally(() => {
+            sendingRef.current = false
+            inFlight.current.delete(sentAt)
+          })
     if (!result.ok) {
       setSent((prev) => prev.filter((t) => t.at !== sentAt))
       setDraft(draftRef.current || typedDraft)
@@ -1013,7 +1181,9 @@ export function SessionThread(props: {
 
   // Esc is the interrupt key in both Claude Code and Codex.
   const stop = async (): Promise<void> => {
-    const ok = await window.api.agentRelaySessionKeys(sessionRef, [{ key: 'Escape' }]).catch(() => false)
+    const ok = await window.api
+      .agentRelaySessionKeys(sessionRef, [{ key: 'Escape' }])
+      .catch(() => false)
     if (!ok) {
       setSendFailed(true)
       setTimeout(() => setSendFailed(false), 2600)
@@ -1036,7 +1206,11 @@ export function SessionThread(props: {
     const input = inputRef.current
     if (!input || input === document.activeElement) return
     const current = document.activeElement
-    if (current instanceof HTMLElement && current.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
+    if (
+      current instanceof HTMLElement &&
+      current.closest('input, textarea, [contenteditable="true"], [role="dialog"]')
+    )
+      return
     input.focus({ preventScroll: true })
   }, [autoFocus, focusSignal, tabActive, fillTerminal, canReply, sessionRef])
 
@@ -1077,7 +1251,9 @@ export function SessionThread(props: {
       )}
       {turns.length === 0 && !thinking && transcriptStatus === 'ready' && canReply ? (
         <div className="session-detail-last session-detail-fresh">
-          <h2 className="session-detail-fresh-title">{CONFIG.UI_LABELS.CODE_SESSION_FRESH_TITLE}</h2>
+          <h2 className="session-detail-fresh-title">
+            {CONFIG.UI_LABELS.CODE_SESSION_FRESH_TITLE}
+          </h2>
           <ProjectIdeas
             cwd={session.cwd ?? ''}
             name={projectName}
@@ -1090,7 +1266,12 @@ export function SessionThread(props: {
             fallback={
               <div className="agent-draft-starters">
                 {AGENT_QUICK_START_PROMPTS.map(({ icon: Icon, label, prompt }) => (
-                  <Button key={label} variant="bare" className="agent-draft-starter" onClick={() => fillDraft(prompt)}>
+                  <Button
+                    key={label}
+                    variant="bare"
+                    className="agent-draft-starter"
+                    onClick={() => fillDraft(prompt)}
+                  >
                     <Icon size={13} strokeWidth={1.75} />
                     {label}
                   </Button>
@@ -1103,20 +1284,23 @@ export function SessionThread(props: {
         <div className="session-detail-last">{emptyTranscript(transcriptStatus, ended)}</div>
       ) : (
         <div className="session-detail-turns" ref={turnsRef} style={{ paddingBottom: recapSpace }}>
-          {recentRows(foldSteps(turns, showSteps)).map((turn, i, rows) => (
+          {visibleRows.map((turn, i, rows) => (
             <TurnRow key={rowKey(turn)} at={turn.at} prevAt={rows[i - 1]?.at}>
-            {turn.kind === 'steps' ? (
-              turn.texts.length === 1 ? (
-                <ToolTurn text={turn.texts[0]} key={`said-${turn.at}-${turn.texts[0].slice(0, 24)}`} />
-              ) : (
-                <StepGroup texts={turn.texts} key={`steps-${turn.at}`} />
-              )
-            ) : turn.kind === 'said' && isInterruptMarker(turn.text) ? (
-              <div className="session-detail-did" data-bare="" key={`stop-${turn.at}`}>
-                <Square size={10} strokeWidth={2.5} />
-                <span>{CONFIG.UI_LABELS.CHAT_STOPPED}</span>
-              </div>
-            ) : turn.kind === 'said' ? (
+              {turn.kind === 'steps' ? (
+                turn.texts.length === 1 ? (
+                  <ToolTurn
+                    text={turn.texts[0]}
+                    key={`said-${turn.at}-${turn.texts[0].slice(0, 24)}`}
+                  />
+                ) : (
+                  <StepGroup texts={turn.texts} key={`steps-${turn.at}`} />
+                )
+              ) : turn.kind === 'said' && isInterruptMarker(turn.text) ? (
+                <div className="session-detail-did" data-bare="" key={`stop-${turn.at}`}>
+                  <Square size={10} strokeWidth={2.5} />
+                  <span>{CONFIG.UI_LABELS.CHAT_STOPPED}</span>
+                </div>
+              ) : turn.kind === 'said' ? (
                 <div
                   className={turn.role === 'you' ? 'session-detail-said' : 'session-detail-heard'}
                   key={`said-${turn.at}-${turn.text.slice(0, 24)}`}
@@ -1129,12 +1313,18 @@ export function SessionThread(props: {
                         text={turn.text}
                         onEdit={canReply ? () => fillDraft(turn.text) : undefined}
                         onResend={canReply ? () => void submit(turn.text) : undefined}
-                        onUndo={turn.undo === 'undo' && !working ? () => void toggleUndo(turn.at) : undefined}
+                        onUndo={
+                          turn.undo === 'undo' && !working
+                            ? () => void toggleUndo(turn.at)
+                            : undefined
+                        }
                       />
                       {(turn.undo === 'putBack' || undoError?.at === turn.at) && (
                         <UndoneLine
                           error={undoError?.at === turn.at ? undoError.error : undefined}
-                          onPutBack={turn.undo === 'putBack' ? () => void toggleUndo(turn.at) : undefined}
+                          onPutBack={
+                            turn.undo === 'putBack' ? () => void toggleUndo(turn.at) : undefined
+                          }
                         />
                       )}
                     </>
@@ -1147,41 +1337,46 @@ export function SessionThread(props: {
                     </>
                   )}
                 </div>
-            ) : turn.kind === 'sent' ? (
-              <div className="session-detail-said" key={`sent-${turn.at}`}>
-                <PathText text={turn.text} cwd={session.cwd} />
-                <SentFiles files={turn.files} />
-                <MessageActions text={turn.text} onEdit={canReply ? () => fillDraft(turn.text) : undefined} />
-              </div>
-            ) : turn.request.status === 'pending' ? (
-              <RelayCard
-                key={turn.request.id}
-                request={turn.request}
-                showSender={false}
-                onRespond={onRespond}
-              />
-            ) : (
-              <div className="session-detail-turn" key={turn.request.id}>
-                {/* The agent asks and you answer, so the sides invert against a
-                    chat surface: the agent takes the left. */}
-                <div className="session-detail-heard">
-                  <Markdown cwd={session.cwd}>{cardSummary(turn.request)}</Markdown>
+              ) : turn.kind === 'sent' ? (
+                <div className="session-detail-said" key={`sent-${turn.at}`}>
+                  <PathText text={turn.text} cwd={session.cwd} />
+                  <SentFiles files={turn.files} />
+                  <MessageActions
+                    text={turn.text}
+                    onEdit={canReply ? () => fillDraft(turn.text) : undefined}
+                  />
                 </div>
-                {resolvedOutcome(turn.request) && (
-                  <div className="session-detail-said">{resolvedOutcome(turn.request)}</div>
-                )}
-                <span className="session-detail-when">
-                  {shortWhen(turn.request.createdAt, now)}
-                </span>
-              </div>
-            )}
+              ) : turn.request.status === 'pending' ? (
+                <RelayCard
+                  key={turn.request.id}
+                  request={turn.request}
+                  showSender={false}
+                  onRespond={onRespond}
+                />
+              ) : (
+                <div className="session-detail-turn" key={turn.request.id}>
+                  {/* The agent asks and you answer, so the sides invert against a
+                    chat surface: the agent takes the left. */}
+                  <div className="session-detail-heard">
+                    <Markdown cwd={session.cwd}>{cardSummary(turn.request)}</Markdown>
+                  </div>
+                  {resolvedOutcome(turn.request) && (
+                    <div className="session-detail-said">{resolvedOutcome(turn.request)}</div>
+                  )}
+                  <span className="session-detail-when">
+                    {shortWhen(turn.request.createdAt, now)}
+                  </span>
+                </div>
+              )}
             </TurnRow>
           ))}
           {booting && starting && (
             <StartingAgent
               {...starting}
               now={now}
-              askedAbove={history.filter((r) => r.status === 'pending' && r.verb === 'ask').map((r) => r.params.question ?? '')}
+              askedAbove={history
+                .filter((r) => r.status === 'pending' && r.verb === 'ask')
+                .map((r) => r.params.question ?? '')}
             />
           )}
           {thinking && !booting && (
@@ -1196,7 +1391,11 @@ export function SessionThread(props: {
               </div>
             </AgentQuestion>
           )}
-          {thinking && !booting && helpers.filter((h) => h.agent).map((h) => <HandedOff key={`${h.since}-${h.task}`} helper={h} now={now} />)}
+          {thinking &&
+            !booting &&
+            helpers
+              .filter((h) => h.agent)
+              .map((h) => <HandedOff key={`${h.since}-${h.task}`} helper={h} now={now} />)}
           {thinking && !booting && <RunningHelpers helpers={helpers.filter((h) => !h.agent)} />}
         </div>
       )}
@@ -1228,7 +1427,14 @@ export function SessionThread(props: {
           key={JSON.stringify(spoken.at(-1))}
           session={session}
           turns={spoken}
-          onEdit={fillTerminal ?? ((text) => { setDraft(text); setDraftEvidence(spoken.at(-1)); inputRef.current?.focus() })}
+          onEdit={
+            fillTerminal ??
+            ((text) => {
+              setDraft(text)
+              setDraftEvidence(spoken.at(-1))
+              inputRef.current?.focus()
+            })
+          }
         />
       )}
       {agentSpokeLast && canReply && (
@@ -1236,11 +1442,14 @@ export function SessionThread(props: {
           session={session}
           said={spoken.findLast((t) => t.role === 'agent')}
           draft={draft}
-          onPick={fillTerminal ?? ((text) => {
-            setDraft(text)
-            setDraftEvidence(undefined)
-            inputRef.current?.focus()
-          })}
+          onPick={
+            fillTerminal ??
+            ((text) => {
+              setDraft(text)
+              setDraftEvidence(undefined)
+              inputRef.current?.focus()
+            })
+          }
           onSend={(text) => {
             setDraftEvidence(undefined)
             void submit(text)
@@ -1294,77 +1503,82 @@ export function SessionThread(props: {
           </Button>
         </p>
       )}
-      {(!ended || onResume) && !fillTerminal && <div
-        className="session-detail-composer"
-        data-disabled={canReply ? undefined : ''}
-        data-command={canReply && slash.highlight ? '' : undefined}
-      >
-        {canReply && slash.menu}
-        {canReply && <AttachButton onClick={() => void att.pick()} />}
-        {canReply && slash.highlight}
-        <textarea
-          ref={inputRef}
-          className="session-detail-input"
-          value={draft}
-          maxLength={CONFIG.AGENT_RELAY.REPLY_MAX_CHARS}
-          rows={1}
-          disabled={!canReply}
-          aria-describedby={canReply ? undefined : replyWhyId}
-          placeholder={
-            canReply
-              ? att.attachments.length > 0
-                ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER
-                : thinking && isClaude && showBtwHint
-                  ? CONFIG.UI_LABELS.CODE_SESSION_BUSY_PLACEHOLDER
-                  : predictedReply
-                    ? `${predictedReply} (Tab)`
-                    : CONFIG.UI_LABELS.CODE_SESSION_REPLY_PLACEHOLDER
-              : booting || resumed
-                ? CONFIG.UI_LABELS.CODE_SESSION_REPLY_AFTER_START
-                : ''
-          }
-          onChange={(e) => { setDraft(e.target.value); if (!e.target.value) setDraftEvidence(undefined) }}
-          onKeyDown={(e) => {
-            if (slash.onKeyDown(e)) return
-            if (e.key === 'Tab' && !e.shiftKey && draft === '' && predictedReply) {
-              e.preventDefault()
-              setDraft(predictedReply)
-              setDraftEvidence(undefined)
-              return
+      {(!ended || onResume) && !fillTerminal && (
+        <div
+          className="session-detail-composer"
+          data-disabled={canReply ? undefined : ''}
+          data-command={canReply && slash.highlight ? '' : undefined}
+        >
+          {canReply && slash.menu}
+          {canReply && <AttachButton onClick={() => void att.pick()} />}
+          {canReply && slash.highlight}
+          <textarea
+            ref={inputRef}
+            className="session-detail-input"
+            value={draft}
+            maxLength={CONFIG.AGENT_RELAY.REPLY_MAX_CHARS}
+            rows={1}
+            disabled={!canReply}
+            aria-describedby={canReply ? undefined : replyWhyId}
+            placeholder={
+              canReply
+                ? att.attachments.length > 0
+                  ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER
+                  : thinking && isClaude && showBtwHint
+                    ? CONFIG.UI_LABELS.CODE_SESSION_BUSY_PLACEHOLDER
+                    : predictedReply
+                      ? `${predictedReply} (Tab)`
+                      : CONFIG.UI_LABELS.CODE_SESSION_REPLY_PLACEHOLDER
+                : booting || resumed
+                  ? CONFIG.UI_LABELS.CODE_SESSION_REPLY_AFTER_START
+                  : ''
             }
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              void submit()
-            }
-          }}
-        />
-        {canReply && (
-          <TalkButton inputRef={inputRef} label onLiveChange={setTalkLive} />
-        )}
-        {talkLive ? (
-          <TalkSendButton className="session-detail-send" />
-        ) : showStop ? (
-          <Button
-            variant="bare"
-            className="session-detail-send"
-            aria-label={CONFIG.UI_LABELS.CHAT_STOP}
-            title={CONFIG.UI_LABELS.CHAT_STOP}
-            onClick={() => void stop()}
-          >
-            <Square size={12} fill="currentColor" />
-          </Button>
-        ) : (
-          <Button
-            variant="bare"
-            className="session-detail-send"
-            disabled={!canReply || (!draft.trim() && att.attachments.length === 0 && !replyScreen?.on)}
-            aria-label={CONFIG.UI_LABELS.CODE_SESSION_SEND}
-            onClick={() => void submit()}
-          >
-            <ArrowUp size={16} strokeWidth={2.25} />
-          </Button>
-        )}
-      </div>}
+            onChange={(e) => {
+              setDraft(e.target.value)
+              if (!e.target.value) setDraftEvidence(undefined)
+            }}
+            onKeyDown={(e) => {
+              if (slash.onKeyDown(e)) return
+              if (e.key === 'Tab' && !e.shiftKey && draft === '' && predictedReply) {
+                e.preventDefault()
+                setDraft(predictedReply)
+                setDraftEvidence(undefined)
+                return
+              }
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                void submit()
+              }
+            }}
+          />
+          {canReply && <TalkButton inputRef={inputRef} label onLiveChange={setTalkLive} />}
+          {talkLive ? (
+            <TalkSendButton className="session-detail-send" />
+          ) : showStop ? (
+            <Button
+              variant="bare"
+              className="session-detail-send"
+              aria-label={CONFIG.UI_LABELS.CHAT_STOP}
+              title={CONFIG.UI_LABELS.CHAT_STOP}
+              onClick={() => void stop()}
+            >
+              <Square size={12} fill="currentColor" />
+            </Button>
+          ) : (
+            <Button
+              variant="bare"
+              className="session-detail-send"
+              disabled={
+                !canReply || (!draft.trim() && att.attachments.length === 0 && !replyScreen?.on)
+              }
+              aria-label={CONFIG.UI_LABELS.CODE_SESSION_SEND}
+              onClick={() => void submit()}
+            >
+              <ArrowUp size={16} strokeWidth={2.25} />
+            </Button>
+          )}
+        </div>
+      )}
       {slash.popup}
     </div>
   )

@@ -894,7 +894,14 @@ export async function startCodeSession(
     if (model === '' && (await hasOpenRouterKey())) model = CONFIG.OPENCODE_MODEL
     const problem = await checkOpencodeModel(model)
     if (problem) return { ok: false as const, reason: problem }
-    env = { ...env, ...OPENCODE_QUIET_ENV, ...opencodeRelayEnv(await opencodeModelConfig(model)) }
+    env = {
+      ...env,
+      ...OPENCODE_QUIET_ENV,
+      ...opencodeRelayEnv(
+        await opencodeModelConfig(model),
+        isAgentRelayMcpRunning() ? { from: project, cwd } : undefined
+      )
+    }
   }
   const knownEfforts = agentReasoningEfforts(local ? 'ollama' : harness, model)
   if (

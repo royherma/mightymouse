@@ -11,7 +11,7 @@ import platform, { system } from '../platform'
 import { CONFIG } from '../../shared/config'
 import { devLog } from '../../shared/env'
 import { getAnalyticsUser } from '../analytics'
-import { sendToPhone } from './server'
+import { isPhoneConnected, sendToPhone } from './server'
 import type { PhoneRemoteEvent } from '../../shared/phone-remote-protocol'
 
 async function currentHostStatus(): Promise<
@@ -32,6 +32,19 @@ let lastSentAt = 0
 let lastPayload: string | null = null
 let watching = false
 let pushInFlight = false
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+function dedupeKey(
+  status: Omit<Extract<PhoneRemoteEvent, { type: 'hostStatus' }>, 'type'>
+): string {
+  return JSON.stringify({ ...status, at: undefined })
+}
+
+function stopPollTimer(): void {
+  if (!pollTimer) return
+  clearInterval(pollTimer)
+  pollTimer = null
+}
 
 // Thing #5 of the five "locks" (see idle-lock-suppressor.ts): pure OBSERVATION
 // of whether macOS is showing its password screen right now. Reading it never
@@ -54,18 +67,26 @@ export function sendHostStatusToPhone(): void {
   void currentHostStatus()
     .then((status) => {
       lastSentAt = Date.now()
-      lastPayload = JSON.stringify(status)
+      lastPayload = dedupeKey(status)
       sendToPhone({ type: 'hostStatus', ...status })
     })
     .catch((err) => devLog.warn('[host-status] send failed:', err))
 }
 
 function pushIfChanged(): void {
+  if (!isPhoneConnected()) {
+    stopPollTimer()
+    return
+  }
   if (pushInFlight) return
   pushInFlight = true
   void currentHostStatus()
     .then((status) => {
-      const payload = JSON.stringify(status)
+      if (!isPhoneConnected()) {
+        stopPollTimer()
+        return
+      }
+      const payload = dedupeKey(status)
       if (payload === lastPayload) return
       if (Date.now() - lastSentAt < CONFIG.PHONE_REMOTE.HOST_STATUS_THROTTLE_MS) return
       lastSentAt = Date.now()
@@ -80,18 +101,21 @@ function pushIfChanged(): void {
 
 /** Idempotent: safe to call on every connect, only ever arms one interval. */
 export function startHostStatusWatch(): void {
-  if (watching) return
-  watching = true
-  powerMonitor.on('on-ac', pushIfChanged)
-  powerMonitor.on('on-battery', pushIfChanged)
-  powerMonitor.on('lock-screen', () => {
-    macAtPasswordScreen = true
-    sendPasswordScreenStateToPhone()
-  })
-  powerMonitor.on('unlock-screen', () => {
-    macAtPasswordScreen = false
-    sendPasswordScreenStateToPhone()
-  })
-  const pollTimer = setInterval(pushIfChanged, CONFIG.PHONE_REMOTE.HOST_STATUS_THROTTLE_MS)
-  pollTimer.unref()
+  if (!watching) {
+    watching = true
+    powerMonitor.on('on-ac', pushIfChanged)
+    powerMonitor.on('on-battery', pushIfChanged)
+    powerMonitor.on('lock-screen', () => {
+      macAtPasswordScreen = true
+      sendPasswordScreenStateToPhone()
+    })
+    powerMonitor.on('unlock-screen', () => {
+      macAtPasswordScreen = false
+      sendPasswordScreenStateToPhone()
+    })
+  }
+  if (!pollTimer && isPhoneConnected()) {
+    pollTimer = setInterval(pushIfChanged, CONFIG.PHONE_REMOTE.HOST_STATUS_THROTTLE_MS)
+    pollTimer.unref()
+  }
 }

@@ -8,7 +8,6 @@ import {
   ADMIN_ONLY_SECTIONS,
   SIMPLE_SECTIONS,
   SIDEBAR_WIDTH_PX,
-  CONTENT_WIDTH_PX,
   sectionMatches,
   sectionDomId,
   type BucketKey,
@@ -108,11 +107,8 @@ export function SettingsSidebar({
   return (
     <nav
       aria-label="Settings pages"
-      style={{
-        width: SIDEBAR_WIDTH_PX,
-        left: `max(0px, calc((100vw - ${SIDEBAR_WIDTH_PX + CONTENT_WIDTH_PX}px) / 2))`
-      }}
-      className="fixed top-11 bottom-0 z-[4] overflow-y-auto bg-bg py-5 pl-4 pr-1"
+      style={{ width: SIDEBAR_WIDTH_PX }}
+      className="shrink-0 overflow-y-auto border-r border-surface2 bg-bg py-5 pl-4 pr-2"
     >
       {visibleBuckets.map(({ bucket, keys }) => {
         const current = page === bucket

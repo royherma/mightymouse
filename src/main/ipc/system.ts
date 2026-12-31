@@ -10,12 +10,16 @@ import { basename, extname, join } from 'path'
 import { existsSync, statSync } from 'fs'
 import { CHANNELS } from '../../shared/ipc'
 import { CONFIG } from '../../shared/config'
-import { PermissionKey, MediaAttachment, type DroppedImage, type LinkMenuChoice, type NativeMenuItem, type SpeakTextResult } from '../../shared/types'
-import { track, trackError, trackFromRenderer, type ErrorReport } from '../analytics'
 import {
-  ANALYTICS_EVENT,
-  type OnboardingSurface
-} from '../../shared/analytics-events'
+  PermissionKey,
+  MediaAttachment,
+  type DroppedImage,
+  type LinkMenuChoice,
+  type NativeMenuItem,
+  type SpeakTextResult
+} from '../../shared/types'
+import { track, trackError, trackFromRenderer, type ErrorReport } from '../analytics'
+import { ANALYTICS_EVENT, type OnboardingSurface } from '../../shared/analytics-events'
 import { PREFS } from '../store/prefs'
 import { PATHS } from '../store/paths'
 import { runSelfTest, buildPermissionChecks } from '../platform'
@@ -49,11 +53,7 @@ import { closeBugReportWindow } from '../bug-report-window'
 import { hideReplyWindow, shootBehindReply, showReplyWindow } from '../reply-window'
 import { resolveSessionRef } from '../agent-relay/session-control'
 import { showAgentInCodeTab } from '../mighty/mighty-window'
-import type {
-  BugReportContext,
-  BugReportDraft,
-  BugReportResult
-} from '../../shared/bug-report'
+import type { BugReportContext, BugReportDraft, BugReportResult } from '../../shared/bug-report'
 import { isCurrentUserAdmin, isRealAdmin } from '../auth'
 import { isPreviewingAsUser } from '../admin-preview'
 import { updaterIpc } from '../updater'
@@ -106,13 +106,19 @@ export function registerSystemHandlers(): void {
     if (typeof on === 'boolean') focus.setAutoSwitch(on)
     return focus.autoSwitchOn()
   })
-  ipcMain.handle(CHANNELS.replyWindowApp, () => import('../reply-focus').then((m) => m.appBehindReply()))
+  ipcMain.handle(CHANNELS.replyWindowApp, () =>
+    import('../reply-focus').then((m) => m.appBehindReply())
+  )
   ipcMain.on(CHANNELS.replyWindowShowOver, (_e, bundleId: unknown, on: unknown) => {
-    if (typeof bundleId === 'string' && bundleId) void import('../reply-focus').then((m) => m.setShowOver(bundleId, on === true))
+    if (typeof bundleId === 'string' && bundleId)
+      void import('../reply-focus').then((m) => m.setShowOver(bundleId, on === true))
   })
   ipcMain.handle(CHANNELS.replyWindowShot, () => shootBehindReply())
   ipcMain.on(CHANNELS.replyWindowPickForPage, (_e, url: unknown, ref: unknown) => {
-    if (typeof url === 'string' && url) void import('../reply-focus').then((m) => m.pickForPage(url, typeof ref === 'string' && ref ? ref : null))
+    if (typeof url === 'string' && url)
+      void import('../reply-focus').then((m) =>
+        m.pickForPage(url, typeof ref === 'string' && ref ? ref : null)
+      )
   })
   ipcMain.on(CHANNELS.replyWindowShow, (_e, ref: unknown) => {
     if (typeof ref === 'string' && ref) showReplyWindow(ref)
@@ -126,7 +132,9 @@ export function registerSystemHandlers(): void {
   // Live list of the user's Claude Code skills, for the chip-body slash autocomplete.
   // Read fresh from ~/.claude/skills/ on every call so it always reflects what the
   // backend agent can actually invoke.
-  ipcMain.handle(CHANNELS.skillsList, () => SKILLS.list())
+  ipcMain.handle(CHANNELS.skillsList, (_, opts?: { harness?: string; cwd?: string }) =>
+    SKILLS.list(opts)
+  )
 
   // ── Onboarding (permissions wizard) ──────────────────────────────────────
   // During a dev FTUE replay the checks are mocked, so the wizard renders its
@@ -296,7 +304,9 @@ export function registerSystemHandlers(): void {
     return new Promise<LinkMenuChoice>((resolve) => {
       let choice: LinkMenuChoice = null
       Menu.buildFromTemplate([
-        ...(canOpenHere ? [{ label: 'Open in the Browser tab', click: () => (choice = 'app') }] : []),
+        ...(canOpenHere
+          ? [{ label: 'Open in the Browser tab', click: () => (choice = 'app') }]
+          : []),
         {
           label: 'Open in your browser',
           click: () => {
@@ -405,22 +415,35 @@ export function registerSystemHandlers(): void {
     return toAttachment(path)
   })
 
-  ipcMain.handle(CHANNELS.saveDroppedImage, async (_, source: DroppedImage): Promise<MediaAttachment | null> => {
-    const fetched = source.url && /^https?:/.test(source.url) ? await net.fetch(source.url).catch(() => null) : null
-    const type = source.bytes ? source.type : fetched?.ok ? fetched.headers.get('content-type') : null
-    const ext = DROPPED_IMAGE_EXT[(type ?? '').split(';')[0].trim()]
-    const bytes = source.bytes ?? (fetched && ext ? new Uint8Array(await fetched.arrayBuffer()) : null)
-    if (!ext || !bytes) return null
-    const dir = join(app.getPath('userData'), 'pasted')
-    await mkdir(dir, { recursive: true })
-    const path = join(dir, `dropped-${Date.now()}.${ext}`)
-    await writeFile(path, bytes)
-    return { ...toAttachment(path), name: source.name || `picture.${ext}` }
-  })
+  ipcMain.handle(
+    CHANNELS.saveDroppedImage,
+    async (_, source: DroppedImage): Promise<MediaAttachment | null> => {
+      const fetched =
+        source.url && /^https?:/.test(source.url)
+          ? await net.fetch(source.url).catch(() => null)
+          : null
+      const type = source.bytes
+        ? source.type
+        : fetched?.ok
+          ? fetched.headers.get('content-type')
+          : null
+      const ext = DROPPED_IMAGE_EXT[(type ?? '').split(';')[0].trim()]
+      const bytes =
+        source.bytes ?? (fetched && ext ? new Uint8Array(await fetched.arrayBuffer()) : null)
+      if (!ext || !bytes) return null
+      const dir = join(app.getPath('userData'), 'pasted')
+      await mkdir(dir, { recursive: true })
+      const path = join(dir, `dropped-${Date.now()}.${ext}`)
+      await writeFile(path, bytes)
+      return { ...toAttachment(path), name: source.name || `picture.${ext}` }
+    }
+  )
 
   ipcMain.handle(CHANNELS.markupSave, async (_, png: string, source: string): Promise<string> => {
     await mkdir(PATHS.MARKUPS, { recursive: true })
-    const stem = basename(source, extname(source)).replace(/-markup-\d+$/, '').slice(0, 60)
+    const stem = basename(source, extname(source))
+      .replace(/-markup-\d+$/, '')
+      .slice(0, 60)
     const path = join(PATHS.MARKUPS, `${stem}-markup-${Date.now()}.png`)
     await writeFile(path, Buffer.from(png.replace(/^data:image\/png;base64,/, ''), 'base64'))
     return path
@@ -463,8 +486,9 @@ export function registerSystemHandlers(): void {
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  ipcMain.handle(CHANNELS.bugReportScreenshotThumb, async (_, path: string): Promise<string | null> =>
-    loadImageAsDataUrl(path)
+  ipcMain.handle(
+    CHANNELS.bugReportScreenshotThumb,
+    async (_, path: string): Promise<string | null> => loadImageAsDataUrl(path)
   )
 
   ipcMain.handle(CHANNELS.bugReportClose, (): void => closeBugReportWindow())
@@ -479,22 +503,19 @@ export function registerSystemHandlers(): void {
   // the bytes as a base64 data URL because a Uint8Array over IPC arrives as a
   // plain object in the renderer, which no <audio> src accepts. Never throws —
   // speak() already resolves every failure to a null-audio result.
-  ipcMain.handle(
-    CHANNELS.speakText,
-    async (_, text: string): Promise<SpeakTextResult> => {
-      const { speak } = await import('../audio/tts')
-      const r = await speak(typeof text === 'string' ? text : '')
-      return {
-        dataUrl: r.audio
-          ? `data:${r.mimeType};base64,${Buffer.from(r.audio).toString('base64')}`
-          : null,
-        provider: r.provider,
-        // Only the Kokoro rung supplies these; undefined elsewhere, which the
-        // renderer reads as "speak it, just don't highlight".
-        words: r.words
-      }
+  ipcMain.handle(CHANNELS.speakText, async (_, text: string): Promise<SpeakTextResult> => {
+    const { speak } = await import('../audio/tts')
+    const r = await speak(typeof text === 'string' ? text : '')
+    return {
+      dataUrl: r.audio
+        ? `data:${r.mimeType};base64,${Buffer.from(r.audio).toString('base64')}`
+        : null,
+      provider: r.provider,
+      // Only the Kokoro rung supplies these; undefined elsewhere, which the
+      // renderer reads as "speak it, just don't highlight".
+      words: r.words
     }
-  )
+  })
 
   // Free-voice install. One install may run at a time: the payload is ~550MB and a
   // second concurrent fetch would fight the first over the same .partial file.
@@ -535,10 +556,13 @@ export function registerSystemHandlers(): void {
     }
   )
 
-  ipcMain.handle(CHANNELS.kokoroRemove, async (): Promise<{ removed: boolean; bytesFreed: number }> => {
-    const { removeManagedKokoro } = await import('../audio/download-kokoro')
-    return removeManagedKokoro()
-  })
+  ipcMain.handle(
+    CHANNELS.kokoroRemove,
+    async (): Promise<{ removed: boolean; bytesFreed: number }> => {
+      const { removeManagedKokoro } = await import('../audio/download-kokoro')
+      return removeManagedKokoro()
+    }
+  )
 
   // Drives the Settings card: which state to render (install / installed / unsupported)
   // and whether a paid key is overriding the free voice anyway.
@@ -551,7 +575,8 @@ export function registerSystemHandlers(): void {
       hasPayload: boolean
       provider: string
     }> => {
-      const { isKokoroSupportedPlatform, isKokoroAvailable } = await import('../audio/ensure-kokoro')
+      const { isKokoroSupportedPlatform, isKokoroAvailable } =
+        await import('../audio/ensure-kokoro')
       const { resolvedTtsProvider } = await import('../audio/tts')
       const { PREFS } = await import('../store/prefs')
       return {

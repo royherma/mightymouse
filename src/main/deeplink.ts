@@ -90,9 +90,20 @@ export function parseDeepLink(rawUrl: string): DeepLinkRoute {
       terminalFont: url.searchParams.get('tfont')?.trim() || undefined,
       paneFocus: url.searchParams.get('focus')?.trim() || undefined,
       paneHeader: url.searchParams.get('header')?.trim() || undefined,
+      panePalette: url.searchParams.get('palette')?.trim() || undefined,
+      paneWorld: url.searchParams.get('world')?.trim() || undefined,
       name: url.searchParams.get('name')?.trim().slice(0, 28) || undefined
     }
-    if (look.appTheme || look.terminalTheme || look.appFont || look.terminalFont || look.paneFocus || look.paneHeader) {
+    if (
+      look.appTheme ||
+      look.terminalTheme ||
+      look.appFont ||
+      look.terminalFont ||
+      look.paneFocus ||
+      look.paneHeader ||
+      look.panePalette ||
+      look.paneWorld
+    ) {
       return { kind: 'look', look }
     }
   }

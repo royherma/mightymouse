@@ -1,10 +1,11 @@
 export const TRANSCRIPT_FORMAT_KEY = 'transcriptFormat:'
 export const SEND_PHRASES_DEFAULT = 'send it, press enter, hit enter'
 export const SEND_HERE_PHRASES_DEFAULT = 'send it here, paste it here, send here'
-export const START_PHRASES_DEFAULT =
-  'start typing, start dictating, start talking, dictate, type this'
+export const START_PHRASES_DEFAULT = 'start typing, start dictating, start talking, type this'
 export const PASTE_PHRASES_DEFAULT = 'paste it'
 export const CANCEL_PHRASES_DEFAULT = 'cancel dictation, cancel recording'
+export const SOUND_TRIGGER_THRESHOLDS = { strict: 0.74, balanced: 0.66, loose: 0.58 } as const
+const MAX_START_LEAD_WORDS = 2
 
 export interface TranscriptFormat {
   id: string
@@ -77,7 +78,10 @@ export const TRANSCRIPT_FORMATS: TranscriptFormat[] = [
   }
 ]
 
-export function isFormatOn(f: TranscriptFormat, saved: Record<string, boolean> | undefined): boolean {
+export function isFormatOn(
+  f: TranscriptFormat,
+  saved: Record<string, boolean> | undefined
+): boolean {
   return saved?.[f.id] ?? f.defaultOn
 }
 
@@ -124,10 +128,17 @@ export function takeEndSendHere(
   for (const f of TRANSCRIPT_FORMATS) {
     if (!f.endSubmit || !isFormatOn(f, saved) || (f.englishOnly && lang !== 'en')) continue
     for (const phrase of phrases.split(',')) {
-      const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
+      const parts = phrase
+        .trim()
+        .split(/\s+/)
+        .map((w) => w.replace(/[^a-z0-9']/gi, ''))
+        .filter(Boolean)
       if (!parts.length) continue
       const words = parts.join(String.raw`[\s\-]*`)
-      const end = new RegExp(String.raw`,*\s*(?:\b(?:and\s+then|and\s+now|then|and|now),?\s+)?\b${words}[\s,.!?]*$`, 'i')
+      const end = new RegExp(
+        String.raw`,*\s*(?:\b(?:and\s+then|and\s+now|then|and|now),?\s+)?\b${words}[\s,.!?]*$`,
+        'i'
+      )
       if (!end.test(text)) continue
       if (TOLD_NOT_TO.test(text.replace(end, ''))) return { text, sendHere: false }
       const body = tidy(text.replace(end, ''))
@@ -146,13 +157,37 @@ export function takeEndSubmit(
 ): { text: string; submit: boolean } {
   for (const f of TRANSCRIPT_FORMATS) {
     if (!f.endSubmit || !isFormatOn(f, saved) || (f.englishOnly && lang !== 'en')) continue
-    for (const phrase of phrases.split(',')) {
-      const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
-      if (!parts.length) continue
-      const words = parts.join(String.raw`[\s\-]*`)
-      const end = new RegExp(String.raw`,*\s*(?:\b(?:and\s+then|and\s+now|then|and|now),?\s+)?\b${words}[\s,.!?]*$`, 'i')
-      if (!end.test(text)) continue
-      const body = tidy(text.replace(end, ''))
+    const patterns = phrases
+      .split(',')
+      .map((phrase) =>
+        phrase
+          .trim()
+          .split(/\s+/)
+          .map((w) => w.replace(/[^a-z0-9']/gi, ''))
+          .filter(Boolean)
+      )
+      .filter((parts) => parts.length > 0)
+      .map(
+        (parts) =>
+          new RegExp(
+            String.raw`,*\s*(?:\b(?:and\s+then|and\s+now|then|and|now),?\s+)?\b${parts.join(String.raw`[\s\-]*`)}(?:[\s,]+please)?[\s,.!?…"']*$`,
+            'i'
+          )
+      )
+    let body = text
+    let matched = false
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const end of patterns) {
+        if (!end.test(body)) continue
+        body = tidy(body.replace(end, ''))
+        matched = true
+        changed = true
+        break
+      }
+    }
+    if (matched) {
       const lone = TRANSCRIPT_FORMATS.find((g) => g.id === 'lonePeriod')
       return { text: lone && isFormatOn(lone, saved) ? dropLonePeriod(body) : body, submit: true }
     }
@@ -193,11 +228,19 @@ export function matchStartPhrase(text: string, phrases: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
   for (const phrase of phrases.split(',')) {
-    const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
+    const parts = phrase
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/[^a-z0-9']/gi, ''))
+      .filter(Boolean)
     if (!parts.length) continue
     const words = parts.join(String.raw`[\s\-]*`)
     const re = new RegExp(String.raw`(?:^|[\s,.!?])\b${words}\b[\s,.!?]*$`, 'i')
-    if (re.test(trimmed)) return true
+    if (!re.test(trimmed)) continue
+    const before = trimmed.replace(re, '')
+    if (TOLD_NOT_TO.test(before)) continue
+    const leadWords = before.trim().split(/\s+/).filter(Boolean).length
+    if (leadWords <= MAX_START_LEAD_WORDS) return true
   }
   return false
 }
@@ -206,7 +249,11 @@ export function matchCancelPhrase(text: string, phrases = CANCEL_PHRASES_DEFAULT
   const trimmed = text.trim()
   if (!trimmed) return false
   for (const phrase of phrases.split(',')) {
-    const parts = phrase.trim().split(/\s+/).map((w) => w.replace(/[^a-z0-9']/gi, '')).filter(Boolean)
+    const parts = phrase
+      .trim()
+      .split(/\s+/)
+      .map((w) => w.replace(/[^a-z0-9']/gi, ''))
+      .filter(Boolean)
     if (!parts.length) continue
     const words = parts.join(String.raw`[\s\-]*`)
     const re = new RegExp(String.raw`(?:^|[\s,.!?])\b${words}\b[\s,.!?]*$`, 'i')

@@ -60,7 +60,7 @@ import {
 import { setCompanionMicPaused, setCompanionWindow } from './companion-window'
 import { setLiveSession } from './capture/live-listen'
 import { initActivity } from './activity'
-import { createSoundWindow, playSound } from './sound-window'
+import { playSound } from './sound-window'
 import { showSettingsWindow } from './settings-window'
 import { showCheatSheetWindow } from './cheatsheet-window'
 import { showPlaygroundWindow } from './playground-window'
@@ -74,7 +74,6 @@ import {
 import { isPreviewingAsUser, setPreviewAsUser } from './admin-preview'
 import { showResourcesWindow } from './resources-window'
 import { showDemoAdsWindow } from './demo-ads-window'
-import { startResourceRecording } from './ipc/resources'
 import { showActionsWindow } from './actions-window'
 // The Library is a composer tab now (see the tray's 'Media Library…' entry). The
 // standalone window still exists behind ?window=media if it ever wants to come back.
@@ -153,6 +152,7 @@ import {
   triggerSuggestNow
 } from './insights/insights-manager'
 import { cachedAudioDevices, prewarmDeviceCache } from './capture/devices'
+import { prewarmBinaryStatusCache } from './capture/binaries'
 import { ensureParakeetServer, disposeParakeetServer } from './capture/parakeet-server'
 import { prewarmVoiceRouteWindow, voiceRouteCardOpen } from './voice-route-window'
 import { hudCardInUse, noteAppActive } from './hud-window'
@@ -347,13 +347,20 @@ function startAppTail(welcome?: WelcomeVariant): void {
   startWebChatSync()
 
   prewarmDeviceCache()
+  void prewarmBinaryStatusCache()
   startPlanUsagePolling()
   // Native mic path: start the resident helper now so every press, including
   // the first, is only a ~180 ms HAL start instead of a ~1 s process cold-open.
   if (PREFS.getUseNativeMic()) ensureNativeMicDaemon()
   // Holds the 680 MB parakeet model in memory so a press doesn't re-pay the
   // process + dylib + model load the CLI pays every single time.
-  ensureParakeetServer()
+  const parakeetSettings = SETTINGS.get()
+  if (
+    (parakeetSettings.transcribeEngine ?? 'parakeet') === 'parakeet' ||
+    parakeetSettings.startPhraseEnabled === true
+  ) {
+    ensureParakeetServer()
+  }
   // A pre-started chat process connects to its tools once, at spawn: the door must be listening first.
   void chatBrowserTools().then(prewarmAllShellBackends)
   startIdleReprewarmLoop()
@@ -1449,7 +1456,6 @@ if (!gotTheLock) {
     })
     bindInAppNavigatorKey()
     registerIpcHandlers()
-    startResourceRecording()
     startModelCatalogRefresh()
     // Control socket the spawned act agent talks to for APP-side capabilities
     // (the highlight overlay). Best-effort: a bind failure degrades to "mm-ui
@@ -1560,7 +1566,6 @@ if (!gotTheLock) {
       setCompanionMicPaused(p.state === 'listening' || p.state === 'recording')
     })
     registerIslandIpc()
-    createSoundWindow()
     createTray()
     // Re-render the tray (icon title badge + menu) whenever the unread count changes.
     UNREAD.onChange(() => refreshTrayMenu())

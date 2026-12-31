@@ -55,6 +55,8 @@ interface OverlayEntry {
   lastTextSig: string
   lastStyle: BroadcastBlurStyle
   lastStatus: DisplayShieldStatus
+  lastPillKey?: string
+  winVisible?: boolean
 }
 
 const PAD_X = 8
@@ -128,6 +130,8 @@ const OVERLAY_HTML = `<!doctype html>
   }
   .mm-shield-box {
     position: fixed;
+    left: 0;
+    top: 0;
     border-radius: 4px;
     overflow: hidden;
     pointer-events: none;
@@ -188,8 +192,7 @@ const OVERLAY_HTML = `<!doctype html>
         : (style === 'strong' ? 'mm-shield-box strong' : 'mm-shield-box soft')
       if (el.className !== cls) el.className = cls
       el.style.display = 'flex'
-      el.style.left = b.x + 'px'
-      el.style.top = b.y + 'px'
+      el.style.transform = 'translate3d(' + b.x + 'px,' + b.y + 'px,0)'
       el.style.width = b.w + 'px'
       el.style.height = b.h + 'px'
       if (useFake) {
@@ -238,11 +241,9 @@ const PILL_HTML = `<!doctype html>
     font-size: 11px;
     font-weight: 600;
     color: ${CONFIG.THEME_TOKENS.surfaceSolid};
-    background: color-mix(in srgb, ${CONFIG.THEME_TOKENS.curtainBlack} 56%, transparent);
+    background: color-mix(in srgb, ${CONFIG.THEME_TOKENS.curtainBlack} 82%, transparent);
     border: 1px solid color-mix(in srgb, ${CONFIG.THEME_TOKENS.surfaceSolid} 18%, transparent);
-    backdrop-filter: blur(22px) saturate(160%);
-    -webkit-backdrop-filter: blur(22px) saturate(160%);
-    box-shadow: 0 4px 16px color-mix(in srgb, ${CONFIG.THEME_TOKENS.curtainBlack} 28%, transparent);
+    box-shadow: 0 4px 14px color-mix(in srgb, ${CONFIG.THEME_TOKENS.curtainBlack} 28%, transparent);
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -889,7 +890,7 @@ function ensureOverlay(display: Display): OverlayEntry {
   // No setContentProtection(true): OBS/Zoom/Screen Studio must capture these blur boxes.
   win.setAlwaysOnTop(true, 'screen-saver')
   chrome.showOnAllWorkspaces(win)
-  win.setIgnoreMouseEvents(true, { forward: true })
+  win.setIgnoreMouseEvents(true)
 
   const pillWin = new BrowserWindow({
     x: x + width - PILL_WIDTH - PILL_RIGHT_OFFSET,
@@ -926,7 +927,8 @@ function ensureOverlay(display: Display): OverlayEntry {
     lastCount: -1,
     lastTextSig: '',
     lastStyle: initialCfg.blurStyle,
-    lastStatus: initialStatus
+    lastStatus: initialStatus,
+    winVisible: true
   }
   win.webContents.once('did-finish-load', () => {
     entry.ready = true
@@ -1031,6 +1033,9 @@ function describePillState(entry: OverlayEntry): {
 function renderPillForEntry(entry: OverlayEntry): void {
   if (entry.pillWin.isDestroyed() || !entry.pillReady) return
   const view = describePillState(entry)
+  const key = `${view.tone}|${view.label}|${view.tooltip}`
+  if (entry.lastPillKey === key) return
+  entry.lastPillKey = key
   void entry.pillWin.webContents
     .executeJavaScript(
       `window.__mmSetPill(${JSON.stringify(view.tone)}, ${JSON.stringify(view.label)}, ${JSON.stringify(view.tooltip)})`
@@ -1274,16 +1279,23 @@ function popupPillMenu(anchorWin: BrowserWindow, displayId: number): void {
   menu.popup({ window: anchorWin })
 }
 
-function isInsideOwnAppWindow(absX: number, absY: number): boolean {
+function getFocusedOwnWindowBounds(): Electron.Rectangle[] {
   const overlayWins = new Set<BrowserWindow>()
   for (const e of overlays.values()) {
     overlayWins.add(e.win)
     overlayWins.add(e.pillWin)
   }
+  const out: Electron.Rectangle[] = []
   for (const w of BrowserWindow.getAllWindows()) {
     if (w.isDestroyed() || overlayWins.has(w) || !w.isVisible()) continue
     if (!w.isFocused()) continue
-    const b = w.getBounds()
+    out.push(w.getBounds())
+  }
+  return out
+}
+
+function isInsideBoundsList(bounds: Electron.Rectangle[], absX: number, absY: number): boolean {
+  for (const b of bounds) {
     if (absX >= b.x && absX <= b.x + b.width && absY >= b.y && absY <= b.y + b.height) {
       return true
     }
@@ -1314,6 +1326,7 @@ function pushBoxes(
 ): void {
   entry.lastStatus = status
   const inactive = status.kind !== 'active'
+  const wantHidden = !showLocalOverlays || inactive || boxes.length === 0
   if (!showLocalOverlays || inactive) {
     if (!entry.win.isDestroyed() && entry.ready && entry.lastPayload !== '[]') {
       entry.lastPayload = '[]'
@@ -1326,6 +1339,15 @@ function pushBoxes(
       void entry.win.webContents
         .executeJavaScript(`window.__mmSetShieldBoxes(${payload})`)
         .catch(() => {})
+    }
+  }
+  if (!entry.win.isDestroyed()) {
+    if (wantHidden && entry.winVisible !== false) {
+      entry.winVisible = false
+      if (typeof entry.win.hide === 'function') entry.win.hide()
+    } else if (!wantHidden && entry.winVisible !== true) {
+      entry.winVisible = true
+      if (typeof entry.win.showInactive === 'function') entry.win.showInactive()
     }
   }
   renderPillForEntry(entry)
@@ -1375,7 +1397,7 @@ function applyFrameToDisplay(
   extraSpans?: Map<number, [number, number][]>,
   frameW?: number,
   frameH?: number
-): { displayId: number; ocrLines: number; blurred: number; ms: number; changed: boolean } {
+): { displayId: number; ocrLines: number; blurred: number; ms: number; changed: boolean; protected: boolean } {
   const entry = ensureOverlay(display)
   const verdict = evaluateDisplayProtection(display.id, rects)
   if (!verdict.protect) {
@@ -1384,7 +1406,7 @@ function applyFrameToDisplay(
     syncDaemonModes()
     const changed = entry.lastCount !== 0
     entry.lastCount = 0
-    return { displayId: display.id, ocrLines: rects.length, blurred: 0, ms: elapsedMs, changed }
+    return { displayId: display.id, ocrLines: rects.length, blurred: 0, ms: elapsedMs, changed, protected: false }
   }
   const activeExtraSpans = extraSpans ?? aiLastSpansByDisplay.get(display.id)
   const boxes: BlurBox[] = []
@@ -1453,10 +1475,11 @@ function applyFrameToDisplay(
   if (merged.length > 0) {
     const scaleX = frameW && frameW > 0 ? display.bounds.width / frameW : 1
     const scaleY = frameH && frameH > 0 ? display.bounds.height / frameH : 1
+    const focusedOwnBounds = getFocusedOwnWindowBounds()
     for (const b of merged) {
       const absX = display.bounds.x + Math.round(b.x * scaleX)
       const absY = display.bounds.y + Math.round(b.y * scaleY)
-      if (isInsideOwnAppWindow(absX, absY)) continue
+      if (focusedOwnBounds.length && isInsideBoundsList(focusedOwnBounds, absX, absY)) continue
       b.x = Math.round(b.x * scaleX - offX)
       b.y = Math.round(b.y * scaleY - offY)
       b.w = Math.round(b.w * scaleX)
@@ -1474,7 +1497,8 @@ function applyFrameToDisplay(
     ocrLines: rects.length,
     blurred: readyBoxes.length,
     ms: elapsedMs,
-    changed
+    changed,
+    protected: true
   }
 }
 
@@ -1578,10 +1602,17 @@ function startAiWorker(): void {
   })
 }
 
-function dispatchAiFrame(display: Display, imgPath: string, rects: DaemonRect[]): void {
+function dispatchAiFrame(
+  display: Display,
+  imgPath: string,
+  rects: DaemonRect[],
+  alreadyProtected?: boolean
+): void {
   if (!rects.length) return
-  if (!evaluateDisplayProtection(display.id, rects).protect) return
+  if (alreadyProtected === false) return
+  if (alreadyProtected !== true && !evaluateDisplayProtection(display.id, rects).protect) return
   aiLastFrameByDisplay.set(display.id, { display, imgPath, rects })
+  if (!aiWorker) startAiWorker()
   if (!aiWorker || !aiWorkerReady) return
   if (aiInFlightDisplays.has(display.id)) return
   const now = Date.now()
@@ -1645,7 +1676,7 @@ function startDaemonLoop(bin: string): void {
           frame.w,
           frame.h
         )
-        dispatchAiFrame(display, imgPath, rects)
+        dispatchAiFrame(display, imgPath, rects, res.protected)
         const now = Date.now()
         if (res.changed || now - lastLogAt >= LOG_HEARTBEAT_MS) {
           lastLogAt = now
@@ -1773,7 +1804,6 @@ export function startBroadcastShield(): void {
   if (!activeUrlTimer) {
     activeUrlTimer = setInterval(pollActiveBrowserUrl, ACTIVE_URL_POLL_MS)
   }
-  startAiWorker()
   const daemonBin = helpers.resolve(SHIELD_BIN)
   if (daemonBin && existsSync(daemonBin)) startDaemonLoop(daemonBin)
   else void scanOnce()

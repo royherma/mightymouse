@@ -13,6 +13,10 @@ files:
   - '!**/*.pem'
   - '!**/*.p12'
   - '!**/*.key'
+  - '!**/node_modules/better-sqlite3/deps/**'
+  - '!**/node_modules/better-sqlite3/src/**'
+  - '!**/node_modules/node-pty/deps/**'
+  - '!**/node_modules/node-pty/src/**'
 asarUnpack:
   - resources/**
   - '**/node_modules/node-pty/**'
@@ -69,6 +73,25 @@ nsis:
   createDesktopShortcut: always
 mac:
   category: public.app-category.productivity
+  # mac.files replaces top-level files in electron-builder, so repeat the allow-list.
+  files:
+    - 'out/**'
+    - 'resources/**'
+    - 'package.json'
+    - '!**/*.env'
+    - '!**/*.env.*'
+    - '!**/*.pem'
+    - '!**/*.p12'
+    - '!**/*.key'
+    - '!**/node_modules/better-sqlite3/deps/**'
+    - '!**/node_modules/better-sqlite3/src/**'
+    - '!**/node_modules/node-pty/deps/**'
+    - '!**/node_modules/node-pty/src/**'
+    - '!**/node_modules/better-sqlite3/prebuilds/linux*'
+    - '!**/node_modules/better-sqlite3/prebuilds/win32*'
+    - '!**/node_modules/node-pty/prebuilds/win32*/**'
+    - '!**/node_modules/uiohook-napi/prebuilds/linux*/**'
+    - '!**/node_modules/uiohook-napi/prebuilds/win32*/**'
   # Pre-built Swift helpers (Pattern B). Each is spawned as a real process, so it
   # must live OUTSIDE the asar on disk. The runtime resolvers (ocr.ts, notch-info.ts,
   # native-mic.ts, click.ts) look in `<app>/../Resources/native/<tool>/<bin>` in prod;

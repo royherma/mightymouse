@@ -1,15 +1,39 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import { ArrowDown, EyeOff, FolderOpen, X } from 'lucide-react'
 import { CONFIG } from '../../../shared/config'
-import { isSecretRedactionOn, maskScreenSecrets, redactForStream, screenSecretRanges, subscribeStreamer } from '../streamer-mode'
+import {
+  isSecretRedactionOn,
+  maskScreenSecrets,
+  redactForStream,
+  screenSecretRanges,
+  subscribeStreamer
+} from '../streamer-mode'
 import { Button } from './Button'
 import { CopyButton } from './CopyButton'
 import { findPaths, isFilePath, isMediaPath } from './local-path'
 import { linkMenu, openFileInRail, openWeb } from '../hooks/useRailMode'
 import { useTabActive } from '../hooks/useInterval'
 import { PLACEHOLDER, pictureSpans, type Picture } from './agent-screen-pictures'
-import { classifyScreenLines, findInlineHighlights, type InlineHighlight } from './agent-screen-highlights'
-import { findScreenLinks, lightWholeLink, type Link, type TerminalMediaAnchor } from './agent-screen-links'
+import {
+  classifyScreenLines,
+  findInlineHighlights,
+  type InlineHighlight
+} from './agent-screen-highlights'
+import {
+  findScreenLinks,
+  lightWholeLink,
+  type Link,
+  type TerminalMediaAnchor
+} from './agent-screen-links'
 import { MediaPlayer } from './MediaPlayer'
 import { TerminalDockedMedia, TerminalInlineMedia } from './agent-screen-media'
 import { useMediaViewer } from './media-viewer'
@@ -17,8 +41,14 @@ import { HoverOpenPill, isHoverOpenPath, useHoverOpen, useHoverOpenLinks } from 
 import { ThreadFindBar } from './ThreadFindBar'
 import { THREAD_FIND_EVENT } from '../hooks/useThreadFind'
 import { TERM_ZOOM_EVENT } from '../mighty/pane-zoom'
-import { useCopyOnSelect, useTerminalMediaMode, useTerminalMediaSize, type TerminalMediaSize } from '../mighty/chat-view-flags'
+import {
+  useCopyOnSelect,
+  useTerminalMediaMode,
+  useTerminalMediaSize,
+  type TerminalMediaSize
+} from '../mighty/chat-view-flags'
 import { clearTactileDraft, extractTerminalDraft, setTactileDraft } from '../tactile-draft'
+import { dismissTactileOptions } from '../tactile-mode'
 import type { ZoomKey } from '../../../shared/types'
 import './AgentScreen.css'
 
@@ -39,10 +69,22 @@ interface Run {
 }
 
 const BASE16 = [
-  'rgb(30,30,30)', 'rgb(205,49,49)', 'rgb(13,188,121)', 'rgb(229,229,16)',
-  'rgb(36,114,200)', 'rgb(188,63,188)', 'rgb(17,168,205)', 'rgb(229,229,229)',
-  'rgb(102,102,102)', 'rgb(241,76,76)', 'rgb(35,209,139)', 'rgb(245,245,67)',
-  'rgb(59,142,234)', 'rgb(214,112,214)', 'rgb(41,184,219)', 'rgb(255,255,255)'
+  'rgb(30,30,30)',
+  'rgb(205,49,49)',
+  'rgb(13,188,121)',
+  'rgb(229,229,16)',
+  'rgb(36,114,200)',
+  'rgb(188,63,188)',
+  'rgb(17,168,205)',
+  'rgb(229,229,229)',
+  'rgb(102,102,102)',
+  'rgb(241,76,76)',
+  'rgb(35,209,139)',
+  'rgb(245,245,67)',
+  'rgb(59,142,234)',
+  'rgb(214,112,214)',
+  'rgb(41,184,219)',
+  'rgb(255,255,255)'
 ]
 
 function color256(n: number): string {
@@ -73,14 +115,12 @@ function applySgr(pen: Pen, params: number[]): Pen {
     else if ((p >= 30 && p <= 37) || (p >= 90 && p <= 97)) {
       next.fg = BASE16[p >= 90 ? p - 82 : p - 30]
       delete next.fgId
-    }
-    else if (p >= 40 && p <= 47) next.bg = BASE16[p - 40]
+    } else if (p >= 40 && p <= 47) next.bg = BASE16[p - 40]
     else if (p >= 100 && p <= 107) next.bg = BASE16[p - 92]
     else if (p === 39) {
       delete next.fg
       delete next.fgId
-    }
-    else if (p === 49) delete next.bg
+    } else if (p === 49) delete next.bg
     else if (p === 38 || p === 48) {
       const key = p === 38 ? 'fg' : 'bg'
       if (params[i + 1] === 5) {
@@ -89,7 +129,9 @@ function applySgr(pen: Pen, params: number[]): Pen {
         i += 2
       } else if (params[i + 1] === 2) {
         next[key] = `rgb(${params[i + 2] ?? 0},${params[i + 3] ?? 0},${params[i + 4] ?? 0})`
-        if (key === 'fg') next.fgId = ((params[i + 2] ?? 0) << 16) | ((params[i + 3] ?? 0) << 8) | (params[i + 4] ?? 0)
+        if (key === 'fg')
+          next.fgId =
+            ((params[i + 2] ?? 0) << 16) | ((params[i + 3] ?? 0) << 8) | (params[i + 4] ?? 0)
         i += 4
       }
     }
@@ -117,8 +159,8 @@ export function parseAnsi(line: string, start: Pen): { runs: Run[]; pen: Pen } {
 }
 
 function runStyle(pen: Pen): React.CSSProperties | undefined {
-  const fg = pen.inverse ? pen.bg ?? 'var(--agent-screen-bg)' : pen.fg
-  const bg = pen.inverse ? pen.fg ?? 'var(--agent-screen-fg)' : pen.bg
+  const fg = pen.inverse ? (pen.bg ?? 'var(--agent-screen-bg)') : pen.fg
+  const bg = pen.inverse ? (pen.fg ?? 'var(--agent-screen-fg)') : pen.bg
   if (!fg && !bg && !pen.bold && !pen.dim && !pen.italic && !pen.underline) return undefined
   return {
     color: fg,
@@ -157,7 +199,11 @@ function rememberFitted(ref: string, ok: boolean): void {
   if (LAST_FITTED.size > LAST_SCREENS_MAX) LAST_FITTED.delete(LAST_FITTED.keys().next().value!)
 }
 type CachedLine = { pen: Pen; spans: React.ReactNode[] }
-type LineCache = { cwd?: string; pictures: ReadonlyMap<number, Picture>; byKey: Map<string, CachedLine> }
+type LineCache = {
+  cwd?: string
+  pictures: ReadonlyMap<number, Picture>
+  byKey: Map<string, CachedLine>
+}
 const LINE_CACHES = new Map<string, LineCache>()
 
 function rememberLines(ref: string, cache: LineCache): void {
@@ -182,7 +228,8 @@ function mediaStripHeight(size: TerminalMediaSize): number {
 function wrapsPath(joined: string, line: string, next: string, cols: number): boolean {
   const head = joined.trimEnd().split(/\s/).pop() ?? ''
   const rest = /^\s*([\w.@%+~/-]+)/.exec(next)?.[1]
-  if (!rest || !head.includes('/') || !/[\w./@%+~-]$/.test(head) || MEDIA_END.test(head)) return false
+  if (!rest || !head.includes('/') || !/[\w./@%+~-]$/.test(head) || MEDIA_END.test(head))
+    return false
   return line.trimEnd().length + rest.length >= cols - 4
 }
 
@@ -249,7 +296,9 @@ function extractScreenMedia(
       }
     }
     if (paths.length === 0 && anchorQueues.size > 0) {
-      const queue = anchorQueues.get(normalizeAnchorLine(plain[i])) ?? (end > i ? anchorQueues.get(normalizeAnchorLine(joined)) : undefined)
+      const queue =
+        anchorQueues.get(normalizeAnchorLine(plain[i])) ??
+        (end > i ? anchorQueues.get(normalizeAnchorLine(joined)) : undefined)
       const path = queue?.shift()
       if (path && !failed.has(path) && !seen.has(path)) {
         seen.add(path)
@@ -263,7 +312,8 @@ function extractScreenMedia(
 
   let cluster: { end: number; paths: string[] } | null = null
   const flush = (): void => {
-    if (cluster && cluster.paths.length > 0) byLine.set(cluster.end, cluster.paths.slice(0, MAX_MEDIA_PER_LINE))
+    if (cluster && cluster.paths.length > 0)
+      byLine.set(cluster.end, cluster.paths.slice(0, MAX_MEDIA_PER_LINE))
     cluster = null
   }
   for (const b of blocks) {
@@ -284,13 +334,13 @@ function extractScreenMedia(
 }
 
 type FindMatch = { start: number; end: number; active: boolean }
-type PaneFindState = { matches: { line: number; col: number; len: number }[]; history: number; rows: number }
+type PaneFindState = {
+  matches: { line: number; col: number; len: number }[]
+  history: number
+  rows: number
+}
 
-function findLineMatches(
-  text: string,
-  needle: string,
-  activeCol: number | undefined
-): FindMatch[] {
+function findLineMatches(text: string, needle: string, activeCol: number | undefined): FindMatch[] {
   if (!needle) return []
   const lower = text.toLowerCase()
   const out: FindMatch[] = []
@@ -340,7 +390,9 @@ function lineSpans(
           key={`${j}.${from}`}
           style={runStyle(run.pen)}
           data-link={link?.kind}
-          data-opens-on-hover={(link && (link.kind === 'url' || isHoverOpenPath(link.href))) || undefined}
+          data-opens-on-hover={
+            (link && (link.kind === 'url' || isHoverOpenPath(link.href))) || undefined
+          }
           data-href={link?.href}
           data-hl-inline={hl?.kind}
           data-hl-tone={hl?.tone}
@@ -457,7 +509,10 @@ function savedFont(ref: string): number {
 const PICTURES = new Map<string, Picture | null>()
 const PICTURES_MAX = 64
 
-function usePictures(ref: string, versions: Record<number, number> | undefined): ReadonlyMap<number, Picture> {
+function usePictures(
+  ref: string,
+  versions: Record<number, number> | undefined
+): ReadonlyMap<number, Picture> {
   const [rev, redraw] = useState(0)
   const versionsKey = JSON.stringify(versions)
   useEffect(() => {
@@ -500,7 +555,9 @@ export const AgentScreen = memo(function AgentScreen(props: {
   mediaAnchors?: readonly TerminalMediaAnchor[]
   onHide?: () => void
 }): React.JSX.Element | null {
-  const [screen, setScreen] = useState<Screen | null>(() => LAST_SCREENS.get(props.sessionRef) ?? null)
+  const [screen, setScreen] = useState<Screen | null>(
+    () => LAST_SCREENS.get(props.sessionRef) ?? null
+  )
   const pictures = usePictures(props.sessionRef, screen?.images)
   const [player, setPlayer] = useState<{ path: string; kind: 'audio' | 'video' } | null>(null)
   const [back, setBack] = useState(0)
@@ -527,7 +584,9 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const dockedDismissedKey = dockedDismissed.ref === props.sessionRef ? dockedDismissed.key : null
   const hoverOpen = useHoverOpen(Boolean(props.fill && hoverOpenLinks))
   const [dropping, setDropping] = useState(false)
-  const [fitted, setFitted] = useState<boolean | null>(() => LAST_FITTED.get(props.sessionRef) ?? null)
+  const [fitted, setFitted] = useState<boolean | null>(
+    () => LAST_FITTED.get(props.sessionRef) ?? null
+  )
   const backRef = useRef(0)
   const wheelRest = useRef(0)
   const scrolledUpRef = useRef(false)
@@ -572,7 +631,11 @@ export const AgentScreen = memo(function AgentScreen(props: {
     const box = boxRef.current
     if (!box || box.contains(document.activeElement)) return
     const current = document.activeElement
-    if (current instanceof HTMLElement && current.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return
+    if (
+      current instanceof HTMLElement &&
+      current.closest('input, textarea, [contenteditable="true"], [role="dialog"]')
+    )
+      return
     box.focus({ preventScroll: true })
   }, [props.autoFocus, props.focusSignal, active, hasScreen, props.sessionRef])
 
@@ -615,7 +678,9 @@ export const AgentScreen = memo(function AgentScreen(props: {
       do {
         again = false
         if (document.visibilityState === 'visible' && !selecting() && !scrolledUpRef.current) {
-          const next = await window.api.agentRelaySessionScreen(props.sessionRef, backRef.current).catch(() => null)
+          const next = await window.api
+            .agentRelaySessionScreen(props.sessionRef, backRef.current)
+            .catch(() => null)
           if (!alive) return
           if (next && backRef.current === 0) {
             rememberScreen(props.sessionRef, next)
@@ -652,7 +717,9 @@ export const AgentScreen = memo(function AgentScreen(props: {
       const want = alive && document.visibilityState === 'visible'
       if (want === watching) return
       watching = want
-      void (want ? window.api.agentRelaySessionWatch(props.sessionRef) : window.api.agentRelaySessionUnwatch(props.sessionRef))
+      void (want
+        ? window.api.agentRelaySessionWatch(props.sessionRef)
+        : window.api.agentRelaySessionUnwatch(props.sessionRef))
       if (want) void tick()
     }
     const offChanged = window.api.onAgentRelaySessionScreenChanged((ref) => {
@@ -660,10 +727,11 @@ export const AgentScreen = memo(function AgentScreen(props: {
       const frameMs = controllingRef.current ? 33 : CONFIG.AGENT_RELAY.PANE_SCREEN_WATCH_FRAME_MS
       const wait = lastTick + frameMs - Date.now()
       if (wait <= 0) void tick()
-      else paced = setTimeout(() => {
-        paced = undefined
-        void tick()
-      }, wait)
+      else
+        paced = setTimeout(() => {
+          paced = undefined
+          void tick()
+        }, wait)
     })
     document.addEventListener('visibilitychange', syncWatch)
     syncWatch()
@@ -682,7 +750,10 @@ export const AgentScreen = memo(function AgentScreen(props: {
     setBadge(text)
     setZoomShown(true)
     clearTimeout(zoomTimer.current)
-    zoomTimer.current = setTimeout(() => setZoomShown(false), CONFIG.AGENT_RELAY.PANE_SCREEN_ZOOM_BADGE_MS)
+    zoomTimer.current = setTimeout(
+      () => setZoomShown(false),
+      CONFIG.AGENT_RELAY.PANE_SCREEN_ZOOM_BADGE_MS
+    )
   }
 
   const scrollTo = (lines: number): void => {
@@ -715,7 +786,9 @@ export const AgentScreen = memo(function AgentScreen(props: {
     if (want <= 0) return
     loadingPageRef.current = true
     try {
-      const page = await window.api.agentRelaySessionScreen(props.sessionRef, loaded + want).catch(() => null)
+      const page = await window.api
+        .agentRelaySessionScreen(props.sessionRef, loaded + want)
+        .catch(() => null)
       if (!page?.text) return
       const chunk = page.text.split('\n').slice(0, want)
       if (chunk.length === 0) return
@@ -734,7 +807,10 @@ export const AgentScreen = memo(function AgentScreen(props: {
     const viewStart = res.history - backRef.current
     const viewEnd = viewStart + res.rows - 1
     if (match.line >= viewStart && match.line <= viewEnd) return
-    const targetBack = Math.max(0, Math.min(res.history, res.history + Math.floor(res.rows / 2) - match.line))
+    const targetBack = Math.max(
+      0,
+      Math.min(res.history, res.history + Math.floor(res.rows / 2) - match.line)
+    )
     backRef.current = targetBack
     setBack(targetBack)
     refresh.current()
@@ -870,11 +946,19 @@ export const AgentScreen = memo(function AgentScreen(props: {
         if (whole === 0) return
         wheelRest.current -= whole
         const rect = glass.getBoundingClientRect()
-        const col = Math.max(0, Math.min(s.cols - 1, Math.floor((e.clientX - rect.left) / (fontPx * 0.602))))
+        const col = Math.max(
+          0,
+          Math.min(s.cols - 1, Math.floor((e.clientX - rect.left) / (fontPx * 0.602)))
+        )
         const row = Math.max(0, Math.min(s.rows - 1, Math.floor((e.clientY - rect.top) / linePx)))
         const wheel = whole > 0 ? 'up' : 'down'
-        const steps = Array.from({ length: Math.min(10, Math.abs(whole)) }, () => ({ wheel, col, row }) as const)
-        void window.api.agentRelaySessionKeys(props.sessionRef, steps).then((ok) => ok && refresh.current())
+        const steps = Array.from(
+          { length: Math.min(10, Math.abs(whole)) },
+          () => ({ wheel, col, row }) as const
+        )
+        void window.api
+          .agentRelaySessionKeys(props.sessionRef, steps)
+          .then((ok) => ok && refresh.current())
         return
       }
       e.preventDefault()
@@ -897,12 +981,22 @@ export const AgentScreen = memo(function AgentScreen(props: {
       timer = setTimeout(() => {
         if (box.clientWidth === 0 || !box.checkVisibility()) return
         const pad = getComputedStyle(box)
-        const cols = Math.floor((box.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)) / (fontPx * 0.602))
-        const rows = Math.floor((box.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom)) / (fontPx * 1.2))
-        const want = { cols: Math.max(40, Math.min(400, cols)), rows: Math.max(10, Math.min(200, rows)) }
+        const cols = Math.floor(
+          (box.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)) /
+            (fontPx * 0.602)
+        )
+        const rows = Math.floor(
+          (box.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom)) /
+            (fontPx * 1.2)
+        )
+        const want = {
+          cols: Math.max(40, Math.min(400, cols)),
+          rows: Math.max(10, Math.min(200, rows))
+        }
         const prev = asked.current
         if (!force && prev && prev.cols === want.cols && prev.rows === want.rows) return
-        asked.current = prev?.cols === want.cols && prev.rows === want.rows ? prev : { ...want, tries: 0 }
+        asked.current =
+          prev?.cols === want.cols && prev.rows === want.rows ? prev : { ...want, tries: 0 }
         void window.api.agentRelaySessionFit(props.sessionRef, cols, rows, true).then((ok) => {
           rememberFitted(props.sessionRef, ok)
           setFitted(ok)
@@ -936,7 +1030,10 @@ export const AgentScreen = memo(function AgentScreen(props: {
     const onZoom = (e: Event): void => {
       const key = (e as CustomEvent<ZoomKey>).detail
       setFontPx((px) => {
-        const next = key === 'reset' ? FILL_FONT_PX : Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, px + (key === 'in' ? 1 : -1)))
+        const next =
+          key === 'reset'
+            ? FILL_FONT_PX
+            : Math.min(MAX_FONT_PX, Math.max(MIN_FONT_PX, px + (key === 'in' ? 1 : -1)))
         try {
           if (next === FILL_FONT_PX) localStorage.removeItem(FONT_KEY + ref)
           else localStorage.setItem(FONT_KEY + ref, String(next))
@@ -1023,13 +1120,21 @@ export const AgentScreen = memo(function AgentScreen(props: {
         .then((text) => send(text ? { paste: text } : { key: 'C-v' }))
       return
     }
+    if (typeof key === 'object' && 'key' in key && key.key === 'Enter') {
+      clearTactileDraft(props.sessionRef)
+      dismissTactileOptions(props.sessionRef)
+    }
     send(key)
   }
 
   const linkAt = (target: EventTarget): HTMLElement | null =>
     target instanceof HTMLElement ? target.closest<HTMLElement>('[data-href]') : null
 
-  const openTerminalLink = (linkKind: string | undefined, href: string, external: boolean): void => {
+  const openTerminalLink = (
+    linkKind: string | undefined,
+    href: string,
+    external: boolean
+  ): void => {
     const kind = external ? null : mediaKind(linkKind, href)
     if (kind) setPlayer({ path: href, kind })
     else openLink(linkKind, href, external)
@@ -1082,7 +1187,11 @@ export const AgentScreen = memo(function AgentScreen(props: {
     if (start && glass) {
       setView(
         clampView(
-          { ...start.view, x: start.view.x + e.clientX - start.x, y: start.view.y + e.clientY - start.y },
+          {
+            ...start.view,
+            x: start.view.x + e.clientX - start.x,
+            y: start.view.y + e.clientY - start.y
+          },
           glass.offsetWidth,
           glass.offsetHeight
         )
@@ -1099,9 +1208,14 @@ export const AgentScreen = memo(function AgentScreen(props: {
     if (link?.dataset.opensOnHover && link.dataset.href) {
       const href = link.dataset.href
       const kind = link.dataset.link
-      hoverOpen.enter(href, link.getBoundingClientRect(), () => openTerminalLink(kind, href, false), {
-        variant: 'terminal'
-      })
+      hoverOpen.enter(
+        href,
+        link.getBoundingClientRect(),
+        () => openTerminalLink(kind, href, false),
+        {
+          variant: 'terminal'
+        }
+      )
     } else {
       hoverOpen.leave()
     }
@@ -1148,7 +1262,10 @@ export const AgentScreen = memo(function AgentScreen(props: {
   }, [prefixLines, screenText])
 
   const plainLines = useMemo(
-    () => (fullScreenText === undefined ? null : fullScreenText.split('\n').map((line) => line.replace(ESCAPE, ''))),
+    () =>
+      fullScreenText === undefined
+        ? null
+        : fullScreenText.split('\n').map((line) => line.replace(ESCAPE, '')),
     [fullScreenText]
   )
 
@@ -1167,7 +1284,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
   const onOpenImage = useCallback((path: string) => openImageRef.current(path), [])
   const stripHeightPx = mediaStripHeight(mediaSize)
   const dockedKey = screenMedia.all.join('|')
-  const showDockedMedia = mediaMode === 'docked' && screenMedia.all.length > 0 && dockedDismissedKey !== dockedKey
+  const showDockedMedia =
+    mediaMode === 'docked' && screenMedia.all.length > 0 && dockedDismissedKey !== dockedKey
   const hasInlineMedia = mediaMode === 'inline' && screenMedia.byLine.size > 0
 
   const cursorRow = screen?.cursor ? prefixLines.length + screen.cursor.y : -1
@@ -1192,7 +1310,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
     const lineHighlights = classifyScreenLines(plain)
     const screenLinks = findScreenLinks(plain, screenCols, props.cwd)
     const cached = LINE_CACHES.get(props.sessionRef)
-    const prev = cached && cached.cwd === props.cwd && cached.pictures === pictures ? cached.byKey : null
+    const prev =
+      cached && cached.cwd === props.cwd && cached.pictures === pictures ? cached.byKey : null
     const next = new Map<string, CachedLine>()
     rememberLines(props.sessionRef, { cwd: props.cwd, pictures, byKey: next })
     const out: React.ReactNode[] = []
@@ -1200,7 +1319,8 @@ export const AgentScreen = memo(function AgentScreen(props: {
       const hl = lineHighlights[i]
       const blur = blurPerLine?.[i] ?? []
       const absLine = findHistory - back - prefixLines.length + i
-      const activeCol = activeFindMatch && activeFindMatch.line === absLine ? activeFindMatch.col : undefined
+      const activeCol =
+        activeFindMatch && activeFindMatch.line === absLine ? activeFindMatch.col : undefined
       const cacheKey = `${JSON.stringify(pen)}\u0000${hl ? `${hl.kind}|${hl.tone}|${hl.edge}` : ''}\u0000${blur.join(',')}\u0000${findNeedle}\u0000${activeCol ?? ''}\u0000${screenLinks[i].map((l) => `${l.start}-${l.end}:${l.href}`).join(' ')}\u0000${line}`
       const hit = next.get(cacheKey) ?? prev?.get(cacheKey)
       let spans: React.ReactNode[]
@@ -1232,7 +1352,13 @@ export const AgentScreen = memo(function AgentScreen(props: {
         next.set(cacheKey, { pen, spans })
       }
       out.push(
-        <div key={i} className="agent-screen-line" data-hl-kind={hl?.kind} data-hl-tone={hl?.tone} data-hl-edge={hl?.edge}>
+        <div
+          key={i}
+          className="agent-screen-line"
+          data-hl-kind={hl?.kind}
+          data-hl-tone={hl?.tone}
+          data-hl-edge={hl?.edge}
+        >
           {spans}
         </div>
       )
@@ -1251,7 +1377,27 @@ export const AgentScreen = memo(function AgentScreen(props: {
       }
     })
     return out
-  }, [fullScreenText, plainLines, screenCols, props.fill, props.cwd, props.sessionRef, redact, pictures, findNeedle, activeFindMatch, findHistory, back, prefixLines.length, hasInlineMedia, screenMedia.byLine, stripHeightPx, onOpenImage, onOpenVideo, onMediaFail])
+  }, [
+    fullScreenText,
+    plainLines,
+    screenCols,
+    props.fill,
+    props.cwd,
+    props.sessionRef,
+    redact,
+    pictures,
+    findNeedle,
+    activeFindMatch,
+    findHistory,
+    back,
+    prefixLines.length,
+    hasInlineMedia,
+    screenMedia.byLine,
+    stripHeightPx,
+    onOpenImage,
+    onOpenVideo,
+    onMediaFail
+  ])
 
   useLayoutEffect(() => {
     const box = boxRef.current
@@ -1303,11 +1449,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
         data-term-zoom={props.fill || undefined}
         data-hl-on={props.fill || undefined}
         data-dropping={dropping || undefined}
-        title={
-          controlling || props.fill
-            ? undefined
-            : 'Click to type into this agent.'
-        }
+        title={controlling || props.fill ? undefined : 'Click to type into this agent.'}
         onDoubleClick={() => setMode(true)}
         onFocus={() => setMode(true)}
         onBlur={() => setMode(false)}
@@ -1363,7 +1505,13 @@ export const AgentScreen = memo(function AgentScreen(props: {
           drag.current = null
           selectingRef.current = false
         }}
-        style={{ '--cols': screen.cols, '--rows': screen.rows, '--fill-font': `${fontPx}px` } as React.CSSProperties}
+        style={
+          {
+            '--cols': screen.cols,
+            '--rows': screen.rows,
+            '--fill-font': `${fontPx}px`
+          } as React.CSSProperties
+        }
       >
         <span className="agent-screen-zoom" data-shown={zoomShown || undefined} aria-hidden>
           {badge ?? `${Math.round(view.scale * 100)}%`}
@@ -1371,7 +1519,7 @@ export const AgentScreen = memo(function AgentScreen(props: {
         <div
           ref={glassRef}
           className="agent-screen-glass"
-          data-has-inline-media={(hasInlineMedia || prefixLines.length > 0) || undefined}
+          data-has-inline-media={hasInlineMedia || prefixLines.length > 0 || undefined}
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
         >
           {lines}
@@ -1425,17 +1573,33 @@ export const AgentScreen = memo(function AgentScreen(props: {
               >
                 <FolderOpen size={13} />
               </Button>
-              <CopyButton text={player.path} label="Copy path" className="agent-screen-player-copy" />
+              <CopyButton
+                text={player.path}
+                label="Copy path"
+                className="agent-screen-player-copy"
+              />
               <Button variant="bare" aria-label="Close player" onClick={() => setPlayer(null)}>
                 <X size={13} />
               </Button>
             </span>
           </div>
-          <MediaPlayer key={player.path} src={window.api.mediaUrl(player.path)} path={player.path} kind={player.kind} playRequestId={1} />
+          <MediaPlayer
+            key={player.path}
+            src={window.api.mediaUrl(player.path)}
+            path={player.path}
+            kind={player.kind}
+            playRequestId={1}
+          />
         </div>
       )}
       {props.onHide && (
-        <Button variant="bare" className="agent-screen-hide" title="Hide terminal" aria-label="Hide terminal" onClick={props.onHide}>
+        <Button
+          variant="bare"
+          className="agent-screen-hide"
+          title="Hide terminal"
+          aria-label="Hide terminal"
+          onClick={props.onHide}
+        >
           <EyeOff size={13} strokeWidth={2} />
         </Button>
       )}

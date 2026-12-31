@@ -12,7 +12,17 @@ const STEP_USER = 14
 const STEP_MODEL = 15
 const TEXT_MAX = 4000
 const DETAIL_MAX = 160
-const DETAIL_KEYS = ['CommandLine', 'command', 'AbsolutePath', 'TargetFile', 'FilePath', 'Path', 'Query', 'Url', 'query']
+const DETAIL_KEYS = [
+  'CommandLine',
+  'command',
+  'AbsolutePath',
+  'TargetFile',
+  'FilePath',
+  'Path',
+  'Query',
+  'Url',
+  'query'
+]
 
 function fields(b: Buffer): Field[] {
   const out: Field[] = []
@@ -49,10 +59,13 @@ const sub = (b: Buffer, f: number): Buffer | undefined => {
   const hit = fields(b).find((x) => x.f === f && Buffer.isBuffer(x.v))
   return hit?.v as Buffer | undefined
 }
-const str = (b: Buffer | undefined, f: number): string => sub(b ?? Buffer.alloc(0), f)?.toString('utf8') ?? ''
+const str = (b: Buffer | undefined, f: number): string =>
+  sub(b ?? Buffer.alloc(0), f)?.toString('utf8') ?? ''
 
 function stepMs(payload: Buffer): number {
-  const seconds = fields(sub(sub(payload, 5) ?? Buffer.alloc(0), 1) ?? Buffer.alloc(0)).find((x) => x.f === 1)?.v
+  const seconds = fields(sub(sub(payload, 5) ?? Buffer.alloc(0), 1) ?? Buffer.alloc(0)).find(
+    (x) => x.f === 1
+  )?.v
   return typeof seconds === 'bigint' ? Number(seconds) * 1000 : 0
 }
 
@@ -74,7 +87,9 @@ function turnsOf(dbPath: string): AgentTranscriptTurn[] {
   const db = new Database(dbPath, { readonly: true, fileMustExist: true })
   try {
     const rows = db
-      .prepare('select step_type t, step_payload p from steps where step_type in (?, ?) order by idx')
+      .prepare(
+        'select step_type t, step_payload p from steps where step_type in (?, ?) order by idx'
+      )
       .all(STEP_USER, STEP_MODEL) as { t: number; p: Buffer }[]
     const turns: AgentTranscriptTurn[] = []
     for (const { t, p } of rows) {
@@ -100,32 +115,137 @@ function turnsOf(dbPath: string): AgentTranscriptTurn[] {
   }
 }
 
+const PID_CACHE_MAX = 128
+const PID_SWEEP_MS = 60_000
+let lastPidSweep = 0
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+function pidFromKey(key: string): number {
+  const sep = key.indexOf(':')
+  return Number(sep === -1 ? key : key.slice(0, sep))
+}
+
+function trimMap<K, V>(map: Map<K, V>, max: number): void {
+  while (map.size > max) {
+    const first = map.keys().next().value
+    if (first === undefined) break
+    map.delete(first)
+  }
+}
+
+function sweepPidCaches(): void {
+  const now = Date.now()
+  const oversized =
+    isAgyPid.size > PID_CACHE_MAX ||
+    openFilesByPid.size > PID_CACHE_MAX ||
+    factsCache.size > PID_CACHE_MAX ||
+    convArgByPid.size > PID_CACHE_MAX ||
+    cache.size > PID_CACHE_MAX
+  if (!oversized && (process.env.VITEST || now - lastPidSweep < PID_SWEEP_MS)) return
+  lastPidSweep = now
+  if (!process.env.VITEST) {
+    const alive = new Map<number, boolean>()
+    const check = (pid: number): boolean => {
+      let ok = alive.get(pid)
+      if (ok === undefined) {
+        ok = Number.isInteger(pid) && pid > 0 && isPidAlive(pid)
+        alive.set(pid, ok)
+      }
+      return ok
+    }
+    for (const map of [
+      isAgyPid,
+      promptByPid,
+      convByPid,
+      openFilesByPid,
+      logByPid,
+      factsCache
+    ] as Map<string, unknown>[]) {
+      for (const key of map.keys()) {
+        if (!check(pidFromKey(key))) map.delete(key)
+      }
+    }
+    for (const pid of convArgByPid.keys()) {
+      if (!check(pid)) convArgByPid.delete(pid)
+    }
+  }
+  for (const map of [
+    isAgyPid,
+    promptByPid,
+    convByPid,
+    openFilesByPid,
+    logByPid,
+    factsCache,
+    convArgByPid,
+    cache
+  ] as Map<unknown, unknown>[]) {
+    trimMap(map, PID_CACHE_MAX)
+  }
+}
+
 const isAgyPid = new Map<string, boolean>()
 const promptByPid = new Map<string, string>()
+const psPending = new Set<string>()
+
+function recordPsArgs(pid: number, key: string, rawArgs: string): boolean {
+  const args = rawArgs.trim()
+  const agy = basename(args.split(/\s+/)[0] ?? '') === 'agy'
+  if (agy) {
+    const rawPrompt = / -i ([\s\S]+)$/.exec(args)?.[1] ?? ''
+    const textLine = rawPrompt
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l !== '' && !/^\/\S+\.(?:png|jpe?g|webp|gif|heic|pdf|mp4|mov)$/i.test(l))
+    promptByPid.set(key, (textLine ?? '').slice(0, 200))
+    convArgByPid.set(pid, /--conversation ([0-9a-f-]{36})/.exec(args)?.[1] ?? '')
+  }
+  isAgyPid.set(key, agy)
+  return agy
+}
+
 function runsAgy(session: TranscriptSession): boolean {
   const pid = session.facts?.agentPid
   if (!pid) return false
   const key = `${pid}:${session.since ?? 0}`
   const known = isAgyPid.get(key)
   if (known !== undefined) return known
-  let agy = false
-  try {
-    const args = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 }).trim()
-    agy = basename(args.split(/\s+/)[0] ?? '') === 'agy'
-    if (agy) {
-      const rawPrompt = / -i ([\s\S]+)$/.exec(args)?.[1] ?? ''
-      const textLine = rawPrompt
-        .split('\n')
-        .map((l) => l.trim())
-        .find((l) => l !== '' && !/^\/\S+\.(?:png|jpe?g|webp|gif|heic|pdf|mp4|mov)$/i.test(l))
-      promptByPid.set(key, (textLine ?? '').slice(0, 200))
-      convArgByPid.set(pid, /--conversation ([0-9a-f-]{36})/.exec(args)?.[1] ?? '')
+  if (process.env.VITEST) {
+    try {
+      return recordPsArgs(
+        pid,
+        key,
+        execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })
+      )
+    } catch {
+      isAgyPid.set(key, false)
+      return false
     }
-  } catch {
-    agy = false
   }
-  isAgyPid.set(key, agy)
-  return agy
+  if (!psPending.has(key)) {
+    psPending.add(key)
+    execFile(
+      'ps',
+      ['-o', 'args=', '-p', String(pid)],
+      { encoding: 'utf8', timeout: 2000 },
+      (err, out) => {
+        psPending.delete(key)
+        if (err) {
+          isAgyPid.set(key, false)
+          return
+        }
+        recordPsArgs(pid, key, out)
+      }
+    )
+  }
+  return false
 }
 
 const CREATED = /(?:Created|Resuming) conversation ([0-9a-f-]{36})/
@@ -138,17 +258,40 @@ const openFilesPending = new Set<string>()
 function openFiles(pid: number, key: string): string {
   const hit = openFilesByPid.get(key)
   if (!hit) {
-    const out = execFileSync('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000 })
-    openFilesByPid.set(key, { at: Date.now(), out })
-    return out
+    if (process.env.VITEST) {
+      const out = execFileSync('lsof', ['-p', String(pid), '-Fn'], {
+        encoding: 'utf8',
+        timeout: 3000
+      })
+      openFilesByPid.set(key, { at: Date.now(), out })
+      return out
+    }
+    if (!openFilesPending.has(key)) {
+      openFilesPending.add(key)
+      execFile(
+        'lsof',
+        ['-p', String(pid), '-Fn'],
+        { encoding: 'utf8', timeout: 3000, maxBuffer: 8 * 1024 * 1024 },
+        (err, out) => {
+          openFilesPending.delete(key)
+          openFilesByPid.set(key, { at: Date.now(), out: err ? '' : out })
+        }
+      )
+    }
+    return ''
   }
   const ttl = convByPid.has(key) ? OPEN_FILES_TTL_MS : OPEN_FILES_UNLINKED_TTL_MS
   if (Date.now() - hit.at >= ttl && !openFilesPending.has(key)) {
     openFilesPending.add(key)
-    execFile('lsof', ['-p', String(pid), '-Fn'], { encoding: 'utf8', timeout: 3000, maxBuffer: 8 * 1024 * 1024 }, (err, out) => {
-      openFilesPending.delete(key)
-      openFilesByPid.set(key, { at: Date.now(), out: err ? hit.out : out })
-    })
+    execFile(
+      'lsof',
+      ['-p', String(pid), '-Fn'],
+      { encoding: 'utf8', timeout: 3000, maxBuffer: 8 * 1024 * 1024 },
+      (err, out) => {
+        openFilesPending.delete(key)
+        openFilesByPid.set(key, { at: Date.now(), out: err ? hit.out : out })
+      }
+    )
   }
   return hit.out
 }
@@ -157,7 +300,9 @@ function holds(path: string, prompt: string): boolean {
   try {
     const db = new Database(path, { readonly: true, fileMustExist: true })
     try {
-      return !!db.prepare('select 1 from steps where instr(step_payload, ?) > 0 limit 1').get(Buffer.from(prompt))
+      return !!db
+        .prepare('select 1 from steps where instr(step_payload, ?) > 0 limit 1')
+        .get(Buffer.from(prompt))
     } finally {
       db.close()
     }
@@ -176,13 +321,17 @@ function conversationFromLog(pid: number, key: string, dir: string): string {
     }
     const hit = convByPid.get(key)
     if (hit) return hit
-    const log = open.split('\n').find((l) => /^n.*\/antigravity-cli\/log\/cli-.*\.log$/.test(l))?.slice(1)
+    const log = open
+      .split('\n')
+      .find((l) => /^n.*\/antigravity-cli\/log\/cli-.*\.log$/.test(l))
+      ?.slice(1)
     const text = log ? readFileSync(log, 'utf8') : ''
     // agy names its log by the second it started, so agents started together overwrite one log.
     const ours = text.includes(`process with pid ${pid}\n`)
     const matches = ours ? [...text.matchAll(new RegExp(CREATED.source, 'g'))] : []
     const found = held ?? matches.at(-1)?.[1]
-    const id = found && holds(join(dir, `${found}.db`), promptByPid.get(key) ?? '') ? found : undefined
+    const id =
+      found && holds(join(dir, `${found}.db`), promptByPid.get(key) ?? '') ? found : undefined
     if (id) convByPid.set(key, id)
     return id ?? ''
   } catch {
@@ -201,7 +350,9 @@ function newestDbForCwd(dir: string, cwd: string, since: number, prompt: string)
     if (born < since - 5000 || born < bestAt) continue
     try {
       const db = new Database(path, { readonly: true, fileMustExist: true })
-      const row = db.prepare('select step_payload p from steps where idx = 0').get() as { p: Buffer } | undefined
+      const row = db.prepare('select step_payload p from steps where idx = 0').get() as
+        | { p: Buffer }
+        | undefined
       db.close()
       if (row?.p.includes(needle) && holds(path, prompt)) {
         best = path
@@ -219,22 +370,36 @@ const cache = new Map<string, { mtime: number; turns: AgentTranscriptTurn[] }>()
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function pathFor(session: TranscriptSession, dir: string): string | undefined {
-  const own = session.sessionId && CONVERSATION_ID.test(session.sessionId) ? join(dir, `${session.sessionId}.db`) : ''
+  const own =
+    session.sessionId && CONVERSATION_ID.test(session.sessionId)
+      ? join(dir, `${session.sessionId}.db`)
+      : ''
   if (own && existsSync(own)) return own
   if (!runsAgy(session)) return undefined
   const pid = session.facts?.agentPid as number
   const key = `${pid}:${session.since ?? 0}`
   const id = conversationFromLog(pid, key, dir)
-  return id ? join(dir, `${id}.db`) : session.cwd ? newestDbForCwd(dir, session.cwd, session.since ?? 0, promptByPid.get(key) ?? '') : ''
+  return id
+    ? join(dir, `${id}.db`)
+    : session.cwd
+      ? newestDbForCwd(dir, session.cwd, session.since ?? 0, promptByPid.get(key) ?? '')
+      : ''
 }
 
-export function readAntigravityTranscript(session: TranscriptSession, home: string): AgentTranscriptTurn[] | undefined {
+export function readAntigravityTranscript(
+  session: TranscriptSession,
+  home: string
+): AgentTranscriptTurn[] | undefined {
+  sweepPidCaches()
   const dir = join(home, '.gemini', 'antigravity-cli', 'conversations')
   if (!existsSync(dir)) return runsAgy(session) ? [] : undefined
   const path = pathFor(session, dir)
   if (path === undefined) return undefined
   if (!path || !existsSync(path)) return []
-  const stamp = Math.max(statSync(path).mtimeMs, existsSync(`${path}-wal`) ? statSync(`${path}-wal`).mtimeMs : 0)
+  const stamp = Math.max(
+    statSync(path).mtimeMs,
+    existsSync(`${path}-wal`) ? statSync(`${path}-wal`).mtimeMs : 0
+  )
   const hit = cache.get(path)
   if (hit && hit.mtime === stamp) return hit.turns
   try {
@@ -273,8 +438,13 @@ function logPathFor(pid: number, key: string): string {
   if (hit) return hit
   try {
     const open = openFiles(pid, key)
-    const log = open.split('\n').find((l) => /^n.*\/antigravity-cli\/log\/cli-.*\.log$/.test(l))?.slice(1) ?? ''
-    if (log && readFileSync(log, 'utf8').includes(`process with pid ${pid}\n`)) logByPid.set(key, log)
+    const log =
+      open
+        .split('\n')
+        .find((l) => /^n.*\/antigravity-cli\/log\/cli-.*\.log$/.test(l))
+        ?.slice(1) ?? ''
+    if (log && readFileSync(log, 'utf8').includes(`process with pid ${pid}\n`))
+      logByPid.set(key, log)
     return logByPid.get(key) ?? ''
   } catch {
     convArgByPid.set(pid, '')
@@ -336,9 +506,14 @@ function conversationMtime(home: string, conversation: string): number {
 
 function summaryOf(home: string, conversation: string): Omit<AntigravityFacts, 'model'> {
   try {
-    const db = new Database(join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db'), { readonly: true, fileMustExist: true })
+    const db = new Database(join(home, '.gemini', 'antigravity-cli', 'conversation_summaries.db'), {
+      readonly: true,
+      fileMustExist: true
+    })
     try {
-      const row = db.prepare('select * from conversation_summaries where conversation_id = ?').get(conversation) as SummaryRow | undefined
+      const row = db
+        .prepare('select * from conversation_summaries where conversation_id = ?')
+        .get(conversation) as SummaryRow | undefined
       if (!row) return {}
       const out: Omit<AntigravityFacts, 'model'> = {}
       const title = row.title?.trim()
@@ -368,7 +543,11 @@ function summaryOf(home: string, conversation: string): Omit<AntigravityFacts, '
   }
 }
 
-export function antigravityFacts(session: TranscriptSession, home: string): AntigravityFacts | undefined {
+export function antigravityFacts(
+  session: TranscriptSession,
+  home: string
+): AntigravityFacts | undefined {
+  sweepPidCaches()
   if (session.facts?.agent?.toLowerCase() !== 'antigravity' || !runsAgy(session)) return undefined
   const pid = session.facts.agentPid as number
   const key = `${pid}:${session.since ?? 0}`
@@ -380,7 +559,10 @@ export function antigravityFacts(session: TranscriptSession, home: string): Anti
   const fromLog = existsSync(dir) ? conversationFromLog(pid, key, dir) : ''
   const fromCwd =
     !own && !argConversation(pid) && !fromLog && session.cwd && existsSync(dir)
-      ? basename(newestDbForCwd(dir, session.cwd, session.since ?? 0, promptByPid.get(key) ?? ''), '.db')
+      ? basename(
+          newestDbForCwd(dir, session.cwd, session.since ?? 0, promptByPid.get(key) ?? ''),
+          '.db'
+        )
       : ''
   const conversation = own || argConversation(pid) || fromLog || fromCwd
   const summary = conversation ? summaryOf(home, conversation) : {}
@@ -396,16 +578,35 @@ export function antigravityFacts(session: TranscriptSession, home: string): Anti
 }
 
 const convArgByPid = new Map<number, string>()
+const convArgPending = new Set<number>()
 function argConversation(pid: number): string {
   const hit = convArgByPid.get(pid)
   if (hit !== undefined) return hit
-  try {
-    const args = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })
-    const id = /--conversation ([0-9a-f-]{36})/.exec(args)?.[1] ?? ''
-    convArgByPid.set(pid, id)
-    return id
-  } catch {
-    convArgByPid.set(pid, '')
-    return ''
+  if (process.env.VITEST) {
+    try {
+      const args = execFileSync('ps', ['-o', 'args=', '-p', String(pid)], {
+        encoding: 'utf8',
+        timeout: 2000
+      })
+      const id = /--conversation ([0-9a-f-]{36})/.exec(args)?.[1] ?? ''
+      convArgByPid.set(pid, id)
+      return id
+    } catch {
+      convArgByPid.set(pid, '')
+      return ''
+    }
   }
+  if (!convArgPending.has(pid)) {
+    convArgPending.add(pid)
+    execFile(
+      'ps',
+      ['-o', 'args=', '-p', String(pid)],
+      { encoding: 'utf8', timeout: 2000 },
+      (err, out) => {
+        convArgPending.delete(pid)
+        convArgByPid.set(pid, err ? '' : (/--conversation ([0-9a-f-]{36})/.exec(out)?.[1] ?? ''))
+      }
+    )
+  }
+  return ''
 }

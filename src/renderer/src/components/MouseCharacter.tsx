@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import type { Group, Mesh } from 'three'
 import { CONFIG } from '../../../shared/config'
@@ -62,8 +62,16 @@ const FUR = T.surface3
 const EAR_INNER = T.accentBgSubtle
 
 export default function MouseCharacter({ state, mouthOpen }: MouseCharacterProps): JSX.Element {
+  const [visible, setVisible] = useState(() => !document.hidden)
+  useEffect(() => {
+    const onVisibility = (): void => setVisible(!document.hidden)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
   return (
     <Canvas
+      frameloop={visible ? 'always' : 'never'}
       camera={{ position: [0, 0.4, 3.4], fov: 32 }}
       gl={{ alpha: true, antialias: true }}
       style={{ width: '100%', height: '100%', background: 'transparent' }}

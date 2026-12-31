@@ -255,7 +255,29 @@ function agentProcessGone(session: AgentSession): boolean {
 const LAUNCHED_PREFIX = 'launched:'
 const isLaunchedKey = (key: unknown): key is string =>
   typeof key === 'string' && key.startsWith(LAUNCHED_PREFIX)
+const directHttpPanes = new Set<string>()
 let reapingLaunched = false
+
+function markDirectHttpActivity(
+  sessionId: string | undefined,
+  cwd: string | undefined,
+  origin: AgentOrigin | undefined
+): void {
+  const paneHint = origin?.ptyId ?? origin?.tmuxPane
+  for (const [key, session] of sessions) {
+    if (!isLaunchedKey(key)) continue
+    const pane = session.origin?.ptyId ?? session.origin?.tmuxPane
+    if (!pane) continue
+    const matches =
+      (paneHint && pane === paneHint) ||
+      (sessionId && session.sessionId === sessionId) ||
+      (!sessionId && cwd && session.cwd === cwd)
+    if (!matches) continue
+    directHttpPanes.add(pane)
+    session.lastActivityAt = Date.now()
+    break
+  }
+}
 
 function reapDeadLaunchedPanes(): void {
   if (reapingLaunched) return
@@ -267,6 +289,7 @@ function reapDeadLaunchedPanes(): void {
     if (session.origin?.ptyId) {
       if (!isDaemonConnected()) continue
       if (!isPtyAlive(session.origin.ptyId) && !daemonIsPtyAliveSync(session.origin.ptyId)) {
+        directHttpPanes.delete(session.origin.ptyId)
         sessions.delete(key)
         ptyChanged = true
       }
@@ -297,6 +320,7 @@ function reapDeadLaunchedPanes(): void {
         if (!isLaunchedKey(key) || session.origin?.ptyId) continue
         const pane = session.origin?.tmuxPane
         if (!pane || !alive.has(pane)) {
+          if (pane) directHttpPanes.delete(pane)
           sessions.delete(key)
           changed = true
         }
@@ -377,10 +401,12 @@ function takePendingBusyPane(pane: string | undefined): number | undefined {
 
 export function forgetLaunchedPane(pane: string): void {
   pendingBusyPanes.delete(pane)
+  directHttpPanes.delete(pane)
   if (sessions.delete(`${LAUNCHED_PREFIX}${pane}`)) onSessionsChanged?.()
 }
 
 export function hasRegisteredShim(pane: string): boolean {
+  if (directHttpPanes.has(pane)) return true
   for (const [k, s] of sessions) {
     if (
       !isLaunchedKey(k) &&
@@ -1129,6 +1155,10 @@ export async function startAgentRelayMcp(
         )
         return
       }
+      if (req.url === CONFIG.AGENT_RELAY.MCP_ROUTE && req.method !== 'POST') {
+        res.writeHead(405, { Allow: 'POST' }).end()
+        return
+      }
       if (req.method !== 'POST' || req.url !== CONFIG.AGENT_RELAY.MCP_ROUTE) {
         res.writeHead(404).end()
         return
@@ -1146,6 +1176,7 @@ export async function startAgentRelayMcp(
         const origin = parseOrigin(decodeHeader(req.headers[CONFIG.AGENT_RELAY.ORIGIN_HEADER]))
         const requestSessionId = decodeHeader(req.headers[CONFIG.AGENT_RELAY.SESSION_HEADER])
         lastAgentSeen = { at: Date.now(), from: derivedFrom }
+        markDirectHttpActivity(requestSessionId, cwd, origin)
         const mcpServer = buildAgentRelayMcpServer(
           derivedFrom,
           (stated) =>
@@ -1206,6 +1237,7 @@ export function stopAgentRelayMcp(): void {
     ;(socket as { destroy?: () => void }).destroy?.()
   }
   sessions.clear()
+  directHttpPanes.clear()
   httpServer.close()
   httpServer = null
   onSessionsChanged?.()

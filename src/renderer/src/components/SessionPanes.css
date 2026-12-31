@@ -860,7 +860,7 @@ body[data-pane-resizing='row'] {
 }
 
 .session-pane[data-private] > :not(.session-pane-privacy-veil) {
-  filter: blur(14px);
+  opacity: 0.08;
   pointer-events: none;
   user-select: none;
 }
@@ -871,8 +871,7 @@ body[data-pane-resizing='row'] {
   z-index: 6;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--surface-solid) 62%, transparent);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--surface-solid) 94%, transparent);
 }
 
 .session-pane-privacy-card {

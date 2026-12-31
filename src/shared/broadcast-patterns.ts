@@ -262,7 +262,6 @@ export function sideBrowserBlurCss(style: BroadcastBlurStyle): string {
 .mm-broadcast-blur {
   filter: blur(${px}px) !important;
   user-select: none !important;
-  transition: filter 120ms ease;
 }
 .mm-broadcast-blur:hover {
   filter: blur(${px}px) !important;
@@ -341,7 +340,7 @@ export function buildSideBrowserBlurScript(
     const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS'])
 
     const spansOf = (text) => {
-      if (!text || text.length < 4) return []
+      if (!text || text.length < 4 || text.trim().length < 4) return []
       const out = []
       for (const re of whole) {
         re.lastIndex = 0
@@ -364,6 +363,7 @@ export function buildSideBrowserBlurScript(
       return merged
     }
 
+    let mutating = false
     const scanTextNode = (node) => {
       const parent = node.parentElement
       if (!parent || SKIP_TAGS.has(parent.tagName) || parent.classList.contains(CLS) || parent.isContentEditable) return
@@ -383,7 +383,10 @@ export function buildSideBrowserBlurScript(
         cursor = e
       }
       if (cursor < text.length) frag.appendChild(document.createTextNode(text.slice(cursor)))
+      mutating = true
       parent.replaceChild(frag, node)
+      if (window.__mmBroadcastObserver) window.__mmBroadcastObserver.takeRecords()
+      mutating = false
     }
 
     const scanRoot = (root) => {
@@ -407,20 +410,32 @@ export function buildSideBrowserBlurScript(
 
     scanRoot(document.body || document.documentElement)
 
-    let pending = []
+    let pending = new Set()
     let timer = null
+    const hasAncestorIn = (node, set) => {
+      let cur = node.parentNode
+      while (cur) {
+        if (set.has(cur)) return true
+        cur = cur.parentNode
+      }
+      return false
+    }
     const flush = () => {
       timer = null
       const batch = pending
-      pending = []
-      for (const item of batch) scanRoot(item)
+      pending = new Set()
+      for (const item of batch) {
+        if (!item.isConnected || hasAncestorIn(item, batch)) continue
+        scanRoot(item)
+      }
     }
     const obs = new MutationObserver((mutations) => {
+      if (mutating) return
       for (const m of mutations) {
-        if (m.type === 'characterData' && m.target) pending.push(m.target)
-        else for (const added of m.addedNodes) pending.push(added)
+        if (m.type === 'characterData' && m.target) pending.add(m.target)
+        else for (const added of m.addedNodes) pending.add(added)
       }
-      if (pending.length && !timer) timer = setTimeout(flush, 60)
+      if (pending.size && !timer) timer = setTimeout(flush, 60)
     })
     obs.observe(document.body || document.documentElement, { childList: true, subtree: true, characterData: true })
     window.__mmBroadcastObserver = obs

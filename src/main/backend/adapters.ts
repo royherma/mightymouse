@@ -235,10 +235,20 @@ export interface BackendAdapter {
   /** Extract the final answer string from the full captured stdout (JSONL stream). */
   parseOutput(stdout: string): string
   explainFailure?(stdout: string): string | null
-  parsePhase(line: string): Phase | null
-  parseStep?(line: string): StreamStep | null
-  parseEvent?(line: string): RunEvent[]
-  parseSessionId?(line: string): string | null
+  parsePhase(line: string, parsed?: unknown): Phase | null
+  parseStep?(line: string, parsed?: unknown): StreamStep | null
+  parseEvent?(line: string, parsed?: unknown): RunEvent[]
+  parseSessionId?(line: string, parsed?: unknown): string | null
+}
+
+function parseJsonLine<T>(line: string, parsed?: unknown): T | null {
+  if (parsed !== undefined) return (parsed && typeof parsed === 'object' ? parsed : null) as T | null
+  try {
+    const v = JSON.parse(line)
+    return (v && typeof v === 'object' ? v : null) as T | null
+  } catch {
+    return null
+  }
 }
 
 const CHARS_PER_TOKEN = 4 // no tokenizer at this layer; cheap estimate to bound the prompt
@@ -334,17 +344,13 @@ const claude: BackendAdapter = {
     return extracted !== null ? extracted : stdout
   },
 
-  parseSessionId(line) {
-    try {
-      const e = JSON.parse(line) as { session_id?: string }
-      return typeof e.session_id === 'string' && e.session_id !== '' ? e.session_id : null
-    } catch {
-      return null
-    }
+  parseSessionId(line, parsed) {
+    const e = parseJsonLine<{ session_id?: string }>(line, parsed)
+    return e && typeof e.session_id === 'string' && e.session_id !== '' ? e.session_id : null
   },
 
-  parsePhase(line) {
-    let e: {
+  parsePhase(line, parsed) {
+    const e = parseJsonLine<{
       type?: string
       message?: {
         content?: Array<{
@@ -353,12 +359,8 @@ const claude: BackendAdapter = {
           input?: { file_path?: string; command?: string; description?: string; skill?: string }
         }>
       }
-    }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+    }>(line, parsed)
+    if (!e) return null
     if (e.type === 'system') return { phase: 'Starting', detail: '' }
     if (e.type === 'assistant') {
       for (const b of e.message?.content ?? []) {
@@ -386,8 +388,8 @@ const claude: BackendAdapter = {
     return null
   },
 
-  parseStep(line) {
-    let e: {
+  parseStep(line, parsed) {
+    const e = parseJsonLine<{
       type?: string
       message?: {
         content?: Array<{
@@ -399,12 +401,8 @@ const claude: BackendAdapter = {
           input?: { command?: string; file_path?: string }
         }>
       }
-    }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+    }>(line, parsed)
+    if (!e) return null
     // tool_use (start) rides in assistant messages; tool_result (end) in user messages.
     if (e.type === 'assistant') {
       for (const b of e.message?.content ?? []) {
@@ -433,8 +431,8 @@ const claude: BackendAdapter = {
     return null
   },
 
-  parseEvent(line) {
-    let e: {
+  parseEvent(line, parsed) {
+    const e = parseJsonLine<{
       type?: string
       message?: {
         content?: Array<{
@@ -449,7 +447,6 @@ const claude: BackendAdapter = {
           content?: unknown
         }>
       }
-      // terminal result event
       usage?: {
         input_tokens?: number
         output_tokens?: number
@@ -460,12 +457,8 @@ const claude: BackendAdapter = {
       modelUsage?: Record<string, { outputTokens?: number }>
       num_turns?: number
       duration_ms?: number
-    }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return []
-    }
+    }>(line, parsed)
+    if (!e) return []
     const out: RunEvent[] = []
     // tool_use (start) + text + thinking ride in assistant messages.
     if (e.type === 'assistant') {
@@ -629,13 +622,9 @@ const codex: BackendAdapter = {
     return answer || stdout
   },
 
-  parsePhase(line) {
-    let e: { type?: string; item?: { type?: string; command?: string } }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+  parsePhase(line, parsed) {
+    const e = parseJsonLine<{ type?: string; item?: { type?: string; command?: string } }>(line, parsed)
+    if (!e) return null
     switch (e.type) {
       case 'thread.started':
       case 'turn.started':
@@ -654,16 +643,12 @@ const codex: BackendAdapter = {
     }
   },
 
-  parseStep(line) {
-    let e: {
+  parseStep(line, parsed) {
+    const e = parseJsonLine<{
       type?: string
       item?: { id?: string; type?: string; command?: string; exit_code?: number }
-    }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+    }>(line, parsed)
+    if (!e) return null
     if (e.type !== 'item.started' && e.type !== 'item.completed') return null
     const kind = e.item?.type
     // Only time the tool-call items (skip the agent_message text item).
@@ -751,20 +736,16 @@ const opencode: BackendAdapter = {
     return error ? opencodeProblem(lastOpencodeModel, error) : null
   },
 
-  parsePhase(line) {
-    let e: {
+  parsePhase(line, parsed) {
+    const e = parseJsonLine<{
       type?: string
       part?: {
         type?: string
         tool?: string
         state?: { input?: { command?: string; description?: string } }
       }
-    }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+    }>(line, parsed)
+    if (!e) return null
     if (e.type === 'step_start') return { phase: 'Starting', detail: '' }
     if (e.type === 'text') return { phase: 'Writing', detail: '' }
     if (e.type === 'tool_use') {
@@ -781,20 +762,16 @@ const opencode: BackendAdapter = {
     return null
   },
 
-  parseStep(line) {
-    let e: {
+  parseStep(line, parsed) {
+    const e = parseJsonLine<{
       type?: string
       part?: {
         callID?: string
         tool?: string
         state?: { status?: string; input?: { command?: string }; metadata?: { exit?: number } }
       }
-    }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+    }>(line, parsed)
+    if (!e) return null
     if (e.type !== 'tool_use') return null
     const status = e.part?.state?.status
     return {
@@ -870,13 +847,9 @@ const gemini: BackendAdapter = {
     return answer || stdout
   },
 
-  parsePhase(line) {
-    let e: { type?: string; role?: string; tool_name?: string; parameters?: { command?: string } }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+  parsePhase(line, parsed) {
+    const e = parseJsonLine<{ type?: string; role?: string; tool_name?: string; parameters?: { command?: string } }>(line, parsed)
+    if (!e) return null
     if (e.type === 'init') return { phase: 'Starting', detail: '' }
     if (e.type === 'message' && e.role === 'assistant') return { phase: 'Writing', detail: '' }
     if (e.type === 'tool_use') {
@@ -891,19 +864,15 @@ const gemini: BackendAdapter = {
     return null
   },
 
-  parseStep(line) {
-    let e: {
+  parseStep(line, parsed) {
+    const e = parseJsonLine<{
       type?: string
       tool_id?: string
       tool_name?: string
       status?: string
       parameters?: { command?: string }
-    }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+    }>(line, parsed)
+    if (!e) return null
     if (e.type === 'tool_use') {
       return { id: e.tool_id ?? '', edge: 'start', kind: e.tool_name ?? 'tool', cmd: shortCmd(e.parameters?.command) }
     }
@@ -957,12 +926,8 @@ interface AgyEvent {
   result?: { status?: string; response?: string; error?: string }
 }
 
-function agyEvent(line: string): AgyEvent | null {
-  try {
-    return JSON.parse(line) as AgyEvent
-  } catch {
-    return null
-  }
+function agyEvent(line: string, parsed?: unknown): AgyEvent | null {
+  return parseJsonLine<AgyEvent>(line, parsed)
 }
 
 const antigravity: BackendAdapter = {
@@ -985,8 +950,8 @@ const antigravity: BackendAdapter = {
     return `${shellQuote(bin)} -p ${shellFileText(promptFile)} --output-format stream-json --model ${shellQuote(model)}${resumeFlag} --dangerously-skip-permissions --disable-slash-commands`
   },
 
-  parseSessionId(line) {
-    const e = agyEvent(line)
+  parseSessionId(line, parsed) {
+    const e = agyEvent(line, parsed)
     const sid = e?.conversation_id ?? e?.step_update?.conversation_id
     return typeof sid === 'string' && sid !== '' ? sid : null
   },
@@ -1009,8 +974,8 @@ const antigravity: BackendAdapter = {
     return null
   },
 
-  parsePhase(line) {
-    const e = agyEvent(line)
+  parsePhase(line, parsed) {
+    const e = agyEvent(line, parsed)
     if (!e) return null
     if (e.event === 'init') return { phase: 'Starting', detail: '' }
     const step = e.step_update
@@ -1046,8 +1011,8 @@ const antigravity: BackendAdapter = {
     return null
   },
 
-  parseStep(line) {
-    const step = agyEvent(line)?.step_update
+  parseStep(line, parsed) {
+    const step = agyEvent(line, parsed)?.step_update
     if (step?.step_type !== 'tool') return null
     const id = String(step.step_index ?? '')
     const cmd = shortCmd(step.tool_info?.parameters?.CommandLine ?? step.tool_info?.parameters?.Path)
@@ -1097,20 +1062,16 @@ const mightymouse: BackendAdapter = {
     return claude.parseOutput(stdout)
   },
 
-  parseStep(line) {
-    return claude.parseStep!(line)
+  parseStep(line, parsed) {
+    return claude.parseStep!(line, parsed)
   },
 
-  parsePhase(line) {
-    const claudePhase = claude.parsePhase(line)
+  parsePhase(line, parsed) {
+    const obj = parseJsonLine<{ type?: string }>(line, parsed)
+    if (!obj) return null
+    const claudePhase = claude.parsePhase(line, obj)
     if (claudePhase) return claudePhase
-    let e: { type?: string }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
-    switch (e.type) {
+    switch (obj.type) {
       case 'message_start':
         return { phase: 'Starting', detail: '' }
       case 'content_block_start':
@@ -1329,27 +1290,23 @@ const local: BackendAdapter = {
     return claude.parseOutput(stdout)
   },
 
-  parsePhase(line) {
-    const claudePhase = claude.parsePhase(line)
+  parsePhase(line, parsed) {
+    const obj = parseJsonLine<{ message?: { content?: string }; done?: boolean }>(line, parsed)
+    if (!obj) return null
+    const claudePhase = claude.parsePhase(line, obj)
     if (claudePhase) return claudePhase
-    let e: { message?: { content?: string }; done?: boolean }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
-    if (e.done) return null
-    return typeof e.message?.content === 'string' && e.message.content !== ''
+    if (obj.done) return null
+    return typeof obj.message?.content === 'string' && obj.message.content !== ''
       ? { phase: 'Writing', detail: '' }
       : { phase: 'Starting', detail: '' }
   },
 
-  parseStep(line) {
-    return claude.parseStep!(line)
+  parseStep(line, parsed) {
+    return claude.parseStep!(line, parsed)
   },
 
-  parseEvent(line) {
-    return claude.parseEvent!(line)
+  parseEvent(line, parsed) {
+    return claude.parseEvent!(line, parsed)
   },
 
   async runHttp(ctx: HttpRunCtx): Promise<void> {
@@ -1537,14 +1494,9 @@ const mlx: BackendAdapter = {
     return stdout
   },
 
-  parsePhase(line) {
-    // OpenAI SSE lines arrive here already stripped of the `data: ` prefix by runHttp.
-    let e: { choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }> }
-    try {
-      e = JSON.parse(line)
-    } catch {
-      return null
-    }
+  parsePhase(line, parsed) {
+    const e = parseJsonLine<{ choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }> }>(line, parsed)
+    if (!e) return null
     const choice = e.choices?.[0]
     if (!choice) return null
     if (typeof choice.delta?.content === 'string' && choice.delta.content !== '') {

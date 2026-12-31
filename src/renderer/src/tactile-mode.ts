@@ -12,9 +12,11 @@ import type { AgentRelaySessionInfo } from '../../shared/types'
 import { isTypingTarget } from './mighty/mighty-shared'
 import {
   DRAFT_OPTION_ID,
+  BETTER_STEER_SUFFIX,
   buildChargeSuffix,
   buildDraftOption,
   clearTactileDraft,
+  customBetterWords,
   getTactileDraft,
   getTactileDraftsVersion,
   sessionDraftRef,
@@ -57,9 +59,17 @@ export interface TactileSteerZone {
 export type TactileSteerZones = readonly [TactileSteerZone, TactileSteerZone, TactileSteerZone]
 
 export const DEFAULT_STEER_ZONES: TactileSteerZones = [
-  { emoji: '⚡', label: 'Faster', suffix: 'Keep it minimal and fast: ship the smallest working cut first.' },
-  { emoji: '✨', label: 'Better', suffix: 'Make it cleaner, tighter, and verify live end-to-end.' },
-  { emoji: '🚀', label: 'Ambitious', suffix: 'Be ambitious: rethink from first principles and push way past the obvious.' }
+  {
+    emoji: '⚡',
+    label: 'Faster',
+    suffix: 'Keep it minimal and fast: ship the smallest working cut first.'
+  },
+  { emoji: '✨', label: 'Better', suffix: BETTER_STEER_SUFFIX },
+  {
+    emoji: '🚀',
+    label: 'Ambitious',
+    suffix: 'Be ambitious: rethink from first principles and push way past the obvious.'
+  }
 ]
 const TAP_MAX_MS = 200
 const CHARGE_10X_MS = 200
@@ -104,7 +114,14 @@ export interface TactileCommandState {
   soundOn: boolean
   emojisOn: boolean
   layout: TactileLayout
-  pulse: { id: number; x: number; y: number; level?: ChargeLevel; emoji?: string; label?: string } | null
+  pulse: {
+    id: number
+    x: number
+    y: number
+    level?: ChargeLevel
+    emoji?: string
+    label?: string
+  } | null
   sentFlash: { key: string; text: string; failed?: boolean } | null
   charging: TactileChargeState | null
   refreshing: boolean
@@ -118,7 +135,9 @@ export interface TactileCommandState {
     idx: number,
     opt: TactileOption,
     clickXY?: { x: number; y: number },
-    steer?: TactileSteerZone
+    steer?: TactileSteerZone,
+    source?: 'pointer' | 'key',
+    sessionOverride?: AgentRelaySessionInfo | null
   ) => void
   setChargeSteer: (steer: TactileSteerZone | undefined, xy?: { x: number; y: number }) => void
   releaseCharge: (xy?: { x: number; y: number }) => void
@@ -127,7 +146,8 @@ export interface TactileCommandState {
     opt: TactileOption,
     level: ChargeLevel,
     clickXY?: { x: number; y: number },
-    steer?: TactileSteerZone
+    steer?: TactileSteerZone,
+    sessionOverride?: AgentRelaySessionInfo | null
   ) => void
   toggleSound: () => void
 }
@@ -185,8 +205,14 @@ function readSteerZones(): TactileSteerZones {
         typeof z?.emoji === 'string' && z.emoji.trim()
           ? Array.from(z.emoji.trim()).slice(0, 2).join('')
           : DEFAULT_STEER_ZONES[i].emoji,
-      label: typeof z?.label === 'string' && z.label.trim() ? z.label.trim().slice(0, 20) : DEFAULT_STEER_ZONES[i].label,
-      suffix: typeof z?.suffix === 'string' ? z.suffix.trim().slice(0, 200) : DEFAULT_STEER_ZONES[i].suffix
+      label:
+        typeof z?.label === 'string' && z.label.trim()
+          ? z.label.trim().slice(0, 20)
+          : DEFAULT_STEER_ZONES[i].label,
+      suffix:
+        typeof z?.suffix === 'string'
+          ? z.suffix.trim().slice(0, 200)
+          : DEFAULT_STEER_ZONES[i].suffix
     }))
     return [clean[0], clean[1], clean[2]]
   } catch {
@@ -248,7 +274,8 @@ function updateTactilePrefs(patch: Partial<TactilePrefs>): void {
     if (patch.chargeSound !== undefined) localStorage.setItem(CHARGE_SOUND_KEY, patch.chargeSound)
     if (patch.emojis !== undefined) localStorage.setItem(EMOJI_KEY, patch.emojis ? '1' : '0')
     if (patch.numbers !== undefined) localStorage.setItem(NUMBERS_KEY, patch.numbers ? '1' : '0')
-    if (patch.crosshair !== undefined) localStorage.setItem(CROSSHAIR_KEY, patch.crosshair ? '1' : '0')
+    if (patch.crosshair !== undefined)
+      localStorage.setItem(CROSSHAIR_KEY, patch.crosshair ? '1' : '0')
     if (patch.fx !== undefined) localStorage.setItem(FX_KEY, patch.fx ? '1' : '0')
     if (patch.layout !== undefined) localStorage.setItem(LAYOUT_KEY, patch.layout)
     if (patch.size !== undefined) localStorage.setItem(SIZE_KEY, String(patch.size))
@@ -409,7 +436,8 @@ export function stepTactileSize(delta: number): void {
 }
 
 export function cycleTactileSize(): void {
-  const next = TACTILE_SIZE_PRESETS.find((v) => v > tactilePrefs.size + 0.02) ?? TACTILE_SIZE_PRESETS[0]
+  const next =
+    TACTILE_SIZE_PRESETS.find((v) => v > tactilePrefs.size + 0.02) ?? TACTILE_SIZE_PRESETS[0]
   setTactileSize(next)
 }
 
@@ -465,24 +493,43 @@ function playMechanicalClick(
 }
 
 const MUSICAL_SCALES: Record<TactileChargeSound, readonly number[]> = {
-  kalimba: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98, 1760.0],
-  musicbox: [523.25, 587.33, 659.25, 739.99, 783.99, 987.77, 1046.5, 1174.66, 1318.51, 1479.98, 1567.98, 1975.53, 2093.0],
+  kalimba: [
+    293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51,
+    1479.98, 1760.0
+  ],
+  musicbox: [
+    523.25, 587.33, 659.25, 739.99, 783.99, 987.77, 1046.5, 1174.66, 1318.51, 1479.98, 1567.98,
+    1975.53, 2093.0
+  ],
   harp: [349.23, 440.0, 523.25, 659.25, 783.99, 880.0, 1046.5, 1318.51, 1567.98, 1760.0, 2093.0],
   marimba: [392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0, 987.77, 1174.66, 1318.51, 1567.98],
-  celesta: [311.13, 392.0, 466.16, 587.33, 622.25, 783.99, 932.33, 1174.66, 1244.51, 1567.98, 1864.66],
-  koto: [293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98]
+  celesta: [
+    311.13, 392.0, 466.16, 587.33, 622.25, 783.99, 932.33, 1174.66, 1244.51, 1567.98, 1864.66
+  ],
+  koto: [
+    293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51,
+    1567.98
+  ]
 }
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
-  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
   if (!Ctor) return null
   if (!audioCtx || audioCtx.state === 'closed') audioCtx = new Ctor()
   if (audioCtx.state === 'suspended') void audioCtx.resume().catch(() => {})
   return audioCtx
 }
 
-function playMusicalPluck(ctx: AudioContext, dest: AudioNode, id: TactileChargeSound, hz: number, vel: number): void {
+function playMusicalPluck(
+  ctx: AudioContext,
+  dest: AudioNode,
+  id: TactileChargeSound,
+  hz: number,
+  vel: number
+): void {
   const now = ctx.currentTime
   if (id === 'kalimba') {
     const o1 = ctx.createOscillator()
@@ -844,11 +891,14 @@ function playTick(
               : [0, 2, 4, 6]
         chordIdx.forEach((idx, i) => {
           const hz = scale[Math.min(scale.length - 1, idx)]
-          const tid = window.setTimeout(() => {
-            if (!tactilePrefs.sound) return
-            if (activeSynth && chargeSynth !== activeSynth) return
-            playMusicalPluck(ctx, dest, soundId, hz, level >= 3 ? 1.05 : 0.85)
-          }, i * (level >= 3 ? 22 : 18))
+          const tid = window.setTimeout(
+            () => {
+              if (!tactilePrefs.sound) return
+              if (activeSynth && chargeSynth !== activeSynth) return
+              playMusicalPluck(ctx, dest, soundId, hz, level >= 3 ? 1.05 : 0.85)
+            },
+            i * (level >= 3 ? 22 : 18)
+          )
           activeSynth?.tierTimers.push(tid)
         })
         const rootHz = scale[0] * (level >= 3 ? 0.5 : level === 2 ? 0.75 : 0.5)
@@ -952,7 +1002,10 @@ function playTick(
       }
     }
     if (ctx.state === 'suspended') {
-      void ctx.resume().then(run).catch(() => {})
+      void ctx
+        .resume()
+        .then(run)
+        .catch(() => {})
     } else {
       run()
     }
@@ -966,18 +1019,33 @@ function isTerminalOrInput(target: EventTarget | null): boolean {
   const el = target instanceof HTMLElement ? target : null
   if (el?.closest('.xterm, .agent-screen, .session-detail-terminal')) return true
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  return Boolean(active?.closest('.xterm, .agent-screen, .session-detail-terminal, input, textarea, [contenteditable="true"]'))
+  return Boolean(
+    active?.closest(
+      '.xterm, .agent-screen, .session-detail-terminal, input, textarea, [contenteditable="true"]'
+    )
+  )
 }
 
-function applyChargeIntensity(opt: TactileOption, level: ChargeLevel): { text: string; tag: string } {
+export function applyChargeIntensity(
+  opt: TactileOption,
+  level: ChargeLevel,
+  steer?: TactileSteerZone
+): { text: string; tag: string } {
   const baseText = opt.sendText ?? ''
-  if (level === 0) return { text: baseText, tag: '' }
-  const { suffix, tag } = buildChargeSuffix(level)
-  if (opt.escalations) {
-    return { text: opt.escalations[level - 1], tag }
+  const { suffix, tag } = buildChargeSuffix(level, steer)
+  if (level === 0) {
+    return { text: suffix ? `${baseText} ${suffix}` : baseText, tag: '' }
+  }
+  const normLabel = steer?.label?.trim().toLowerCase()
+  const useEscalation = Boolean(opt.escalations) && (!steer || normLabel === 'better')
+  if (useEscalation && opt.escalations) {
+    return {
+      text: [opt.escalations[level - 1], customBetterWords(steer)].filter(Boolean).join(' '),
+      tag
+    }
   }
   return {
-    text: `${baseText} ${suffix}`,
+    text: suffix ? `${baseText} ${suffix}` : baseText,
     tag
   }
 }
@@ -1007,7 +1075,10 @@ function emojisForLabel(label: string, hint?: string): string {
 
 function baseOptionsFor(session: AgentRelaySessionInfo, surface: TactileSurface): TactileOption[] {
   const health = sessionRow(session, 0).health
-  const workingMs = health === 'working' && session.busySince ? Math.max(0, Date.now() - session.busySince) : undefined
+  const workingMs =
+    health === 'working' && session.busySince
+      ? Math.max(0, Date.now() - session.busySince)
+      : undefined
   const preview = session.preview?.trim()
   const extractedChoices = extractExplicitChoices(preview)
   const phase = detectTactilePhase({
@@ -1016,7 +1087,9 @@ function baseOptionsFor(session: AgentRelaySessionInfo, surface: TactileSurface)
     lastAgent: preview,
     paneTail: preview,
     extractedChoices,
-    hasHistory: Boolean(session.tldr || session.aiTitle || session.lastTurnEndedAt || session.handedBackAt)
+    hasHistory: Boolean(
+      session.tldr || session.aiTitle || session.lastTurnEndedAt || session.handedBackAt
+    )
   })
   const res = deterministicTactileOptions({
     phase,
@@ -1031,6 +1104,64 @@ function baseOptionsFor(session: AgentRelaySessionInfo, surface: TactileSurface)
 
 const suggestCache = new Map<string, TactileOption[]>()
 const sessionOptionsCache = new Map<string, TactileOption[]>()
+const lastFpByKey = new Map<string, string>()
+const dismissedByKey = new Map<string, { fp?: string; labels: string[]; at: number }>()
+const DISMISS_TTL_MS = 15_000
+let dismissVer = 0
+const dismissListeners = new Set<() => void>()
+
+const subscribeTactileDismiss = (cb: () => void): (() => void) => {
+  dismissListeners.add(cb)
+  return () => dismissListeners.delete(cb)
+}
+
+const getTactileDismissVer = (): number => dismissVer
+
+const notifyTactileDismiss = (): void => {
+  dismissVer += 1
+  for (const cb of dismissListeners) cb()
+}
+
+export function dismissTactileOptions(key: string, prevOpts?: TactileOption[]): void {
+  if (!key) return
+  const fp = lastFpByKey.get(key)
+  const prev = prevOpts ?? sessionOptionsCache.get(key)
+  if (fp) suggestCache.delete(fp)
+  sessionOptionsCache.delete(key)
+  dismissedByKey.set(key, {
+    fp,
+    labels: prev ? prev.map((o) => o.label) : [],
+    at: Date.now()
+  })
+  updateTactileRuntime({ refreshing: false })
+  notifyTactileDismiss()
+}
+
+function restoreTactileDismiss(key: string, prev: TactileOption[] | undefined): void {
+  const d = dismissedByKey.get(key)
+  dismissedByKey.delete(key)
+  if (prev && prev.length > 0) {
+    sessionOptionsCache.set(key, prev)
+    if (d?.fp) suggestCache.set(d.fp, prev)
+  }
+  notifyTactileDismiss()
+}
+
+function isDismissedFor(key: string, fp: string | undefined, opts?: TactileOption[]): boolean {
+  const d = dismissedByKey.get(key)
+  if (!d) return false
+  if (fp && d.fp && d.fp === fp) return true
+  if (
+    opts &&
+    opts.length > 0 &&
+    d.labels.length === opts.length &&
+    Date.now() - d.at < DISMISS_TTL_MS &&
+    opts.every((o, i) => o.label === d.labels[i])
+  ) {
+    return true
+  }
+  return false
+}
 
 export function useTactileCommand(params: {
   enabled: boolean
@@ -1043,10 +1174,33 @@ export function useTactileCommand(params: {
   needsYou: (s: AgentRelaySessionInfo) => boolean
   onZoom: (s: AgentRelaySessionInfo) => void
 }): TactileCommandState {
-  const { enabled, setEnabled, surface = 'grid', skipSuggest = false, shown, cols, paneKey, needsYou, onZoom } = params
+  const {
+    enabled,
+    setEnabled,
+    surface = 'grid',
+    skipSuggest = false,
+    shown,
+    cols,
+    paneKey,
+    needsYou,
+    onZoom
+  } = params
   const prefs = useSyncExternalStore(subscribeTactileMode, getTactilePrefs, getTactilePrefs)
-  const runtime = useSyncExternalStore(subscribeTactileRuntime, getTactileRuntime, getTactileRuntime)
-  const draftVer = useSyncExternalStore(subscribeTactileDrafts, getTactileDraftsVersion, getTactileDraftsVersion)
+  const runtime = useSyncExternalStore(
+    subscribeTactileRuntime,
+    getTactileRuntime,
+    getTactileRuntime
+  )
+  const draftVer = useSyncExternalStore(
+    subscribeTactileDrafts,
+    getTactileDraftsVersion,
+    getTactileDraftsVersion
+  )
+  const dismissSeq = useSyncExternalStore(
+    subscribeTactileDismiss,
+    getTactileDismissVer,
+    getTactileDismissVer
+  )
   const soundOn = prefs.sound
   const emojisOn = prefs.emojis
   const layout = prefs.layout
@@ -1063,7 +1217,11 @@ export function useTactileCommand(params: {
     emoji?: string
     label?: string
   } | null>(null)
-  const [sentFlash, setSentFlash] = useState<{ key: string; text: string; failed?: boolean } | null>(null)
+  const [sentFlash, setSentFlash] = useState<{
+    key: string
+    text: string
+    failed?: boolean
+  } | null>(null)
   const [smartMap, setSmartMap] = useState<Record<string, TactileOption[]>>(() => {
     const init: Record<string, TactileOption[]> = {}
     for (const [k, v] of sessionOptionsCache.entries()) init[k] = v
@@ -1073,7 +1231,6 @@ export function useTactileCommand(params: {
   useEffect(() => {
     smartMapRef.current = smartMap
   }, [smartMap])
-  const [refreshNonce, setRefreshNonce] = useState(0)
   const fpByKey = useRef<Record<string, string>>({})
   const attemptedAiFp = useRef<Set<string>>(new Set())
   const lastAiAtByKey = useRef<Record<string, number>>({})
@@ -1102,7 +1259,8 @@ export function useTactileCommand(params: {
   }, [enabled, shown, lockedKey, unfocused, paneKey, needsYou])
 
   const lockedSession = useMemo(
-    () => (effectiveLockedKey ? shown.find((s) => paneKey(s) === effectiveLockedKey) ?? null : null),
+    () =>
+      effectiveLockedKey ? (shown.find((s) => paneKey(s) === effectiveLockedKey) ?? null) : null,
     [effectiveLockedKey, shown, paneKey]
   )
 
@@ -1115,8 +1273,7 @@ export function useTactileCommand(params: {
         lockedSession.waiting ?? 0,
         lockedSession.handedBackAt ?? 0,
         lockedSession.tldr ?? '',
-        lockedSession.aiTitle ?? '',
-        refreshNonce
+        lockedSession.aiTitle ?? ''
       ].join('|')
     : ''
 
@@ -1150,8 +1307,18 @@ export function useTactileCommand(params: {
     }
 
     const fetchAiFor = (fp: string): void => {
+      if (isDismissedFor(key, fp)) {
+        updateTactileRuntime({ refreshing: false })
+        return
+      }
       const cached = suggestCache.get(fp)
       if (cached) {
+        if (isDismissedFor(key, fp, cached)) {
+          updateTactileRuntime({ refreshing: false })
+          return
+        }
+        dismissedByKey.delete(key)
+        lastFpByKey.set(key, fp)
         sessionOptionsCache.set(key, cached)
         setSmartMap((m) => (m[key] === cached ? m : { ...m, [key]: cached }))
         updateTactileRuntime({ refreshing: false })
@@ -1176,16 +1343,25 @@ export function useTactileCommand(params: {
           const mapped = toOptions(res)
           if (mapped.length > 0) {
             const resFp = res.fingerprint ?? fp
+            if (isDismissedFor(key, resFp, mapped)) {
+              if (!cancelled) updateTactileRuntime({ refreshing: false })
+              return
+            }
             const prev = smartMapRef.current[key]
             const labelsChanged = !sameOptionLabels(prev, mapped)
+            dismissedByKey.delete(key)
             fpByKey.current[key] = resFp
+            lastFpByKey.set(key, resFp)
             if (res.source === 'ai') suggestCache.set(resFp, mapped)
             sessionOptionsCache.set(key, mapped)
             setSmartMap((m) => ({ ...m, [key]: mapped }))
             if (!cancelled) {
               if (res.source === 'ai' && labelsChanged) {
                 playTick('arrive', tactilePrefs.sound)
-                updateTactileRuntime({ refreshing: false, arriveSeq: runtimeStore.state.arriveSeq + 1 })
+                updateTactileRuntime({
+                  refreshing: false,
+                  arriveSeq: runtimeStore.state.arriveSeq + 1
+                })
               } else {
                 updateTactileRuntime({ refreshing: false })
               }
@@ -1234,13 +1410,23 @@ export function useTactileCommand(params: {
           const fp = res.fingerprint ?? sessionSignal
           const changed = fpByKey.current[key] !== fp
           if (!changed && !forceAi) return
+          if (isDismissedFor(key, fp)) {
+            updateTactileRuntime({ refreshing: false })
+            return
+          }
           fpByKey.current[key] = fp
+          lastFpByKey.set(key, fp)
           const cachedAi = suggestCache.get(fp)
           if (cachedAi) {
+            if (isDismissedFor(key, fp, cachedAi)) {
+              updateTactileRuntime({ refreshing: false })
+              return
+            }
             if (settleTimer) {
               window.clearTimeout(settleTimer)
               settleTimer = 0
             }
+            dismissedByKey.delete(key)
             sessionOptionsCache.set(key, cachedAi)
             setSmartMap((m) => (m[key] === cachedAi ? m : { ...m, [key]: cachedAi }))
             updateTactileRuntime({ refreshing: false })
@@ -1251,7 +1437,12 @@ export function useTactileCommand(params: {
             return
           }
           const mapped = toOptions(res)
+          if (isDismissedFor(key, fp, mapped)) {
+            updateTactileRuntime({ refreshing: false })
+            return
+          }
           if (mapped.length > 0) {
+            dismissedByKey.delete(key)
             sessionOptionsCache.set(key, mapped)
             setSmartMap((m) => ({ ...m, [key]: mapped }))
           } else {
@@ -1288,14 +1479,16 @@ export function useTactileCommand(params: {
   }, [enabled, skipSuggest, lockedSession, paneKey, sessionSignal, surface])
 
   const options = useMemo(() => {
+    void dismissSeq
     if (!lockedSession) return []
     const draft = getTactileDraft(lockedSession)
     if (draft) return [buildDraftOption(draft)]
     if (skipSuggest) return []
     const key = paneKey(lockedSession)
+    if (dismissedByKey.has(key) && !sessionOptionsCache.has(key)) return []
     if (key in smartMap) return smartMap[key]
     return baseOptionsFor(lockedSession, surface)
-  }, [lockedSession, paneKey, smartMap, surface, draftVer, skipSuggest])
+  }, [lockedSession, paneKey, smartMap, surface, draftVer, dismissSeq, skipSuggest])
 
   const prevLockedRef = useRef<string | null>(null)
   useEffect(() => {
@@ -1360,6 +1553,7 @@ export function useTactileCommand(params: {
     const key = paneKey(lockedSession)
     const ref = lockedSession.sessionId || lockedSession.label
     playTick('cycle', soundOn)
+    dismissedByKey.delete(key)
     updateTactileRuntime({ refreshing: true })
     void window.api
       .agentRelayTactileSuggest(ref, surface, { fresh: true })
@@ -1371,8 +1565,10 @@ export function useTactileCommand(params: {
         if (merged.length > 0) {
           if (res.fingerprint) {
             fpByKey.current[key] = res.fingerprint
+            lastFpByKey.set(key, res.fingerprint)
             if (res.source === 'ai') suggestCache.set(res.fingerprint, merged)
           }
+          sessionOptionsCache.set(key, merged)
           setSmartMap((m) => ({ ...m, [key]: merged }))
           playTick('arrive', tactilePrefs.sound)
           updateTactileRuntime({ refreshing: false, arriveSeq: runtimeStore.state.arriveSeq + 1 })
@@ -1383,7 +1579,13 @@ export function useTactileCommand(params: {
       .catch(() => updateTactileRuntime({ refreshing: false }))
   }
 
-  const triggerPulse = (x: number, y: number, level: ChargeLevel = 0, emoji?: string, label?: string): void => {
+  const triggerPulse = (
+    x: number,
+    y: number,
+    level: ChargeLevel = 0,
+    emoji?: string,
+    label?: string
+  ): void => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
     pulseSeq.current += 1
     const id = pulseSeq.current
@@ -1422,13 +1624,13 @@ export function useTactileCommand(params: {
     }
     const clearOptimistically = (): TactileOption[] | undefined => {
       const prev = smartMapRef.current[key] ?? sessionOptionsCache.get(key)
-      sessionOptionsCache.delete(key)
-      setSmartMap((m) => (m[key]?.length ? { ...m, [key]: [] } : { ...m, [key]: [] }))
+      dismissTactileOptions(key, prev)
+      setSmartMap((m) => ({ ...m, [key]: [] }))
       return prev
     }
     const restoreOnFailure = (prev: TactileOption[] | undefined): void => {
+      restoreTactileDismiss(key, prev)
       if (!prev || prev.length === 0) return
-      sessionOptionsCache.set(key, prev)
       setSmartMap((m) => ({ ...m, [key]: prev }))
     }
 
@@ -1446,9 +1648,7 @@ export function useTactileCommand(params: {
       flash(false)
       const finishSend = (): void => {
         closeTactileDeck()
-        delete fpByKey.current[key]
         setPage(0)
-        window.setTimeout(() => setRefreshNonce((n) => n + 1), 1400)
         const nextUrgent = shown.find((s) => paneKey(s) !== key && needsYou(s))
         if (nextUrgent) {
           setLockedKey(paneKey(nextUrgent))
@@ -1501,7 +1701,10 @@ export function useTactileCommand(params: {
         finishSend()
         return
       }
-      if (draft?.source === 'composer' && typeof window.api?.agentRelaySessionReply === 'function') {
+      if (
+        draft?.source === 'composer' &&
+        typeof window.api?.agentRelaySessionReply === 'function'
+      ) {
         const fullText = suffix ? `${draft.text} ${suffix}` : draft.text
         clearTactileDraft(ref)
         void window.api.agentRelaySessionReply(ref, fullText).then(
@@ -1525,16 +1728,9 @@ export function useTactileCommand(params: {
       }
     }
     if (opt.sendText && typeof window.api?.agentRelaySessionReply === 'function') {
-      const steeredOpt =
-        steer && steer.suffix.trim()
-          ? { ...opt, sendText: `${opt.sendText} ${steer.suffix.trim()}` }
-          : opt
-      const { text, tag } = applyChargeIntensity(steeredOpt, level)
+      const { text, tag } = applyChargeIntensity(opt, level, steer)
       const ref =
-        target.sessionId ||
-        target.origin?.ptyId ||
-        target.origin?.tmuxPane ||
-        target.label
+        target.sessionId || target.origin?.ptyId || target.origin?.tmuxPane || target.label
       const badgeParts = [steer?.label, tag].filter(Boolean).join(' · ')
       const flashText = badgeParts ? `${opt.label} [${badgeParts}]` : opt.label
       const flash = (failed: boolean): void => {
@@ -1556,9 +1752,7 @@ export function useTactileCommand(params: {
         }
       )
       closeTactileDeck()
-      delete fpByKey.current[key]
       setPage(0)
-      window.setTimeout(() => setRefreshNonce((n) => n + 1), 1400)
       const nextUrgent = shown.find((s) => paneKey(s) !== key && needsYou(s))
       if (nextUrgent) {
         setLockedKey(paneKey(nextUrgent))
@@ -1610,10 +1804,12 @@ export function useTactileCommand(params: {
     opt: TactileOption,
     clickXY?: { x: number; y: number },
     steer?: TactileSteerZone,
-    source: 'pointer' | 'key' = 'pointer'
+    source: 'pointer' | 'key' = 'pointer',
+    sessionOverride?: AgentRelaySessionInfo | null
   ): void => {
+    const target = sessionOverride ?? lockedSession
     if (!isOptionChargeable(opt)) {
-      fireOption(opt, clickXY, 0, steer)
+      fireOption(opt, clickXY, 0, undefined, target)
       return
     }
     if (chargeRef.current) return
@@ -1626,7 +1822,7 @@ export function useTactileCommand(params: {
     }
     window.addEventListener?.('keydown', onEsc, true)
     const state = {
-      key: effectiveLockedKey,
+      key: target ? paneKey(target) : effectiveLockedKey,
       idx,
       opt,
       startedAt,
@@ -1635,7 +1831,7 @@ export function useTactileCommand(params: {
       xy: clickXY,
       steer,
       source,
-      targetSession: lockedSession,
+      targetSession: target,
       cleanupEsc: () => window.removeEventListener?.('keydown', onEsc, true)
     }
     chargeRef.current = state
@@ -1644,9 +1840,18 @@ export function useTactileCommand(params: {
       if (chargeRef.current !== state) return
       const elapsed = performance.now() - state.startedAt
       const chargeMs = Math.max(0, elapsed - TAP_MAX_MS)
-      const pct = elapsed < TAP_MAX_MS ? 0 : Math.min(100, Math.round((chargeMs / (CHARGE_FULL_MS - TAP_MAX_MS)) * 100))
+      const pct =
+        elapsed < TAP_MAX_MS
+          ? 0
+          : Math.min(100, Math.round((chargeMs / (CHARGE_FULL_MS - TAP_MAX_MS)) * 100))
       const nextLevel: ChargeLevel =
-        elapsed >= CHARGE_1000X_MS ? 3 : elapsed >= CHARGE_100X_MS ? 2 : elapsed >= CHARGE_10X_MS ? 1 : 0
+        elapsed >= CHARGE_1000X_MS
+          ? 3
+          : elapsed >= CHARGE_100X_MS
+            ? 2
+            : elapsed >= CHARGE_10X_MS
+              ? 1
+              : 0
       if (nextLevel > state.level) {
         state.level = nextLevel
         playTick('tier', soundOn, nextLevel)
@@ -1658,7 +1863,10 @@ export function useTactileCommand(params: {
     state.raf = requestAnimationFrame(tick)
   }
 
-  const setChargeSteer = (steer: TactileSteerZone | undefined, xy?: { x: number; y: number }): void => {
+  const setChargeSteer = (
+    steer: TactileSteerZone | undefined,
+    xy?: { x: number; y: number }
+  ): void => {
     if (!chargeRef.current) return
     chargeRef.current.steer = steer
     if (xy && Number.isFinite(xy.x) && Number.isFinite(xy.y)) chargeRef.current.xy = xy
@@ -1792,11 +2000,21 @@ export function useTactileCommand(params: {
           cyclePage(e.shiftKey || e.key === '[' ? -1 : 1)
           return
         }
-        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && shown.length > 1) {
+        if (
+          ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) &&
+          shown.length > 1
+        ) {
           e.preventDefault()
           const idx = shown.findIndex((s) => paneKey(s) === effectiveLockedKey)
           const cur = idx >= 0 ? idx : 0
-          const delta = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' ? cols : -cols
+          const delta =
+            e.key === 'ArrowRight'
+              ? 1
+              : e.key === 'ArrowLeft'
+                ? -1
+                : e.key === 'ArrowDown'
+                  ? cols
+                  : -cols
           const nextIdx = (cur + delta + shown.length) % shown.length
           lockPane(paneKey(shown[nextIdx]))
         }
@@ -1842,9 +2060,11 @@ export function useTactileCommand(params: {
   }, [])
 
   const optionsFor = (s: AgentRelaySessionInfo): TactileOption[] => {
+    void dismissSeq
     const draft = getTactileDraft(s)
     if (draft) return [buildDraftOption(draft)]
     const key = paneKey(s)
+    if (dismissedByKey.has(key) && !sessionOptionsCache.has(key)) return []
     const fromState = smartMap[key] ?? sessionOptionsCache.get(key)
     if (fromState && fromState.length > 0) return fromState.slice(0, PAGE_SIZE)
     return []
@@ -1854,11 +2074,14 @@ export function useTactileCommand(params: {
     opt: TactileOption,
     level: ChargeLevel,
     clickXY?: { x: number; y: number },
-    steer?: TactileSteerZone
+    steer?: TactileSteerZone,
+    sessionOverride?: AgentRelaySessionInfo | null
   ): void => {
     cancelCharge(true)
-    const effectiveLevel: ChargeLevel = isOptionChargeable(opt) ? level : 0
-    fireOption(opt, clickXY, effectiveLevel, steer)
+    const chargeable = isOptionChargeable(opt)
+    const effectiveLevel: ChargeLevel = chargeable ? level : 0
+    const effectiveSteer = chargeable ? steer : undefined
+    fireOption(opt, clickXY, effectiveLevel, effectiveSteer, sessionOverride)
   }
 
   return {
@@ -1976,8 +2199,15 @@ export function useTactileLongPressDeck(
       }
       if (elapsed >= LONG_PRESS_SHOW_MS) {
         const r = host.getBoundingClientRect()
-        const pct = Math.min(100, Math.round(((elapsed - LONG_PRESS_SHOW_MS) / (LONG_PRESS_DECK_MS - LONG_PRESS_SHOW_MS)) * 100))
-        updateTactileRuntime({ hold: { x: Math.round(startX - r.left), y: Math.round(startY - r.top), pct } })
+        const pct = Math.min(
+          100,
+          Math.round(
+            ((elapsed - LONG_PRESS_SHOW_MS) / (LONG_PRESS_DECK_MS - LONG_PRESS_SHOW_MS)) * 100
+          )
+        )
+        updateTactileRuntime({
+          hold: { x: Math.round(startX - r.left), y: Math.round(startY - r.top), pct }
+        })
         const notch = Math.floor(elapsed / LONG_PRESS_TICK_MS)
         if (notch > lastNotch) {
           lastNotch = notch

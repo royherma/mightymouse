@@ -17,7 +17,7 @@ import {
 } from './project-image'
 import { PREFS } from './prefs'
 import { historyTimestamp } from './history'
-import { encryptLine, decryptLine } from './safe-storage'
+import { encryptLine, decodeJsonLine } from './safe-storage'
 import { CONFIG } from '../../shared/config'
 import {
   MightySession,
@@ -44,15 +44,7 @@ const SCHEMA_VERSION = 1
 
 // One generic line codec shared by all three files (matches history.decodeLine).
 function decodeLine<T>(line: string): T | null {
-  const plain = decryptLine(line) // legacy plaintext passes through; encrypted decrypts
-  if (plain === null) return null // decrypt failed (wrong machine / corrupt) → skip
-  const t = plain.trim()
-  if (t === '') return null
-  try {
-    return JSON.parse(t) as T
-  } catch {
-    return null
-  }
+  return decodeJsonLine<T>(line)
 }
 
 // Append one record, honoring incognito (skip) + the history encryption toggle.
@@ -231,7 +223,7 @@ export const MIGHTY = {
    */
   findSessionIdByRunId(runId: string): string | null {
     if (!runId) return null
-    for (const session of this.listSessions()) {
+    for (const session of this.readSessions()) {
       if (session.turns.some((t) => t.run_id === runId)) return session.id
     }
     return null

@@ -9,6 +9,8 @@ import { HUD_MODE, HUD_CAPTURE, SETTINGS_SECTION } from '../../shared/types'
 import { CONFIG } from '../../shared/config'
 import {
   SEND_PHRASES_DEFAULT,
+  hasAutoSendEndCue,
+  matchCancelPhrase,
   takeAutoSendCue,
   takeEndSendHere,
   takeEndSubmit
@@ -37,6 +39,11 @@ import {
 import { startListen, stopListen, cancelListen, detachListen, isListening } from './listen-recorder'
 import { startSendPhraseWatch, stopSendPhraseWatch } from './send-phrase-watch'
 import {
+  cancelLiveDictation,
+  pauseLiveDictationForStop,
+  startLiveDictation
+} from './live-dictation'
+import {
   pauseStartTriggerWatch,
   resumeStartTriggerWatch,
   setStartTriggerHandler,
@@ -57,6 +64,7 @@ import {
   dismissHud as rawDismissHud,
   armHudCancel as rawArmHudCancel,
   updateHudHoldProgress as rawUpdateHudHoldProgress,
+  updateHudLiveText as rawUpdateHudLiveText,
   morphHud as rawMorphHud,
   widenHud as rawWidenHud,
   narrowHud as rawNarrowHud,
@@ -109,6 +117,9 @@ const warnHudCap: typeof rawWarnHudCap = (...a) => {
 }
 const updateHudHoldProgress: typeof rawUpdateHudHoldProgress = (...a) => {
   if (hudOn()) rawUpdateHudHoldProgress(...a)
+}
+const updateHudLiveText: typeof rawUpdateHudLiveText = (...a) => {
+  if (hudOn()) rawUpdateHudLiveText(...a)
 }
 const morphHud: typeof rawMorphHud = (...a) => {
   if (hudOn()) rawMorphHud(...a)
@@ -457,17 +468,69 @@ async function handleListen(): Promise<void> {
     await startListen()
     if (gen === listenGen) {
       armListenCap(runId, gen)
-      startSendPhraseWatch(
-        (pinHere) => {
-          if (gen !== listenGen || !listenSessionPending || !isListening()) return
-          const targetBundleId = pinHere ? platformContext.userFacingFrontmostBundleId() : ''
-          void stopListenAndCopy(targetBundleId)
+      let pendingPhraseKind: 'send' | 'sendHere' | 'cancel' | null = null
+      const liveStarted = startLiveDictation({
+        onLiveText: (text) => {
+          if (gen === listenGen && listenHudId === runId && listenSessionPending) {
+            updateHudLiveText(runId, text)
+          }
         },
-        () => {
-          if (gen !== listenGen || !listenSessionPending || !isListening()) return
-          cancelActiveListen()
+        onTailSample: (tailText, tailQuiet) => {
+          if (gen !== listenGen || !listenSessionPending || !isListening()) return false
+          const st = SETTINGS.get()
+          if (st.sendPhraseAutoStop !== true) return false
+          const lang = st.whisperLang || CONFIG.WHISPER_LANG
+          if (lang !== 'en') return false
+          const isCancel = matchCancelPhrase(tailText)
+          const sendHere =
+            !isCancel && takeEndSendHere(tailText, lang, st.transcriptFormats).sendHere
+          const spoken =
+            isCancel || sendHere
+              ? { text: tailText, submit: false }
+              : takeEndSubmit(
+                  tailText,
+                  lang,
+                  st.transcriptFormats,
+                  st.sendPhrases ?? SEND_PHRASES_DEFAULT
+                )
+          const kind: 'send' | 'sendHere' | 'cancel' | null = isCancel
+            ? 'cancel'
+            : sendHere
+              ? 'sendHere'
+              : spoken.submit || hasAutoSendEndCue(tailText)
+                ? 'send'
+                : null
+          if (!kind) {
+            pendingPhraseKind = null
+            return false
+          }
+          if (tailQuiet || pendingPhraseKind === kind) {
+            pendingPhraseKind = null
+            if (kind === 'cancel') cancelActiveListen()
+            else {
+              const targetBundleId =
+                kind === 'sendHere' ? platformContext.userFacingFrontmostBundleId() : ''
+              void stopListenAndCopy(targetBundleId)
+            }
+            return false
+          }
+          pendingPhraseKind = kind
+          return true
         }
-      )
+      })
+      if (!liveStarted) {
+        startSendPhraseWatch(
+          (pinHere) => {
+            if (gen !== listenGen || !listenSessionPending || !isListening()) return
+            const targetBundleId = pinHere ? platformContext.userFacingFrontmostBundleId() : ''
+            void stopListenAndCopy(targetBundleId)
+          },
+          () => {
+            if (gen !== listenGen || !listenSessionPending || !isListening()) return
+            cancelActiveListen()
+          }
+        )
+      }
     }
   } catch (err) {
     listenHudId = null
@@ -563,6 +626,7 @@ async function stopListenAndCopy(pinnedBundleId = ''): Promise<void> {
   listenCapHit = false
   clearListenCap()
   stopSendPhraseWatch()
+  pauseLiveDictationForStop()
   listenHudId = null
   listenSessionPending = false
   listenTranscribing = true
@@ -654,7 +718,10 @@ async function stopListenAndCopy(pinnedBundleId = ''): Promise<void> {
     })
     track(ANALYTICS_EVENT.listen_completed, {
       words: res.wordCount ?? 0,
-      wpm: (res.durationS ?? 0) > 0 ? Math.round(((res.wordCount ?? 0) / (res.durationS ?? 0)) * 60) : 0,
+      wpm:
+        (res.durationS ?? 0) > 0
+          ? Math.round(((res.wordCount ?? 0) / (res.durationS ?? 0)) * 60)
+          : 0,
       duration_s: res.durationS ?? 0,
       source: LISTEN_SOURCE.mac,
       transcribe_ms: res.transcribeMs ?? 0,
@@ -697,7 +764,8 @@ async function stopListenAndCopy(pinnedBundleId = ''): Promise<void> {
     if (!routed && !capped && PREFS.getListenAutoPaste()) {
       const deliver = async (): Promise<void> => {
         const returnBundleId = pinHere ? platformContext.userFacingFrontmostBundleId() : ''
-        const switched = pinHere && !!stopBundleId && !!returnBundleId && returnBundleId !== stopBundleId
+        const switched =
+          pinHere && !!stopBundleId && !!returnBundleId && returnBundleId !== stopBundleId
         let backInApp = true
         if (switched) {
           backInApp = await platformContext.activateApp(stopBundleId)
@@ -742,9 +810,16 @@ async function stopListenAndCopy(pinnedBundleId = ''): Promise<void> {
     })
     setActivity('done', 'Transcribed', res.durationS)
   } else {
-    doneHud(runId, true, `${res.transcriptPreview || 'nothing transcribed'}`, folder, res.durationS, {
-      transcribeMs: res.processingMs
-    })
+    doneHud(
+      runId,
+      true,
+      `${res.transcriptPreview || 'nothing transcribed'}`,
+      folder,
+      res.durationS,
+      {
+        transcribeMs: res.processingMs
+      }
+    )
     setActivity('done', 'Nothing heard', res.durationS)
   }
   EVENTS.append({
@@ -870,6 +945,7 @@ function cancelActiveListen(): void {
   listenHudId = null
   clearListenCap()
   stopSendPhraseWatch()
+  cancelLiveDictation()
   listenCapHit = false
   smartMode = false
   listenSessionPending = false
@@ -1014,6 +1090,7 @@ export function navigatorCaptureAction(kind: 'listen' | 'listenSend' | 'capture'
 export function stopCapture(): void {
   stopCaptureHotkey()
   stopSendPhraseWatch()
+  cancelLiveDictation()
   stopStartTriggerWatch()
   // Flushes (never deletes) an in-flight recording so the next launch recovers it.
   detachSession()
@@ -1068,11 +1145,9 @@ export function killOrphanedCaptureChildren(): number[] {
   return signalled
 }
 
-
 export function isLiveListenHud(runId: string): boolean {
   return listenHudId === runId && (isListening() || listenSessionPending)
 }
 
 export { isCaptureHotkeyAvailable, isRecording }
 export { cancelActiveCapture, finishActiveCapture, keepListening }
-

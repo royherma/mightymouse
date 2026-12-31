@@ -28,6 +28,8 @@ import {
   HIGHLIGHT_STYLES,
   PANE_FOCUS_MODES,
   PANE_HEADERS,
+  PANE_PALETTES,
+  PANE_WORLDS,
   TERMINAL_FONTS,
   TERMINAL_THEMES,
   appFontPref,
@@ -42,6 +44,8 @@ import {
   highlightStylePref,
   paneFocusPref,
   paneHeaderPref,
+  panePalettePref,
+  paneWorldPref,
   previewThemeLook,
   saveThemePreset,
   subscribeTheme,
@@ -70,6 +74,8 @@ const fonts = (t: Record<string, { label: string; stack: string }>): Option[] =>
 const APP_THEME: Group = { title: 'Theme', options: swatches(APP_THEMES), pref: appThemePref }
 const APP_FONT: Group = { title: 'Font', options: fonts(APP_FONTS), pref: appFontPref }
 const PANE_FOCUS: Group = { title: 'Pane focus', options: swatches(PANE_FOCUS_MODES), pref: paneFocusPref }
+const PANE_PALETTE: Group = { title: 'Pane colors', options: swatches(PANE_PALETTES), pref: panePalettePref }
+const PANE_WORLD: Group = { title: 'Pane world', options: swatches(PANE_WORLDS), pref: paneWorldPref }
 const TERMINAL_COLOURS: Group = { title: 'Colours', options: swatches(TERMINAL_THEMES), pref: terminalThemePref }
 const PANE_HEADER: Group = { title: 'Pane header', options: swatches(PANE_HEADERS), pref: paneHeaderPref }
 const HIGHLIGHT_STYLE: Group = { title: 'Highlights', options: swatches(HIGHLIGHT_STYLES), pref: highlightStylePref }
@@ -80,8 +86,14 @@ const COLUMNS: Record<Kind, Group[][]> = {
   look: [[{ ...APP_THEME, title: 'App theme' }], [{ ...TERMINAL_COLOURS, title: 'Terminals' }], [APP_FONT], [PANE_FOCUS, PANE_HEADER], [HIGHLIGHT_STYLE]]
 }
 const GROUPS = Object.fromEntries(Object.entries(COLUMNS).map(([k, cols]) => [k, cols.flat()])) as Record<Kind, Group[]>
-const changed = (kind: Kind): boolean => GROUPS[kind].some((g) => g.pref.get() !== g.pref.fallback)
-const resetAll = (kind: Kind): void => GROUPS[kind].forEach((g) => commit(g, g.pref.fallback))
+const EXTRA_PREFS: Pref[] = [panePalettePref as Pref, paneWorldPref as Pref]
+const changed = (kind: Kind): boolean =>
+  GROUPS[kind].some((g) => g.pref.get() !== g.pref.fallback) ||
+  (kind === 'look' && EXTRA_PREFS.some((p) => p.get() !== p.fallback))
+const resetAll = (kind: Kind): void => {
+  GROUPS[kind].forEach((g) => commit(g, g.pref.fallback))
+  if (kind === 'look') EXTRA_PREFS.forEach((p) => (p.set as (id: string) => void)(p.fallback))
+}
 
 const preview = (g: Group, id: string): void => (g.pref.preview as (id: string) => void)(id)
 const commit = (g: Group, id: string): void => (g.pref.set as (id: string) => void)(id)
@@ -93,11 +105,15 @@ const revertPreviews = (kind: Kind): void => {
   GROUPS[kind].forEach((g) => preview(g, g.pref.get()))
 }
 
-const presetSwatch = (preset: ThemePreset): string[] => [
-  APP_THEMES[preset.look.appTheme].swatch[0],
-  TERMINAL_THEMES[preset.look.terminalTheme].swatch[1],
-  APP_THEMES[preset.look.appTheme].swatch[2]
-]
+const presetSwatch = (preset: ThemePreset): string[] => {
+  const pal = preset.look.panePalette && preset.look.panePalette !== 'off' ? PANE_PALETTES[preset.look.panePalette] : null
+  const world = preset.look.paneWorld && preset.look.paneWorld !== 'off' ? PANE_WORLDS[preset.look.paneWorld] : null
+  return [
+    APP_THEMES[preset.look.appTheme].swatch[0],
+    pal ? pal.swatch[1] : world ? world.swatch[1] : TERMINAL_THEMES[preset.look.terminalTheme].swatch[1],
+    pal ? pal.swatch[2] : world ? world.swatch[2] : APP_THEMES[preset.look.appTheme].swatch[2]
+  ]
+}
 
 export function ThemeSwatch({ swatch, className }: { swatch: string[]; className?: string }): JSX.Element {
   const [bg, fg, accent] = swatch
@@ -291,6 +307,42 @@ function GroupOptions({ group }: { group: Group }): JSX.Element {
   )
 }
 
+function PaneLayerStrip({ group }: { group: Group }): JSX.Element {
+  const current = useSyncExternalStore(subscribeTheme, group.pref.get)
+  return (
+    <div
+      className="theme-layer-row"
+      role="radiogroup"
+      aria-label={group.title}
+      onMouseLeave={() => preview(group, group.pref.get())}
+    >
+      <div className="theme-picker-title theme-layer-label">{group.title}</div>
+      <div className="theme-presets-list">
+        {group.options.map((o) => {
+          const active = current === o.id
+          return (
+            <div key={o.id} className="theme-preset-chip" data-active={active}>
+              <Button
+                variant="bare"
+                role="radio"
+                aria-checked={active}
+                className="theme-preset-apply"
+                onMouseEnter={() => preview(group, o.id)}
+                onFocus={() => preview(group, o.id)}
+                onClick={() => commit(group, o.id)}
+              >
+                {o.swatch && <ThemeSwatch swatch={o.swatch} className="theme-preset-swatch" />}
+                <span>{o.label}</span>
+                {active && <Check size={12} className="theme-option-check" />}
+              </Button>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
   const columns = COLUMNS[kind]
   const isChanged = useSyncExternalStore(subscribeTheme, () => changed(kind))
@@ -306,6 +358,12 @@ export function ThemeOptions({ kind }: { kind: Kind }): JSX.Element {
           ))}
         </div>
       ))}
+      {kind === 'look' && (
+        <div className="theme-layers">
+          <PaneLayerStrip group={PANE_PALETTE} />
+          <PaneLayerStrip group={PANE_WORLD} />
+        </div>
+      )}
       <div className="theme-footer">
         <div className="theme-footer-left">
           <Button

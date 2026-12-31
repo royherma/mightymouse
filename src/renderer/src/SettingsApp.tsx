@@ -4,7 +4,6 @@ import { LoadingBody } from './WindowFrame'
 import { type ChatSettingsHooks } from './mighty/MightySecondaryTabs'
 import { Button } from './components/Button'
 import {
-  SIDEBAR_WIDTH_PX,
   CONTENT_WIDTH_PX,
   BUCKET_TITLES,
   type BucketKey
@@ -45,6 +44,7 @@ const PAGE_OF: Record<BucketKey, Page> = {
 
 export default function SettingsApp(props: {
   onBack?: () => void
+  modal?: boolean
   chat: ChatSettingsHooks
 }): JSX.Element {
   const s = useSettingsState(props)
@@ -81,7 +81,7 @@ export default function SettingsApp(props: {
   const CurrentPage = PAGE_OF[shownPage]
 
   return (
-    <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto">
+    <div className="flex flex-1 min-h-0 overflow-hidden">
       {sidebarShown && (
         <SettingsSidebar
           query={query}
@@ -94,15 +94,10 @@ export default function SettingsApp(props: {
           footer={sidebarLinks}
         />
       )}
+      <div ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto">
       <div
-        className="px-6 pb-6 pt-5"
-        style={{
-          maxWidth: CONTENT_WIDTH_PX,
-          marginLeft: sidebarShown
-            ? `max(${SIDEBAR_WIDTH_PX}px, calc((100% + ${SIDEBAR_WIDTH_PX - CONTENT_WIDTH_PX}px) / 2))`
-            : 'auto',
-          marginRight: 'auto'
-        }}
+        className="mx-auto px-6 pb-6 pt-5"
+        style={{ maxWidth: CONTENT_WIDTH_PX }}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -138,6 +133,17 @@ export default function SettingsApp(props: {
               <Search size={14} strokeWidth={2.25} />
             </Button>
             {!sidebarShown && headerLinks}
+            {props.modal && props.onBack && (
+              <Button
+                variant="icon"
+                aria-label="Close settings"
+                title="Close (Esc)"
+                className="flex items-center justify-center bg-transparent border border-surface3 text-muted rounded-sm cursor-pointer transition-colors hover:bg-surface2 hover:text-on-surface"
+                onClick={props.onBack}
+              >
+                <X size={14} />
+              </Button>
+            )}
           </div>
         </div>
 
@@ -204,6 +210,7 @@ export default function SettingsApp(props: {
         <div className="text-center text-muted text-sm mt-4 pb-2">
           {CONFIG.BRAND_NAME} v{CONFIG.APP_VERSION}
         </div>
+      </div>
       </div>
     </div>
   )

@@ -62,36 +62,85 @@ func emit(_ obj: [String: Any]) {
   emitLock.unlock()
 }
 
-func frameFingerprint(_ cg: CGImage) -> [UInt8] {
-  let w = 16
-  let h = 16
-  var pixels = [UInt8](repeating: 0, count: w * h)
-  guard let ctx = CGContext(
-    data: &pixels,
-    width: w,
-    height: h,
-    bitsPerComponent: 8,
-    bytesPerRow: w,
-    space: CGColorSpaceCreateDeviceGray(),
-    bitmapInfo: CGImageAlphaInfo.none.rawValue
-  ) else {
-    return []
-  }
-  ctx.interpolationQuality = .low
-  ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-  return pixels
-}
-
-func framesSimilar(_ a: [UInt8], _ b: [UInt8]) -> Bool {
-  if a.count != b.count || a.isEmpty { return false }
-  var diffCells = 0
-  for i in 0..<a.count {
-    if abs(Int(a[i]) - Int(b[i])) > 10 {
-      diffCells += 1
-      if diffCells > 4 { return false }
+func pixelBufferFingerprint(_ pb: CVPixelBuffer) -> [UInt8] {
+  CVPixelBufferLockBaseAddress(pb, .readOnly)
+  defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+  guard let base = CVPixelBufferGetBaseAddress(pb) else { return [] }
+  let w = CVPixelBufferGetWidth(pb)
+  let h = CVPixelBufferGetHeight(pb)
+  let bpr = CVPixelBufferGetBytesPerRow(pb)
+  guard w > 0, h > 0, bpr >= w * 4 else { return [] }
+  let ptr = base.assumingMemoryBound(to: UInt8.self)
+  var out = [UInt8](repeating: 0, count: 256)
+  for gy in 0..<16 {
+    let y0 = min(h - 1, (gy * h + h / 4) / 16)
+    let y1 = min(h - 1, (gy * h + (h * 3) / 4) / 16)
+    let r0 = y0 * bpr
+    let r1 = y1 * bpr
+    for gx in 0..<16 {
+      let x0 = min(w - 1, (gx * w + w / 4) / 16) * 4
+      let x1 = min(w - 1, (gx * w + (w * 3) / 4) / 16) * 4
+      var sum = 0
+      let offsets = [r0 + x0, r0 + x1, r1 + x0, r1 + x1]
+      for off in offsets {
+        let b = Int(ptr[off])
+        let g = Int(ptr[off + 1])
+        let r = Int(ptr[off + 2])
+        sum += (r * 77 + g * 150 + b * 29) >> 8
+      }
+      out[gy * 16 + gx] = UInt8(sum >> 2)
     }
   }
-  return true
+  return out
+}
+
+struct DiffResult {
+  let similar: Bool
+  let visionRoi: CGRect?
+  let topLeftRoiNorm: CGRect?
+}
+
+func diffFingerprints(_ a: [UInt8], _ b: [UInt8]) -> DiffResult {
+  if a.count != 256 || b.count != 256 {
+    return DiffResult(similar: false, visionRoi: nil, topLeftRoiNorm: nil)
+  }
+  var diffCells = 0
+  var minX = 16
+  var maxX = -1
+  var minY = 16
+  var maxY = -1
+  for i in 0..<256 {
+    if abs(Int(a[i]) - Int(b[i])) > 10 {
+      diffCells += 1
+      let gx = i & 15
+      let gy = i >> 4
+      if gx < minX { minX = gx }
+      if gx > maxX { maxX = gx }
+      if gy < minY { minY = gy }
+      if gy > maxY { maxY = gy }
+    }
+  }
+  if diffCells <= 4 {
+    return DiffResult(similar: true, visionRoi: nil, topLeftRoiNorm: nil)
+  }
+  let px0 = max(0, minX - 1)
+  let px1 = min(15, maxX + 1)
+  let py0 = max(0, minY - 1)
+  let py1 = min(15, maxY + 1)
+  let areaFrac = Double((px1 - px0 + 1) * (py1 - py0 + 1)) / 256.0
+  if areaFrac >= 0.45 {
+    return DiffResult(similar: false, visionRoi: nil, topLeftRoiNorm: nil)
+  }
+  let x = Double(px0) / 16.0
+  let w = Double(px1 - px0 + 1) / 16.0
+  let yTop = Double(py0) / 16.0
+  let h = Double(py1 - py0 + 1) / 16.0
+  let yBottom = 1.0 - Double(py1 + 1) / 16.0
+  return DiffResult(
+    similar: false,
+    visionRoi: CGRect(x: x, y: yBottom, width: w, height: h),
+    topLeftRoiNorm: CGRect(x: x, y: yTop, width: w, height: h)
+  )
 }
 
 func writeJpeg(_ cg: CGImage, to path: String) -> Bool {
@@ -108,6 +157,8 @@ func writeJpeg(_ cg: CGImage, to path: String) -> Bool {
 }
 
 let BAR_MAX_PT_H: Double = 165.0
+let BAR_MAX_WIDTH: Double = 960.0
+let BAR_MIN_INTERVAL_MS: UInt64 = 650
 let ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
 final class DisplayWorker: NSObject, SCStreamOutput {
@@ -120,9 +171,11 @@ final class DisplayWorker: NSObject, SCStreamOutput {
   private let tagger = NLTagger(tagSchemes: [.nameType])
   private let stateLock = NSLock()
   private var mode: ScanMode = .full
+  private var streamMode: ScanMode = .full
   private var lastHash: [UInt8]?
+  private var cachedRects: [[String: Any]]?
+  private var nameRangeCache: [String: [(Int, Int)]] = [:]
   private var lastRunNs: UInt64 = 0
-  private var lastImage: CGImage?
   private var busy = false
   private var stream: SCStream?
 
@@ -143,33 +196,50 @@ final class DisplayWorker: NSObject, SCStreamOutput {
     return m
   }
 
-  func setMode(_ next: ScanMode) -> (changed: Bool, needsRescan: Bool) {
+  func setMode(_ next: ScanMode) -> Bool {
     stateLock.lock()
     let prev = mode
     mode = next
     if next != prev {
       lastHash = nil
+      cachedRects = nil
     }
-    let needsRescan = (prev == .bar && next == .full) || (prev == .off && next != .off)
-    let cached = needsRescan ? lastImage : nil
     stateLock.unlock()
-    if let img = cached, next == .full {
-      queue.async { [weak self] in
-        self?.processImage(img, forcedMode: .full)
-      }
-    }
-    return (prev != next, needsRescan)
+    return prev != next
   }
 
-  func startStream(filter: SCContentFilter) async {
-    if stream != nil { return }
+  private func makeConfig(for targetMode: ScanMode) -> SCStreamConfiguration {
     let cfg = SCStreamConfiguration()
-    cfg.width = capW
-    cfg.height = capH
-    cfg.minimumFrameInterval = CMTime(value: Int64(intervalMs), timescale: 1000)
     cfg.queueDepth = 2
     cfg.showsCursor = false
     cfg.pixelFormat = kCVPixelFormatType_32BGRA
+    if targetMode == .bar {
+      let barPtH = min(ptH, BAR_MAX_PT_H)
+      let barScale = min(1.0, BAR_MAX_WIDTH / max(1.0, ptW))
+      cfg.sourceRect = CGRect(x: 0, y: 0, width: ptW, height: barPtH)
+      cfg.width = max(2, Int((ptW * barScale).rounded()) & ~1)
+      cfg.height = max(2, Int((barPtH * barScale).rounded()) & ~1)
+      cfg.minimumFrameInterval = CMTime(value: Int64(max(intervalMs, BAR_MIN_INTERVAL_MS)), timescale: 1000)
+    } else {
+      cfg.sourceRect = CGRect(x: 0, y: 0, width: ptW, height: ptH)
+      cfg.width = capW
+      cfg.height = capH
+      cfg.minimumFrameInterval = CMTime(value: Int64(intervalMs), timescale: 1000)
+    }
+    return cfg
+  }
+
+  func startStream(filter: SCContentFilter, for targetMode: ScanMode) async {
+    if let existing = stream {
+      if streamMode != targetMode {
+        streamMode = targetMode
+        let cfg = makeConfig(for: targetMode)
+        try? await existing.updateConfiguration(cfg)
+      }
+      return
+    }
+    streamMode = targetMode
+    let cfg = makeConfig(for: targetMode)
     do {
       let s = SCStream(filter: filter, configuration: cfg, delegate: nil)
       try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -185,94 +255,122 @@ final class DisplayWorker: NSObject, SCStreamOutput {
     stream = nil
     stateLock.withLock {
       lastHash = nil
-      lastImage = nil
+      cachedRects = nil
     }
     try? await s.stopCapture()
   }
 
-  func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-    guard type == .screen, sampleBuffer.isValid else { return }
-    let m = currentMode()
-    guard m != .off else { return }
-
-    let nowNs = DispatchTime.now().uptimeNanoseconds
-    stateLock.lock()
-    if busy || (nowNs >= lastRunNs && (nowNs - lastRunNs) < intervalMs * 1_000_000) {
-      stateLock.unlock()
-      return
+  private func cachedNameRanges(for str: String) -> [(Int, Int)] {
+    if let hit = nameRangeCache[str] { return hit }
+    tagger.string = str
+    var ranges: [(Int, Int)] = []
+    let utf16Start = str.utf16.startIndex
+    tagger.enumerateTags(
+      in: str.startIndex..<str.endIndex,
+      unit: .word,
+      scheme: .nameType,
+      options: [.omitWhitespace, .omitPunctuation, .joinNames]
+    ) { tag, range in
+      if tag == .personalName {
+        let len = str.distance(from: range.lowerBound, to: range.upperBound)
+        if len >= 3 {
+          let s = str.utf16.distance(from: utf16Start, to: range.lowerBound)
+          let e = str.utf16.distance(from: utf16Start, to: range.upperBound)
+          ranges.append((s, e))
+        }
+      }
+      return true
     }
-    busy = true
-    lastRunNs = nowNs
-    stateLock.unlock()
-
-    defer {
-      stateLock.lock()
-      busy = false
-      stateLock.unlock()
+    if nameRangeCache.count > 2000 {
+      nameRangeCache.removeAll(keepingCapacity: true)
     }
-
-    guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-    let ci = CIImage(cvPixelBuffer: pb)
-    guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return }
-
-    stateLock.lock()
-    lastImage = cg
-    stateLock.unlock()
-
-    processImage(cg, forcedMode: nil)
+    nameRangeCache[str] = ranges
+    return ranges
   }
 
-  private func processImage(_ fullCg: CGImage, forcedMode: ScanMode?) {
-    let t0 = DispatchTime.now().uptimeNanoseconds
-    let activeMode = forcedMode ?? currentMode()
-    guard activeMode != .off else { return }
-
-    let targetCg: CGImage
-    let outW: Double = ptW
-    let outH: Double
-    if activeMode == .bar {
-      let frac = min(1.0, BAR_MAX_PT_H / max(1.0, ptH))
-      let barPxH = max(8, Int((Double(fullCg.height) * frac).rounded()))
-      if let cropped = fullCg.cropping(to: CGRect(x: 0, y: 0, width: fullCg.width, height: barPxH)) {
-        targetCg = cropped
-        outH = ptH * (Double(barPxH) / Double(max(1, fullCg.height)))
-      } else {
-        targetCg = fullCg
-        outH = ptH
+  func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+    autoreleasepool {
+      guard type == .screen, sampleBuffer.isValid else { return }
+      if let rawAttachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+         let first = rawAttachments.first,
+         let rawStatus = first[.status] as? Int,
+         let status = SCFrameStatus(rawValue: rawStatus),
+         status != .complete {
+        return
       }
-    } else {
-      targetCg = fullCg
-      outH = ptH
-    }
+      let activeMode = currentMode()
+      guard activeMode != .off else { return }
 
-    let fp = frameFingerprint(targetCg)
+      let minGapMs = activeMode == .bar ? max(intervalMs, BAR_MIN_INTERVAL_MS) : intervalMs
+      let nowNs = DispatchTime.now().uptimeNanoseconds
+      stateLock.lock()
+      if busy || (nowNs >= lastRunNs && (nowNs - lastRunNs) < minGapMs * 1_000_000) {
+        stateLock.unlock()
+        return
+      }
+      busy = true
+      lastRunNs = nowNs
+      stateLock.unlock()
+
+      defer {
+        stateLock.lock()
+        busy = false
+        stateLock.unlock()
+      }
+
+      guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+      processPixelBuffer(pb, activeMode: activeMode)
+    }
+  }
+
+  private func processPixelBuffer(_ pb: CVPixelBuffer, activeMode: ScanMode) {
+    let t0 = DispatchTime.now().uptimeNanoseconds
+    let fp = pixelBufferFingerprint(pb)
     stateLock.lock()
     let prev = lastHash
-    if forcedMode == nil, let prev = prev, framesSimilar(prev, fp) {
-      stateLock.unlock()
-      let elapsed = Int((DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000)
-      emit([
-        "displayId": Int(displayId),
-        "skipped": true,
-        "ms": elapsed
-      ])
-      return
+    let existingRects = cachedRects
+    stateLock.unlock()
+
+    var useRoi: CGRect? = nil
+    var topLeftRoiNorm: CGRect? = nil
+    if let prev = prev {
+      let diff = diffFingerprints(prev, fp)
+      if diff.similar {
+        return
+      }
+      if activeMode == .full && !writeJpegEnabled && existingRects != nil,
+         let vRoi = diff.visionRoi,
+         let tlRoi = diff.topLeftRoiNorm {
+        useRoi = vRoi
+        topLeftRoiNorm = tlRoi
+      }
     }
+
+    stateLock.lock()
     lastHash = fp
     stateLock.unlock()
 
+    let outW: Double = ptW
+    let outH: Double = activeMode == .bar ? min(ptH, BAR_MAX_PT_H) : ptH
+
     var imgPath = ""
     if writeJpegEnabled && activeMode == .full {
-      imgPath = (tmpDir as NSString).appendingPathComponent("mm-shield-\(getpid())-\(displayId).jpg")
-      _ = writeJpeg(fullCg, to: imgPath)
+      let ci = CIImage(cvPixelBuffer: pb)
+      if let cg = ciContext.createCGImage(ci, from: ci.extent) {
+        imgPath = (tmpDir as NSString).appendingPathComponent("mm-shield-\(getpid())-\(displayId).jpg")
+        _ = writeJpeg(cg, to: imgPath)
+      }
     }
 
     let req = VNRecognizeTextRequest()
     req.recognitionLevel = .fast
     req.usesLanguageCorrection = false
     req.minimumTextHeight = activeMode == .bar ? 0.04 : 0.008
+    if let roi = useRoi {
+      req.regionOfInterest = roi
+    }
 
-    let handler = VNImageRequestHandler(cgImage: targetCg, options: [:])
+    let handler = VNImageRequestHandler(cvPixelBuffer: pb, options: [:])
     do {
       try handler.perform([req])
     } catch {
@@ -280,7 +378,7 @@ final class DisplayWorker: NSObject, SCStreamOutput {
       return
     }
 
-    var rects: [[String: Any]] = []
+    var newRects: [[String: Any]] = []
     for obs in req.results ?? [] {
       guard let cand = obs.topCandidates(1).first else { continue }
       let bb = obs.boundingBox
@@ -298,17 +396,15 @@ final class DisplayWorker: NSObject, SCStreamOutput {
       ]
       if activeMode == .full {
         let str = cand.string
-        tagger.string = str
-        var nameBoxes: [[Int]] = []
-        tagger.enumerateTags(
-          in: str.startIndex..<str.endIndex,
-          unit: .word,
-          scheme: .nameType,
-          options: [.omitWhitespace, .omitPunctuation, .joinNames]
-        ) { tag, range in
-          if tag == .personalName {
-            let len = str.distance(from: range.lowerBound, to: range.upperBound)
-            if len >= 3, let sub = try? cand.boundingBox(for: range)?.boundingBox {
+        let nameOffsets = cachedNameRanges(for: str)
+        if !nameOffsets.isEmpty {
+          var nameBoxes: [[Int]] = []
+          let utf16 = str.utf16
+          for (sOff, eOff) in nameOffsets {
+            guard sOff >= 0, eOff <= utf16.count, sOff < eOff else { continue }
+            let startIdx = utf16.index(utf16.startIndex, offsetBy: sOff)
+            let endIdx = utf16.index(utf16.startIndex, offsetBy: eOff)
+            if let sub = try? cand.boundingBox(for: startIdx..<endIdx)?.boundingBox {
               let sx = Int((Double(sub.origin.x) * outW).rounded())
               let sw = Int((Double(sub.size.width) * outW).rounded())
               let sh = Int((Double(sub.size.height) * outH).rounded())
@@ -316,11 +412,40 @@ final class DisplayWorker: NSObject, SCStreamOutput {
               nameBoxes.append([sx, sy, sw, sh])
             }
           }
-          return true
+          if !nameBoxes.isEmpty { item["nameBoxes"] = nameBoxes }
         }
-        if !nameBoxes.isEmpty { item["nameBoxes"] = nameBoxes }
       }
-      rects.append(item)
+      newRects.append(item)
+    }
+
+    let finalRects: [[String: Any]]
+    if let tlRoi = topLeftRoiNorm, let prevRects = existingRects {
+      let roiL = tlRoi.origin.x * outW
+      let roiR = (tlRoi.origin.x + tlRoi.size.width) * outW
+      let roiT = tlRoi.origin.y * outH
+      let roiB = (tlRoi.origin.y + tlRoi.size.height) * outH
+      var merged: [[String: Any]] = []
+      merged.reserveCapacity(prevRects.count + newRects.count)
+      for r in prevRects {
+        let rx = Double((r["x"] as? Int) ?? 0)
+        let ry = Double((r["y"] as? Int) ?? 0)
+        let rw = Double((r["w"] as? Int) ?? 0)
+        let rh = Double((r["h"] as? Int) ?? 0)
+        let overlaps = rx < roiR && (rx + rw) > roiL && ry < roiB && (ry + rh) > roiT
+        if !overlaps {
+          merged.append(r)
+        }
+      }
+      merged.append(contentsOf: newRects)
+      finalRects = merged
+    } else {
+      finalRects = newRects
+    }
+
+    if activeMode == .full {
+      stateLock.lock()
+      cachedRects = finalRects
+      stateLock.unlock()
     }
 
     let elapsed = Int((DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000)
@@ -331,7 +456,7 @@ final class DisplayWorker: NSObject, SCStreamOutput {
       "h": Int(ptH.rounded()),
       "skipped": false,
       "ms": elapsed,
-      "rects": rects
+      "rects": finalRects
     ])
   }
 }
@@ -345,13 +470,14 @@ actor ShieldCoordinator {
     let content = try await SCShareableContent.excludingDesktopWindows(
       false, onScreenWindowsOnly: true
     )
-    let ourWindows = content.windows.filter { window in
-      guard let pid = window.owningApplication?.processID else { return false }
-      return excludedPids.contains(pid)
-    }
+    let ourApps = content.applications.filter { excludedPids.contains($0.processID) }
 
     for display in content.displays {
-      let filter = SCContentFilter(display: display, excludingWindows: ourWindows)
+      let filter = SCContentFilter(
+        display: display,
+        excludingApplications: ourApps,
+        exceptingWindows: []
+      )
       let ptW = max(1.0, Double(filter.contentRect.width))
       let ptH = max(1.0, Double(filter.contentRect.height))
       let scale = min(1.0, Double(maxWidth) / ptW)
@@ -369,7 +495,7 @@ actor ShieldCoordinator {
       let initialMode = requestedModes[display.displayID] ?? .full
       _ = worker.setMode(initialMode)
       if initialMode != .off {
-        await worker.startStream(filter: filter)
+        await worker.startStream(filter: filter, for: initialMode)
       }
     }
   }
@@ -380,11 +506,11 @@ actor ShieldCoordinator {
       let did = CGDirectDisplayID(idVal)
       requestedModes[did] = nextMode
       guard let worker = workers[did] else { continue }
-      let _ = worker.setMode(nextMode)
+      _ = worker.setMode(nextMode)
       if nextMode == .off {
         await worker.stopStream()
       } else if let filter = filters[did] {
-        await worker.startStream(filter: filter)
+        await worker.startStream(filter: filter, for: nextMode)
       }
     }
   }

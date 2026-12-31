@@ -62,6 +62,9 @@
   background: var(--surface-solid);
   box-shadow: var(--shadow-panel);
 }
+.slash-dialog-wide {
+  max-width: 660px;
+}
 .slash-dialog-head {
   display: flex;
   flex: none;

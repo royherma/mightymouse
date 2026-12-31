@@ -13,6 +13,7 @@ export interface TactileDraft {
 }
 
 export interface TactileSteerLike {
+  label?: string
   suffix: string
 }
 
@@ -195,26 +196,62 @@ export function extractTerminalDraft(ansiScreenText: string): string | null {
   return trimmed || null
 }
 
+export const BETTER_STEER_SUFFIX = 'Make it cleaner, tighter, and verify live end-to-end.'
+
+export function customBetterWords(steer?: TactileSteerLike): string {
+  const words = steer?.suffix.trim() ?? ''
+  return words === BETTER_STEER_SUFFIX ? '' : words
+}
+
+function joinSentences(...parts: string[]): string {
+  return parts
+    .filter(Boolean)
+    .map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part))
+    .join(' ')
+}
+
 export function buildChargeSuffix(
   level: 0 | 1 | 2 | 3,
   steer?: TactileSteerLike
 ): { suffix: string; tag: string } {
-  const parts: string[] = []
-  const steerText = steer?.suffix.trim()
-  if (steerText) parts.push(steerText)
   const tag = level === 3 ? '1000x' : level === 2 ? '100x' : level === 1 ? '10x' : ''
-  if (level === 3) {
-    parts.push(
-      'Make it 1000x better - rethink from first principles, leave zero rough edges, fix everything you uncover, verify live end-to-end, and ship at absolute peak craft.'
-    )
-  } else if (level === 2) {
-    parts.push(
-      'Make it 100x better - push way past the obvious, think from first principles, and build something genuinely remarkable and finessed.'
-    )
-  } else if (level === 1) {
-    parts.push('Make it 10x better - be thorough, elevate the craft, and verify end-to-end.')
+  const steerLabel = steer?.label?.trim()
+  const steerText = steer?.suffix.trim() ?? ''
+  const normLabel = steerLabel?.toLowerCase()
+
+  if (level === 0) {
+    return { suffix: steerText, tag: '' }
   }
-  return { suffix: parts.join(' '), tag }
+
+  if (steerLabel && normLabel !== 'better') {
+    const phrase = `Make it ${tag} ${normLabel === 'ambitious' ? 'more ambitious' : normLabel}`
+    const tails: Record<string, [string, string, string]> = {
+      faster: [
+        '',
+        'Cut all fluff and ship the tightest working cut immediately.',
+        'Ruthlessly cut everything non-essential and ship the leanest working cut right now.'
+      ],
+      ambitious: [
+        '',
+        'Build something genuinely remarkable and finessed.',
+        'Leave zero rough edges, verify live end-to-end, and ship at absolute peak craft.'
+      ]
+    }
+    const tail = tails[normLabel ?? '']?.[level - 1] ?? ''
+    return { suffix: joinSentences(steerText ? `${phrase} - ${steerText}` : `${phrase}.`, tail), tag }
+  }
+
+  if (steerText && normLabel !== 'better') {
+    return { suffix: `${tag} - ${steerText}`, tag }
+  }
+
+  const suffix =
+    level === 3
+      ? 'Make it 1000x better - rethink from first principles, leave zero rough edges, fix everything you uncover, verify live end-to-end, and ship at absolute peak craft.'
+      : level === 2
+        ? 'Make it 100x better - push way past the obvious, think from first principles, and build something genuinely remarkable and finessed.'
+        : 'Make it 10x better - be thorough, elevate the craft, and verify end-to-end.'
+  return { suffix: joinSentences(suffix, customBetterWords(steer)), tag }
 }
 
 export function buildDraftOption(draft: TactileDraft): TactileSuggestion {

@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { Component, useCallback, useEffect, useRef, useState } from 'react'
+import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Ear, Sparkles, MessageCircle, Smile, Circle, X, ChevronDown } from 'lucide-react'
 import { CONFIG } from '../../shared/config'
@@ -18,7 +18,7 @@ import { useMicLevel } from './hooks/useMicLevel'
 import CompanionDebugPanel from './components/CompanionDebugPanel'
 import { StageView } from './components/StageView'
 import { HideoutView, useHideout } from './components/HideoutView'
-import MouseCharacter from './components/MouseCharacter'
+const MouseCharacter = lazy(() => import('./components/MouseCharacter'))
 import WarpCharacter from './components/WarpCharacter'
 import {
   DEFAULT_COMPANION_RENDERER,
@@ -1020,7 +1020,9 @@ export default function CompanionApp(): JSX.Element {
                 {renderer === 'warp2d' ? (
                   <WarpCharacter state={state} mouthOpen={mouthOpen} micLevel={micLevel} />
                 ) : (
-                  <MouseCharacter state={state} mouthOpen={mouthOpen} />
+                  <Suspense fallback={null}>
+                    <MouseCharacter state={state} mouthOpen={mouthOpen} />
+                  </Suspense>
                 )}
               </div>
             </CharacterBoundary>

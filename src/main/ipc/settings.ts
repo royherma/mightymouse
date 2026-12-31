@@ -66,6 +66,7 @@ import { applyDockIcon } from '../dock'
 import { getOpenAtLogin, setOpenAtLogin } from '../login-item'
 import {
   getBinaryStatuses,
+  invalidateBinaryStatusCache,
   downloadWhisperModel,
   checkWhisperModelSpace,
   whisperModelPathFor,
@@ -75,7 +76,7 @@ import {
   hasHomebrew
 } from '../capture/binaries'
 import { downloadManagedParakeet, hasManagedParakeet } from '../capture/download-binaries'
-import { listAvDevices } from '../capture/devices'
+import { listAvDevicesFast } from '../capture/devices'
 import { SETTINGS } from '../store/settings'
 import { isRecording } from '../capture'
 import { isAwayModeHeld } from '../phone-remote/away-mode'
@@ -159,9 +160,12 @@ function multilingualModelState(lang: string): SettingsState['multilingualModel'
   }
 }
 
-async function buildSettingsState(): Promise<SettingsState> {
+async function buildSettingsState(opts?: { freshBinaries?: boolean }): Promise<SettingsState> {
   const s = SETTINGS.get()
-  const [binaries, available] = await Promise.all([getBinaryStatuses(), listAvDevices()])
+  const [binaries, available] = await Promise.all([
+    getBinaryStatuses({ fresh: opts?.freshBinaries }),
+    listAvDevicesFast()
+  ])
   return {
     permissions: PERMISSIONS.list(),
     binaries,
@@ -557,6 +561,7 @@ export function registerSettingsHandlers(): void {
     // Drop cached CLI lookups so a path the user just set re-resolves immediately —
     // otherwise the stale "not found" from first launch sticks until an app restart.
     clearBinaryCache()
+    invalidateBinaryStatusCache()
     // Only the keys the patch actually carried. SETTINGS.set spreads its patch,
     // so passing `undefined` for an absent field would blank the stored value —
     // and the Language picker saves itself alone, without the other five.
@@ -692,14 +697,16 @@ export function registerSettingsHandlers(): void {
     const res = await downloadWhisperModel((pct) => {
       sendToSettingsRenderer(CHANNELS.modelDownloadProgress, { pct })
     }, model)
-    return { result: res, state: await buildSettingsState() }
+    invalidateBinaryStatusCache()
+    return { result: res, state: await buildSettingsState({ freshBinaries: true }) }
   })
 
   ipcMain.handle(CHANNELS.settingsInstallWhisper, async () => {
     const res = await installWhisperViaBrew((line) => {
       sendToSettingsRenderer(CHANNELS.binaryInstallProgress, { key: 'whisper', line })
     })
-    return { result: res, state: await buildSettingsState() }
+    invalidateBinaryStatusCache()
+    return { result: res, state: await buildSettingsState({ freshBinaries: true }) }
   })
 
   ipcMain.handle(CHANNELS.settingsInstallFfmpeg, async () => {
@@ -707,10 +714,9 @@ export function registerSettingsHandlers(): void {
     const res = await installFfmpegViaBrew((line) => {
       sendToSettingsRenderer(CHANNELS.binaryInstallProgress, { key: 'ffmpeg', line })
     })
-    // Drop the memoized "not-found" so the fresh install is picked up without a
-    // relaunch — the whole point of this flow is that it works immediately.
     if (res.ok) clearBinaryCache()
-    return { result: res, state: await buildSettingsState() }
+    invalidateBinaryStatusCache()
+    return { result: res, state: await buildSettingsState({ freshBinaries: true }) }
   })
 
   // Live PREFS toggles surfaced in the Settings window (cursor companion + model)

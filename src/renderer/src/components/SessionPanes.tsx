@@ -9,11 +9,12 @@ import { TactilePaneBar, TactileXyLayer } from './TactileCommandOverlay'
 import { Button } from './Button'
 import { AgentSettingsChip, useAgentModels } from './AgentModelPicker'
 import { LoadBadge } from './session-load'
+import { PaneWorldLayer } from './PaneWorldLayer'
 import { useTerminalView } from './ViewModeMenu'
 import { sessionRow } from '../../../shared/relay-status'
 import { PANE_INPUT_SELECTOR, PREFIX_HELP, cmuxCommand, paneInDirection, usePanePrefixKeys, type CmuxCommand, type PrefixCommand } from '../mighty/pane-prefix-keys'
 import { isTypingTarget } from '../mighty/mighty-shared'
-import { DEFAULT_MAX_PANES, type AgentModelChoice, type AgentRelaySessionInfo, type MaxPanesCount, type SessionLoad } from '../../../shared/types'
+import { DEFAULT_MAX_PANES, MAX_PANES_OPTIONS, type AgentModelChoice, type AgentRelaySessionInfo, type MaxPanesCount, type SessionLoad } from '../../../shared/types'
 import type { ReasoningEffort } from '../../../shared/model-sources'
 
 export type NewSessionPick = { harness?: AgentModelChoice['harness']; model?: string; effort?: ReasoningEffort; plan?: boolean }
@@ -35,7 +36,11 @@ const CLOSED_KEY = 'mm.panes.closed.v1'
 const PICKED_KEY = 'mm.panes.picked.v1'
 
 let zoomedFrom: AgentRelaySessionInfo[] = []
+const setZoomedFrom = (panes: AgentRelaySessionInfo[]): void => {
+  zoomedFrom = panes
+}
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function paneAt(index: number): AgentRelaySessionInfo | undefined {
   return zoomedFrom[index]
 }
@@ -124,7 +129,9 @@ function useEmptyKeys(sessions: AgentRelaySessionInfo[]): Set<string> | null {
     .map(paneKey)
     .join('|')
   const latest = useRef(sessions)
-  latest.current = sessions
+  useLayoutEffect(() => {
+    latest.current = sessions
+  })
   useEffect(() => {
     if (!tabActive) return
     let live = true
@@ -223,7 +230,9 @@ function usePaneKeys(
   startNew: (() => void) | undefined
 ): ReturnType<typeof usePanePrefixKeys> {
   const latest = useRef({ groupCount, active, pick, open, close, startNew })
-  latest.current = { groupCount, active, pick, open, close, startNew }
+  useLayoutEffect(() => {
+    latest.current = { groupCount, active, pick, open, close, startNew }
+  })
   const run = (cmd: CmuxCommand): boolean => {
     const wrap = wrapRef.current
     if (!wrap) return false
@@ -251,7 +260,9 @@ function usePaneKeys(
     return true
   }
   const runRef = useRef(run)
-  runRef.current = run
+  useLayoutEffect(() => {
+    runRef.current = run
+  })
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.isComposing || !wrapRef.current?.offsetParent) return
@@ -344,7 +355,7 @@ function Divider(props: {
   )
 }
 
-function useMaxPanes(): MaxPanesCount {
+function useMaxPanes(): [MaxPanesCount, (next: MaxPanesCount) => void] {
   const [maxPanes, setMaxPanes] = useState<MaxPanesCount>(DEFAULT_MAX_PANES)
   useEffect(() => {
     let live = true
@@ -359,7 +370,11 @@ function useMaxPanes(): MaxPanesCount {
       off?.()
     }
   }, [])
-  return maxPanes
+  const pick = (next: MaxPanesCount): void => {
+    setMaxPanes(next)
+    void window.api?.settingsSetMaxPanes?.(next)
+  }
+  return [maxPanes, pick]
 }
 
 export function SessionPanes(props: {
@@ -404,14 +419,11 @@ export function SessionPanes(props: {
   const [dragKey, setDragKey] = useState<string | null>(null)
   const [dropKey, setDropKey] = useState<string | null>(null)
   const scopeKey = props.scopeKey ?? 'default'
-  const [picked, setPickedState] = useState<number>(() => readJson<Record<string, number>>(PICKED_KEY, {})[scopeKey] ?? 0)
-  useEffect(() => {
-    setPickedState(readJson<Record<string, number>>(PICKED_KEY, {})[scopeKey] ?? 0)
-  }, [scopeKey])
+  const [pickedByScope, setPickedByScope] = useState<Record<string, number>>(() => readJson<Record<string, number>>(PICKED_KEY, {}))
+  const picked = pickedByScope[scopeKey] ?? 0
   const setPicked = (next: number): void => {
-    setPickedState(next)
-    const allPicked = readJson<Record<string, number>>(PICKED_KEY, {})
-    allPicked[scopeKey] = next
+    const allPicked = { ...readJson<Record<string, number>>(PICKED_KEY, {}), [scopeKey]: next }
+    setPickedByScope(allPicked)
     writeJson(PICKED_KEY, allPicked)
   }
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -425,7 +437,7 @@ export function SessionPanes(props: {
   const hiddenCount = all.filter((s) => closedSet.has(paneKey(s))).length
   const sessions = ordered(newestEmpty ? [...used, newestEmpty] : used, order).filter((s) => !closedSet.has(paneKey(s)))
 
-  const maxPanes = useMaxPanes()
+  const [maxPanes, setMaxPanes] = useMaxPanes()
   const rows = Math.max(1, Math.min(MAX_ROWS, Math.floor(((fit ?? 0) - (props.barSlot ? 0 : 36)) / ROW_MIN_PX)))
   const perGroup = Math.min(maxPanes, COLS * rows)
   const bucketOrder = props.bucketOf ? [...new Set(all.map(props.bucketOf))] : []
@@ -463,11 +475,13 @@ export function SessionPanes(props: {
       const timer = setTimeout(done, NEW_PANE_WAIT_MS)
       return () => clearTimeout(timer)
     }
-    done()
-    if (document.activeElement?.closest('.session-pane, input, textarea')) return
-    setPicked(landed)
-    focusPaneOnceReady(wrapRef.current, landedKey)
-    return
+    const raf = requestAnimationFrame(() => {
+      done()
+      if (document.activeElement?.closest('.session-pane, input, textarea')) return
+      setPicked(landed)
+      focusPaneOnceReady(wrapRef.current, landedKey)
+    })
+    return () => cancelAnimationFrame(raf)
   }, [keysBefore, landedKey, landed])
   const setSize = (key: string, next: number[] | undefined): void => {
     const all = { ...sizes }
@@ -489,7 +503,7 @@ export function SessionPanes(props: {
   }
 
   const zoomInto = (session: AgentRelaySessionInfo): void => {
-    zoomedFrom = shown
+    setZoomedFrom(shown)
     props.onOpen(session)
   }
 
@@ -584,6 +598,20 @@ export function SessionPanes(props: {
             Icons
           </Button>
         )}
+        <div className="session-pane-view" role="group" aria-label="Panes per page">
+          {MAX_PANES_OPTIONS.map((n) => (
+            <Button
+              key={n}
+              variant="bare"
+              className="session-pane-view-btn"
+              aria-pressed={maxPanes === n}
+              onClick={() => setMaxPanes(n)}
+              title={`Show up to ${n} panes at once`}
+            >
+              {n}
+            </Button>
+          ))}
+        </div>
         <Button
           variant="icon"
           className="session-pane-view-toggle"
@@ -624,6 +652,8 @@ export function SessionPanes(props: {
         )}
         {shown.map((session, index) => {
           const key = paneKey(session)
+          const slot = index % 6
+          const health = sessionRow(session, 0).health
           const isPrivate = lockedPanes.has(key)
           const isTactileLocked = tactileOn && tactile.effectiveLockedKey === key
           return (
@@ -631,6 +661,8 @@ export function SessionPanes(props: {
               key={key}
               className="session-pane"
               data-pane-key={key}
+              data-pane-slot={slot}
+              data-pane-health={health}
               data-private={isPrivate || undefined}
               data-tactile-locked={isTactileLocked ? 'on' : undefined}
               onMouseEnter={() => {
@@ -664,6 +696,7 @@ export function SessionPanes(props: {
               }}
             >
               {prefix.phase === 'numbers' && <div className="session-pane-number">{index + 1}</div>}
+              <PaneWorldLayer slot={slot} health={health} />
               {props.renderDetail(
                 session,
                 <span className="session-pane-actions">
@@ -720,7 +753,9 @@ export function SessionPanes(props: {
                       idx,
                       opt,
                       r ? { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) } : undefined,
-                      steer
+                      steer,
+                      'pointer',
+                      session
                     )
                   }}
                   onSetChargeSteer={tactile.setChargeSteer}
@@ -733,7 +768,8 @@ export function SessionPanes(props: {
                       opt,
                       level,
                       r ? { x: Math.round(e.clientX - r.left), y: Math.round(e.clientY - r.top) } : undefined,
-                      steer
+                      steer,
+                      session
                     )
                   }}
                 />

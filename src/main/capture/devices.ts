@@ -13,12 +13,17 @@ export interface AvDevices {
   error?: string
 }
 
+const DEVICE_CACHE_TTL_MS = 30_000
 let deviceCache: AvDevices | null = null
+let deviceCacheAt = 0
+let deviceRefreshInFlight: Promise<AvDevices> | null = null
 
 function fetchAvDevices(): Promise<AvDevices> {
-  return new Promise((resolve) => {
+  if (deviceRefreshInFlight) return deviceRefreshInFlight
+  const run = new Promise<AvDevices>((resolve) => {
     const ffmpeg = SETTINGS.get().ffmpegPath
-    if (!existsSync(ffmpeg)) return resolve({ video: [], audio: [], error: `ffmpeg not found at ${ffmpeg}` })
+    if (!existsSync(ffmpeg))
+      return resolve({ video: [], audio: [], error: `ffmpeg not found at ${ffmpeg}` })
     execFile(
       ffmpeg,
       ['-f', 'avfoundation', '-list_devices', 'true', '-i', ''],
@@ -30,6 +35,11 @@ function fetchAvDevices(): Promise<AvDevices> {
       }
     )
   })
+  deviceRefreshInFlight = run
+  void run.finally(() => {
+    if (deviceRefreshInFlight === run) deviceRefreshInFlight = null
+  })
+  return run
 }
 
 /**
@@ -44,7 +54,10 @@ function fetchAvDevices(): Promise<AvDevices> {
  */
 function enumerationFailure(err: Error | null, stderr: string): string | null {
   if (/AVFoundation (video|audio) devices:/i.test(stderr)) return null
-  const line = stderr.split('\n').map((l) => l.trim()).find(Boolean)
+  const line = stderr
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean)
   if (line) return line
   return err ? String(err.message || err) : 'ffmpeg produced no output'
 }
@@ -55,8 +68,9 @@ function enumerationFailure(err: Error | null, stderr: string): string | null {
  */
 export async function listAvDevices(): Promise<AvDevices> {
   if (deviceCache) {
-    // Refresh in background so next call is still fast
-    fetchAvDevices().then(cacheIfHealthy)
+    if (Date.now() - deviceCacheAt > DEVICE_CACHE_TTL_MS) {
+      void fetchAvDevices().then(cacheIfHealthy)
+    }
     return deviceCache
   }
   const fresh = await fetchAvDevices()
@@ -64,12 +78,22 @@ export async function listAvDevices(): Promise<AvDevices> {
   return fresh
 }
 
-/**
- * Never cache a failed run: a repaired ffmpeg has to be visible to the next
- * "Check again" without relaunching the app.
- */
+export function listAvDevicesFast(): AvDevices {
+  if (deviceCache) {
+    if (Date.now() - deviceCacheAt > DEVICE_CACHE_TTL_MS) {
+      void fetchAvDevices().then(cacheIfHealthy)
+    }
+    return deviceCache
+  }
+  void fetchAvDevices().then(cacheIfHealthy)
+  return { video: [], audio: [] }
+}
+
 function cacheIfHealthy(d: AvDevices): void {
-  if (!d.error) deviceCache = d
+  if (!d.error) {
+    deviceCache = d
+    deviceCacheAt = Date.now()
+  }
 }
 
 /** Pre-warm the device cache at app startup so the first recording is instant. */

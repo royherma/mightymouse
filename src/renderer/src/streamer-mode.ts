@@ -137,11 +137,21 @@ const BACKDROP_IDS = new Set<string>(STUDIO_BACKDROPS.map((b) => b.id))
 const WEBCAM_SHAPE_IDS = new Set<string>(WEBCAM_SHAPES.map((w) => w.id))
 
 const listeners = new Set<() => void>()
-const notify = (): void => listeners.forEach((fn) => fn())
+const redactedCountListeners = new Set<() => void>()
+const notify = (): void => {
+  listeners.forEach((fn) => fn())
+  redactedCountListeners.forEach((fn) => fn())
+}
+const notifyRedactedCount = (): void => redactedCountListeners.forEach((fn) => fn())
 
 export function subscribeStreamer(fn: () => void): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
+}
+
+export function subscribeRedactedCount(fn: () => void): () => void {
+  redactedCountListeners.add(fn)
+  return () => redactedCountListeners.delete(fn)
 }
 
 function parseConfig(raw: string | null): StreamerConfig {
@@ -311,7 +321,7 @@ function recordRedactedSecret(match: string): void {
     redactedNotifyQueued = true
     queueMicrotask(() => {
       redactedNotifyQueued = false
-      notify()
+      notifyRedactedCount()
     })
   }
 }
@@ -662,9 +672,25 @@ function tableCellSpan(line: string, col: number): [number, number] | null {
   return [left + 1, right]
 }
 
+const LINE_SECRET_CACHE = new Map<string, [number, number][]>()
+const LINE_SECRET_CACHE_MAX = 4000
+
+function cachedLineSecretRanges(line: string): [number, number][] {
+  if (line.length < 4) return []
+  const hit = LINE_SECRET_CACHE.get(line)
+  if (hit !== undefined) return hit
+  const ranges = secretRanges(line)
+  if (LINE_SECRET_CACHE.size >= LINE_SECRET_CACHE_MAX) {
+    LINE_SECRET_CACHE.clear()
+  }
+  LINE_SECRET_CACHE.set(line, ranges)
+  return ranges
+}
+
 function addWrappedTableNames(lines: readonly string[], ranges: [number, number][][]): void {
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i]
+    if (!line.includes('@')) continue
     for (const m of line.matchAll(EMAIL_RE)) {
       const cell = tableCellSpan(line, m.index)
       if (!cell) continue
@@ -688,20 +714,53 @@ export function screenSecretRanges(lines: readonly string[], cols: number): [num
     const end = line.replace(/[\s│]+$/, '')
     return end.length >= cols - WRAP_SLACK_COLS && KEY_CHAR.test(end.slice(-1)) && KEY_CHAR.test(next.replace(/^[\s│]*/, '').slice(0, 1))
   }
-  const a = collectRanges(lines, wraps)
-  const b = collectRanges(lines, () => false)
-  const combined: [number, number][][] = lines.map((_, i) => [...a[i], ...b[i]])
+  const combined: [number, number][][] = new Array(lines.length)
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const hits = cachedLineSecretRanges(line)
+    if (hits.length === 0) {
+      combined[i] = []
+    } else {
+      const copy: [number, number][] = new Array(hits.length)
+      for (let j = 0; j < hits.length; j++) {
+        const h = hits[j]
+        recordRedactedSecret(line.slice(h[0], h[1]))
+        copy[j] = [h[0], h[1]]
+      }
+      combined[i] = copy
+    }
+  }
+  let i = 0
+  while (i < lines.length - 1) {
+    if (!wraps(lines[i], lines[i + 1])) {
+      i++
+      continue
+    }
+    let endIdx = i + 1
+    while (endIdx < lines.length - 1 && wraps(lines[endIdx], lines[endIdx + 1])) {
+      endIdx++
+    }
+    const slice = lines.slice(i, endIdx + 1)
+    const wrapped = collectRanges(slice, wraps)
+    for (let k = 0; k < wrapped.length; k++) {
+      if (wrapped[k].length) combined[i + k].push(...wrapped[k])
+    }
+    i = endIdx + 1
+  }
   addWrappedTableNames(lines, combined)
-  return combined.map((row) => {
-    const merged = row.sort((x, y) => x[0] - y[0])
+  for (let r = 0; r < combined.length; r++) {
+    const row = combined[r]
+    if (row.length <= 1) continue
+    row.sort((x, y) => x[0] - y[0])
     const out: [number, number][] = []
-    for (const [s, e] of merged) {
+    for (const [s, e] of row) {
       const prev = out[out.length - 1]
       if (prev && s <= prev[1]) prev[1] = Math.max(prev[1], e)
       else out.push([s, e])
     }
-    return out
-  })
+    combined[r] = out
+  }
+  return combined
 }
 
 /** Same length per line as given, so colours, links and the cursor still line up. */

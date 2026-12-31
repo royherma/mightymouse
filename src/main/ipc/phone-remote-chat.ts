@@ -27,7 +27,11 @@ import { ANALYTICS_EVENT } from '../../shared/analytics-events'
 import { relaySnapshot } from '../agent-relay/wire'
 import { relayRequestStore } from '../agent-relay/store'
 import { recordJournal } from '../phone-remote/connection-journal'
-import { listedAgentSessions, setAgentSessionBusy, type AgentSession } from '../agent-relay/mcp/http-listener'
+import {
+  listedAgentSessions,
+  setAgentSessionBusy,
+  type AgentSession
+} from '../agent-relay/mcp/http-listener'
 import { capturePaneTail, sendPaneKeys, sendPaneText } from '../agent-relay/picker-keys'
 import { resolveOrigin, setTmuxZoom } from '../agent-relay/origin-resolver'
 import { resolveSessionRef, startSessionWrap } from '../agent-relay/session-control'
@@ -64,7 +68,12 @@ import { senderMatchKey, cardSummary } from '../../shared/relay-cards'
 import { RELAY_TAP_OUTCOMES, type ChatProjectWire } from '../../shared/phone-remote-protocol'
 import { pickSendRouteFor } from '../send-route'
 import { sendToPhone, type PhoneRemoteMessage } from '../phone-remote/server'
-import { bumpPhoneMessage, bumpPhoneMoves, bumpPhoneClicks, bumpPhoneChatTurns } from './phone-remote-audio'
+import {
+  bumpPhoneMessage,
+  bumpPhoneMoves,
+  bumpPhoneClicks,
+  bumpPhoneChatTurns
+} from './phone-remote-audio'
 
 type Msg<T extends PhoneRemoteMessage['type']> = Extract<PhoneRemoteMessage, { type: T }>
 
@@ -160,7 +169,10 @@ export async function warmProjectImages(paths: Iterable<string | undefined>): Pr
   if (pending.size > 0) await Promise.all([...pending].map(svgToPngAsync))
 }
 
-export function projectImageBase64(path: string | undefined, onWarm?: () => void): string | undefined {
+export function projectImageBase64(
+  path: string | undefined,
+  onWarm?: () => void
+): string | undefined {
   if (!path) return undefined
   if (projectImageCache.has(path)) return projectImageCache.get(path)
   if (path.toLowerCase().endsWith('.svg')) {
@@ -176,7 +188,9 @@ export function projectImageBase64(path: string | undefined, onWarm?: () => void
     return undefined
   }
   const img = nativeImage.createFromPath(path)
-  const encoded = img.isEmpty() ? undefined : img.resize({ width: 80, height: 80 }).toPNG().toString('base64')
+  const encoded = img.isEmpty()
+    ? undefined
+    : img.resize({ width: 80, height: 80 }).toPNG().toString('base64')
   projectImageCache.set(path, encoded)
   return encoded
 }
@@ -205,7 +219,8 @@ function sidebarGroups(): (s: Readonly<MightySession>) => number {
   const pinned = live.filter((p) => p.pinned)
   const rank = new Map(pinned.map((p, i) => [p.id, i]))
   live.filter((p) => !p.pinned).forEach((p, i) => rank.set(p.id, pinned.length + 1 + i))
-  return (s) => (s.pinned ? pinned.length : !s.projectId ? live.length + 1 : (rank.get(s.projectId) ?? -1))
+  return (s) =>
+    s.pinned ? pinned.length : !s.projectId ? live.length + 1 : (rank.get(s.projectId) ?? -1)
 }
 
 export function sendChatSessions(offset: number): void {
@@ -356,7 +371,7 @@ export async function handleChatSend(
       reply:
         result.error === undefined || result.error === 'stopped'
           ? result.answer
-          : CONFIG.UI_LABELS.RUN_FAIL_REASON[result.error] ?? CONFIG.UI_LABELS.RUN_FAIL_UNKNOWN
+          : (CONFIG.UI_LABELS.RUN_FAIL_REASON[result.error] ?? CONFIG.UI_LABELS.RUN_FAIL_UNKNOWN)
     })
   } catch (err) {
     flushChunks()
@@ -441,13 +456,18 @@ export function forPhone(turns: SentTurn[]): { text: string; at: number }[] {
   return turns.map(({ text, at }) => ({ text, at }))
 }
 
-export function recordOpeningTurn(start: { pane: string; cwd: string }, text: string, files: string[] = []): void {
+export function recordOpeningTurn(
+  start: { pane: string; cwd: string },
+  text: string,
+  files: string[] = []
+): void {
   if (!start.cwd || (!text && files.length === 0)) return
   openingTurns.push({ pane: start.pane, cwd: start.cwd, turn: sentTurn(text, files) })
 }
 
 // Never the bare label: every unnamed agent in a folder shares it, so one agent's messages showed in another's chat.
-const sentKey = (s: AgentSession): string => (s.facts?.pid ? `pid:${s.facts.pid}` : (s.sessionId ?? s.label))
+const sentKey = (s: AgentSession): string =>
+  s.facts?.pid ? `pid:${s.facts.pid}` : (s.sessionId ?? s.label)
 
 export function recordSentTurn(key: string, text: string, files: string[] = []): SentTurn[] {
   const turns = sentTurns.get(key) ?? []
@@ -464,14 +484,26 @@ export async function sendToSession(
   files: string[],
   opts: { context?: string; echoLabel?: string } = {}
 ): Promise<'tmux' | 'tty' | 'skipped'> {
-  const via = await sendPaneText(session.origin, agentMessageBody(files, (opts.context ?? '') + said), session.facts?.pid)
+  const via = await sendPaneText(
+    session.origin,
+    agentMessageBody(files, (opts.context ?? '') + said),
+    session.facts?.pid
+  )
   if (via === 'skipped') return via
   const turns = recordSentTurn(sentKey(session), said, files)
-  sendToPhone({ type: 'relaySessionSent', label: opts.echoLabel ?? session.label, turns: forPhone(turns) })
+  sendToPhone({
+    type: 'relaySessionSent',
+    label: opts.echoLabel ?? session.label,
+    turns: forPhone(turns)
+  })
   return via
 }
 
-function claimOpening(session: { cwd?: string; since: number; origin?: { tmuxPane?: string } }): SentTurn | undefined {
+function claimOpening(session: {
+  cwd?: string
+  since: number
+  origin?: { tmuxPane?: string }
+}): SentTurn | undefined {
   const now = Date.now()
   for (let i = openingTurns.length - 1; i >= 0; i--) {
     if (now - openingTurns[i].turn.at > OPENING_TTL_MS) openingTurns.splice(i, 1)
@@ -533,7 +565,9 @@ async function gatherSuggestSignals(
 }> {
   let paneTail: string | undefined
   try {
-    const tail = session.origin ? await capturePaneTail(session.origin, paneLines, paneMaxChars) : null
+    const tail = session.origin
+      ? await capturePaneTail(session.origin, paneLines, paneMaxChars)
+      : null
     paneTail = tail?.trim() || undefined
   } catch {
     paneTail = undefined
@@ -541,7 +575,9 @@ async function gatherSuggestSignals(
 
   const snapshot = relaySnapshot()
   const sender = senderMatchKey(session.stated ?? session.label)
-  const pendingCount = snapshot.pending.filter((r) => senderMatchKey(r.params.from) === sender).length
+  const pendingCount = snapshot.pending.filter(
+    (r) => senderMatchKey(r.params.from) === sender
+  ).length
   const recentCards = [...snapshot.pending, ...snapshot.resolved]
     .filter((r) => senderMatchKey(r.params.from) === sender)
     .sort((a, b) => a.createdAt - b.createdAt)
@@ -624,7 +660,9 @@ export async function suggestForSession(
   suggestInFlight.set(key, done)
 
   const finish = (suggestions: Suggestion[]): void => {
-    devLog.log(`[suggest] done label=${label} n=${suggestions.length} ${JSON.stringify(suggestions)}`)
+    devLog.log(
+      `[suggest] done label=${label} n=${suggestions.length} ${JSON.stringify(suggestions)}`
+    )
     suggestInFlight.delete(key)
     suggestCache.set(key, suggestions)
     sendToPhone({ type: 'relaySuggestions', label, tldr, suggestions })
@@ -641,7 +679,9 @@ export async function suggestForSession(
       branch: session.facts?.branch,
       agent: session.facts?.agent,
       model: session.facts?.model,
-      age: session.since ? `${Math.max(1, Math.round((Date.now() - session.since) / 60000))}m` : undefined,
+      age: session.since
+        ? `${Math.max(1, Math.round((Date.now() - session.since) / 60000))}m`
+        : undefined,
       recent,
       paneTail
     }),
@@ -680,7 +720,8 @@ export async function tactileSuggestForSession(
   const { paneTail, lastUser, lastAgent, filesTouched, recentCards } = signals
 
   const now = Date.now()
-  const working = sessionIsWorking(session, now)
+  const awaitingReply = signals.lastUserAt > signals.lastAgentAt
+  const working = sessionIsWorking(session, now) || awaitingReply
   const health = signals.pendingCount > 0 ? 'waiting' : working ? 'working' : 'idle'
   const workingMs = working && session.busySince ? Math.max(0, now - session.busySince) : undefined
   const extractedChoices = extractExplicitChoices(lastAgent || paneTail)
@@ -734,7 +775,9 @@ export async function tactileSuggestForSession(
 
   if (opts.instant || skipAi) {
     if (!opts.instant) {
-      devLog.log(`[tactile-suggest] skip label=${session.label} phase=${phase} rich=${hasRichContext}`)
+      devLog.log(
+        `[tactile-suggest] skip label=${session.label} phase=${phase} rich=${hasRichContext}`
+      )
     }
     return base
   }
@@ -758,9 +801,15 @@ export async function tactileSuggestForSession(
   const backend = PREFS.getBackend()
   const startedAt = Date.now()
   let resolvedModel = ''
-  devLog.log(`[tactile-suggest] ai-start label=${session.label} backend=${backend} phase=${phase} surface=${surface}`)
+  devLog.log(
+    `[tactile-suggest] ai-start label=${session.label} backend=${backend} phase=${phase} surface=${surface}`
+  )
 
-  const finish = (aiPrimary: TactileSuggestResult['primary'], exitCode?: number, err?: string): void => {
+  const finish = (
+    aiPrimary: TactileSuggestResult['primary'],
+    exitCode?: number,
+    err?: string
+  ): void => {
     tactileInFlight.delete(fingerprint)
     const result: TactileSuggestResult =
       aiPrimary.length > 0
@@ -828,14 +877,23 @@ const PHONE_MODEL_PREFS_FILE = join(PATHS.ROOT, 'phone-model-prefs.json')
 type PhoneModelPrefs = { chat: string[]; code: string[]; efforts: Record<string, string> }
 
 function readPhoneModelPrefs(): PhoneModelPrefs {
-  const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : [])
+  const ids = (v: unknown): string[] =>
+    Array.isArray(v) ? v.filter((id): id is string => typeof id === 'string') : []
   try {
-    const saved = JSON.parse(readFileSync(PHONE_MODEL_PREFS_FILE, 'utf-8')) as Record<string, unknown>
-    const efforts = saved.efforts && typeof saved.efforts === 'object' ? saved.efforts as Record<string, unknown> : {}
+    const saved = JSON.parse(readFileSync(PHONE_MODEL_PREFS_FILE, 'utf-8')) as Record<
+      string,
+      unknown
+    >
+    const efforts =
+      saved.efforts && typeof saved.efforts === 'object'
+        ? (saved.efforts as Record<string, unknown>)
+        : {}
     return {
       chat: ids(saved.chat),
       code: ids(saved.code),
-      efforts: Object.fromEntries(Object.entries(efforts).filter((e): e is [string, string] => typeof e[1] === 'string'))
+      efforts: Object.fromEntries(
+        Object.entries(efforts).filter((e): e is [string, string] => typeof e[1] === 'string')
+      )
     }
   } catch {
     return { chat: [], code: [], efforts: {} }
@@ -872,12 +930,17 @@ export function handleChatSetThink(on: boolean): void {
 
 function sendChatModels(): void {
   const current = PREFS.getBackend()
-  const ids = (Object.keys(BACKENDS) as BackendId[]).filter((id) => id === current || readyBackends.has(id))
-  const auto = ids.includes('mightymouse') ? [{ id: AUTO_CHAT_MODEL, label: 'Auto', icon: 'auto' }] : []
+  const ids = (Object.keys(BACKENDS) as BackendId[]).filter(
+    (id) => id === current || readyBackends.has(id)
+  )
+  const auto = ids.includes('mightymouse')
+    ? [{ id: AUTO_CHAT_MODEL, label: 'Auto', icon: 'auto' }]
+    : []
   sendToPhone({
     type: 'models',
     scope: 'chat',
-    current: current === 'mightymouse' && PREFS.getSelectedModel() === '' ? AUTO_CHAT_MODEL : current,
+    current:
+      current === 'mightymouse' && PREFS.getSelectedModel() === '' ? AUTO_CHAT_MODEL : current,
     options: [
       ...auto,
       ...ids.map((id) => ({
@@ -921,7 +984,11 @@ export function handleChatSendMsg(msg: Msg<'chatSend'>): void {
 export async function handleSendRoute(msg: Msg<'sendRoute'>): Promise<void> {
   if (typeof msg.id !== 'string' || msg.id.length > 64 || typeof msg.text !== 'string') return
   const project = typeof msg.projectId === 'string' ? MIGHTY.getProject(msg.projectId) : null
-  const route = await pickSendRouteFor(msg.text, project?.defaultBackend ?? PREFS.getBackend(), Boolean(project?.repoFolder))
+  const route = await pickSendRouteFor(
+    msg.text,
+    project?.defaultBackend ?? PREFS.getBackend(),
+    Boolean(project?.repoFolder)
+  )
   sendToPhone({ type: 'sendRouteResult', id: msg.id, route })
 }
 
@@ -1005,15 +1072,18 @@ export function handleRelaySetTurnEndPing(
 
 export function handleRelaySessionPeek(msg: Msg<'relaySessionPeek'>): void {
   if (typeof msg.label !== 'string' || msg.label.trim() === '') return
-  const session = listedAgentSessions().find(
-    (s) => s.label === msg.label || s.stated === msg.label
-  )
+  const session = listedAgentSessions().find((s) => s.label === msg.label || s.stated === msg.label)
   void capturePaneTail(session?.origin).then((preview) => {
     // Always answers, even empty. Returning silently here left the phone's
     // refresh with nothing to resolve against, so a failed capture and a
     // quiet agent both read as the button doing nothing at all.
     if (!preview) {
-      sendToPhone({ type: 'relaySessionPreview', label: msg.label, preview: '', outcome: 'unavailable' })
+      sendToPhone({
+        type: 'relaySessionPreview',
+        label: msg.label,
+        preview: '',
+        outcome: 'unavailable'
+      })
       return
     }
     const seenBefore = previewIsUnchanged(msg.label, preview)

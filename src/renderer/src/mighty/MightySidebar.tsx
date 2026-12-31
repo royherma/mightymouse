@@ -520,37 +520,34 @@ export function MightySidebar({
       <div className="mighty-sidebar-foot mx-3 mb-1 mt-1.5 shrink-0 border-t border-[var(--border-subtle)] pt-2.5">
         <FreeDomainNotice onOpenInfra={openInfra} />
       <SidebarNotices />
-        <div className="group relative">
-        <Button
-          variant="bare"
-          onClick={() => onSelect('settings')}
-          title={SETTINGS.label}
-          aria-current={tab === 'settings' ? 'page' : undefined}
-          className={`flex h-[34px] w-full min-w-0 items-center gap-[9px] rounded-[7px] px-2 text-left text-[13px] font-[475] text-[var(--text-muted-dark)] hover:bg-[var(--bg-hover)] ${
-            tab === 'settings' ? 'bg-[var(--bg-hover)] text-on-surface' : ''
-          }`}
-        >
+        <div className="flex h-[34px] w-full min-w-0 items-center gap-[9px] rounded-[7px] px-2 text-[13px] font-[475] text-[var(--text-muted-dark)]">
           {account ? (
             <>
               <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full bg-surface3 text-[10px] font-[650]">
                 {userName.charAt(0).toUpperCase()}
               </span>
-              <span className="min-w-0 flex-1 truncate" data-broadcast-sensitive="">{userName}</span>
-              <SETTINGS.icon size={16} className="shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate select-none" data-broadcast-sensitive="">{userName}</span>
             </>
           ) : (
-            <>
-              <SETTINGS.icon size={16} className="shrink-0 text-muted" />
-              <span className="min-w-0 flex-1 truncate">{SETTINGS.label}</span>
-            </>
+            <span className="min-w-0 flex-1 truncate select-none text-muted">{SETTINGS.label}</span>
           )}
-        </Button>
-        <ThemePicker
-          kind="look"
-          className="absolute right-9 top-1/2 -translate-y-1/2 opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100"
-        >
-          <Palette size={15} />
-        </ThemePicker>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <ThemePicker kind="look" className="text-muted hover:text-on-surface">
+              <Palette size={15} />
+            </ThemePicker>
+            <Button
+              variant="icon"
+              onClick={() => onSelect('settings')}
+              title={SETTINGS.label}
+              aria-label={SETTINGS.label}
+              aria-current={tab === 'settings' ? 'page' : undefined}
+              className={`rounded-[6px] text-muted hover:bg-[var(--bg-hover)] hover:text-on-surface ${
+                tab === 'settings' ? 'bg-[var(--bg-hover)] text-on-surface' : ''
+              }`}
+            >
+              <SETTINGS.icon size={16} />
+            </Button>
+          </div>
         </div>
       </div>
       <div

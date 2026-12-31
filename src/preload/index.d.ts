@@ -271,7 +271,7 @@ interface CustomAPI {
 
   actionsLoad: () => Promise<QuickAction[]>
   actionsSave: (actions: QuickAction[]) => Promise<QuickAction[]>
-  skillsList: () => Promise<SkillInfo[]>
+  skillsList: (opts?: { harness?: string; cwd?: string }) => Promise<SkillInfo[]>
 
   onHistoryData: (callback: (items: HistoryItem[]) => void) => () => void
   onBusyPhase: (callback: (payload: BusyPhasePayload) => void) => () => void
@@ -1093,7 +1093,15 @@ interface CustomAPI {
     ownCopy?: boolean
   }) => Promise<{ ok: true; pane: string } | { ok: false; reason: string }>
   codeBuildHandoff: (sessionRef: string) => Promise<
-    | { ok: true; cwd: string; project: string; title: string; fromProvider: string; prompt: string; handoffFile?: string }
+    | {
+        ok: true
+        cwd: string
+        project: string
+        title: string
+        fromProvider: string
+        prompt: string
+        handoffFile?: string
+      }
     | { ok: false; reason: string }
   >
   codeWakeSession: (input: {
@@ -1470,9 +1478,7 @@ interface CustomAPI {
     publishSite: (projectId: string, name: string) => Promise<import('../shared/infra').SiteState>
     unpublishSite: (projectId: string) => Promise<import('../shared/infra').SiteState>
     domainsList: () => Promise<import('../shared/infra').DomainsState>
-    domainsSearch: (
-      q: string
-    ) => Promise<{
+    domainsSearch: (q: string) => Promise<{
       domains: import('../shared/infra').DomainSearchItem[]
       sandbox: boolean
       error?: string
@@ -1618,9 +1624,7 @@ interface CustomAPI {
   }
   roles: {
     getSnapshot: () => Promise<import('../shared/roles').RoleSnapshot>
-    upsert: (
-      payload: import('../shared/roles').RoleUpsertPayload
-    ) => Promise<{
+    upsert: (payload: import('../shared/roles').RoleUpsertPayload) => Promise<{
       role: import('../shared/roles').RoleConfig
       snapshot: import('../shared/roles').RoleSnapshot
     }>

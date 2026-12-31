@@ -48,4 +48,20 @@ describe('takeEndSubmit: "send it" at the end pastes then presses Enter', () => 
   it('formatTranscript leaves the phrase in place for takeEndSubmit to find', () => {
     expect(formatTranscript('Fix the bug, send it.', 'en', ON)).toContain('send it')
   })
+
+  it('strips repeated trailing send cues (e.g. "send it, send it" or "press enter, send it")', () => {
+    expect(take('Fix the bug, send it, send it.')).toEqual({ text: 'Fix the bug', submit: true })
+    expect(take('Ship it, press enter, send it!')).toEqual({ text: 'Ship it', submit: true })
+    expect(take('Deploy now, and then send it, and send it.')).toEqual({
+      text: 'Deploy now',
+      submit: true
+    })
+  })
+
+  it('allows an optional trailing "please" and quotes or ellipsis after the cue', () => {
+    expect(take('Fix the bug, send it please.')).toEqual({ text: 'Fix the bug', submit: true })
+    expect(take('Fix the bug, send it, please!')).toEqual({ text: 'Fix the bug', submit: true })
+    expect(take('Fix the bug, send it…')).toEqual({ text: 'Fix the bug', submit: true })
+    expect(take('Fix the bug, send it."')).toEqual({ text: 'Fix the bug', submit: true })
+  })
 })

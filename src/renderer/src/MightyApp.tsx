@@ -2,6 +2,7 @@ import { JSX, lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, use
 import { WindowFrame } from './WindowFrame'
 import { Row } from './components/Layout'
 import { Button } from './components/Button'
+import { Modal } from './components/Modal'
 import { UpdateNudge } from './components/UpdateNudge'
 import { ViewModeMenu } from './components/ViewModeMenu'
 import { CodePanel, codeViewTitle } from './components/CodePanel'
@@ -41,6 +42,7 @@ import {
   getRedactedSecretCount,
   getStreamerConfig,
   setStreamerEnabled,
+  subscribeRedactedCount,
   subscribeStreamer,
   toggleBroadcastMode
 } from './streamer-mode'
@@ -60,9 +62,47 @@ const JobsTab = lazy(() => import('./mighty/MightySecondaryTabs').then((m) => ({
 const MadeTab = lazy(() => import('./mighty/MightySecondaryTabs').then((m) => ({ default: m.MadeTab })))
 const SettingsApp = lazy(() => import('./SettingsApp'))
 
+function BroadcastBadge(): JSX.Element {
+  const redactedCount = useSyncExternalStore(
+    subscribeRedactedCount,
+    getRedactedSecretCount,
+    getRedactedSecretCount
+  )
+  return (
+    <Button
+      variant="bare"
+      onClick={toggleBroadcastMode}
+      title="Streamer mode on - hiding sensitive info (⌘⇧B to turn off)"
+      aria-label="Turn off Streamer mode"
+      className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs font-semibold"
+      style={{
+        color: 'var(--blue)',
+        background: 'var(--blue-bg-subtle)',
+        border: '1px solid var(--blue-border-subtle)'
+      }}
+    >
+      <Shield size={11} />
+      <span>{redactedCount > 0 ? `Streamer · ${redactedCount}` : 'Streamer'}</span>
+    </Button>
+  )
+}
+
 export default function MightyApp(): JSX.Element {
-  const [tab, setTab] = useState<Tab>(readLastTab)
+  const [simple] = useState(() => new URLSearchParams(window.location.search).has('simple'))
+  const [settingsOpen, setSettingsOpen] = useState(
+    () => !new URLSearchParams(window.location.search).has('simple') && new URLSearchParams(window.location.search).get('tab') === 'settings'
+  )
+  const [tab, setTab] = useState<Tab>(() => {
+    const last = readLastTab()
+    return last === 'settings' && !new URLSearchParams(window.location.search).has('simple') ? 'chat' : last
+  })
   useEffect(() => rememberTab(tab), [tab])
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void import('./SettingsApp')
+    }, 1500)
+    return () => clearTimeout(t)
+  }, [])
   usePaneZoomKeys()
   const [mode, setMode] = useState<'chat' | 'code'>(() => (readLastTab() === 'code' ? 'code' : 'chat'))
   if ((tab === 'chat' || tab === 'code') && mode !== tab) setMode(tab)
@@ -86,7 +126,6 @@ export default function MightyApp(): JSX.Element {
   const [bubbaOpened, setBubbaOpened] = useState(false)
   if (tab === 'bubba' && !bubbaOpened) setBubbaOpened(true)
   const relay = useAgentRelay()
-  const [simple] = useState(() => new URLSearchParams(window.location.search).has('simple'))
   const [oneAppOn] = useOneAppSwitch()
   const codeHere = relay.enabled || !relay.known
   const oneApp = oneAppOn && codeHere && !simple
@@ -207,12 +246,17 @@ export default function MightyApp(): JSX.Element {
     })
   }, [])
 
+  const openSettings = useCallback(() => {
+    if (simple) setTab('settings')
+    else setSettingsOpen(true)
+  }, [simple])
+
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('tab') === 'settings') {
-      queueMicrotask(() => setTab('settings'))
+      queueMicrotask(() => openSettings())
     }
-    return window.api.onSettingsFocusSection(() => setTab('settings'))
-  }, [])
+    return window.api.onSettingsFocusSection(() => openSettings())
+  }, [openSettings])
 
   useEffect(() => {
     return window.api.onMightyFocusCode((codeTab) => {
@@ -393,7 +437,8 @@ export default function MightyApp(): JSX.Element {
       }
       if (e.key === ',') {
         e.preventDefault()
-        setTab('settings')
+        if (simple) setTab('settings')
+        else setSettingsOpen((o) => !o)
         return
       }
       if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
@@ -417,11 +462,10 @@ export default function MightyApp(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tabs, nerdMode, setNerdMode, tab, mode, isAdmin, toggleSidebar, toggleMiddlePane, toggleActiveRightRail, nav])
+  }, [tabs, nerdMode, setNerdMode, tab, mode, isAdmin, simple, toggleSidebar, toggleMiddlePane, toggleActiveRightRail, nav])
 
   const backLabel = nav.back && !(oneApp && (nav.back === 'chat' || nav.back === 'code')) ? tabLabel(nav.back) : null
   const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)
-  const redactedCount = useSyncExternalStore(subscribeStreamer, getRedactedSecretCount, getRedactedSecretCount)
   useEffect(() => {
     if (getStreamerConfig().enabled) setStreamerEnabled(false)
   }, [])
@@ -467,23 +511,7 @@ export default function MightyApp(): JSX.Element {
         }
         action={
           <Row>
-            {broadcastMode && (
-              <Button
-                variant="bare"
-                onClick={toggleBroadcastMode}
-                title="Streamer mode on - hiding sensitive info (⌘⇧B to turn off)"
-                aria-label="Turn off Streamer mode"
-                className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs font-semibold"
-                style={{
-                  color: 'var(--blue)',
-                  background: 'var(--blue-bg-subtle)',
-                  border: '1px solid var(--blue-border-subtle)'
-                }}
-              >
-                <Shield size={11} />
-                <span>{redactedCount > 0 ? `Streamer · ${redactedCount}` : 'Streamer'}</span>
-              </Button>
-            )}
+            {broadcastMode && <BroadcastBadge />}
             {(tab === 'chat' || tab === 'code') && (
               <ViewModeMenu nerdMode={nerdMode} setNerdMode={setNerdMode} withTerminal={tab === 'code'} />
             )}
@@ -526,7 +554,7 @@ export default function MightyApp(): JSX.Element {
         <div className="flex min-h-0 flex-1">
           {showList && tab !== 'settings' && !simple && (
             <MightySidebar
-              tab={tab}
+              tab={settingsOpen ? 'settings' : tab}
               mode={sidebarMode}
               oneApp={oneApp}
               codeAvailable={relay.enabled || tab === 'code'}
@@ -534,6 +562,10 @@ export default function MightyApp(): JSX.Element {
               codeView={codeTab}
               openSessions={openSessions}
               onSelect={(next) => {
+                if (next === 'settings') {
+                  openSettings()
+                  return
+                }
                 if (next === 'code' && tab === 'code') setCodeTab('agents')
                 if (next === 'chat' || next === 'code') setAllMode(false)
                 setTab(next)
@@ -677,15 +709,30 @@ export default function MightyApp(): JSX.Element {
                   )}
                 </div>
               )}
-              {tab === 'settings' && (
+              {tab === 'settings' && simple && (
                 <SettingsApp
-                  onBack={simple ? undefined : () => setTab(mode)}
                   chat={settingsHooks}
                 />
               )}
             </Suspense>
           </div>
         </div>
+        {settingsOpen && !simple && (
+          <Modal
+            label={CONFIG.UI_LABELS.SETTINGS}
+            onClose={() => setSettingsOpen(false)}
+            backdropClassName="fixed inset-0 z-50 grid place-items-center bg-black/40 p-6"
+            className="flex h-[min(86vh,800px)] w-[min(940px,92vw)] flex-col overflow-hidden rounded-xl border border-surface3 bg-bg shadow-2xl"
+          >
+            <Suspense fallback={null}>
+              <SettingsApp
+                modal
+                onBack={() => setSettingsOpen(false)}
+                chat={settingsHooks}
+              />
+            </Suspense>
+          </Modal>
+        )}
       </WindowFrame>
     </OneAppProvider>
   )

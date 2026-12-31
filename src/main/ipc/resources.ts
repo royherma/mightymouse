@@ -14,7 +14,6 @@ import { PREFS } from '../store/prefs'
 const execFileAsync = promisify(execFile)
 
 const FAST_MS = 1000
-const SLOW_MS = 30_000
 const PRESSURE_MS = 10_000
 
 let cachedTotalCores: number | null = null
@@ -173,13 +172,21 @@ async function tick(): Promise<void> {
     if (watching && !latestSnapshot) await pushFailed()
   } finally {
     running = false
-    arm(watching ? FAST_MS : SLOW_MS)
+    if (watching) arm(FAST_MS)
   }
 }
 
 function setWatching(open: boolean): void {
   watching = open
-  if (open && latestSnapshot) push('all')
+  if (!open) {
+    if (timer) {
+      clearTimeout(timer)
+      timer = null
+    }
+    return
+  }
+  startResourceHistory(() => (watching ? latestRows : null))
+  if (latestSnapshot) push('all')
   maybePressure()
   if (!running) arm(0)
 }
@@ -203,11 +210,10 @@ export function startResourceRecording(): void {
   setResourcesVisibilityHandler(setWatching)
   const win = getResourcesWindow()
   if (win && !win.isDestroyed() && win.isVisible()) setWatching(true)
-  else if (!running) arm(0)
-  startResourceHistory(() => latestRows)
 }
 
 export function registerResourcesIpc(): void {
+  setResourcesVisibilityHandler(setWatching)
   ipcMain.handle(CHANNELS.resourcesSnapshot, (): Promise<ResourceSnapshot> => cachedOrEmpty())
   ipcMain.handle(CHANNELS.resourcesAsk, (_e, text: unknown) => {
     const q = typeof text === 'string' ? text.trim() : ''

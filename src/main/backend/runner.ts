@@ -1,5 +1,5 @@
 import { spawn } from 'child_process'
-import { writeFileSync, appendFileSync, readFileSync, readdirSync, openSync, readSync, closeSync, fstatSync } from 'fs'
+import { writeFileSync, appendFileSync, createWriteStream, readFileSync, readdirSync, openSync, readSync, closeSync, fstatSync } from 'fs'
 import { join } from 'path'
 import { unlinkSync } from 'fs'
 import { PATHS } from '../store/paths'
@@ -499,12 +499,6 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   // file is still written (the CLI reads it as input) but unlinked once the run
   // ends — see scrubTmp(). logRun()/outFile/the prompt-text dump all no-op.
   const incognito = PREFS.getIncognito()
-  const logRun = (s: string): void => {
-    if (incognito) return
-    try { appendFileSync(PATHS.LOG, s, 'utf-8') } catch (err) { console.error('Failed to append run log:', err) }
-  }
-  // Best-effort removal of the per-run tmp files when incognito is on, so no
-  // prompt/response text lingers on disk even for the 24h cleanupTmp window.
   const scrubTmp = (): void => {
     if (!incognito) return
     for (const f of [promptFile, outFile]) {
@@ -707,7 +701,41 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   if (opts.extraEnv) spawnEnv = { ...spawnEnv, ...opts.extraEnv }
 
   opts.onTransportResolved?.('shell')
-  // Log execution
+  const openAppendStream = (
+    file: string,
+    onError?: (err: Error) => void
+  ): { write: (s: string) => void; end: () => void } => {
+    try {
+      const s = createWriteStream(file, { flags: 'a', encoding: 'utf-8' })
+      s.on('error', (err) => onError?.(err))
+      return s
+    } catch {
+      return {
+        write: (s: string) => {
+          try {
+            appendFileSync(file, s, 'utf-8')
+          } catch (err) {
+            if (err instanceof Error) onError?.(err)
+          }
+        },
+        end: () => {}
+      }
+    }
+  }
+  const outStream = incognito ? null : openAppendStream(outFile)
+  const logStream = incognito
+    ? null
+    : openAppendStream(PATHS.LOG, (err) => console.error('Failed to append run log:', err))
+  const logRun = (s: string): void => {
+    logStream?.write(s)
+  }
+  let streamsClosed = false
+  const closeStreams = (): void => {
+    if (streamsClosed) return
+    streamsClosed = true
+    outStream?.end()
+    logStream?.end()
+  }
   const logMsg = `[${new Date().toLocaleString()}] [${runId}] ${backend} spawn: ${cmd}\n`
   logRun(`=== RUN ${runId} ===\n${logMsg}`)
 
@@ -766,6 +794,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
     timedOut = true
     liveRuns.delete(runId)
     logRun(`[${runId}] ${why} - killing\n`)
+    closeStreams()
     killProcessGroup(child)
     const duration = (Date.now() - startedAt) / 1000
     scrubTmp()
@@ -801,39 +830,36 @@ export async function runBackend(opts: RunOptions): Promise<void> {
     const trimmed = line.trim()
     if (trimmed === '') return
     armStall()
+    let parsed: unknown = null
+    if (trimmed[0] === '{') {
+      try {
+        parsed = JSON.parse(trimmed)
+      } catch {
+        parsed = null
+      }
+    }
     if (!emittedSessionId && opts.onSessionId && adapter.parseSessionId) {
-      const sid = adapter.parseSessionId(trimmed)
+      const sid = adapter.parseSessionId(trimmed, parsed)
       if (sid) {
         emittedSessionId = true
         opts.onSessionId(sid)
       }
     }
-    // Per-step timing → steps.jsonl (silent, for diagnostics). This does NOT drive
-    // the HUD copy — the user never sees "step 4 · /bin/zsh -lc …"; that's internal.
     if (adapter.parseStep) {
-      const st = adapter.parseStep(trimmed)
+      const st = adapter.parseStep(trimmed, parsed)
       if (st) steps.feed(st)
-      // fall through: parsePhase produces the human-facing label for this same line.
     }
-    // User-facing progress: the adapter's own friendly phase ("Reading X",
-    // "Running command", "Writing"). One source of truth for what the user reads.
-    const ph = adapter.parsePhase(trimmed)
+    const ph = adapter.parsePhase(trimmed, parsed)
     if (ph) onPhase(ph.phase, ph.detail)
-    // Rich transcript events for the inspector — only when a caller wired onEvent
-    // (HUD runs with the run-details setting on) AND the adapter emits them (claude).
-    // Fully separate from the phase/step slivers above: this carries full tool
-    // inputs/outputs, thinking, and usage.
     if (onEvent && adapter.parseEvent) {
-      for (const ev of adapter.parseEvent(trimmed)) onEvent(ev)
+      for (const ev of adapter.parseEvent(trimmed, parsed)) onEvent(ev)
     }
   }
 
   const onStdout = (str: string): void => {
     if (firstByteMs === null) firstByteMs = Date.now() - startedAt
     stdout += str
-    if (!incognito) {
-      try { appendFileSync(outFile, str, 'utf-8') } catch { /* Best-effort cleanup or diagnostics must not interrupt the run. */ }
-    }
+    outStream?.write(str)
     lineBuf += str
     let nl: number
     while ((nl = lineBuf.indexOf('\n')) !== -1) {
@@ -871,27 +897,27 @@ export async function runBackend(opts: RunOptions): Promise<void> {
       // the user just stopped). Partial stdout is passed through unchanged, so
       // whatever the agent produced before the kill is kept.
       if (takeStoppedFlag(runId)) {
+        closeStreams()
         scrubTmp()
         onDone(null, EXIT_STOPPED, stdout, accumulatedStdErr, duration, promptFile, outFile)
         return
       }
-      // The CLI refused our --model (unknown slug, or this account has no access).
-      // Retry down the chain so naming a brand-new model never breaks a user whose
-      // CLI/account hasn't got it yet. Bounded by the chain length, so it always
-      // terminates and the LAST model's failure surfaces normally.
       if (hitPlanLimit && planLoginHasRoom(backend)) {
-        scrubTmp()
         logRun(`[${runId}] login ${planLogin?.id} hit its plan limit - retrying on another login\n`)
+        closeStreams()
+        scrubTmp()
         void runBackend(opts)
         return
       }
       if (isModelUnavailable(stdout, accumulatedStdErr) && modelAttempt + 1 < modelChain.length) {
         const next = modelChain[modelAttempt + 1]
-        scrubTmp()
         logRun(`[${runId}] model ${modelChain[modelAttempt]} unavailable - retrying with ${next}\n`)
+        closeStreams()
+        scrubTmp()
         void runBackend({ ...opts, modelAttempt: modelAttempt + 1 })
         return
       }
+      closeStreams()
       scrubTmp()
       onDone(null, code ?? -1, stdout, accumulatedStdErr, duration, promptFile, outFile)
       return
@@ -899,9 +925,9 @@ export async function runBackend(opts: RunOptions): Promise<void> {
 
     if (spareSpec) keepSpareReady(spareSpec)
 
-    // Adapter pulls the final answer out of the JSONL stream.
     const processedResult = cleanOutput(adapter.parseOutput(stdout))
 
+    closeStreams()
     scrubTmp()
     onDone(processedResult, 0, stdout, accumulatedStdErr, duration, promptFile, outFile)
   })
@@ -909,6 +935,7 @@ export async function runBackend(opts: RunOptions): Promise<void> {
   child.on('error', (err) => {
     clearKillTimer()
     liveRuns.delete(runId)
+    closeStreams()
     if (timedOut) return
     const duration = (Date.now() - startedAt) / 1000
     // A stop that raced an error still reports as stopped — the user's intent

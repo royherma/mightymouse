@@ -121,15 +121,21 @@ export function useAgentRelay(): AgentRelayFeed {
   useEffect(() => {
     let cancelled = false
 
-    const refreshEnabled = (): void => {
+    const refreshStatus = (): void => {
       window.api.agentRelayGetStatus().then((s) => {
         if (cancelled) return
         setStatus((prev) => keepUnchanged(prev, s))
         setKnown(true)
       })
+    }
+    const refreshClients = (): void => {
       window.api.agentRelayListClients().then((c) => {
         if (!cancelled) setClients((prev) => (deepEqual(prev, c) ? prev : c))
       })
+    }
+    const refreshEnabled = (): void => {
+      refreshStatus()
+      refreshClients()
     }
     refreshEnabled()
     window.api.agentRelayGetRequests().then((s) => {
@@ -159,7 +165,9 @@ export function useAgentRelay(): AgentRelayFeed {
       if (!document.hidden) refreshEnabled()
     }
     document.addEventListener('visibilitychange', onVisible)
-    const poll = setInterval(onVisible, 5000)
+    const poll = setInterval(() => {
+      if (!document.hidden) refreshStatus()
+    }, 5000)
     return () => {
       cancelled = true
       off()

@@ -34,7 +34,13 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { encryptLine, decryptLine, isEncryptedLine, isEncryptionAvailable } from '../safe-storage'
+import {
+  encryptLine,
+  decryptLine,
+  decodeJsonLine,
+  isEncryptedLine,
+  isEncryptionAvailable
+} from '../safe-storage'
 
 describe('safe-storage', () => {
   beforeEach(() => {
@@ -147,5 +153,45 @@ describe('safe-storage', () => {
     })
     expect(() => isEncryptionAvailable()).not.toThrow()
     expect(isEncryptionAvailable()).toBe(false)
+  })
+
+  describe('decodeJsonLine', () => {
+    it('decrypts an encrypted envelope and parses the inner JSON object', () => {
+      const row = { instruction: 'ship it', ts: '2026-12-31T00:00:00Z' }
+      const encrypted = encryptLine(JSON.stringify(row))
+      expect(decodeJsonLine<typeof row>(encrypted)).toEqual(row)
+    })
+
+    it('parses legacy plaintext JSON objects without invoking decryptString', () => {
+      const row = { instruction: 'legacy row', count: 3 }
+      expect(decodeJsonLine<typeof row>(JSON.stringify(row))).toEqual(row)
+      expect(H.decryptString).not.toHaveBeenCalled()
+    })
+
+    it('returns null for blank, non-object, or malformed lines', () => {
+      expect(decodeJsonLine('')).toBeNull()
+      expect(decodeJsonLine('   ')).toBeNull()
+      expect(decodeJsonLine('[1,2,3]')).toBeNull()
+      expect(decodeJsonLine('"just a string"')).toBeNull()
+      expect(decodeJsonLine('{broken json')).toBeNull()
+    })
+
+    it('returns null when an envelope cannot be decrypted or decrypts to empty/invalid JSON', () => {
+      const encrypted = encryptLine(JSON.stringify({ ok: true }))
+      H.setAvailable(false)
+      expect(decodeJsonLine(encrypted)).toBeNull()
+
+      H.setAvailable(true)
+      H.decryptString.mockImplementationOnce(() => {
+        throw new Error('bad key')
+      })
+      expect(decodeJsonLine(encrypted)).toBeNull()
+
+      const emptyPlain = encryptLine('   ')
+      expect(decodeJsonLine(emptyPlain)).toBeNull()
+
+      const invalidInner = encryptLine('{not json')
+      expect(decodeJsonLine(invalidInner)).toBeNull()
+    })
   })
 })

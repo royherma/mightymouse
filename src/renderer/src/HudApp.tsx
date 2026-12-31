@@ -1,9 +1,16 @@
-import React, { useEffect, useState, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { CornerDownLeft, Maximize2, Radio, Sparkles, Square, Waypoints, X, Zap } from 'lucide-react'
 import { CONFIG } from '../../shared/config'
 import { DARK_THEME_TOKENS } from '../../shared/config/theme-tokens'
 import { HUD_MODE, HUD_CAPTURE, HUD_ROUTE_ROOM } from '../../shared/types'
+import {
+  CANCEL_PHRASES_DEFAULT,
+  PASTE_PHRASES_DEFAULT,
+  SEND_HERE_PHRASES_DEFAULT,
+  SEND_PHRASES_DEFAULT,
+  TRANSCRIPT_FORMATS
+} from '../../shared/transcript-format'
 import { ProgressBar } from './components/ProgressBar'
 import { ActionsSection } from './components/ActionsSection'
 import { ProgressMeter, MAC_METER_CLASSES } from '../../shared/progress-ring'
@@ -56,7 +63,10 @@ function hudSenderPath(relay: HudRelayCard): string | undefined {
  * one -- a 🛑 is a stronger claim than "this is an approve".
  */
 function relayIcon(relay: HudRelayCard): string {
-  return levelEmoji(relay.level) ?? (relay.verb === 'approve' ? '🔑' : relay.verb === 'show' ? '👀' : '💬')
+  return (
+    levelEmoji(relay.level) ??
+    (relay.verb === 'approve' ? '🔑' : relay.verb === 'show' ? '👀' : '💬')
+  )
 }
 
 /** Same rule as the Panel's isHighRisk (relay-cards.ts), on the HUD's own DTO --
@@ -193,6 +203,184 @@ export default function HudRoot(): React.ReactElement {
   return <HudApp key={gen} />
 }
 
+type LiveWordTone = 'send' | 'cancel' | 'mode' | null
+
+const LIVE_ACTION_PHRASES: Array<{ words: string[]; tone: Exclude<LiveWordTone, null> }> = (() => {
+  const split = (csv: string): string[][] =>
+    csv
+      .split(',')
+      .map((p) =>
+        p
+          .trim()
+          .toLowerCase()
+          .split(/\s+/)
+          .map((w) => w.replace(/[^a-z0-9']/g, ''))
+          .filter(Boolean)
+      )
+      .filter((w) => w.length > 0)
+  const list: Array<{ words: string[]; tone: Exclude<LiveWordTone, null> }> = []
+  for (const w of [
+    ...split(SEND_HERE_PHRASES_DEFAULT),
+    ...split(SEND_PHRASES_DEFAULT),
+    ...split(PASTE_PHRASES_DEFAULT),
+    ['auto', 'send'],
+    ['autosend']
+  ]) {
+    list.push({ words: w, tone: 'send' })
+  }
+  for (const w of split(CANCEL_PHRASES_DEFAULT)) list.push({ words: w, tone: 'cancel' })
+  for (const f of TRANSCRIPT_FORMATS) {
+    if (!f.triggers) continue
+    for (const p of f.triggers) {
+      for (const w of split(p)) list.push({ words: w, tone: 'mode' })
+    }
+  }
+  return list.sort((a, b) => b.words.length - a.words.length)
+})()
+
+function liveWordTones(words: string[]): LiveWordTone[] {
+  const norm = words.map((w) => w.toLowerCase().replace(/[^a-z0-9']/g, ''))
+  const tones: LiveWordTone[] = new Array(words.length).fill(null)
+  for (let i = 0; i < norm.length; i++) {
+    if (tones[i]) continue
+    for (const { words: seq, tone } of LIVE_ACTION_PHRASES) {
+      if (i + seq.length > norm.length) continue
+      let match = true
+      for (let j = 0; j < seq.length; j++) {
+        if (norm[i + j] !== seq[j]) {
+          match = false
+          break
+        }
+      }
+      if (match) {
+        for (let j = 0; j < seq.length; j++) tones[i + j] = tone
+        break
+      }
+    }
+  }
+  return tones
+}
+
+const LIVE_TONE_COLOR: Record<Exclude<LiveWordTone, null>, string> = {
+  send: 'var(--accent)',
+  cancel: 'var(--red)',
+  mode: 'var(--cyan)'
+}
+
+function LiveWord({
+  word,
+  isNew,
+  isRecent,
+  tone,
+  delayMs
+}: {
+  word: string
+  isNew: boolean
+  isRecent: boolean
+  tone: LiveWordTone
+  delayMs: number
+}): React.ReactElement {
+  const [entered, setEntered] = useState(!isNew)
+  const [waitMs] = useState(() => Math.max(16, delayMs))
+  useEffect(() => {
+    if (entered) return
+    const t = setTimeout(() => setEntered(true), waitMs)
+    return () => clearTimeout(t)
+  }, [entered, waitMs])
+
+  const targetOpacity = !entered ? 0 : tone ? 1 : isRecent ? 0.98 : 0.45
+  const color = tone ? LIVE_TONE_COLOR[tone] : entered ? 'var(--on-surface)' : 'var(--accent)'
+
+  return (
+    <span
+      className="inline-block mr-[0.3em]"
+      style={{
+        opacity: targetOpacity,
+        transform: entered ? 'none' : 'translate3d(0,5px,0) scale(0.95)',
+        filter: entered ? 'none' : 'blur(2.5px)',
+        color,
+        textShadow: tone && entered ? `0 0 12px ${LIVE_TONE_COLOR[tone]}` : undefined,
+        transition:
+          'opacity 340ms ease-out, transform 300ms cubic-bezier(0.22,1,0.36,1), filter 260ms ease-out, color 480ms ease-out'
+      }}
+    >
+      {word}
+    </span>
+  )
+}
+
+function LiveCaptionBubble({ text }: { text: string }): React.ReactElement {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLSpanElement>(null)
+  const [translateX, setTranslateX] = useState(0)
+  const [mounted, setMounted] = useState(false)
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  const tones = liveWordTones(words)
+  const [seen, setSeen] = useState({ prev: 0, cur: words.length })
+  if (seen.cur !== words.length) {
+    setSeen({ prev: seen.cur, cur: words.length })
+  }
+  const prevCount = seen.prev
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setMounted(true))
+    return () => cancelAnimationFrame(raf)
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!boxRef.current || !trackRef.current) return
+    const boxW = boxRef.current.clientWidth
+    const trackW = trackRef.current.scrollWidth
+    const lastEl = trackRef.current.lastElementChild as HTMLElement | null
+    const lastCenter = lastEl ? lastEl.offsetLeft + lastEl.offsetWidth / 2 : trackW
+    setTranslateX(Math.round(boxW * 0.56 - lastCenter))
+  }, [text])
+
+  const mask =
+    'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 20px, #000 60px, #000 calc(100% - 34px), transparent 100%)'
+
+  return (
+    <div
+      className="mt-1.5 flex h-[44px] w-full items-center overflow-hidden rounded-[12px] px-3.5 pointer-events-none select-none"
+      style={{
+        opacity: mounted ? 1 : 0,
+        transform: mounted ? 'translate3d(0,0,0) scale(1)' : 'translate3d(0,-5px,0) scale(0.97)',
+        transition: 'opacity 220ms ease-out, transform 260ms cubic-bezier(0.22,1,0.36,1)',
+        background: 'linear-gradient(180deg, var(--terminal-bg) 0%, var(--window-bg) 100%)',
+        boxShadow:
+          '0 10px 26px rgba(var(--shadow-rgb), 0.44), 0 0 0 1px var(--terminal-bg), inset 0 2px 7px rgba(var(--shadow-rgb), 0.78), inset 0 -1px 0 var(--border-dark)',
+        fontFamily: 'ui-monospace, "SF Mono", Menlo, monospace'
+      }}
+    >
+      <div
+        ref={boxRef}
+        className="w-full overflow-hidden"
+        style={{ maskImage: mask, WebkitMaskImage: mask }}
+      >
+        <span
+          ref={trackRef}
+          className="inline-block whitespace-nowrap text-[14.5px] font-semibold tracking-[-0.02em]"
+          style={{
+            transform: `translate3d(${translateX}px, 0, 0)`,
+            transition: 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)'
+          }}
+        >
+          {words.map((w, i) => (
+            <LiveWord
+              key={i}
+              word={w}
+              isNew={i >= prevCount}
+              isRecent={words.length - 1 - i < 3}
+              tone={tones[i]}
+              delayMs={Math.min(Math.max(0, i - prevCount), 6) * 32}
+            />
+          ))}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function HudApp(): React.ReactElement {
   const [runId, setRunId] = useState('')
   const [title, setTitle] = useState('Working on it')
@@ -240,9 +428,7 @@ function HudApp(): React.ReactElement {
   // open as HUD_MODE.act). A run card opens straight into "working…", so it must
   // tick from mount — without this an ask/rewrite/act card showed a spinner but a
   // frozen 0.0s until done. Screenshot stays off (instantaneous, no timer).
-  const [showTimer, setShowTimer] = useState(
-    mode === HUD_MODE.recording || mode === HUD_MODE.act
-  )
+  const [showTimer, setShowTimer] = useState(mode === HUD_MODE.recording || mode === HUD_MODE.act)
 
   // Revealed when the user presses Esc once during a live capture (main pushes
   // it via hudUpdate). Shows the "Esc again to cancel" hint; a second Esc discards.
@@ -258,6 +444,7 @@ function HudApp(): React.ReactElement {
   // session is mostly silence, so the wave + timer follow speech instead of
   // running the whole time — see speechDriven below.
   const [speaking, setSpeaking] = useState(false)
+  const [liveText, setLiveText] = useState('')
 
   // Hands-free stays open across long pauses, so a permanent waveform over a
   // climbing timer read as "recording everything" when nothing was captured.
@@ -470,6 +657,7 @@ function HudApp(): React.ReactElement {
       if (payload.running) {
         setHudState('running')
         setRecording(false)
+        setLiveText('')
         setIcon('⚡')
         setActions([])
         setBody(null)
@@ -499,7 +687,11 @@ function HudApp(): React.ReactElement {
       if (payload.capWarnS !== undefined) setCapLeftS(payload.capWarnS)
       // Explicit recording flip (e.g. smart dictation's mic-closed → processing
       // handoff) — drops the waveform branch so the subtitle text becomes visible.
-      if (payload.recording !== undefined) setRecording(payload.recording)
+      if (payload.recording !== undefined) {
+        setRecording(payload.recording)
+        if (!payload.recording) setLiveText('')
+      }
+      if (payload.liveText !== undefined) setLiveText(payload.liveText)
       if (payload.holdProgress !== undefined) setHoldProgress(payload.holdProgress)
       if (payload.routeNext) setRouteNext(true)
       if (payload.submitNext) setSubmitNext(true)
@@ -547,9 +739,7 @@ function HudApp(): React.ReactElement {
       // spinner/stop/clock. It settles when the answer lands.
       const relayPending = !!payload.relay
       setHudState(relayPending ? 'waiting' : payload.ok ? 'ok' : wasStopped ? 'stopped' : 'fail')
-      setIcon(
-        relayPending ? relayIcon(payload.relay!) : payload.ok ? '✓' : wasStopped ? '■' : '!'
-      )
+      setIcon(relayPending ? relayIcon(payload.relay!) : payload.ok ? '✓' : wasStopped ? '■' : '!')
       // A relay card's elapsed time measures how long the human took to look, not
       // work done -- and main sends timerFreeze on this same path, which would
       // otherwise park a frozen 0.0s on the card forever.
@@ -561,7 +751,7 @@ function HudApp(): React.ReactElement {
       setConfirmAct(!!payload.confirmAct)
       setRelay(payload.relay ?? null)
       setFollowUpRunning(false)
-      setPreview(payload.ok ? payload.preview ?? null : null)
+      setPreview(payload.ok ? (payload.preview ?? null) : null)
 
       // revealPath present means main has a folder/file stashed for this card. A
       // stopped act keeps its run folder too — the agent may have written files
@@ -744,7 +934,8 @@ function HudApp(): React.ReactElement {
   // A finished card with skills to offer is interactive too — hovering reveals the
   // skills bar even on a capture card with feedback off and no body.
   const canRunSkills = hudState === 'ok' && skills.length > 0
-  const interactive = actions.length > 0 || !!body || canRate || canNote || canRunSkills || confirmAct || !!relay
+  const interactive =
+    actions.length > 0 || !!body || canRate || canNote || canRunSkills || confirmAct || !!relay
 
   // Hovering an interactive card resets its auto-dismiss timer so it won't
   // vanish while you're reading the answer or deciding which button to hit.
@@ -772,7 +963,8 @@ function HudApp(): React.ReactElement {
         setActionInputOpen(false)
         // Pointer left without typing → drop focusability so the card can't hold
         // focus. Keep it focusable if there's text in the input (user mid-thought).
-        if (actions.includes('ask') || relay?.verb === 'ask') window.api.hudSetFocusable(runId, false)
+        if (actions.includes('ask') || relay?.verb === 'ask')
+          window.api.hudSetFocusable(runId, false)
       }
     }
   }
@@ -807,6 +999,8 @@ function HudApp(): React.ReactElement {
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
   }
+
+  const showLiveBubble = recording && hudState === 'running' && liveText.length > 0
 
   return (
     // The controls straddle the card's top-right corner, so they can't live
@@ -857,6 +1051,7 @@ function HudApp(): React.ReactElement {
 
       <div
         className={`hud-container hud-studio ${hudState} ${(clickable && !interactive) || canReveal ? 'clickable' : ''} ${interactive ? 'interactive' : ''} ${capture === HUD_CAPTURE.smartListen && recording && hudState === 'running' ? 'hud-smart-morph' : ''}`}
+        style={showLiveBubble ? { minHeight: 0 } : undefined}
         onPointerDown={handleCardPointerDown}
         onClick={() => {
           if (draggedRef.current) {
@@ -866,505 +1061,523 @@ function HudApp(): React.ReactElement {
           handleCardClick()
         }}
       >
-      {/* Full-height fill that grows left-to-right across the card as the listen
+        {/* Full-height fill that grows left-to-right across the card as the listen
           hotkey is held, reaching 100% width exactly as the tap/hold threshold
           fires. Absolutely positioned against .hud-container; sits behind
           hud-main (z-index 0 vs 1) so the waveform/text stay legible on top of
           it. This is the only hold-progress effect - no glow ring left behind
           once the fill completes. */}
-      {capture !== HUD_CAPTURE.smartListen && holdProgress > 0 && (
-        <div className="hud-hold-fill" style={{ width: `${Math.min(100, holdProgress * 100)}%` }} />
-      )}
+        {capture !== HUD_CAPTURE.smartListen && holdProgress > 0 && (
+          <div
+            className="hud-hold-fill"
+            style={{ width: `${Math.min(100, holdProgress * 100)}%` }}
+          />
+        )}
 
-      {/* macOS-style capture preview — a screenshot thumbnail or a short looping
+        {/* macOS-style capture preview — a screenshot thumbnail or a short looping
           clip of a recording. Only on a finished card (never mid-capture, where
           the waveform owns the space). Sits above the summary row. */}
-      {preview && hudState === 'ok' && !recording && <PreviewMedia preview={preview} />}
+        {preview && hudState === 'ok' && !recording && <PreviewMedia preview={preview} />}
 
-      <div className="hud-main">
-        {/* Live mic waveform while a recording is in flight — replaces the
+        <div className="hud-main">
+          {/* Live mic waveform while a recording is in flight — replaces the
             static icon/spinner with the layered orange wave animation. Falls
             back to the icon badge for screenshots, results, and stopped runs. */}
-        {recording && hudState === 'running' && (!speechDriven || speaking) ? (
-          <>
-            {/* Screen-record only: 🖥 + pulsing 🔴 so the user knows the SCREEN is
+          {recording && hudState === 'running' && (!speechDriven || speaking) ? (
+            <>
+              {/* Screen-record only: 🖥 + pulsing 🔴 so the user knows the SCREEN is
                 being captured, not just the mic. Listen shows waveform alone. */}
-            {capture === HUD_CAPTURE.listen && <span className="hud-studio-rec">REC</span>}
-            {capture === HUD_CAPTURE.screen && (
-              <div className="hud-screen-badge" title="Recording your screen">
-                <span className="hud-screen-glyph">🖥</span>
-                <span className="hud-rec-dot" />
-              </div>
-            )}
-            {/* Smart dictation: a ✨ badge + a blue/violet waveform so it's obvious
+              {capture === HUD_CAPTURE.listen && <span className="hud-studio-rec">REC</span>}
+              {capture === HUD_CAPTURE.screen && (
+                <div className="hud-screen-badge" title="Recording your screen">
+                  <span className="hud-screen-glyph">🖥</span>
+                  <span className="hud-rec-dot" />
+                </div>
+              )}
+              {/* Smart dictation: a ✨ badge + a blue/violet waveform so it's obvious
                 the AI will adapt the output to the screen, not just transcribe. */}
-            {capture === HUD_CAPTURE.smartListen && (
-              <div className="hud-smart-badge" title="Screen-aware dictation">
-                <Sparkles size={14} strokeWidth={2.25} />
-              </div>
-            )}
-            {/* Hands-free stays open across pauses, so its card is the only signal
+              {capture === HUD_CAPTURE.smartListen && (
+                <div className="hud-smart-badge" title="Screen-aware dictation">
+                  <Sparkles size={14} strokeWidth={2.25} />
+                </div>
+              )}
+              {/* Hands-free stays open across pauses, so its card is the only signal
                 the mic is still live — without a badge it's identical to a plain
                 one-shot listen and the user can't tell which mode they're in. */}
-            {capture === HUD_CAPTURE.handsFree && (
-              <div className="hud-handsfree-badge" title="Hands-free · tap the hotkey to stop">
-                <Radio size={14} strokeWidth={2.25} />
-              </div>
-            )}
-            {routeNext && (
-              <div
-                className="flex shrink-0 items-center text-accent-text"
-                title={CONFIG.UI_LABELS.ROUTE_NEXT_TOOLTIP}
-              >
-                <Waypoints size={14} strokeWidth={2.25} />
-              </div>
-            )}
-            {submitNext && (
-              <div
-                className="flex shrink-0 items-center text-accent-text"
-                title={CONFIG.UI_LABELS.SUBMIT_NEXT_TOOLTIP}
-              >
-                <CornerDownLeft size={14} strokeWidth={2.25} />
-              </div>
-            )}
-            <div className="hud-wave-slot hud-studio-well">
-              <WaveformViz
-                variant="vu"
-                accentRgb={
-                  capture === HUD_CAPTURE.smartListen
-                    ? CONFIG.THEME_TOKENS.accentSmartRgb
-                    : undefined
-                }
-              />
-              {/* Hover-only Stop/Cancel — mouse equivalent of the hotkey-again
+              {capture === HUD_CAPTURE.handsFree && (
+                <div className="hud-handsfree-badge" title="Hands-free · tap the hotkey to stop">
+                  <Radio size={14} strokeWidth={2.25} />
+                </div>
+              )}
+              {routeNext && (
+                <div
+                  className="flex shrink-0 items-center text-accent-text"
+                  title={CONFIG.UI_LABELS.ROUTE_NEXT_TOOLTIP}
+                >
+                  <Waypoints size={14} strokeWidth={2.25} />
+                </div>
+              )}
+              {submitNext && (
+                <div
+                  className="flex shrink-0 items-center text-accent-text"
+                  title={CONFIG.UI_LABELS.SUBMIT_NEXT_TOOLTIP}
+                >
+                  <CornerDownLeft size={14} strokeWidth={2.25} />
+                </div>
+              )}
+              <div className="hud-wave-slot hud-studio-well">
+                <WaveformViz
+                  variant="vu"
+                  accentRgb={
+                    capture === HUD_CAPTURE.smartListen
+                      ? CONFIG.THEME_TOKENS.accentSmartRgb
+                      : undefined
+                  }
+                />
+                {/* Hover-only Stop/Cancel — mouse equivalent of the hotkey-again
                   (stop) and double-Esc (cancel) keyboard paths. Swaps in over the
                   waveform on card hover so either is one click away without
                   hunting for the tiny × in the corner. */}
-              <div className="hud-wave-controls" onClick={(e) => e.stopPropagation()}>
-                <Button
-                  variant="icon"
-                  className="hud-wave-btn hud-wave-stop"
-                  onClick={handleStopClick}
-                  {...hoverProps(CONTROL_TIP.stopCapture)}
-                >
-                  <Square size={12} strokeWidth={2.25} fill="currentColor" />
-                </Button>
-                <Button
-                  variant="icon"
-                  className="hud-wave-btn hud-wave-cancel"
-                  onClick={handleCancelCaptureClick}
-                  {...hoverProps(CONTROL_TIP.cancelCapture)}
-                >
-                  <X size={14} strokeWidth={2.25} />
-                </Button>
+                <div className="hud-wave-controls" onClick={(e) => e.stopPropagation()}>
+                  <Button
+                    variant="icon"
+                    className="hud-wave-btn hud-wave-stop"
+                    onClick={handleStopClick}
+                    {...hoverProps(CONTROL_TIP.stopCapture)}
+                  >
+                    <Square size={12} strokeWidth={2.25} fill="currentColor" />
+                  </Button>
+                  <Button
+                    variant="icon"
+                    className="hud-wave-btn hud-wave-cancel"
+                    onClick={handleCancelCaptureClick}
+                    {...hoverProps(CONTROL_TIP.cancelCapture)}
+                  >
+                    <X size={14} strokeWidth={2.25} />
+                  </Button>
+                </div>
               </div>
-            </div>
-            {/* Hands-free shows no clock: the session runs across many pauses, so
+              {/* Hands-free shows no clock: the session runs across many pauses, so
                 its elapsed time measures nothing the user cares about. The wave
                 alone says "I'm hearing you". */}
-            {showTimer && !speechDriven && (
-              <div className="hud-timer hud-timer-wave">{elapsed}</div>
-            )}
-          </>
-        ) : mode === HUD_MODE.recording &&
-          !recording &&
-          hudState === 'running' &&
-          capture === HUD_CAPTURE.listen ? (
-          <>
-            <span className="hud-studio-rec transcribing">···</span>
-            <div className="hud-studio-transcribing">{subtitle || 'Writing it down…'}</div>
-            {showTimer && <div className="hud-timer hud-timer-wave">{elapsed}</div>}
-          </>
-        ) : (
-          <>
-            {/* Icon Badge. An idle hands-free card keeps its pulsing badge instead
+              {showTimer && !speechDriven && (
+                <div className="hud-timer hud-timer-wave">{elapsed}</div>
+              )}
+            </>
+          ) : mode === HUD_MODE.recording &&
+            !recording &&
+            hudState === 'running' &&
+            capture === HUD_CAPTURE.listen ? (
+            <>
+              <span className="hud-studio-rec transcribing">···</span>
+              <div className="hud-studio-transcribing">{subtitle || 'Writing it down…'}</div>
+              {showTimer && <div className="hud-timer hud-timer-wave">{elapsed}</div>}
+            </>
+          ) : (
+            <>
+              {/* Icon Badge. An idle hands-free card keeps its pulsing badge instead
                 of the spinner: nothing is being processed, the mic is just open. */}
-            {speechDriven && hudState === 'running' ? (
-              <div className="hud-handsfree-badge" title="Hands-free · tap the hotkey to stop">
-                <Radio size={14} strokeWidth={2.25} />
-              </div>
-            ) : hudState === 'ok' ? (
-              <span className="hud-studio-rec ok">OK</span>
-            ) : hudState === 'fail' ? (
-              <span className="hud-studio-rec fail">ERR</span>
-            ) : hudState === 'stopped' ? (
-              <span className="hud-studio-rec stopped">STOP</span>
-            ) : (
-              <div className="hud-icon-wrap">
-                <span>{icon}</span>
-                <div className="hud-spinner"></div>
-              </div>
-            )}
-
-            {/* Status Details */}
-            <div className="hud-text">
-              <div className="hud-row1">
-                <div className="hud-title">
-                  {hudState === 'running' ? title : title.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '') || title}
+              {speechDriven && hudState === 'running' ? (
+                <div className="hud-handsfree-badge" title="Hands-free · tap the hotkey to stop">
+                  <Radio size={14} strokeWidth={2.25} />
                 </div>
-                {/* Stop a live Ask/Act. Until this existed, a long run had NO abort
+              ) : hudState === 'ok' ? (
+                <span className="hud-studio-rec ok">OK</span>
+              ) : hudState === 'fail' ? (
+                <span className="hud-studio-rec fail">ERR</span>
+              ) : hudState === 'stopped' ? (
+                <span className="hud-studio-rec stopped">STOP</span>
+              ) : (
+                <div className="hud-icon-wrap">
+                  <span>{icon}</span>
+                  <div className="hud-spinner"></div>
+                </div>
+              )}
+
+              {/* Status Details */}
+              <div className="hud-text">
+                <div className="hud-row1">
+                  <div className="hud-title">
+                    {hudState === 'running'
+                      ? title
+                      : title.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '') || title}
+                  </div>
+                  {/* Stop a live Ask/Act. Until this existed, a long run had NO abort
                     on the card — only the corner × , which just hides it while the
                     CLI keeps working. Hover-revealed like the recording controls so
                     a settled card stays clean. */}
-                {hudState === 'running' && !recording && (
-                  <Button
-                    variant="icon"
-                    className="hud-run-stop"
-                    onClick={handleStopRunClick}
-                    {...hoverProps(CONTROL_TIP.stopRun)}
-                  >
-                    <Square size={9} strokeWidth={2.5} fill="currentColor" />
-                  </Button>
-                )}
-                {showTimer && !speechDriven && <div className="hud-timer">{elapsed}</div>}
-                {transcribeMs !== null && (
-                  <div className="hud-transcribe-time" {...hoverProps(CONTROL_TIP.transcribeTime)}>
-                    <Zap size={9} strokeWidth={2.5} />
-                    {formatTranscribeTime(transcribeMs)}
-                  </div>
-                )}
-              </div>
-              <div className="hud-subtitle">{subtitle}</div>
-              {/* Who is asking. The title says what's wanted OF YOU ("Needs your
+                  {hudState === 'running' && !recording && (
+                    <Button
+                      variant="icon"
+                      className="hud-run-stop"
+                      onClick={handleStopRunClick}
+                      {...hoverProps(CONTROL_TIP.stopRun)}
+                    >
+                      <Square size={9} strokeWidth={2.5} fill="currentColor" />
+                    </Button>
+                  )}
+                  {showTimer && !speechDriven && <div className="hud-timer">{elapsed}</div>}
+                  {transcribeMs !== null && (
+                    <div
+                      className="hud-transcribe-time"
+                      {...hoverProps(CONTROL_TIP.transcribeTime)}
+                    >
+                      <Zap size={9} strokeWidth={2.5} />
+                      {formatTranscribeTime(transcribeMs)}
+                    </div>
+                  )}
+                </div>
+                <div className="hud-subtitle">{subtitle}</div>
+                {/* Who is asking. The title says what's wanted OF YOU ("Needs your
                   answer") and is identical for every agent, so with two sessions
                   open the card named neither. Same chip vocabulary as the Panel
                   and the phone sheet -- deliberately not a fourth wording. */}
-              {relay && (
-                <div className="hud-sender">
-                  {relay.from ? (
-                    <AgentFace
-                      id={relay.faceId ?? relay.from}
-                      size={AGENT_FACE_SIZE.chip}
-                    />
-                  ) : (
-                    <span className="hud-sender-dot" data-unknown="" aria-hidden="true" />
-                  )}
-                  <span className="hud-sender-name">{relay.from ?? UNKNOWN_SENDER}</span>
-                  {/* Only when it isn't just restating the repo the label already
+                {relay && (
+                  <div className="hud-sender">
+                    {relay.from ? (
+                      <AgentFace id={relay.faceId ?? relay.from} size={AGENT_FACE_SIZE.chip} />
+                    ) : (
+                      <span className="hud-sender-dot" data-unknown="" aria-hidden="true" />
+                    )}
+                    <span className="hud-sender-name">{relay.from ?? UNKNOWN_SENDER}</span>
+                    {/* Only when it isn't just restating the repo the label already
                       names -- a worktree folder earns the space, a duplicate doesn't. */}
-                  {hudSenderPath(relay) && (
-                    <span className="hud-sender-path">{hudSenderPath(relay)}</span>
-                  )}
-                  {/* Same "Hard to undo" wording as the Panel's high-risk approve
+                    {hudSenderPath(relay) && (
+                      <span className="hud-sender-path">{hudSenderPath(relay)}</span>
+                    )}
+                    {/* Same "Hard to undo" wording as the Panel's high-risk approve
                       (relay-card.tsx) -- this is the one card a glance can't afford
                       to misread. */}
-                  {relayHighRisk(relay) && <span className="hud-risk-tag">Hard to undo</span>}
-                  <RelayWaitingTime relay={relay} />
-                </div>
-              )}
-              {/* ETA progress bar — only when the estimator gave us a target. Fills
+                    {relayHighRisk(relay) && <span className="hud-risk-tag">Hard to undo</span>}
+                    <RelayWaitingTime relay={relay} />
+                  </div>
+                )}
+                {/* ETA progress bar — only when the estimator gave us a target. Fills
                   toward the predicted finish, shimmers once it caps. Absent on a
                   cold-start run (etaMs 0), so first-ever runs look exactly as before. */}
-              {showBar && (
-                <div className={`hud-eta ${barOvertime ? 'hud-eta-overtime' : ''}`}>
-                  <ProgressBar pct={barPct} height="h-1" />
-                </div>
-              )}
-            </div>
-          </>
-        )}
+                {showBar && (
+                  <div className={`hud-eta ${barOvertime ? 'hud-eta-overtime' : ''}`}>
+                    <ProgressBar pct={barPct} height="h-1" />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
 
-        {/* Outside the waveform branch on purpose: a silent hands-free card
+          {/* Outside the waveform branch on purpose: a silent hands-free card
             renders the icon branch, so a hint nested in the wave would never
             show for the one mode that stays open across pauses. */}
-        {capLeftS !== null && !cancelArmed && hudState === 'running' && recording && (
-          <div className="hud-cancel-hint" onClick={(e) => e.stopPropagation()}>
-            {CONFIG.UI_LABELS.LISTEN_CAP_WARN}
-            <br />
-            <Button
-              variant="ghost"
-              className="btn hud-action-copy"
-              onClick={() => {
-                setCapLeftS(null)
-                window.api.hudKeepListening(runId)
-              }}
-            >
-              {CONFIG.UI_LABELS.LISTEN_CAP_KEEP} {Math.max(0, capLeftS)}s
-            </Button>
-          </div>
-        )}
-        {cancelArmed && hudState === 'running' && recording && (
-          <div className="hud-cancel-hint">
-            Esc again
-            <br />
-            to cancel
-          </div>
-        )}
-      </div>
-
-      {/* Inline result body (scrollable; auto-scrolls to bottom on new answer) */}
-      {body && (
-        <div className="hud-body" ref={bodyRef}>
-          {body}
+          {capLeftS !== null && !cancelArmed && hudState === 'running' && recording && (
+            <div className="hud-cancel-hint" onClick={(e) => e.stopPropagation()}>
+              {CONFIG.UI_LABELS.LISTEN_CAP_WARN}
+              <br />
+              <Button
+                variant="ghost"
+                className="btn hud-action-copy"
+                onClick={() => {
+                  setCapLeftS(null)
+                  window.api.hudKeepListening(runId)
+                }}
+              >
+                {CONFIG.UI_LABELS.LISTEN_CAP_KEEP} {Math.max(0, capLeftS)}s
+              </Button>
+            </div>
+          )}
+          {cancelArmed && hudState === 'running' && recording && (
+            <div className="hud-cancel-hint">
+              Esc again
+              <br />
+              to cancel
+            </div>
+          )}
         </div>
-      )}
 
-      {/* Unified action region. Hidden by default to keep the card compact —
+        {/* Inline result body (scrollable; auto-scrolls to bottom on new answer) */}
+        {body && (
+          <div className="hud-body" ref={bodyRef}>
+            {body}
+          </div>
+        )}
+
+        {/* Unified action region. Hidden by default to keep the card compact —
           the whole group (Ask / Act, Copy, instruction input) reveals only on
           hover (actionInputOpen). Type something or leave it blank; the button
           you press decides what happens. On an answered card, Ask continues the
           thread. A run in flight always shows its "Working…" status. */}
-      {followUpRunning ? (
-        <div className="hud-followup-running">Working…</div>
-      ) : relay ? (
-        // Code agent relay card: always visible, same reasoning as
-        // confirmAct — a request an agent is BLOCKED on must not hide behind
-        // a hover. High-risk approve shows Approve/Deny directly: the iOS
-        // Face ID gate has no macOS counterpart, so an extra click here
-        // guarded nothing on an already-unlocked Mac and only buried the
-        // real buttons a step deeper than the Code sheet's.
-        <div className="hud-action-group">
-          {/* Above the verb blocks, not inside `show`'s: ask/approve carry a
+        {followUpRunning ? (
+          <div className="hud-followup-running">Working…</div>
+        ) : relay ? (
+          // Code agent relay card: always visible, same reasoning as
+          // confirmAct — a request an agent is BLOCKED on must not hide behind
+          // a hover. High-risk approve shows Approve/Deny directly: the iOS
+          // Face ID gate has no macOS counterpart, so an extra click here
+          // guarded nothing on an already-unlocked Mac and only buried the
+          // real buttons a step deeper than the Code sheet's.
+          <div className="hud-action-group">
+            {/* Above the verb blocks, not inside `show`'s: ask/approve carry a
               picture too, and the point is seeing it in the same glance as the
               question -- an image you never see is a decision made blind. */}
-          {relay.imagePath && (
-            <div className="hud-preview">
-              <img src={window.api.mediaUrl(relay.imagePath)} alt={relay.caption ?? ''} />
-            </div>
-          )}
-          {/* ask/approve only, by the shape of HudRelayCard -- see its `progress`
+            {relay.imagePath && (
+              <div className="hud-preview">
+                <img src={window.api.mediaUrl(relay.imagePath)} alt={relay.caption ?? ''} />
+              </div>
+            )}
+            {/* ask/approve only, by the shape of HudRelayCard -- see its `progress`
               field. The compact meter, same as every other surface: a bar here
               spent a full row of a card sized to be glanced at. */}
-          {relay.progress !== undefined && (
-            <div className="hud-progress">
-              <ProgressMeter value={relay.progress} classes={MAC_METER_CLASSES} />
-            </div>
-          )}
-          {relay.verb === 'ask' && (
-            <>
-              <RelayInterviewNav
-                interview={interview}
-                onGo={setViewIndex}
-                classes={HUD_NAV_CLASSES}
-              />
-              {/* The subtitle carries question 1, so it normally needs no line of
+            {relay.progress !== undefined && (
+              <div className="hud-progress">
+                <ProgressMeter value={relay.progress} classes={MAC_METER_CLASSES} />
+              </div>
+            )}
+            {relay.verb === 'ask' && (
+              <>
+                <RelayInterviewNav
+                  interview={interview}
+                  onGo={setViewIndex}
+                  classes={HUD_NAV_CLASSES}
+                />
+                {/* The subtitle carries question 1, so it normally needs no line of
                   its own -- EXCEPT when stepped back onto it, where the subtitle
                   is whatever question the card was last raised at. */}
-              {askQuestion && (interview.step > 1 || viewIndex !== null) && (
-                <div className="hud-body">{askQuestion}</div>
-              )}
-              {askDone && (
-                <div className="hud-body">
-                  {interview.blockedCopy ?? CONFIG.UI_LABELS.CODE_ASK_ALL_ANSWERED}
-                </div>
-              )}
-              {!askDone && askOptions.length > 0 && (
-                <div className="hud-actions hud-actions-stacked">
-                  {askOptions.map((opt) => (
+                {askQuestion && (interview.step > 1 || viewIndex !== null) && (
+                  <div className="hud-body">{askQuestion}</div>
+                )}
+                {askDone && (
+                  <div className="hud-body">
+                    {interview.blockedCopy ?? CONFIG.UI_LABELS.CODE_ASK_ALL_ANSWERED}
+                  </div>
+                )}
+                {!askDone && askOptions.length > 0 && (
+                  <div className="hud-actions hud-actions-stacked">
+                    {askOptions.map((opt) => (
+                      <Button
+                        key={opt}
+                        variant="ghost"
+                        className="btn hud-action-btn"
+                        data-picked={interview.answered === opt ? '' : undefined}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleRelayAnswer({ answer: opt }, 'chip')
+                        }}
+                      >
+                        {opt}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {askDone && !interview.blockedCopy && (
+                  <div className="hud-actions">
                     <Button
-                      key={opt}
-                      variant="ghost"
-                      className="btn hud-action-btn"
-                      data-picked={interview.answered === opt ? '' : undefined}
+                      variant="primary"
+                      className="btn hud-action-btn hud-confirm-btn"
                       onClick={(e) => {
                         e.stopPropagation()
-                        handleRelayAnswer({ answer: opt }, 'chip')
+                        sendAllAnswers()
                       }}
                     >
-                      {opt}
+                      {CONFIG.UI_LABELS.CODE_ASK_SEND_ALL}
                     </Button>
-                  ))}
-                </div>
-              )}
-              {askDone && !interview.blockedCopy && (
+                  </div>
+                )}
+                {!askDone && interview.canType && (
+                  <input
+                    className="hud-action-input"
+                    placeholder="Type an answer…"
+                    value={relayAnswer}
+                    onChange={(e) => setRelayAnswer(e.target.value)}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && relayAnswer.trim()) {
+                        handleRelayAnswer({ answer: relayAnswer.trim() }, 'typed')
+                      }
+                    }}
+                  />
+                )}
+              </>
+            )}
+            {relay.verb === 'approve' && (
+              <>
+                {relay.detail && <div className="hud-body">{relay.detail}</div>}
                 <div className="hud-actions">
                   <Button
                     variant="primary"
                     className="btn hud-action-btn hud-confirm-btn"
                     onClick={(e) => {
                       e.stopPropagation()
-                      sendAllAnswers()
+                      handleRelayAnswer(
+                        { approved: true, note: relayNote.trim() || undefined },
+                        'chip'
+                      )
                     }}
                   >
-                    {CONFIG.UI_LABELS.CODE_ASK_SEND_ALL}
+                    Approve
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="btn hud-action-btn hud-cancel-btn"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleRelayAnswer(
+                        { approved: false, note: relayNote.trim() || undefined },
+                        'chip'
+                      )
+                    }}
+                  >
+                    Deny
                   </Button>
                 </div>
-              )}
-              {!askDone && interview.canType && (
                 <input
                   className="hud-action-input"
-                  placeholder="Type an answer…"
-                  value={relayAnswer}
-                  onChange={(e) => setRelayAnswer(e.target.value)}
+                  placeholder="Optional note…"
+                  value={relayNote}
+                  onChange={(e) => setRelayNote(e.target.value)}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </>
+            )}
+            {relay.verb === 'show' && (
+              <>
+                {relay.caption && <div className="hud-body">{relay.caption}</div>}
+                {relay.waitForAck && (
+                  <Button
+                    variant="primary"
+                    className="btn hud-action-btn hud-confirm-btn"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleRelayAnswer({ acked: true }, 'note')
+                    }}
+                  >
+                    Got it
+                  </Button>
+                )}
+              </>
+            )}
+            {canGoToOrigin && (
+              <Button variant="ghost" className="btn hud-action-copy" onClick={handleGoToOrigin}>
+                {relay.from ? `Go to ${relay.from}` : 'Go to the agent'}
+              </Button>
+            )}
+          </div>
+        ) : confirmAct ? (
+          // Destructive-act gate: always visible (not hover-gated) — the user must
+          // see this the instant the card renders, not discover it on hover. No
+          // input row, no Copy — just the yes/no decision.
+          <div className="hud-action-group hud-confirm-group">
+            <div className="hud-actions">
+              <Button
+                variant="primary"
+                className="btn hud-action-btn hud-confirm-btn"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleConfirmAct('confirm')
+                }}
+              >
+                Confirm
+              </Button>
+              <Button
+                variant="ghost"
+                className="btn hud-action-btn hud-cancel-btn"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleConfirmAct('cancel')
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          (actions.length > 0 || body) &&
+          actionInputOpen && (
+            <div className="hud-action-group">
+              <div className="hud-actions">
+                {actions.map((a) => (
+                  <Button
+                    key={a}
+                    variant="ghost"
+                    className="btn hud-action-btn"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleAction(a)
+                    }}
+                  >
+                    {ACTION_LABEL[a]}
+                  </Button>
+                ))}
+                {body && (
+                  <span className="contents" onClick={(e) => e.stopPropagation()}>
+                    <CopyButton label="Copy answer" text={body} />
+                  </span>
+                )}
+              </div>
+              {actions.includes('ask') && actionInputOpen && (
+                <input
+                  className="hud-action-input"
+                  placeholder={
+                    body ? 'Ask a follow-up…' : 'Optional: add a question or instruction…'
+                  }
+                  value={actionInput}
+                  onChange={(e) => setActionInput(e.target.value)}
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && relayAnswer.trim()) {
-                      handleRelayAnswer({ answer: relayAnswer.trim() }, 'typed')
-                    }
+                    if (e.key === 'Enter' && actions.includes('ask')) handleAction('ask')
                   }}
                 />
               )}
-            </>
-          )}
-          {relay.verb === 'approve' && (
-            <>
-              {relay.detail && <div className="hud-body">{relay.detail}</div>}
-              <div className="hud-actions">
-                <Button
-                  variant="primary"
-                  className="btn hud-action-btn hud-confirm-btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleRelayAnswer({ approved: true, note: relayNote.trim() || undefined }, 'chip')
-                  }}
-                >
-                  Approve
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="btn hud-action-btn hud-cancel-btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleRelayAnswer({ approved: false, note: relayNote.trim() || undefined }, 'chip')
-                  }}
-                >
-                  Deny
-                </Button>
-              </div>
-              <input
-                className="hud-action-input"
-                placeholder="Optional note…"
-                value={relayNote}
-                onChange={(e) => setRelayNote(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-              />
-            </>
-          )}
-          {relay.verb === 'show' && (
-            <>
-              {relay.caption && <div className="hud-body">{relay.caption}</div>}
-              {relay.waitForAck && (
-                <Button
-                  variant="primary"
-                  className="btn hud-action-btn hud-confirm-btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleRelayAnswer({ acked: true }, 'note')
-                  }}
-                >
-                  Got it
-                </Button>
-              )}
-            </>
-          )}
-          {canGoToOrigin && (
-            <Button variant="ghost" className="btn hud-action-copy" onClick={handleGoToOrigin}>
-              {relay.from ? `Go to ${relay.from}` : 'Go to the agent'}
-            </Button>
-          )}
-        </div>
-      ) : confirmAct ? (
-        // Destructive-act gate: always visible (not hover-gated) — the user must
-        // see this the instant the card renders, not discover it on hover. No
-        // input row, no Copy — just the yes/no decision.
-        <div className="hud-action-group hud-confirm-group">
-          <div className="hud-actions">
-            <Button
-              variant="primary"
-              className="btn hud-action-btn hud-confirm-btn"
-              onClick={(e) => {
-                e.stopPropagation()
-                handleConfirmAct('confirm')
-              }}
-            >
-              Confirm
-            </Button>
-            <Button
-              variant="ghost"
-              className="btn hud-action-btn hud-cancel-btn"
-              onClick={(e) => {
-                e.stopPropagation()
-                handleConfirmAct('cancel')
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : (
-        (actions.length > 0 || body) &&
-        actionInputOpen && (
-          <div className="hud-action-group">
-            <div className="hud-actions">
-              {actions.map((a) => (
-                <Button
-                  key={a}
-                  variant="ghost"
-                  className="btn hud-action-btn"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleAction(a)
-                  }}
-                >
-                  {ACTION_LABEL[a]}
-                </Button>
-              ))}
-              {body && (
-                <span className="contents" onClick={(e) => e.stopPropagation()}>
-                  <CopyButton label="Copy answer" text={body} />
-                </span>
-              )}
             </div>
-            {actions.includes('ask') && actionInputOpen && (
-              <input
-                className="hud-action-input"
-                placeholder={body ? 'Ask a follow-up…' : 'Optional: add a question or instruction…'}
-                value={actionInput}
-                onChange={(e) => setActionInput(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && actions.includes('ask')) handleAction('ask')
-                }}
-              />
-            )}
-          </div>
-        )
-      )}
+          )
+        )}
 
-      {/* What your words asked for, ready to run with one click. Its own
+        {/* What your words asked for, ready to run with one click. Its own
           subscription, so it appears on whatever card is up when the ranking
           lands rather than waiting for the next hud update. */}
-      <div className="hud-actioncard" onClick={(e) => e.stopPropagation()}>
-        <ActionsSection />
-      </div>
+        <div className="hud-actioncard" onClick={(e) => e.stopPropagation()}>
+          <ActionsSection />
+        </div>
 
-      {/* Feedback on a finished run — reveals on hover (actionInputOpen) so the card
+        {/* Feedback on a finished run — reveals on hover (actionInputOpen) so the card
           stays compact, only on success. AI answers (ask/act/rewrite) get 👍/👎 +
           note; user-generated captures get a NOTE-ONLY box (no thumb — nothing AI
           to rate). stopPropagation so a click never triggers the card's
           reveal-folder handler. */}
-      {feedbackEnabled && hudState === 'ok' && !followUpRunning && actionInputOpen && (canRate || canNote) && (
-        <div className="hud-feedback" onClick={(e) => e.stopPropagation()}>
-          <FeedbackRow
-            rating={feedbackRating}
-            note={feedbackNote}
-            noteOnly={isCapture}
-            onSubmit={submitFeedback}
-          />
-        </div>
-      )}
+        {feedbackEnabled &&
+          hudState === 'ok' &&
+          !followUpRunning &&
+          actionInputOpen &&
+          (canRate || canNote) && (
+            <div className="hud-feedback" onClick={(e) => e.stopPropagation()}>
+              <FeedbackRow
+                rating={feedbackRating}
+                note={feedbackNote}
+                noteOnly={isCapture}
+                onSubmit={submitFeedback}
+              />
+            </div>
+          )}
 
-      {/* Skills bar — the user's QuickActions, same as the main panel. Reveals on
+        {/* Skills bar — the user's QuickActions, same as the main panel. Reveals on
           hover of a finished card. Clicking one runs that skill with this card as
           context: the capture file (capture card) or the full chat (AI card). */}
-      {hudState === 'ok' && !followUpRunning && actionInputOpen && skills.length > 0 && (
-        <div className="hud-skills" onClick={(e) => e.stopPropagation()}>
-          {skills.map((s) => (
-            <Button
-              key={s.key}
-              variant="ghost"
-              className="hud-skill-chip"
-              title={`${s.mode}: ${s.instruction || s.label}`}
-              onClick={(e) => runSkill(e, s.key)}
-            >
-              {s.icon && <span className="hud-skill-icon">{s.icon}</span>}
-              <span>{s.label}</span>
-            </Button>
-          ))}
-        </div>
-      )}
-
+        {hudState === 'ok' && !followUpRunning && actionInputOpen && skills.length > 0 && (
+          <div className="hud-skills" onClick={(e) => e.stopPropagation()}>
+            {skills.map((s) => (
+              <Button
+                key={s.key}
+                variant="ghost"
+                className="hud-skill-chip"
+                title={`${s.mode}: ${s.instruction || s.label}`}
+                onClick={(e) => runSkill(e, s.key)}
+              >
+                {s.icon && <span className="hud-skill-icon">{s.icon}</span>}
+                <span>{s.label}</span>
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
+
+      {showLiveBubble && <LiveCaptionBubble text={liveText} />}
 
       {(voiceRoute === 'idle' || voiceRoute === 'ranking') && (
         <Button

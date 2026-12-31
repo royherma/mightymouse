@@ -30,6 +30,8 @@ import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
 import { CONFIG } from '../../../shared/config'
+import { runInput } from './input'
+import { PERMISSIONS } from './permissions'
 
 // Notified BEFORE a System Events Cmd+V: unstamped, the paste reads as a person
 // at the Mac and relocks the session. Callback, not an import — this module must
@@ -325,7 +327,7 @@ async function captureSelectionViaAX(): Promise<string> {
   return new Promise<string>((resolve) => {
     const child = spawn(AX_BINARY_PATH, [], {
       timeout: 2_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['ignore', 'pipe', 'ignore']
     })
 
     let out = ''
@@ -453,7 +455,6 @@ async function captureSelectionViaClipboardUnlocked(): Promise<string> {
  * Signature unchanged: Promise<string>.
  */
 export async function captureSelection(passive = false): Promise<string> {
-
   // PRIMARY: Accessibility API — fast, deterministic, no clipboard mutation.
   const axResult = await captureSelectionViaAX()
   if (axResult.length > 0) {
@@ -496,16 +497,20 @@ async function pasteTextUnlocked(text: string): Promise<void> {
   // SILENTLY DROPS the keystroke until that exact binary is added to the
   // Accessibility allowlist. System Events is already trusted, so it just works.
 
-  // Stamped at the keystroke, not at entry: the awaits above eat the window.
   noteSyntheticPaste()
-  try {
-    await runAppleScript(`
-      tell application "System Events"
-        key code 9 using command down
-      end tell
-    `)
-  } catch (err) {
-    console.error('[selection] pasteText AppleScript error:', err)
+  const fastPasted = PERMISSIONS.hasAccessibility(false)
+    ? await runInput({ verb: 'key', combo: 'cmd+v' })
+    : false
+  if (!fastPasted) {
+    try {
+      await runAppleScript(`
+        tell application "System Events"
+          key code 9 using command down
+        end tell
+      `)
+    } catch (err) {
+      console.error('[selection] pasteText AppleScript error:', err)
+    }
   }
 
   // Only restore if we clobbered the user's clipboard. When the text was
@@ -544,8 +549,7 @@ async function pasteTextToAppUnlocked(text: string, appName: string): Promise<vo
   // 2-3s lag the user reported (osascript spawn? activate hang? AX refocus?).
   // Remove once the paste is fast. Logs to the dev-server stdout (main process).
   const t0 = Date.now()
-  const lap = (label: string): void =>
-    console.log(`[paste-perf] ${label}: +${Date.now() - t0}ms`)
+  const lap = (label: string): void => console.log(`[paste-perf] ${label}: +${Date.now() - t0}ms`)
 
   // Put the draft on the clipboard BEFORE re-activating the app. Order matters:
   // write first, then activate + paste, so the System Events keystroke can never
@@ -585,14 +589,19 @@ async function pasteTextToAppUnlocked(text: string, appName: string): Promise<vo
   // Stamped last, after the activate + refocus waits: those can total seconds,
   // far past the watch's attribution window.
   noteSyntheticPaste()
-  try {
-    await runAppleScript(`
-      tell application "System Events"
-        key code 9 using command down
-      end tell
-    `)
-  } catch (err) {
-    console.error('[selection] pasteTextToApp paste error:', err)
+  const fastPasted = PERMISSIONS.hasAccessibility(false)
+    ? await runInput({ verb: 'key', combo: 'cmd+v' })
+    : false
+  if (!fastPasted) {
+    try {
+      await runAppleScript(`
+        tell application "System Events"
+          key code 9 using command down
+        end tell
+      `)
+    } catch (err) {
+      console.error('[selection] pasteTextToApp paste error:', err)
+    }
   }
   lap('pasted')
 

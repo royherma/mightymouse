@@ -2,6 +2,7 @@ import { spawn } from 'child_process'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { CONFIG } from '../../shared/config'
+import { SOUND_TRIGGER_THRESHOLDS } from '../../shared/transcript-format'
 import { helpers } from '../platform'
 import { PATHS } from '../store/paths'
 import { SETTINGS } from '../store/settings'
@@ -20,7 +21,14 @@ const MIN_PEAK_RMS = 35
 const TRIM_RMS_RATIO = 0.22
 const DTW_BAND = 5
 const RECORD_SAMPLE_SEC = 1.8
-export const DEFAULT_SOUND_TRIGGER_THRESHOLD = 0.46
+const MIN_DURATION_RATIO = 0.55
+const MAX_DURATION_RATIO = 1.8
+const DURATION_PENALTY = 0.25
+const STATIC_WEIGHT = 0.55
+const DYNAMIC_WEIGHT = 0.45
+const INLIER_MEDIAN_FLOOR = 0.55
+const OUTLIER_RECORD_FLOOR = 0.5
+export const DEFAULT_SOUND_TRIGGER_THRESHOLD = SOUND_TRIGGER_THRESHOLDS.balanced
 
 export interface SoundTriggerSample {
   id: string
@@ -260,12 +268,18 @@ function frameCosineDist(a: number[], b: number[]): number {
   return Math.max(0, 1 - dot)
 }
 
-function dtwSimilarity(a: AcousticProfile, b: AcousticProfile): number {
-  const ratio = a.durationMs / Math.max(1, b.durationMs)
-  if (ratio > 3.2 || ratio < 0.31) return 0
+function cmnFrames(frames: number[][]): number[][] {
+  const dim = frames[0].length
+  const mean = new Array<number>(dim).fill(0)
+  for (const fr of frames) {
+    for (let d = 0; d < dim; d++) mean[d] += fr[d] / frames.length
+  }
+  return frames.map((fr) => normalizeVec(fr.map((x, d) => x - mean[d])))
+}
 
-  const n = a.frames.length
-  const m = b.frames.length
+function dtwFrames(af: number[][], bf: number[][]): number {
+  const n = af.length
+  const m = bf.length
   const dp = Array.from({ length: n + 1 }, () => new Float64Array(m + 1).fill(Infinity))
   dp[0][0] = 0
 
@@ -273,14 +287,46 @@ function dtwSimilarity(a: AcousticProfile, b: AcousticProfile): number {
     const jStart = Math.max(1, i - DTW_BAND)
     const jEnd = Math.min(m, i + DTW_BAND)
     for (let j = jStart; j <= jEnd; j++) {
-      const cost = frameCosineDist(a.frames[i - 1], b.frames[j - 1])
+      const cost = frameCosineDist(af[i - 1], bf[j - 1])
       dp[i][j] = cost + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
     }
   }
 
-  const avgCost = dp[n][m] / Math.max(n, m)
-  const durationPenalty = Math.abs(Math.log(ratio)) * 0.12
-  return Math.max(0, Math.min(1, 1 - avgCost - durationPenalty))
+  return Math.max(0, Math.min(1, 1 - dp[n][m] / Math.max(n, m)))
+}
+
+export function dtwSimilarity(a: AcousticProfile, b: AcousticProfile): number {
+  const ratio = a.durationMs / Math.max(1, b.durationMs)
+  if (ratio > MAX_DURATION_RATIO || ratio < MIN_DURATION_RATIO) return 0
+
+  const stat = dtwFrames(a.frames, b.frames)
+  const dyn = dtwFrames(cmnFrames(a.frames), cmnFrames(b.frames))
+  const durationPenalty = Math.abs(Math.log(ratio)) * DURATION_PENALTY
+  return Math.max(0, Math.min(1, STATIC_WEIGHT * stat + DYNAMIC_WEIGHT * dyn - durationPenalty))
+}
+
+export function selectInlierSamples<T extends AcousticProfile>(samples: T[]): T[] {
+  if (samples.length < 3) return samples
+  const kept = samples.filter((s, i) => {
+    const others = samples
+      .filter((_, j) => j !== i)
+      .map((o) => dtwSimilarity(s, o))
+      .sort((a, b) => a - b)
+    return others[Math.floor(others.length / 2)] >= INLIER_MEDIAN_FLOOR
+  })
+  return kept.length > 0 ? kept : samples
+}
+
+export function scoreAcousticProfile(
+  candidate: AcousticProfile,
+  samples: AcousticProfile[],
+  threshold: number
+): { score: number; matched: boolean } {
+  if (samples.length === 0) return { score: 0, matched: false }
+  const active = selectInlierSamples(samples)
+  const sims = active.map((s) => dtwSimilarity(candidate, s)).sort((a, b) => b - a)
+  const score = sims.length >= 3 ? sims[1] : sims.length === 2 ? (sims[0] + sims[1]) / 2 : sims[0]
+  return { score, matched: score >= threshold }
 }
 
 let cachedSamples: SoundTriggerSample[] | null = null
@@ -317,13 +363,8 @@ export function scoreSoundTrigger(pcm: Buffer): { score: number; matched: boolea
   const candidate = extractAcousticProfile(pcm)
   if (!candidate) return { score: 0, matched: false }
 
-  let best = 0
-  for (const s of samples) {
-    const sim = dtwSimilarity(candidate, s)
-    if (sim > best) best = sim
-  }
   const threshold = SETTINGS.get().soundTriggerThreshold ?? DEFAULT_SOUND_TRIGGER_THRESHOLD
-  return { score: best, matched: best >= threshold }
+  return scoreAcousticProfile(candidate, samples, threshold)
 }
 
 export async function recordSoundTriggerSample(): Promise<
@@ -341,13 +382,16 @@ export async function recordSoundTriggerSample(): Promise<
       })
       proc.stdout.on('data', (chunk: Buffer) => chunks.push(chunk))
       proc.on('error', reject)
-      const timer = setTimeout(() => {
-        try {
-          proc.kill('SIGTERM')
-        } catch {
-          // Process already exited.
-        }
-      }, Math.round(RECORD_SAMPLE_SEC * 1000) + 600)
+      const timer = setTimeout(
+        () => {
+          try {
+            proc.kill('SIGTERM')
+          } catch {
+            // Process already exited.
+          }
+        },
+        Math.round(RECORD_SAMPLE_SEC * 1000) + 600
+      )
       proc.on('close', () => {
         clearTimeout(timer)
         resolve(Buffer.concat(chunks))
@@ -387,9 +431,19 @@ export async function recordSoundTriggerSample(): Promise<
 
   const profile = extractAcousticProfile(pcm)
   if (!profile) {
-    return { ok: false, error: 'Too quiet or too long — make a quick, clear sound.' }
+    return { ok: false, error: 'Too quiet or too long. Make a quick, clear sound.' }
   }
   const existing = loadSoundTriggerSamples()
+  if (existing.length >= 2) {
+    const active = selectInlierSamples(existing)
+    const bestMatch = Math.max(...active.map((s) => dtwSimilarity(profile, s)))
+    if (bestMatch < OUTLIER_RECORD_FLOOR) {
+      return {
+        ok: false,
+        error: 'That sounded different from your other takes. Try again or Clear to start fresh.'
+      }
+    }
+  }
   const next: SoundTriggerSample[] = [
     ...existing,
     {

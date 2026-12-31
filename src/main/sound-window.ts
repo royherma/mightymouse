@@ -5,7 +5,34 @@ import { CHANNELS } from '../shared/ipc'
 import { SoundName } from '../shared/types'
 import { PREFS } from './store/prefs'
 
+const IDLE_TEARDOWN_MS = 5 * 60 * 1000
+const FLUSH_DELAY_MS = 150
+
 let soundWindow: BrowserWindow | null = null
+let soundWindowReady = false
+let idleTimer: ReturnType<typeof setTimeout> | null = null
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+const pendingSounds: SoundName[] = []
+
+function clearTimers(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer)
+    idleTimer = null
+  }
+  if (flushTimer) {
+    clearTimeout(flushTimer)
+    flushTimer = null
+  }
+}
+
+function scheduleIdleTeardown(): void {
+  if (idleTimer) clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => {
+    idleTimer = null
+    if (soundWindow && !soundWindow.isDestroyed()) soundWindow.close()
+  }, IDLE_TEARDOWN_MS)
+  idleTimer.unref()
+}
 
 /**
  * Create the offscreen, persistent window that plays UI sound effects.
@@ -31,6 +58,30 @@ export function createSoundWindow(): void {
     }
   })
 
+  soundWindow = win
+  soundWindowReady = false
+
+  win.webContents.once('did-finish-load', () => {
+    flushTimer = setTimeout(() => {
+      flushTimer = null
+      if (soundWindow !== win || win.isDestroyed()) return
+      soundWindowReady = true
+      for (const name of pendingSounds.splice(0)) {
+        win.webContents.send(CHANNELS.playSound, name)
+      }
+      scheduleIdleTeardown()
+    }, FLUSH_DELAY_MS)
+  })
+
+  win.on('closed', () => {
+    if (soundWindow === win) {
+      soundWindow = null
+      soundWindowReady = false
+      pendingSounds.length = 0
+      clearTimers()
+    }
+  })
+
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}?window=sound`)
   } else {
@@ -38,12 +89,6 @@ export function createSoundWindow(): void {
       query: { window: 'sound' }
     })
   }
-
-  win.on('closed', () => {
-    soundWindow = null
-  })
-
-  soundWindow = win
 }
 
 /**
@@ -51,7 +96,11 @@ export function createSoundWindow(): void {
  */
 export function playSound(name: SoundName): void {
   if (!PREFS.getSoundEnabled() && !name.startsWith('mighty-')) return
-  if (soundWindow && !soundWindow.isDestroyed()) {
+  if (soundWindow && !soundWindow.isDestroyed() && soundWindowReady) {
     soundWindow.webContents.send(CHANNELS.playSound, name)
+    scheduleIdleTeardown()
+    return
   }
+  pendingSounds.push(name)
+  createSoundWindow()
 }

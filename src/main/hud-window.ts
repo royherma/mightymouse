@@ -53,6 +53,7 @@ interface HudCard {
    *  that run is an LLM call, so it must not show the waveform or the stop sound.
    *  Kept separate from `mode` so the capture type stays honest. */
   recording: boolean
+  hasLiveBubble?: boolean
   routeRoom?: boolean
   revealPath?: string | null
   /** The Mighty session this card's result belongs to, once done() resolves it —
@@ -79,7 +80,9 @@ const CARD_W = 320
 // start narrow and widen to CARD_W on done (when the transcript/result + Ask/Act
 // buttons need the room). See widthForCard().
 const RECORDING_W = 200
+const LIVE_BUBBLE_W = 280
 const CARD_H = 78
+const LIVE_BUBBLE_EXTRA_H = 50
 // Expanded heights: actions-only (two buttons under the summary) and a full
 // inline result body (scrollable answer + Copy).
 const EXPANDED_ACTIONS_H = 118
@@ -216,9 +219,18 @@ export function hudStackLeftEdge(): number {
   const bounds = screen.getPrimaryDisplay().workArea
   const anchor = hudAnchor()
   if (anchor.rx < 0.5) {
-    return bounds.x + MARGIN_RIGHT + Math.round(anchor.rx * Math.max(0, bounds.width - MARGIN_RIGHT * 2 - CARD_W)) + CARD_W
+    return (
+      bounds.x +
+      MARGIN_RIGHT +
+      Math.round(anchor.rx * Math.max(0, bounds.width - MARGIN_RIGHT * 2 - CARD_W)) +
+      CARD_W
+    )
   }
-  return bounds.x + MARGIN_RIGHT + Math.round(anchor.rx * Math.max(0, bounds.width - MARGIN_RIGHT * 2 - CARD_W))
+  return (
+    bounds.x +
+    MARGIN_RIGHT +
+    Math.round(anchor.rx * Math.max(0, bounds.width - MARGIN_RIGHT * 2 - CARD_W))
+  )
 }
 
 // Grow/shrink a card's height and reflow the stack so cards below it move down.
@@ -316,7 +328,8 @@ export function dismissHud(runId: string): void {
     // every window in the app and restores only those visible at that instant — so a
     // card raised inside that gap (the pre-warmed spare shows in ~1ms) was hidden and
     // never came back, which read as "dismissing one card killed all the others".
-    if (!handedBack && hudOrder.filter((id) => id !== runId).length === 0) yieldIfLastRestorable(dying)
+    if (!handedBack && hudOrder.filter((id) => id !== runId).length === 0)
+      yieldIfLastRestorable(dying)
   }
 
   activeHuds.delete(runId)
@@ -532,7 +545,9 @@ export function startHud(
   // Replace the spare we just consumed (or make the first one), off the hot path.
   setImmediate(warmHud)
 
-  devLog.log(`[hud] start runId=${runId} mode=${mode} capture=${capture} open=[${hudOrder.join(',')}]`)
+  devLog.log(
+    `[hud] start runId=${runId} mode=${mode} capture=${capture} open=[${hudOrder.join(',')}]`
+  )
 
   relayoutHuds()
 }
@@ -551,6 +566,11 @@ export function updateHud(
 ): void {
   const card = activeHuds.get(runId)
   if (!card || card.window.isDestroyed()) return
+  if (recording === false && card.hasLiveBubble) {
+    card.hasLiveBubble = false
+    card.width = RECORDING_W
+    resizeHudCard(card, CARD_H)
+  }
   const elapsedS = freezeAtS !== undefined ? freezeAtS : (Date.now() - card.startedAt) / 1000
   const payload: HudUpdatePayload = {
     subtitle,
@@ -579,6 +599,17 @@ export function updateHudHoldProgress(runId: string, pct: number): void {
   const card = activeHuds.get(runId)
   if (!card || card.window.isDestroyed() || !card.ready) return
   card.window.webContents.send(CHANNELS.hudUpdate, { holdProgress: pct })
+}
+
+export function updateHudLiveText(runId: string, liveText: string): void {
+  const card = activeHuds.get(runId)
+  if (!card || card.window.isDestroyed() || !card.ready) return
+  if (liveText && card.recording && !card.hasLiveBubble) {
+    card.hasLiveBubble = true
+    card.width = Math.max(card.width, LIVE_BUBBLE_W)
+    resizeHudCard(card, CARD_H + LIVE_BUBBLE_EXTRA_H)
+  }
+  card.window.webContents.send(CHANNELS.hudUpdate, { liveText })
 }
 
 export function markHudRouteNext(runId: string): void {
@@ -626,7 +657,12 @@ export function updateHudSpeaking(runId: string, speaking: boolean): void {
  * pushes the new capture/title/subtitle onto the SAME window — no close, no
  * second relayout, no gap. widenHud() already grows the card if needed.
  */
-export function morphHud(runId: string, capture: HudCapture, title: string, subtitle: string): void {
+export function morphHud(
+  runId: string,
+  capture: HudCapture,
+  title: string,
+  subtitle: string
+): void {
   const card = activeHuds.get(runId)
   if (!card || card.window.isDestroyed()) return
   card.capture = capture
@@ -760,6 +796,7 @@ export function doneHud(
   // the new note row + skills bar clips: it stays flagged recording and can't resize
   // to fit the taller content.
   card.recording = false
+  card.hasLiveBubble = false
   // For recordings, freeze at the recording duration (passed in), not the HUD
   // wall-clock — otherwise transcription/finalize time inflates the number.
   const elapsedS =
@@ -940,6 +977,7 @@ export function runningHud(runId: string, title: string, subtitle: string, etaMs
   // recording flag so done() plays the success sound (not record-stop); the
   // renderer drops the mic-waveform UI off the running:true update it also gets.
   card.recording = false
+  card.hasLiveBubble = false
   card.startedAt = Date.now()
   if (card.ready) {
     // etaMs rides the running update so a card RAISED as a recording/listen and then
@@ -965,7 +1003,9 @@ export function runningHud(runId: string, title: string, subtitle: string, etaMs
 export function handleHudClick(runId: string): boolean {
   const card = activeHuds.get(runId)
   if (!card) return false
-  devLog.log(`[hud] body click runId=${runId} session=${card.mightySessionId !== undefined} reveal=${card.revealPath !== undefined}`)
+  devLog.log(
+    `[hud] body click runId=${runId} session=${card.mightySessionId !== undefined} reveal=${card.revealPath !== undefined}`
+  )
 
   const isSmartDictation = card.capture === HUD_CAPTURE.smartListen
   if (isSmartDictation) {
@@ -1067,9 +1107,9 @@ function relayTitle(request: RelayRequest): string {
       ? 'Needs your decision'
       : request.verb === 'show'
         ? 'Take a look'
-        // An update asks nothing, so "Needs your answer" would be a lie. Its own
-        // title when it has one, matching the native card (mac-notification.ts).
-        : request.verb === 'notify'
+        : // An update asks nothing, so "Needs your answer" would be a lie. Its own
+          // title when it has one, matching the native card (mac-notification.ts).
+          request.verb === 'notify'
           ? (request.params.title ?? 'Update')
           : 'Needs your answer'
   return markTest(heading, request.params.test)
@@ -1115,7 +1155,9 @@ export function dismissRelayHud(requestId: string): void {
 function hudRequestSessionRef(request: RelayRequest): string | undefined {
   if (request.params.sessionId) return request.params.sessionId
   const pane = request.params.origin?.tmuxPane
-  const live = (pane ? resolveSessionRef(pane) : undefined) ?? (request.params.from ? resolveSessionRef(request.params.from) : undefined)
+  const live =
+    (pane ? resolveSessionRef(pane) : undefined) ??
+    (request.params.from ? resolveSessionRef(request.params.from) : undefined)
   return live ? (live.sessionId ?? live.label) : request.params.from
 }
 

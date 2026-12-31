@@ -335,6 +335,7 @@ export interface HudUpdatePayload {
    *  than the session — an always-on wave over a 26s timer read as "recording
    *  everything you say" when nothing was being captured. */
   speaking?: boolean
+  liveText?: string
 }
 
 /** A pending code-agent-relay card riding the
@@ -4391,6 +4392,8 @@ export interface SharedLookPayload {
   terminalFont?: string
   paneFocus?: string
   paneHeader?: string
+  panePalette?: string
+  paneWorld?: string
   name?: string
 }
 

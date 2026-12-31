@@ -11,6 +11,7 @@
 import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { CONFIG } from '../../shared/config'
 import type { McpClientId, McpClientState } from '../../shared/types'
 
 export const SERVER_KEY = 'mightymouse-code'
@@ -148,9 +149,64 @@ export function addCursorRelay(home: string): void {
   writeFileSync(path, JSON.stringify(root, null, 2) + '\n', 'utf8')
 }
 
-export function opencodeRelayEnv(extra: Record<string, unknown> = {}): Record<string, string> {
-  const command = relayCommand()
-  const mcp = { [SERVER_KEY]: { type: 'local', command, enabled: true } }
+export function directMcpUrl(): string {
+  return `http://127.0.0.1:${CONFIG.AGENT_RELAY.MCP_PORT}${CONFIG.AGENT_RELAY.MCP_ROUTE}`
+}
+
+export interface DirectMcpIdentity {
+  from: string
+  cwd: string
+  sessionId?: string
+}
+
+export function directMcpHeaders(id: DirectMcpIdentity): Record<string, string> {
+  const headers: Record<string, string> = {
+    [CONFIG.AGENT_RELAY.IDENTITY_HEADER]: id.from,
+    [CONFIG.AGENT_RELAY.CWD_HEADER]: id.cwd
+  }
+  if (id.sessionId) headers[CONFIG.AGENT_RELAY.SESSION_HEADER] = id.sessionId
+  return headers
+}
+
+export function claudeDirectRelayArgs(id: DirectMcpIdentity): string[] {
+  return [
+    '--mcp-config',
+    JSON.stringify({
+      mcpServers: {
+        [SERVER_KEY]: {
+          type: 'http',
+          url: directMcpUrl(),
+          headers: directMcpHeaders(id)
+        }
+      }
+    })
+  ]
+}
+
+export function codexDirectRelayArgs(id: DirectMcpIdentity): string[] {
+  const args: string[] = []
+  const path = join(homedir(), '.codex', 'config.toml')
+  if (existsSync(path)) {
+    const raw = readFileSync(path, 'utf8')
+    if (new RegExp(`^\\[mcp_servers\\.${SERVER_KEY}\\]`, 'm').test(raw)) {
+      args.push('-c', `mcp_servers.${SERVER_KEY}.enabled=false`)
+    }
+  }
+  const hdrs = Object.entries(directMcpHeaders(id))
+    .map(([k, v]) => `${JSON.stringify(k)}=${JSON.stringify(v)}`)
+    .join(',')
+  args.push('-c', `mcp_servers.mightymouse={url=${JSON.stringify(directMcpUrl())},http_headers={${hdrs}}}`)
+  return args
+}
+
+export function opencodeRelayEnv(
+  extra: Record<string, unknown> = {},
+  direct?: DirectMcpIdentity
+): Record<string, string> {
+  const entry = direct
+    ? { type: 'remote', url: directMcpUrl(), headers: directMcpHeaders(direct), enabled: true }
+    : { type: 'local', command: relayCommand(), enabled: true }
+  const mcp = { [SERVER_KEY]: entry }
   return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...extra, mcp }) }
 }
 

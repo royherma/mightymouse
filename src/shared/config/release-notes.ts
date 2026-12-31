@@ -4,6 +4,24 @@
 
 export const RELEASE_NOTES = [
   {
+    version: '0.67.0',
+    date: '2026-12-31',
+    changes: [
+      { icon: '🎨', title: 'Give every pane its own color and world.', detail: 'Pick a Pane Palette, reactive Pane World, or ONE-click Vibe in any theme, and switch between 2, 4, or 6 panes right from the toolbar.' },
+      { icon: '🎙️', title: 'See your words live as you speak.', detail: 'A live caption bubble shows your words in real time, pastes FASTER, strips repeated send cues, and lists all voice commands in the shortcuts sheet.' },
+      { icon: '⚡', title: 'Settings open right away in a lighter app.', detail: 'Settings pop open INSTANTLY without leaving your workspace. The app is over 300 MB smaller, uses less idle memory, and runs Streamer blur lighter.' },
+      { icon: '🕹️', title: 'Smoother steering and smarter slash commands.', detail: 'Hover a tile to preview the steer ruler without clicking, read narrow decks in NATURAL order, and pick skills faster from the slash menu.' }
+    ]
+  },
+  {
+    version: '0.66.3',
+    date: '2026-12-31',
+    changes: [
+      { icon: '🕹️', title: 'Pick how hard to push in ONE click.', detail: 'Point at the 10x, 100x or 1000x row and your steering choices follow you there. Pick Faster and the extra push is all about speed.' },
+      { icon: '🤖', title: 'Approve or deny with a clean answer.', detail: 'Press Approve or Deny in Tactile Mode and your agent gets exactly the choice you made, with no steering words added to it.' }
+    ]
+  },
+  {
     version: '0.66.2',
     date: '2026-12-30',
     changes: [

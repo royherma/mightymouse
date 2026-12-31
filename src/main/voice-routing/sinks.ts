@@ -62,18 +62,18 @@ export async function collectSinks(): Promise<SinkSnapshot> {
     return sinksCache.snap
   }
 
-  const apps = platformContext
-    .listSwitchableApps()
-    .filter((a) => !EXCLUDED_BUNDLE_IDS.has(a.bundleId) && !isOwnBundleId(a.bundleId))
-  if (apps.length === 0) return { sinks: [], frontmostSinkId: '', screen: null }
-
   const fallbackScreen = sinksCache?.key === frontmostSinkId ? sinksCache.snap.screen : null
-  const screen = await Promise.race([
-    readScreenContext(),
-    new Promise<ScreenContext | null>((resolve) =>
-      setTimeout(() => resolve(fallbackScreen), SCREEN_CTX_BUDGET_MS)
-    )
+  const [rawApps, screen] = await Promise.all([
+    platformContext.listSwitchableAppsAsync(),
+    Promise.race([
+      readScreenContext(),
+      new Promise<ScreenContext | null>((resolve) =>
+        setTimeout(() => resolve(fallbackScreen), SCREEN_CTX_BUDGET_MS)
+      )
+    ])
   ])
+  const apps = rawApps.filter((a) => !EXCLUDED_BUNDLE_IDS.has(a.bundleId) && !isOwnBundleId(a.bundleId))
+  if (apps.length === 0) return { sinks: [], frontmostSinkId: '', screen: null }
   const frontmostDetail = screen?.title ?? ''
 
   const sinks = apps.slice(0, MAX_SINKS).map<DesktopSink>((app) => {

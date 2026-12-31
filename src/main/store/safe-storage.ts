@@ -16,7 +16,7 @@
  * line (no `v`/`d`) is treated as legacy plaintext, so a half-converted file reads fine.
  */
 
-import { safeStorage } from 'electron'
+import * as electron from 'electron'
 
 /** Schema version of an encrypted line envelope. Bump if the format changes. */
 const ENVELOPE_VERSION = 1
@@ -31,12 +31,22 @@ interface EncryptedEnvelope {
  * can be false on some headless Linux setups). Callers fall back to plaintext when
  * this is false so the app never hard-depends on encryption being available.
  */
+let cachedEncryptionAvailable: boolean | undefined
+
 export function isEncryptionAvailable(): boolean {
+  if (cachedEncryptionAvailable !== undefined) return cachedEncryptionAvailable
+  let available: boolean
   try {
-    return safeStorage.isEncryptionAvailable()
+    available = electron.safeStorage.isEncryptionAvailable()
   } catch {
     return false
   }
+  try {
+    if (electron.app?.isReady?.()) cachedEncryptionAvailable = available
+  } catch {
+    return available
+  }
+  return available
 }
 
 /**
@@ -47,7 +57,7 @@ export function isEncryptionAvailable(): boolean {
 export function encryptLine(plain: string): string {
   if (!isEncryptionAvailable()) return plain
   try {
-    const buf = safeStorage.encryptString(plain)
+    const buf = electron.safeStorage.encryptString(plain)
     const envelope: EncryptedEnvelope = { v: ENVELOPE_VERSION, d: buf.toString('base64') }
     return JSON.stringify(envelope)
   } catch (err) {
@@ -57,31 +67,59 @@ export function encryptLine(plain: string): string {
 }
 
 /** True if a stored line is an encrypted envelope (vs legacy plaintext). */
+function isEnvelope(value: unknown): value is EncryptedEnvelope {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as EncryptedEnvelope).v === ENVELOPE_VERSION &&
+    typeof (value as EncryptedEnvelope).d === 'string'
+  )
+}
+
 export function isEncryptedLine(line: string): boolean {
   const t = line.trim()
   if (t === '' || t[0] !== '{') return false
   try {
-    const o = JSON.parse(t)
-    return o && typeof o === 'object' && o.v === ENVELOPE_VERSION && typeof o.d === 'string'
+    return isEnvelope(JSON.parse(t))
   } catch {
     return false
   }
 }
 
-/**
- * Decrypt one stored line back to UTF-8.
- *   - Plaintext (legacy) line → returned as-is.
- *   - Encrypted envelope → decrypted; returns null on failure (wrong machine,
- *     corrupted blob, encryption unavailable) so the caller can SKIP the row.
- */
 export function decryptLine(line: string): string | null {
   const t = line.trim()
   if (t === '') return ''
-  if (!isEncryptedLine(t)) return line // legacy plaintext
+  if (t[0] !== '{') return line
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(t)
+  } catch {
+    return line
+  }
+  if (!isEnvelope(parsed)) return line
   if (!isEncryptionAvailable()) return null
   try {
-    const { d } = JSON.parse(t) as EncryptedEnvelope
-    return safeStorage.decryptString(Buffer.from(d, 'base64'))
+    return electron.safeStorage.decryptString(Buffer.from(parsed.d, 'base64'))
+  } catch (err) {
+    console.error('safe-storage: decrypt failed, skipping row:', err)
+    return null
+  }
+}
+
+export function decodeJsonLine<T>(line: string): T | null {
+  const t = line.trim()
+  if (t === '' || t[0] !== '{') return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(t)
+  } catch {
+    return null
+  }
+  if (!isEnvelope(parsed)) return parsed as T
+  if (!isEncryptionAvailable()) return null
+  try {
+    const plain = electron.safeStorage.decryptString(Buffer.from(parsed.d, 'base64')).trim()
+    return plain === '' ? null : (JSON.parse(plain) as T)
   } catch (err) {
     console.error('safe-storage: decrypt failed, skipping row:', err)
     return null

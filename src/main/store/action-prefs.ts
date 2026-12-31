@@ -30,31 +30,56 @@ function readDisabled(): string[] {
   }
 }
 
+type PrefChangeListener = () => void
+
+let cachedEnabled: boolean | null = null
+let cachedIdleEnabled: boolean | null = null
+let cachedDisabled: Set<string> | null = null
+const changeListeners = new Set<PrefChangeListener>()
+
+function notifyChange(): void {
+  for (const listener of changeListeners) listener()
+}
+
 export const ACTION_PREFS = {
   getEnabled(): boolean {
-    return readFlag(PATHS.ACTIONS_PREF, true)
+    if (cachedEnabled === null) cachedEnabled = readFlag(PATHS.ACTIONS_PREF, true)
+    return cachedEnabled
   },
 
   setEnabled(on: boolean): void {
+    cachedEnabled = on
     writeText(PATHS.ACTIONS_PREF, on ? '1' : '0')
+    notifyChange()
   },
 
   getIdleEnabled(): boolean {
-    return readFlag(PATHS.ACTIONS_IDLE_PREF, false)
+    if (cachedIdleEnabled === null) cachedIdleEnabled = readFlag(PATHS.ACTIONS_IDLE_PREF, false)
+    return cachedIdleEnabled
   },
 
   setIdleEnabled(on: boolean): void {
+    cachedIdleEnabled = on
     writeText(PATHS.ACTIONS_IDLE_PREF, on ? '1' : '0')
+    notifyChange()
   },
 
   isCapabilityEnabled(id: string): boolean {
-    return !readDisabled().includes(id)
+    if (cachedDisabled === null) cachedDisabled = new Set(readDisabled())
+    return !cachedDisabled.has(id)
   },
 
   setCapabilityEnabled(id: string, on: boolean): void {
-    const disabled = new Set(readDisabled())
-    if (on) disabled.delete(id)
-    else disabled.add(id)
-    writeText(PATHS.ACTIONS_DISABLED_CAPABILITIES_PREF, [...disabled].join(','))
+    if (cachedDisabled === null) cachedDisabled = new Set(readDisabled())
+    if (on) cachedDisabled.delete(id)
+    else cachedDisabled.add(id)
+    writeText(PATHS.ACTIONS_DISABLED_CAPABILITIES_PREF, [...cachedDisabled].join(','))
+  },
+
+  onChange(listener: PrefChangeListener): () => void {
+    changeListeners.add(listener)
+    return () => {
+      changeListeners.delete(listener)
+    }
   }
 }

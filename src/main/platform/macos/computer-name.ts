@@ -12,26 +12,38 @@ import { devLog } from '../../../shared/env'
 import { hostDeviceFrom, type HostDevice } from '../../../shared/phone-remote-keys'
 
 const SCUTIL_TIMEOUT_MS = 500
+const COMPUTER_NAME_TTL_MS = 10 * 60 * 1000
 
 /** An `os.hostname()` fallback that is itself an address, not a name -- the
  *  exact case this module exists to avoid propagating to the widget. */
 const LOOKS_LIKE_ADDRESS = /^[\d.]+$|^[\da-f:]+$/i
 
+let cachedComputerName: { value: string; at: number } | null = null
+
 export function getComputerName(): string {
+  const now = Date.now()
+  if (cachedComputerName && now - cachedComputerName.at < COMPUTER_NAME_TTL_MS) {
+    return cachedComputerName.value
+  }
   try {
     const result = spawnSync('scutil', ['--get', 'ComputerName'], {
       encoding: 'utf8',
       timeout: SCUTIL_TIMEOUT_MS
     })
     const name = result.stdout?.trim()
-    if (name) return name
+    if (name) {
+      cachedComputerName = { value: name, at: now }
+      return name
+    }
     devLog.warn('[computer-name] scutil returned nothing, falling back')
   } catch (err) {
     devLog.warn('[computer-name] scutil read failed', err)
   }
 
   const fallback = hostname().replace(/\.local$/, '')
-  return LOOKS_LIKE_ADDRESS.test(fallback) ? 'Mac' : fallback
+  const value = LOOKS_LIKE_ADDRESS.test(fallback) ? 'Mac' : fallback
+  cachedComputerName = { value, at: now }
+  return value
 }
 
 const PROFILER_TIMEOUT_MS = 3000

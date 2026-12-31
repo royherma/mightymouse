@@ -14,6 +14,11 @@ import { captureContext, captureScreenshot } from '../platform'
 import { isSensitiveCaptureContext } from './private-window'
 import { waitForExit, writeContextFile } from './capture-utils'
 import { transcribe } from './whisper'
+import {
+  cancelLiveDictation,
+  finishLiveDictation,
+  pauseLiveDictationForStop
+} from './live-dictation'
 import { listAvDevices, resolveDeviceIndex } from './devices'
 import { ensureFfmpeg } from './ensure-ffmpeg'
 import { CaptureResult } from '../../shared/types'
@@ -165,6 +170,7 @@ export async function startListen(): Promise<void> {
  * clipboard. SIGKILL since the WAV is about to be deleted. Best-effort, never throws.
  */
 export function cancelListen(): void {
+  cancelLiveDictation()
   if (!active) return
   const s = active
   active = null
@@ -183,6 +189,7 @@ export function cancelListen(): void {
 
 // App is quitting: flush the audio and leave it + its marker for recording-recovery.ts on next launch.
 export function detachListen(): void {
+  cancelLiveDictation()
   if (!active) return
   const s = active
   active = null
@@ -201,6 +208,7 @@ export function stopListen(onPhase?: (detail: string) => void): Promise<CaptureR
     active = null
 
     const durationS = (Date.now() - s.startedAt) / 1000
+    pauseLiveDictationForStop()
     onPhase?.('finalizing audio')
 
     // EXPERIMENTAL: native path — stopNativeListen() sends SIGINT and waits for
@@ -229,7 +237,10 @@ export function stopListen(onPhase?: (detail: string) => void): Promise<CaptureR
 
       if (result.audioPath) {
         onPhase?.('transcribing audio')
-        const tr = await transcribe(result.audioPath, join(s.folder, 'transcript'))
+        const outBase = join(s.folder, 'transcript')
+        const tr =
+          (await finishLiveDictation(result.audioPath, outBase)) ??
+          (await transcribe(result.audioPath, outBase))
         // Set on both branches — a failed/timed-out transcription is the most
         // important latency sample there is, so it must not be dropped.
         result.transcribeMs = tr.tookMs

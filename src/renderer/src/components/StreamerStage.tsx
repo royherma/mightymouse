@@ -34,6 +34,7 @@ import {
   resolveStreamerAvatars,
   setStreamerCurtain,
   setStreamerEnabled,
+  subscribeRedactedCount,
   subscribeStreamer,
   toggleBroadcastMode,
   toggleStreamerCurtain,
@@ -311,7 +312,7 @@ function CtaWidget(): JSX.Element | null {
 
 function TopBroadcastBar({ panes, elapsed }: { panes: string[]; elapsed: string | null }): JSX.Element | null {
   const config = useSyncExternalStore(subscribeStreamer, getStreamerConfig)
-  const blockedCount = useSyncExternalStore(subscribeStreamer, getRedactedSecretCount)
+  const blockedCount = useSyncExternalStore(subscribeRedactedCount, getRedactedSecretCount)
   const goal = config.goal.trim()
   const showTop =
     config.enabled &&
@@ -495,7 +496,7 @@ export function StreamerStage(): JSX.Element | null {
   const config = useSyncExternalStore(subscribeStreamer, getStreamerConfig)
   const curtain = useSyncExternalStore(subscribeStreamer, getStreamerCurtain)
   const hud = useSyncExternalStore(subscribeStreamer, getStreamerHudEvent)
-  const blockedCount = useSyncExternalStore(subscribeStreamer, getRedactedSecretCount)
+  const blockedCount = useSyncExternalStore(subscribeRedactedCount, getRedactedSecretCount)
   const [now, setNow] = useState(() => Date.now())
   const [studioOpen, setStudioOpen] = useState(false)
   const studioDrag = useDragOffset('mm-streamer-drag-studio')

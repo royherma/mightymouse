@@ -14,6 +14,7 @@
 // a project is only offered when something is running there, so there is always
 // a real cwd to inherit and nothing has to be configured up front.
 import { execFile } from 'child_process'
+import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
@@ -29,7 +30,16 @@ import type { AgentHarness, MightyProject } from '../../shared/types'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
 import { FULL_ACCESS_ARGS, PLAN_ARGS, isFullAccessProvider, reasoningArgs, type ReasoningEffort } from '../../shared/model-sources'
 import { codexThreadLivesInApp } from '../agent-relay/codex-threads'
-import { SERVER_KEY, addCursorRelay, antigravityHasRelay, codexRelayArgs, relayCommand } from '../agent-relay/mcp-clients'
+import {
+  SERVER_KEY,
+  addCursorRelay,
+  antigravityHasRelay,
+  claudeDirectRelayArgs,
+  codexDirectRelayArgs,
+  codexRelayArgs,
+  relayCommand
+} from '../agent-relay/mcp-clients'
+import { isAgentRelayMcpRunning, registerLaunchedSession } from '../agent-relay/mcp/http-listener'
 
 /** Same bound, and for the same reason, as the origin resolver's: a wedged
  *  tmux/cmux daemon must never freeze the click that triggered the spawn. */
@@ -319,13 +329,44 @@ export async function startNewAgent(
   const prompt = text === '' ? [] : harness === 'opencode' ? ['--prompt', text] : harness === 'antigravity' ? ['-i', text] : [text]
   const resume = resumeArgs(harness, opts?.resume ?? '')
   const effort = harness === 'tmux' ? [] : reasoningArgs(harness, opts?.effort, opts?.think)
-  const relay = harness === 'codex' ? codexRelayArgs() : harness === 'cursor' ? ['--approve-mcps'] : []
+  const directHttp = isAgentRelayMcpRunning()
+  const directSessionId =
+    directHttp && harness === 'claude' ? opts?.resume || randomUUID() : opts?.resume || ''
+  const sessionIdArg =
+    directHttp && harness === 'claude' && !opts?.resume ? ['--session-id', directSessionId] : []
+  const relay =
+    harness === 'claude' && directHttp
+      ? claudeDirectRelayArgs({ from: sink.project, cwd: sink.cwd, sessionId: directSessionId })
+      : harness === 'codex'
+        ? directHttp
+          ? codexDirectRelayArgs({
+              from: sink.project,
+              cwd: sink.cwd,
+              sessionId: directSessionId || undefined
+            })
+          : codexRelayArgs()
+        : harness === 'cursor'
+          ? ['--approve-mcps']
+          : []
   const plan = opts?.plan === true && harness !== 'tmux' ? PLAN_ARGS[harness] ?? [] : []
   const fullAccess = opts?.fullAccess === true && opts?.plan !== true && isFullAccessProvider(harness) ? FULL_ACCESS_ARGS[harness] : []
   // Settings, not --add-dir: --add-dir stops the agent on a "trust this folder?" screen before it starts.
   const readDirs = harness === 'claude' ? (opts?.readDirs ?? []) : []
   const readable = readDirs.length > 0 ? ['--settings', JSON.stringify({ permissions: { additionalDirectories: readDirs } })] : []
-  const agentArgs = [...relay, ...fullAccess, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
+  const agentArgs = [...relay, ...sessionIdArg, ...fullAccess, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
+
+  const registerIfDirect = (pane: string): void => {
+    if (!directHttp || !pane) return
+    if (harness !== 'claude' && harness !== 'codex' && harness !== 'opencode') return
+    registerLaunchedSession({
+      sessionId: directSessionId || pane,
+      pane,
+      cwd: sink.cwd,
+      project: sink.project,
+      agent: harness,
+      busy: text !== ''
+    })
+  }
 
   const tmux = resolveBinary('tmux')
   const useDaemon = isDaemonConnected()
@@ -352,6 +393,7 @@ export async function startNewAgent(
       if (useDaemon) void daemonWritePtyText(spawned.ptyId, text, false)
       else writePtyText(spawned.ptyId, text, false)
     } else scheduleHibernateIdleSessions('spawn')
+    registerIfDirect(spawned.ptyId)
     return { ok: true, pane: spawned.ptyId, session: spawned.ptyId, host: '', tab: '' }
   }
 
@@ -375,6 +417,7 @@ export async function startNewAgent(
   if (!spawned.ok) return { ok: false, reason: 'spawn-failed', detail: spawned.error }
 
   const paneId = spawned.out.trim()
+  registerIfDirect(paneId)
 
   // A plain shell got no argv to carry the text, so it is typed into the pane
   // instead — with `-l` (literal) and NO Enter, because this window is a shell

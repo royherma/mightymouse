@@ -1,4 +1,14 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type JSX, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type JSX,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject
+} from 'react'
 import { Crosshair, RotateCw, SlidersHorizontal } from 'lucide-react'
 import { Button } from './Button'
 import { HoverScroll } from './hover-scroll'
@@ -40,7 +50,11 @@ export function TactileXyLayer({
   onClose?: () => void
 }): JSX.Element | null {
   const prefs = useSyncExternalStore(subscribeTactileMode, getTactilePrefs, getTactilePrefs)
-  const runtime = useSyncExternalStore(subscribeTactileRuntime, getTactileRuntime, getTactileRuntime)
+  const runtime = useSyncExternalStore(
+    subscribeTactileRuntime,
+    getTactileRuntime,
+    getTactileRuntime
+  )
   const hRef = useRef<HTMLDivElement>(null)
   const vRef = useRef<HTMLDivElement>(null)
   const coordRef = useRef<HTMLDivElement>(null)
@@ -284,7 +298,9 @@ export function TactileXyLayer({
           {pulse.label}
         </div>
       )}
-      {!prefs.fx && pulse && <div key={pulse.id} className="tactile-xy-pulse" style={{ left: pulse.x, top: pulse.y }} />}
+      {!prefs.fx && pulse && (
+        <div key={pulse.id} className="tactile-xy-pulse" style={{ left: pulse.x, top: pulse.y }} />
+      )}
     </div>
   )
 }
@@ -315,50 +331,125 @@ function useCipherScramble(active: boolean): readonly [string, string, string] {
   return slots
 }
 
+function scrambleTail(text: string, locked: number): string {
+  let out = text.slice(0, locked)
+  for (let i = locked; i < text.length; i++) {
+    out += text[i] === ' ' ? ' ' : CIPHER_GLYPHS[Math.floor(Math.random() * CIPHER_GLYPHS.length)]
+  }
+  return out
+}
+
+function cipherMask(text: string): string {
+  let out = ''
+  for (let i = 0; i < text.length; i++) {
+    out +=
+      text[i] === ' ' ? ' ' : CIPHER_GLYPHS[(i * 7 + text.charCodeAt(i)) % CIPHER_GLYPHS.length]
+  }
+  return out
+}
+
+const CIPHER_STEP_MS = 20
+const CIPHER_STAGGER_MS = 45
+const CIPHER_BAR_LEAD_MS = 65
+const CIPHER_DECK_LEAD_MS = 120
+const CIPHER_SCAN_MS = 55
+
 function CipherLabel({
   text,
+  decodeKey,
   seq,
   delayMs,
   scanning,
+  animate = true,
   className
 }: {
   text: string
+  decodeKey?: string
   seq: number
   delayMs: number
   scanning?: boolean
+  animate?: boolean
   className?: string
 }): JSX.Element {
-  const [shown, setShown] = useState(text)
-  const lastSeqRef = useRef(seq)
+  const key = decodeKey ?? text
+  const [frame, setFrame] = useState<{ key: string; seq: number; value: string }>(() => ({
+    key: scanning ? '__scan__' : key,
+    seq,
+    value: scanning ? cipherMask(text) : animate && text.length > 0 ? cipherMask(text) : text
+  }))
+  const decodedRef = useRef<{ key: string; seq: number } | null>(animate ? null : { key, seq })
 
   useEffect(() => {
     if (scanning) {
-      const id = window.setInterval(() => setShown(randomCipher(Math.min(18, Math.max(8, text.length)))), 75)
-      return () => window.clearInterval(id)
+      decodedRef.current = null
+      const len = Math.min(18, Math.max(8, text.length))
+      const kick = window.setTimeout(
+        () => setFrame({ key: '__scan__', seq, value: randomCipher(len) }),
+        0
+      )
+      const id = window.setInterval(
+        () => setFrame({ key: '__scan__', seq, value: randomCipher(len) }),
+        CIPHER_SCAN_MS
+      )
+      return () => {
+        window.clearTimeout(kick)
+        window.clearInterval(id)
+      }
     }
-    if (lastSeqRef.current === seq) {
-      setShown(text)
-      return
+    const alreadyDecoded =
+      decodedRef.current !== null &&
+      decodedRef.current.key === key &&
+      decodedRef.current.seq === seq
+    if (!animate || alreadyDecoded) {
+      decodedRef.current = { key, seq }
+      const sync = window.setTimeout(() => setFrame({ key, seq, value: text }), 0)
+      return () => window.clearTimeout(sync)
     }
-    lastSeqRef.current = seq
     let step = 0
-    let intervalId = 0
+    let decodeId = 0
+    const stepMs = Math.max(
+      12,
+      Math.min(CIPHER_STEP_MS, Math.round(400 / Math.max(1, text.length)))
+    )
+    const kick = window.setTimeout(() => setFrame({ key, seq, value: scrambleTail(text, 0) }), 0)
+    const shimmerId =
+      delayMs > 0
+        ? window.setInterval(
+            () => setFrame({ key, seq, value: scrambleTail(text, 0) }),
+            CIPHER_SCAN_MS
+          )
+        : 0
     const startTimer = window.setTimeout(() => {
-      intervalId = window.setInterval(() => {
-        step += 2
+      if (shimmerId) window.clearInterval(shimmerId)
+      decodeId = window.setInterval(() => {
+        step += 1
+        while (step < text.length && text[step - 1] === ' ') step += 1
         if (step >= text.length) {
-          window.clearInterval(intervalId)
-          setShown(text)
+          window.clearInterval(decodeId)
+          decodedRef.current = { key, seq }
+          setFrame({ key, seq, value: text })
         } else {
-          setShown(text.slice(0, step) + randomCipher(text.length - step))
+          setFrame({ key, seq, value: scrambleTail(text, step) })
         }
-      }, 32)
+      }, stepMs)
     }, delayMs)
     return () => {
+      window.clearTimeout(kick)
+      if (shimmerId) window.clearInterval(shimmerId)
       window.clearTimeout(startTimer)
-      if (intervalId) window.clearInterval(intervalId)
+      if (decodeId) window.clearInterval(decodeId)
     }
-  }, [text, seq, delayMs, scanning])
+  }, [text, key, seq, delayMs, scanning, animate])
+
+  const shown = scanning
+    ? frame.key === '__scan__'
+      ? frame.value
+      : cipherMask(text)
+    : !animate
+      ? text
+      : frame.key === key && frame.seq === seq
+        ? frame.value
+        : cipherMask(text)
 
   return <HoverScroll text={shown} className={className} />
 }
@@ -412,7 +503,11 @@ export function TactilePaneBar({
   onCycle: () => void
   onOpenDeck?: () => void
 }): JSX.Element | null {
-  const runtime = useSyncExternalStore(subscribeTactileRuntime, getTactileRuntime, getTactileRuntime)
+  const runtime = useSyncExternalStore(
+    subscribeTactileRuntime,
+    getTactileRuntime,
+    getTactileRuntime
+  )
   const prefs = useSyncExternalStore(subscribeTactileMode, getTactilePrefs, getTactilePrefs)
   const numbersOn = prefs.numbers
   const showKeys = activePane && (numbersOn || runtime.altHeld)
@@ -464,7 +559,12 @@ export function TactilePaneBar({
     return (
       <>
         {deckOverlay}
-        <div className="tactile-bar-wrap" data-docked="true" style={barWrapStyle} onClick={(e) => e.stopPropagation()}>
+        <div
+          className="tactile-bar-wrap"
+          data-docked="true"
+          style={barWrapStyle}
+          onClick={(e) => e.stopPropagation()}
+        >
           <div className="tactile-bar" data-layout={layout} data-idle="true">
             <div className="tactile-bar-opts">
               <div className="tactile-opt tactile-opt-idle">
@@ -492,7 +592,12 @@ export function TactilePaneBar({
     return (
       <>
         {deckOverlay}
-        <div className="tactile-bar-wrap" data-docked={docked ? 'true' : undefined} style={barWrapStyle} onClick={(e) => e.stopPropagation()}>
+        <div
+          className="tactile-bar-wrap"
+          data-docked={docked ? 'true' : undefined}
+          style={barWrapStyle}
+          onClick={(e) => e.stopPropagation()}
+        >
           <div className="tactile-bar" data-layout={layout}>
             <div className="tactile-bar-opts">
               {cipherSlots.map((glyphs, idx) => (
@@ -511,135 +616,181 @@ export function TactilePaneBar({
   return (
     <>
       {deckOverlay}
-      <div className="tactile-bar-wrap" data-docked={docked ? 'true' : undefined} style={barWrapStyle} onClick={(e) => e.stopPropagation()}>
-      {charging && charging.pct >= 8 && (
-        <div className="tactile-charge-hud" data-level={charging.level}>
-          <div className="tactile-charge-head">
-            <span className="tactile-charge-tier">
-              {charging.level === 3
-                ? '1000x BETTER'
-                : charging.level === 2
-                  ? '100x BETTER'
-                  : charging.level === 1
-                    ? '10x BETTER'
-                    : 'CHARGING…'}
-            </span>
-            <span className="tactile-charge-hint">release to send · drag off / Esc to cancel</span>
-          </div>
-          <div className="tactile-charge-track">
-            <div className="tactile-charge-bar" style={{ width: `${charging.pct}%` }} />
-            <span className="tactile-charge-tick" style={{ left: '33%' }} data-lit={charging.level >= 1 ? 'on' : undefined}>
-              10x
-            </span>
-            <span className="tactile-charge-tick" style={{ left: '67%' }} data-lit={charging.level >= 2 ? 'on' : undefined}>
-              100x
-            </span>
-            <span className="tactile-charge-tick" style={{ left: '95%' }} data-lit={charging.level >= 3 ? 'on' : undefined}>
-              1000x
-            </span>
-          </div>
-        </div>
-      )}
-      <div className="tactile-bar" data-layout={layout} data-draft={isDraftMode ? 'true' : undefined} data-refreshing={isRefreshing && !isDraftMode ? 'true' : undefined}>
-        <div className="tactile-bar-opts">
-          {options.map((opt, idx) => {
-            const active = charging?.idx === idx
-            const lvlTag = active
-              ? charging.level === 3
-                ? '1000x'
-                : charging.level === 2
-                  ? '100x'
-                  : charging.level === 1
-                    ? '10x'
-                    : ''
-              : ''
-            const text = lvlTag ? `${opt.label} · ${lvlTag}` : opt.label
-            const scanOpt = isRefreshing && !isDraftMode
-            return (
-              <Button
-                key={isDraftMode ? opt.id : `${opt.id}:${runtime.arriveSeq}`}
-                variant="bare"
-                className={`tactile-opt${scanOpt ? ' tactile-opt-cipher' : !isDraftMode && shouldDecodeFlash ? ' tactile-opt-decode-lock' : ''}`}
-                style={{ '--stagger': `${idx * 45}ms` } as CSSProperties}
-                data-charged={active ? String(charging.level) : undefined}
-                onMouseEnter={onHover}
-                onPointerDown={(e) => {
-                  if (e.button !== 0) return
-                  onStartCharge(idx, opt, e)
-                }}
-                onPointerUp={() => onReleaseCharge()}
-                onPointerCancel={onCancelCharge}
-                onPointerLeave={onCancelCharge}
-                title={
-                  isDraftMode
-                    ? `Your input: ${opt.sendText} · tap (${idx + 1} / ⌥${idx + 1}) or hold 10x/100x/1000x`
-                    : opt.sendText && opt.sendText !== opt.label
-                      ? `${opt.sendText}${isOptionChargeable(opt) ? ` · tap (${idx + 1} / ⌥${idx + 1}) or hold 10x/100x/1000x` : ` · (${idx + 1} / ⌥${idx + 1})`}`
-                      : `${opt.label}${isOptionChargeable(opt) ? ` - tap (${idx + 1} / ⌥${idx + 1}) or hold 10x/100x/1000x` : ` - (${idx + 1} / ⌥${idx + 1})`}`
-                }
+      <div
+        className="tactile-bar-wrap"
+        data-docked={docked ? 'true' : undefined}
+        style={barWrapStyle}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {charging && charging.pct >= 8 && (
+          <div className="tactile-charge-hud" data-level={charging.level}>
+            <div className="tactile-charge-head">
+              <span className="tactile-charge-tier">
+                {charging.level === 3
+                  ? '1000x BETTER'
+                  : charging.level === 2
+                    ? '100x BETTER'
+                    : charging.level === 1
+                      ? '10x BETTER'
+                      : 'CHARGING…'}
+              </span>
+              <span className="tactile-charge-hint">
+                release to send · drag off / Esc to cancel
+              </span>
+            </div>
+            <div className="tactile-charge-track">
+              <div className="tactile-charge-bar" style={{ width: `${charging.pct}%` }} />
+              <span
+                className="tactile-charge-tick"
+                style={{ left: '33%' }}
+                data-lit={charging.level >= 1 ? 'on' : undefined}
               >
-                {active && <span className="tactile-charge-fill" style={{ width: `${charging.pct}%` }} />}
-                {showKeys && (
-                  <span className="tactile-opt-key" data-alt={runtime.altHeld ? 'on' : undefined}>
-                    {runtime.altHeld ? `⌥${idx + 1}` : idx + 1}
-                  </span>
-                )}
-                {emojisOn && opt.emoji && !scanOpt && <span className="tactile-opt-emoji">{opt.emoji}</span>}
-                {isDraftMode && <span className="tactile-draft-tag">YOUR INPUT</span>}
-                {scanOpt && <span className="tactile-cipher-prefix">›</span>}
-                <CipherLabel
-                  text={text}
-                  seq={isDraftMode ? 0 : runtime.arriveSeq}
-                  delayMs={idx * 45}
-                  scanning={scanOpt}
-                  className="tactile-opt-label"
-                />
-              </Button>
-            )
-          })}
-        </div>
-        {isRefreshing && !isDraftMode && (
-          <span className="tactile-refresh-pill" title="Updating recommendations">
-            <RotateCw size={10} className="tactile-spin" />
-            <span>Updating</span>
-          </span>
+                10x
+              </span>
+              <span
+                className="tactile-charge-tick"
+                style={{ left: '67%' }}
+                data-lit={charging.level >= 2 ? 'on' : undefined}
+              >
+                100x
+              </span>
+              <span
+                className="tactile-charge-tick"
+                style={{ left: '95%' }}
+                data-lit={charging.level >= 3 ? 'on' : undefined}
+              >
+                1000x
+              </span>
+            </div>
+          </div>
         )}
-        {!isDraftMode && (
+        <div
+          className="tactile-bar"
+          data-layout={layout}
+          data-draft={isDraftMode ? 'true' : undefined}
+          data-refreshing={isRefreshing && !isDraftMode ? 'true' : undefined}
+        >
+          <div className="tactile-bar-opts">
+            {options.map((opt, idx) => {
+              const active = charging?.idx === idx
+              const lvlTag = active
+                ? charging.level === 3
+                  ? '1000x'
+                  : charging.level === 2
+                    ? '100x'
+                    : charging.level === 1
+                      ? '10x'
+                      : ''
+                : ''
+              const text = lvlTag ? `${opt.label} · ${lvlTag}` : opt.label
+              const scanOpt = isRefreshing && !isDraftMode
+              return (
+                <Button
+                  key={isDraftMode ? opt.id : `opt-${idx}`}
+                  variant="bare"
+                  className={`tactile-opt${scanOpt ? ' tactile-opt-cipher' : !isDraftMode && shouldDecodeFlash ? ' tactile-opt-decode-lock' : ''}`}
+                  style={{ '--stagger': `${idx * 45}ms` } as CSSProperties}
+                  data-charged={active ? String(charging.level) : undefined}
+                  onMouseEnter={onHover}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return
+                    onStartCharge(idx, opt, e)
+                  }}
+                  onPointerUp={() => onReleaseCharge()}
+                  onPointerCancel={onCancelCharge}
+                  onPointerLeave={onCancelCharge}
+                  title={
+                    isDraftMode
+                      ? `Your input: ${opt.sendText} · tap (${idx + 1} / ⌥${idx + 1}) or hold 10x/100x/1000x`
+                      : opt.sendText && opt.sendText !== opt.label
+                        ? `${opt.sendText}${isOptionChargeable(opt) ? ` · tap (${idx + 1} / ⌥${idx + 1}) or hold 10x/100x/1000x` : ` · (${idx + 1} / ⌥${idx + 1})`}`
+                        : `${opt.label}${isOptionChargeable(opt) ? ` - tap (${idx + 1} / ⌥${idx + 1}) or hold 10x/100x/1000x` : ` - (${idx + 1} / ⌥${idx + 1})`}`
+                  }
+                >
+                  {active && (
+                    <span className="tactile-charge-fill" style={{ width: `${charging.pct}%` }} />
+                  )}
+                  {showKeys && (
+                    <span className="tactile-opt-key" data-alt={runtime.altHeld ? 'on' : undefined}>
+                      {runtime.altHeld ? `⌥${idx + 1}` : idx + 1}
+                    </span>
+                  )}
+                  {emojisOn && opt.emoji && !scanOpt && (
+                    <span className="tactile-opt-emoji">{opt.emoji}</span>
+                  )}
+                  {isDraftMode && <span className="tactile-draft-tag">YOUR INPUT</span>}
+                  {scanOpt && <span className="tactile-cipher-prefix">›</span>}
+                  <CipherLabel
+                    text={text}
+                    decodeKey={`${page}:${opt.id}:${opt.label}`}
+                    seq={isDraftMode || !activePane ? 0 : runtime.arriveSeq}
+                    delayMs={CIPHER_BAR_LEAD_MS + idx * CIPHER_STAGGER_MS}
+                    scanning={scanOpt}
+                    animate={!isDraftMode && !active}
+                    className="tactile-opt-label"
+                  />
+                </Button>
+              )
+            })}
+          </div>
+          {isRefreshing && !isDraftMode && (
+            <span className="tactile-refresh-pill" title="Updating recommendations">
+              <RotateCw size={10} className="tactile-spin" />
+              <span>Updating</span>
+            </span>
+          )}
+          {!isDraftMode && (
+            <Button
+              variant="bare"
+              className="tactile-cycle"
+              onMouseEnter={onHover}
+              onClick={onCycle}
+              title={totalPages > 1 ? 'Next 3 options (⌥4)' : 'Fresh AI ideas (⌥4)'}
+            >
+              {showKeys && (
+                <span className="tactile-opt-key" data-alt={runtime.altHeld ? 'on' : undefined}>
+                  {runtime.altHeld ? '⌥4' : '4'}
+                </span>
+              )}
+              <RotateCw size={10} className={isRefreshing ? 'tactile-spin' : undefined} />
+              {totalPages > 1 && (
+                <span>
+                  {page + 1}/{totalPages}
+                </span>
+              )}
+            </Button>
+          )}
           <Button
             variant="bare"
-            className="tactile-cycle"
+            className="tactile-cycle tactile-deck-trigger"
             onMouseEnter={onHover}
-            onClick={onCycle}
-            title={totalPages > 1 ? 'Next 3 options (⌥4)' : 'Fresh AI ideas (⌥4)'}
+            onClick={onOpenDeck ?? toggleTactileDeck}
+            title="Full-canvas Command Deck (⌘⇧M)"
+            aria-label="Open full-canvas Command Deck"
           >
-            {showKeys && (
-              <span className="tactile-opt-key" data-alt={runtime.altHeld ? 'on' : undefined}>
-                {runtime.altHeld ? '⌥4' : '4'}
-              </span>
-            )}
-            <RotateCw size={10} className={isRefreshing ? 'tactile-spin' : undefined} />
-            {totalPages > 1 && (
-              <span>
-                {page + 1}/{totalPages}
-              </span>
-            )}
+            <Crosshair size={11} />
+            <span>⌘⇧M</span>
           </Button>
-        )}
-        <Button
-          variant="bare"
-          className="tactile-cycle tactile-deck-trigger"
-          onMouseEnter={onHover}
-          onClick={onOpenDeck ?? toggleTactileDeck}
-          title="Full-canvas Command Deck (⌘⇧M)"
-          aria-label="Open full-canvas Command Deck"
-        >
-          <Crosshair size={11} />
-          <span>⌘⇧M</span>
-        </Button>
+        </div>
       </div>
-    </div>
     </>
   )
+}
+
+const STEER_SHORT: Record<string, string> = {
+  faster: 'FSTR',
+  better: 'BTR',
+  ambitious: 'AMB'
+}
+
+function shortSteerLabel(label: string): string {
+  const clean = label.trim()
+  if (!clean) return ''
+  const hit = STEER_SHORT[clean.toLowerCase()]
+  if (hit) return hit
+  if (clean.length <= 4) return clean.toUpperCase()
+  const collapsed = clean[0] + clean.slice(1).replace(/[aeiou\s]+/gi, '')
+  return (collapsed.length >= 2 ? collapsed : clean).slice(0, 4).toUpperCase()
 }
 
 function TactileCommandDeck({
@@ -690,9 +841,17 @@ function TactileCommandDeck({
   onClose: () => void
 }): JSX.Element {
   const showKeys = numbersOn || altHeld
-  const steerZones = useSyncExternalStore(subscribeTactileSteer, getTactileSteerZones, getTactileSteerZones)
+  const steerZones = useSyncExternalStore(
+    subscribeTactileSteer,
+    getTactileSteerZones,
+    getTactileSteerZones
+  )
   const [hoverCol, setHoverCol] = useState<number | null>(null)
-  const [hoverRow, setHoverRow] = useState<{ idx: number; tier: 1 | 2 | 3; pinned?: boolean } | null>(null)
+  const [hoverRow, setHoverRow] = useState<{
+    idx: number
+    tier: 1 | 2 | 3
+    pinned?: boolean
+  } | null>(null)
   const [hoverRuler, setHoverRuler] = useState<{ idx: number; tier: ChargeLevel } | null>(null)
   const [hoverSteer, setHoverSteer] = useState<{ idx: number; zone: 0 | 1 | 2 } | null>(null)
   const [activeZone, setActiveZone] = useState<0 | 1 | 2>(1)
@@ -735,7 +894,9 @@ function TactileCommandDeck({
       const rel = r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0.5
       const nextZone: 0 | 1 | 2 = rel < 0.333 ? 0 : rel < 0.666 ? 1 : 2
       const hr = resolveHostRect()
-      const xy = hr ? { x: Math.round(e.clientX - hr.left), y: Math.round(e.clientY - hr.top) } : undefined
+      const xy = hr
+        ? { x: Math.round(e.clientX - hr.left), y: Math.round(e.clientY - hr.top) }
+        : undefined
       setActiveZone((prev) => {
         if (prev !== nextZone) {
           onHover?.()
@@ -758,7 +919,9 @@ function TactileCommandDeck({
         }
       }
       const hr = resolveHostRect()
-      const xy = hr ? { x: Math.round(e.clientX - hr.left), y: Math.round(e.clientY - hr.top) } : undefined
+      const xy = hr
+        ? { x: Math.round(e.clientX - hr.left), y: Math.round(e.clientY - hr.top) }
+        : undefined
       onReleaseCharge(xy)
     }
     const onCancel = (): void => onCancelCharge()
@@ -770,7 +933,15 @@ function TactileCommandDeck({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
     }
-  }, [charging?.idx, editingSteer, steerZones, onHover, onSetChargeSteer, onReleaseCharge, onCancelCharge])
+  }, [
+    charging?.idx,
+    editingSteer,
+    steerZones,
+    onHover,
+    onSetChargeSteer,
+    onReleaseCharge,
+    onCancelCharge
+  ])
 
   const openEditor = (): void => {
     onCancelCharge()
@@ -814,7 +985,12 @@ function TactileCommandDeck({
       const hr = spineH.getBoundingClientRect()
       const relX = hr.width > 0 ? Math.max(0, Math.min(1, (e.clientX - hr.left) / hr.width)) : 0.5
       const zIdx: 0 | 1 | 2 = relX < 0.333 ? 0 : relX < 0.666 ? 1 : 2
-      if (hoverCol !== idx || activeZone !== zIdx || hoverSteer?.idx !== idx || hoverSteer.zone !== zIdx) {
+      if (
+        hoverCol !== idx ||
+        activeZone !== zIdx ||
+        hoverSteer?.idx !== idx ||
+        hoverSteer.zone !== zIdx
+      ) {
         setHoverCol(idx)
         setActiveZone(zIdx)
         setHoverSteer({ idx, zone: zIdx })
@@ -834,12 +1010,23 @@ function TactileCommandDeck({
         nextTier = hoverRow.tier
         keepPinned = true
       }
+    } else if (targetEl?.closest('.tactile-deck-foot')) {
+      nextTier = 2
     } else {
-      const seg3 = tileEl.querySelector<HTMLElement>('.tactile-spine-v .tactile-pw-seg[data-tier="3"]')
-      const seg2 = tileEl.querySelector<HTMLElement>('.tactile-spine-v .tactile-pw-seg[data-tier="2"]')
+      const seg3 = tileEl.querySelector<HTMLElement>(
+        '.tactile-spine-v .tactile-pw-seg[data-tier="3"]'
+      )
+      const seg2 = tileEl.querySelector<HTMLElement>(
+        '.tactile-spine-v .tactile-pw-seg[data-tier="2"]'
+      )
       if (seg3 && seg2) {
         const y = e.clientY
-        nextTier = y <= seg3.getBoundingClientRect().bottom ? 3 : y <= seg2.getBoundingClientRect().bottom ? 2 : 1
+        nextTier =
+          y <= seg3.getBoundingClientRect().bottom
+            ? 3
+            : y <= seg2.getBoundingClientRect().bottom
+              ? 2
+              : 1
       } else {
         const relY = r.height > 0 ? Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) : 0.5
         nextTier = relY < 0.333 ? 3 : relY < 0.666 ? 2 : 1
@@ -854,7 +1041,8 @@ function TactileCommandDeck({
     if (hoverSteer?.idx === idx) setHoverSteer(null)
   }
 
-  const tierOf = (lvl: number): string => (lvl === 3 ? '1000x' : lvl === 2 ? '100x' : lvl === 1 ? '10x' : 'TAP')
+  const tierOf = (lvl: number): string =>
+    lvl === 3 ? '1000x' : lvl === 2 ? '100x' : lvl === 1 ? '10x' : 'TAP'
   const isDraftDeck = options.length === 1 && options[0].id === DRAFT_OPTION_ID
 
   return (
@@ -868,7 +1056,8 @@ function TactileCommandDeck({
     >
       <div className="tactile-deck-toolbar" onClick={(e) => e.stopPropagation()}>
         <span className="tactile-deck-legend">
-          X: {steerZones.map((z) => `${z.emoji} ${z.label}`).join(' · ')} · Click ruler or Hold: 10x-1000x · Esc
+          X: {steerZones.map((z) => `${z.emoji} ${z.label}`).join(' · ')} · Click ruler or Hold:
+          10x-1000x · Esc
         </span>
         {refreshing && (
           <span className="tactile-deck-refreshing">
@@ -900,7 +1089,9 @@ function TactileCommandDeck({
               </span>
             )}
             <RotateCw size={10} className={refreshing ? 'tactile-spin' : undefined} />
-            <span className="tactile-toolbar-label">{totalPages > 1 ? `${page + 1}/${totalPages}` : 'Fresh'}</span>
+            <span className="tactile-toolbar-label">
+              {totalPages > 1 ? `${page + 1}/${totalPages}` : 'Fresh'}
+            </span>
           </Button>
         )}
       </div>
@@ -924,7 +1115,9 @@ function TactileCommandDeck({
                 value={draftZones[i].emoji}
                 maxLength={8}
                 onChange={(e) =>
-                  setDraftZones((prev) => prev.map((z, j) => (j === i ? { ...z, emoji: e.target.value } : z)))
+                  setDraftZones((prev) =>
+                    prev.map((z, j) => (j === i ? { ...z, emoji: e.target.value } : z))
+                  )
                 }
                 placeholder="⚡"
               />
@@ -933,7 +1126,9 @@ function TactileCommandDeck({
                 value={draftZones[i].label}
                 maxLength={20}
                 onChange={(e) =>
-                  setDraftZones((prev) => prev.map((z, j) => (j === i ? { ...z, label: e.target.value } : z)))
+                  setDraftZones((prev) =>
+                    prev.map((z, j) => (j === i ? { ...z, label: e.target.value } : z))
+                  )
                 }
                 placeholder="Label"
               />
@@ -942,7 +1137,9 @@ function TactileCommandDeck({
                 value={draftZones[i].suffix}
                 maxLength={200}
                 onChange={(e) =>
-                  setDraftZones((prev) => prev.map((z, j) => (j === i ? { ...z, suffix: e.target.value } : z)))
+                  setDraftZones((prev) =>
+                    prev.map((z, j) => (j === i ? { ...z, suffix: e.target.value } : z))
+                  )
                 }
                 placeholder="Extra steering words appended on hold..."
               />
@@ -959,13 +1156,21 @@ function TactileCommandDeck({
             >
               Reset defaults
             </Button>
-            <Button variant="bare" className="tactile-deck-cycle tactile-steer-save" onClick={saveDraft}>
+            <Button
+              variant="bare"
+              className="tactile-deck-cycle tactile-steer-save"
+              onClick={saveDraft}
+            >
               Save
             </Button>
           </div>
         </div>
       )}
-      <div className="tactile-deck-grid" data-draft={isDraftDeck ? 'true' : undefined} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="tactile-deck-grid"
+        data-draft={isDraftDeck ? 'true' : undefined}
+        onClick={(e) => e.stopPropagation()}
+      >
         {options.map((opt, idx) => {
           const isHeld = charging?.idx === idx
           const isHover = !charging && hoverCol === idx
@@ -975,12 +1180,18 @@ function TactileCommandDeck({
           const rulerTier = !charging && hoverRuler?.idx === idx ? hoverRuler.tier : null
           const steerHoverZone = !charging && hoverSteer?.idx === idx ? hoverSteer.zone : null
           const activeRow = !charging && hoverRow?.idx === idx ? hoverRow.tier : null
-          const rowTier: 1 | 2 | 3 = isHeld ? 2 : activeRow ?? 2
+          const rowTier: 1 | 2 | 3 = isHeld ? 2 : (activeRow ?? 2)
           const spineActive = !charging && steerHoverZone !== null
           const previewTier: ChargeLevel | null =
             rulerTier !== null ? rulerTier : spineActive ? rowTier : null
           const zone =
-            rulerTier !== null ? 1 : steerHoverZone !== null ? steerHoverZone : isHeld ? activeZone : 1
+            rulerTier !== null
+              ? 1
+              : steerHoverZone !== null
+                ? steerHoverZone
+                : isHeld
+                  ? activeZone
+                  : 1
           const z = steerZones[zone]
           const s1 = Math.min(100, (pct / 33.3) * 100)
           const s2 = Math.max(0, Math.min(100, ((pct - 33.3) / 33.3) * 100))
@@ -1029,7 +1240,8 @@ function TactileCommandDeck({
               onPointerDown={(e) => {
                 if (e.button !== 0 || editingSteer) return
                 const r = e.currentTarget.getBoundingClientRect()
-                const rel = r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0.5
+                const rel =
+                  r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0.5
                 const zIdx: 0 | 1 | 2 = rel < 0.333 ? 0 : rel < 0.666 ? 1 : 2
                 setHoverCol(idx)
                 setActiveZone(zIdx)
@@ -1055,8 +1267,17 @@ function TactileCommandDeck({
                   onPointerDown={(e) => fireRuler(3, e)}
                   title="Send at 1000x effort"
                 >
-                  <div className="tactile-pw-fill" data-active={s3 > 0 ? 'true' : undefined} style={{ height: `${s3}%` }} />
-                  <span className="tactile-pw-tick" data-lit={lvl >= 3 || (previewTier !== null && previewTier >= 3) ? '3' : undefined}>
+                  <div
+                    className="tactile-pw-fill"
+                    data-active={s3 > 0 ? 'true' : undefined}
+                    style={{ height: `${s3}%` }}
+                  />
+                  <span
+                    className="tactile-pw-tick"
+                    data-lit={
+                      lvl >= 3 || (previewTier !== null && previewTier >= 3) ? '3' : undefined
+                    }
+                  >
                     <span className="tactile-tick-full">1000x</span>
                     <span className="tactile-tick-short">1k</span>
                   </span>
@@ -1072,8 +1293,17 @@ function TactileCommandDeck({
                   onPointerDown={(e) => fireRuler(2, e)}
                   title="Send at 100x effort"
                 >
-                  <div className="tactile-pw-fill" data-active={s2 > 0 ? 'true' : undefined} style={{ height: `${s2}%` }} />
-                  <span className="tactile-pw-tick" data-lit={lvl >= 2 || (previewTier !== null && previewTier >= 2) ? '2' : undefined}>
+                  <div
+                    className="tactile-pw-fill"
+                    data-active={s2 > 0 ? 'true' : undefined}
+                    style={{ height: `${s2}%` }}
+                  />
+                  <span
+                    className="tactile-pw-tick"
+                    data-lit={
+                      lvl >= 2 || (previewTier !== null && previewTier >= 2) ? '2' : undefined
+                    }
+                  >
                     <span className="tactile-tick-full">100x</span>
                     <span className="tactile-tick-short">100</span>
                   </span>
@@ -1089,8 +1319,17 @@ function TactileCommandDeck({
                   onPointerDown={(e) => fireRuler(1, e)}
                   title="Send at 10x effort"
                 >
-                  <div className="tactile-pw-fill" data-active={s1 > 0 ? 'true' : undefined} style={{ height: `${s1}%` }} />
-                  <span className="tactile-pw-tick" data-lit={lvl >= 1 || (previewTier !== null && previewTier >= 1) ? '1' : undefined}>
+                  <div
+                    className="tactile-pw-fill"
+                    data-active={s1 > 0 ? 'true' : undefined}
+                    style={{ height: `${s1}%` }}
+                  />
+                  <span
+                    className="tactile-pw-tick"
+                    data-lit={
+                      lvl >= 1 || (previewTier !== null && previewTier >= 1) ? '1' : undefined
+                    }
+                  >
                     <span className="tactile-tick-full">10x</span>
                     <span className="tactile-tick-short">10</span>
                   </span>
@@ -1104,7 +1343,10 @@ function TactileCommandDeck({
                   onPointerDown={(e) => fireRuler(0, e)}
                   title="Send as-is"
                 >
-                  <span className="tactile-pw-tick" data-lit={isHeld || previewTier === 0 ? '0' : undefined}>
+                  <span
+                    className="tactile-pw-tick"
+                    data-lit={isHeld || previewTier === 0 ? '0' : undefined}
+                  >
                     <span className="tactile-tick-full">TAP</span>
                     <span className="tactile-tick-short">·</span>
                   </span>
@@ -1113,7 +1355,11 @@ function TactileCommandDeck({
 
               {isHeld && (
                 <div className="tactile-col-charge-track" aria-hidden>
-                  <div className="tactile-col-charge" data-lvl={lvl} style={{ left: `${zone * 33.333}%` }}>
+                  <div
+                    className="tactile-col-charge"
+                    data-lvl={lvl}
+                    style={{ left: `${zone * 33.333}%` }}
+                  >
                     <div className="tactile-col-charge-fill" style={{ height: `${pct}%` }} />
                     <div
                       key={lvl >= 2 ? 'step2-hit' : 'step2'}
@@ -1136,7 +1382,12 @@ function TactileCommandDeck({
               )}
 
               {isHeld && lvl >= 1 && (
-                <div key={`rip-${flashKey}`} className="tactile-sep-ripple" style={{ top: rippleTop }} aria-hidden />
+                <div
+                  key={`rip-${flashKey}`}
+                  className="tactile-sep-ripple"
+                  style={{ top: rippleTop }}
+                  aria-hidden
+                />
               )}
 
               <div className="tactile-deck-body">
@@ -1144,6 +1395,7 @@ function TactileCommandDeck({
                   className="tactile-spine-h"
                   data-row={rowTier}
                   data-active={spineActive ? 'true' : undefined}
+                  data-ruler={rulerTier !== null && rulerTier >= 1 ? 'true' : undefined}
                   data-clickable={onFireAtLevel ? 'true' : undefined}
                   onPointerLeave={() => {
                     if (hoverSteer?.idx === idx) setHoverSteer(null)
@@ -1167,10 +1419,15 @@ function TactileCommandDeck({
                       onPointerDown={(e) => fireSteer(sz, e)}
                       title={`Send ${sz.label} at ${tierOf(rowTier)}`}
                     >
-                      <span className="tactile-steer-glyph">
-                        {emojisOn && sz.emoji ? sz.emoji : sz.label.slice(0, 1)}
-                      </span>
+                      {emojisOn && sz.emoji ? (
+                        <span className="tactile-steer-glyph">{sz.emoji}</span>
+                      ) : (
+                        <span className="tactile-steer-glyph tactile-steer-initial">
+                          {sz.label.slice(0, 1)}
+                        </span>
+                      )}
                       <span className="tactile-steer-label">{sz.label}</span>
+                      <span className="tactile-steer-short">{shortSteerLabel(sz.label)}</span>
                     </span>
                   ))}
                 </div>
@@ -1187,8 +1444,12 @@ function TactileCommandDeck({
                           {idx + 1}
                         </span>
                       )}
-                      {emojisOn && opt.emoji && <span className="tactile-deck-emoji">{opt.emoji}</span>}
-                      <span className="tactile-deck-badge">{opt.id === DRAFT_OPTION_ID ? 'YOUR INPUT' : `MOVE ${idx + 1}`}</span>
+                      {emojisOn && opt.emoji && (
+                        <span className="tactile-deck-emoji">{opt.emoji}</span>
+                      )}
+                      <span className="tactile-deck-badge">
+                        {opt.id === DRAFT_OPTION_ID ? 'YOUR INPUT' : `MOVE ${idx + 1}`}
+                      </span>
                       {(isHeld || previewTier !== null) && (
                         <span className="tactile-mod-readout" data-lvl={isHeld ? lvl : previewTier}>
                           {isHeld
@@ -1202,11 +1463,25 @@ function TactileCommandDeck({
                       )}
                     </div>
                     <div className="tactile-deck-label">
-                      <HoverScroll text={opt.label} />
+                      <CipherLabel
+                        text={opt.label}
+                        decodeKey={`${page}:${opt.id}:${opt.label}`}
+                        seq={opt.id === DRAFT_OPTION_ID ? 0 : arriveSeq}
+                        delayMs={CIPHER_DECK_LEAD_MS + idx * CIPHER_STAGGER_MS}
+                        scanning={Boolean(refreshing && opt.id !== DRAFT_OPTION_ID)}
+                        animate={opt.id !== DRAFT_OPTION_ID}
+                      />
                     </div>
                     {opt.sendText && opt.sendText !== opt.label && (
-                      <div className="tactile-deck-preview" data-draft={opt.id === DRAFT_OPTION_ID ? 'true' : undefined}>
-                        {opt.id === DRAFT_OPTION_ID ? opt.sendText : <HoverScroll text={opt.sendText} />}
+                      <div
+                        className="tactile-deck-preview"
+                        data-draft={opt.id === DRAFT_OPTION_ID ? 'true' : undefined}
+                      >
+                        {opt.id === DRAFT_OPTION_ID ? (
+                          opt.sendText
+                        ) : (
+                          <HoverScroll text={opt.sendText} />
+                        )}
                       </div>
                     )}
                   </div>
@@ -1266,7 +1541,12 @@ export function TactileSingleHost({
     }
     syncScale()
     const obs = new MutationObserver(syncScale)
-    obs.observe(host, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
+    obs.observe(host, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['style']
+    })
     return () => {
       obs.disconnect()
       host.style.removeProperty('--tactile-scale')
@@ -1275,7 +1555,12 @@ export function TactileSingleHost({
 
   if (!tactileOn) return null
   const key = singleKey(session)
-  const startAt = (idx: number, opt: TactileOption, e: { clientX: number; clientY: number }, steer?: TactileSteerZone): void => {
+  const startAt = (
+    idx: number,
+    opt: TactileOption,
+    e: { clientX: number; clientY: number },
+    steer?: TactileSteerZone
+  ): void => {
     const r = hostRef.current?.getBoundingClientRect()
     tactile.startCharge(
       idx,
@@ -1391,7 +1676,12 @@ export function TactileDraftHost({
   }, [tactileOn, hostRef])
 
   if (!tactileOn) return null
-  const startAt = (idx: number, opt: TactileOption, e: { clientX: number; clientY: number }, steer?: TactileSteerZone): void => {
+  const startAt = (
+    idx: number,
+    opt: TactileOption,
+    e: { clientX: number; clientY: number },
+    steer?: TactileSteerZone
+  ): void => {
     const r = hostRef.current?.getBoundingClientRect()
     tactile.startCharge(
       idx,

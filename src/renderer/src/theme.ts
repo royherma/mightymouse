@@ -113,6 +113,24 @@ export const PANE_HEADERS = {
   terminal: { label: 'Same as terminal', swatch: ['rgb(24,24,24)', 'rgb(70,70,74)', 'rgb(13,188,121)'] }
 }
 
+export const PANE_PALETTES = {
+  off: { label: 'Uniform', swatch: ['rgb(24,24,27)', 'rgb(64,64,70)', 'rgb(110,110,118)'] },
+  tint: { label: 'Color Scan', swatch: ['rgb(18,28,44)', 'rgb(78,160,255)', 'rgb(52,214,140)'] },
+  neon: { label: 'Cyber Neon', swatch: ['rgb(12,8,24)', 'rgb(0,240,255)', 'rgb(255,60,210)'] },
+  pastel: { label: 'Soft Pastel', swatch: ['rgb(32,36,48)', 'rgb(164,208,255)', 'rgb(244,182,212)'] },
+  warm: { label: 'Sunset Studio', swatch: ['rgb(34,20,16)', 'rgb(242,140,63)', 'rgb(232,102,118)'] },
+  arcade: { label: '8-Bit Arcade', swatch: ['rgb(12,14,28)', 'rgb(255,214,40)', 'rgb(255,72,88)'] }
+}
+
+export const PANE_WORLDS = {
+  off: { label: 'None', swatch: ['rgb(24,24,27)', 'rgb(64,64,70)', 'rgb(90,90,94)'] },
+  'pixel-squad': { label: 'Pixel Squad', swatch: ['rgb(14,16,28)', 'rgb(96,232,255)', 'rgb(255,204,54)'] },
+  'pixel-office': { label: 'Bit Desk', swatch: ['rgb(26,20,16)', 'rgb(242,178,74)', 'rgb(96,214,148)'] },
+  'matrix-rain': { label: 'Matrix Rain', swatch: ['rgb(4,16,8)', 'rgb(74,246,108)', 'rgb(22,120,54)'] },
+  blueprint: { label: 'Blueprint', swatch: ['rgb(10,24,44)', 'rgb(98,176,255)', 'rgb(186,222,255)'] },
+  'crt-arcade': { label: 'CRT Arcade', swatch: ['rgb(16,10,24)', 'rgb(255,82,196)', 'rgb(72,240,255)'] }
+}
+
 export const HIGHLIGHT_STYLES = {
   sharp: { label: 'Sharp', swatch: ['rgb(24,24,24)', 'rgb(95,212,240)', 'rgb(242,178,74)'] },
   soft: { label: 'Soft', swatch: ['rgb(24,24,24)', 'rgb(180,150,255)', 'rgb(77,187,122)'] },
@@ -127,6 +145,8 @@ export type AppFontId = keyof typeof APP_FONTS
 export type TerminalFontId = keyof typeof TERMINAL_FONTS
 export type PaneFocusId = keyof typeof PANE_FOCUS_MODES
 export type PaneHeaderId = keyof typeof PANE_HEADERS
+export type PanePaletteId = keyof typeof PANE_PALETTES
+export type PaneWorldId = keyof typeof PANE_WORLDS
 export type HighlightStyleId = keyof typeof HIGHLIGHT_STYLES
 
 const BUNDLED: Record<string, () => Promise<{ default: string }>> = {
@@ -152,25 +172,34 @@ function loadBundled(id: string): void {
   )
 }
 
-type Pref<T extends string> = { get: () => T; preview: (id: T) => void; set: (id: T) => void; fallback: T }
+type Pref<T extends string> = { get: () => T; getShown?: () => T; preview: (id: T) => void; set: (id: T) => void; fallback: T }
 
-function localPref<T extends string>(key: string, table: Record<T, unknown>, fallback: T, show: (id: T) => void): Pref<T> {
+function localPref<T extends string>(key: string, table: Record<T, unknown>, fallback: T, show: (id: T) => void): Pref<T> & { getShown: () => T } {
   const valid = (v: string | null): v is T => v !== null && Object.hasOwn(table, v)
   const saved = safeLocalStorage?.getItem(key) ?? null
   let value: T = valid(saved) ? saved : fallback
+  let shown: T = value
   show(value)
   onWindowStorage((e) => {
     if (e.key !== key || !valid(e.newValue)) return
     value = e.newValue
+    shown = value
     show(value)
     notify()
   })
   return {
     fallback,
     get: () => value,
-    preview: show,
+    getShown: () => shown,
+    preview: (id) => {
+      const changed = shown !== id
+      shown = id
+      show(id)
+      if (changed) notify()
+    },
     set: (id) => {
       value = id
+      shown = id
       safeLocalStorage?.setItem(key, id)
       show(id)
       notify()
@@ -201,6 +230,14 @@ export const paneFocusPref = localPref<PaneFocusId>('mm-pane-focus', PANE_FOCUS_
 
 export const paneHeaderPref = localPref<PaneHeaderId>('mm-pane-header', PANE_HEADERS, 'light', (id) => {
   if (root) root.dataset.paneHeader = id
+})
+
+export const panePalettePref = localPref<PanePaletteId>('mm-pane-palette', PANE_PALETTES, 'off', (id) => {
+  if (root) root.dataset.panePalette = id
+})
+
+export const paneWorldPref = localPref<PaneWorldId>('mm-pane-world', PANE_WORLDS, 'off', (id) => {
+  if (root) root.dataset.paneWorld = id
 })
 
 const LAST_HIGHLIGHT_STYLE_KEY = 'mm-highlight-style-last'
@@ -243,6 +280,8 @@ export type ThemeLook = {
   terminalFont: TerminalFontId
   paneFocus: PaneFocusId
   paneHeader: PaneHeaderId
+  panePalette?: PanePaletteId
+  paneWorld?: PaneWorldId
   highlights?: HighlightStyleId
 }
 
@@ -318,6 +357,8 @@ function parseCustomPresets(raw: string | null): ThemePreset[] {
           terminalFont: l.terminalFont,
           paneFocus: l.paneFocus,
           paneHeader: l.paneHeader,
+          ...(hasKey(PANE_PALETTES, l.panePalette) ? { panePalette: l.panePalette } : {}),
+          ...(hasKey(PANE_WORLDS, l.paneWorld) ? { paneWorld: l.paneWorld } : {}),
           ...(hasKey(HIGHLIGHT_STYLES, l.highlights) ? { highlights: l.highlights } : {})
         },
         ...(streamer ? { streamer } : {})
@@ -372,6 +413,8 @@ export function getCurrentLook(): ThemeLook {
     terminalFont: terminalFontPref.get(),
     paneFocus: paneFocusPref.get(),
     paneHeader: paneHeaderPref.get(),
+    panePalette: panePalettePref.get(),
+    paneWorld: paneWorldPref.get(),
     highlights: highlightStylePref.get()
   }
 }
@@ -384,6 +427,8 @@ function looksEqual(a: ThemeLook, b: ThemeLook): boolean {
     a.terminalFont === b.terminalFont &&
     a.paneFocus === b.paneFocus &&
     a.paneHeader === b.paneHeader &&
+    (a.panePalette === undefined || b.panePalette === undefined || a.panePalette === b.panePalette) &&
+    (a.paneWorld === undefined || b.paneWorld === undefined || a.paneWorld === b.paneWorld) &&
     (a.highlights ?? 'sharp') === (b.highlights ?? 'sharp')
   )
 }
@@ -413,6 +458,8 @@ export function previewThemeLook(look: ThemeLook): void {
   terminalFontPref.preview(look.terminalFont)
   paneFocusPref.preview(look.paneFocus)
   paneHeaderPref.preview(look.paneHeader)
+  if (look.panePalette !== undefined) panePalettePref.preview(look.panePalette)
+  if (look.paneWorld !== undefined) paneWorldPref.preview(look.paneWorld)
   highlightStylePref.preview(look.highlights ?? 'sharp')
 }
 
@@ -423,6 +470,8 @@ export function applyThemeLook(look: ThemeLook): void {
   terminalFontPref.set(look.terminalFont)
   paneFocusPref.set(look.paneFocus)
   paneHeaderPref.set(look.paneHeader)
+  if (look.panePalette !== undefined) panePalettePref.set(look.panePalette)
+  if (look.paneWorld !== undefined) paneWorldPref.set(look.paneWorld)
   highlightStylePref.set(look.highlights ?? 'sharp')
 }
 
@@ -510,6 +559,8 @@ export function buildShareLookUrl(look: ThemeLook = getCurrentLook(), name?: str
     focus: look.paneFocus,
     header: look.paneHeader
   })
+  if (look.panePalette && look.panePalette !== 'off') params.set('palette', look.panePalette)
+  if (look.paneWorld && look.paneWorld !== 'off') params.set('world', look.paneWorld)
   const cleanName = name?.trim()
   if (cleanName) params.set('name', cleanName.slice(0, 28))
   return `${SHARE_LOOK_ORIGIN}?${params.toString()}`
@@ -530,7 +581,9 @@ export function applySharedLook(payload: SharedLookPayload): void {
     appFont: hasKey(APP_FONTS, payload.appFont) ? payload.appFont : cur.appFont,
     terminalFont: hasKey(TERMINAL_FONTS, payload.terminalFont) ? payload.terminalFont : cur.terminalFont,
     paneFocus: hasKey(PANE_FOCUS_MODES, payload.paneFocus) ? payload.paneFocus : cur.paneFocus,
-    paneHeader: hasKey(PANE_HEADERS, payload.paneHeader) ? payload.paneHeader : cur.paneHeader
+    paneHeader: hasKey(PANE_HEADERS, payload.paneHeader) ? payload.paneHeader : cur.paneHeader,
+    panePalette: hasKey(PANE_PALETTES, payload.panePalette) ? payload.panePalette : cur.panePalette,
+    paneWorld: hasKey(PANE_WORLDS, payload.paneWorld) ? payload.paneWorld : cur.paneWorld
   }
   applyThemeLook(next)
   applySharedStreamerExtras(payload)

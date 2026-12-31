@@ -37,6 +37,7 @@ let watchGen = 0
 let paused = false
 let resumeTimer: ReturnType<typeof setTimeout> | null = null
 let evaluating = false
+let queuedBurst: { pcm: Buffer; isolated: boolean } | null = null
 
 function buildWavHeader(dataBytes: number): Buffer {
   const header = Buffer.alloc(WAV_HEADER_BYTES)
@@ -90,14 +91,18 @@ function killProc(): void {
   }
 }
 
-async function evaluateBurst(pcm: Buffer, gen: number): Promise<void> {
-  if (evaluating || gen !== watchGen || paused) return
+async function evaluateBurst(pcm: Buffer, gen: number, isolated: boolean): Promise<void> {
+  if (gen !== watchGen || paused) return
+  if (evaluating) {
+    queuedBurst = { pcm, isolated }
+    return
+  }
   evaluating = true
   try {
     const st = SETTINGS.get()
     const ms = Math.round((pcm.length / BYTES_PER_SECOND) * 1000)
     let soundScore = 0
-    if (st.soundTriggerEnabled === true && loadSoundTriggerSamples().length > 0) {
+    if (isolated && st.soundTriggerEnabled === true && loadSoundTriggerSamples().length > 0) {
       const hit = scoreSoundTrigger(pcm)
       soundScore = hit.score
       if (hit.matched && gen === watchGen && !paused) {
@@ -120,7 +125,7 @@ async function evaluateBurst(pcm: Buffer, gen: number): Promise<void> {
       const startMatched = !!text && matchStartPhrase(text, phrases)
       const pasteMatched = !startMatched && !!text && matchStartPhrase(text, pastePhrases)
       devLog.log(
-        `[start-trigger] burst ms=${ms} sound=${soundScore.toFixed(2)} text=${JSON.stringify(text)} matched=${startMatched ? 'start' : pasteMatched ? 'paste' : false}`
+        `[start-trigger] burst ms=${ms} isolated=${isolated} sound=${soundScore.toFixed(2)} text=${JSON.stringify(text)} matched=${startMatched ? 'start' : pasteMatched ? 'paste' : false}`
       )
       if (startMatched) {
         pauseStartTriggerWatch()
@@ -136,6 +141,11 @@ async function evaluateBurst(pcm: Buffer, gen: number): Promise<void> {
     // Transient transcription errors shouldn't break the passive watcher.
   } finally {
     evaluating = false
+    const next = queuedBurst
+    queuedBurst = null
+    if (next && gen === watchGen && !paused) {
+      void evaluateBurst(next.pcm, gen, next.isolated)
+    }
   }
 }
 
@@ -213,12 +223,13 @@ async function spawnWatcher(gen: number): Promise<void> {
         if (rms < triggerFloor * 0.75) quietChunks++
         else quietChunks = 0
         if (quietChunks >= SILENCE_END_CHUNKS || burst.length >= MAX_BURST_CHUNKS) {
-          if (quietChunks < SILENCE_END_CHUNKS) noiseFloor = Math.max(noiseFloor, burstMinRms)
+          const isolated = quietChunks >= SILENCE_END_CHUNKS
+          if (!isolated) noiseFloor = Math.max(noiseFloor, burstMinRms)
           const pcm = Buffer.concat(burst)
           burst = []
           inBurst = false
           quietChunks = 0
-          void evaluateBurst(pcm, gen)
+          void evaluateBurst(pcm, gen, isolated)
         }
       } else if (rms >= triggerFloor) {
         inBurst = true
@@ -261,6 +272,7 @@ export function syncStartTriggerWatch(): void {
 
 export function pauseStartTriggerWatch(): void {
   paused = true
+  queuedBurst = null
   if (resumeTimer) {
     clearTimeout(resumeTimer)
     resumeTimer = null
@@ -280,6 +292,7 @@ export function resumeStartTriggerWatch(): void {
 
 export function stopStartTriggerWatch(): void {
   paused = true
+  queuedBurst = null
   onTriggerCb = null
   if (resumeTimer) {
     clearTimeout(resumeTimer)

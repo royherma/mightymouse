@@ -8,7 +8,9 @@ const CHECK_INTERVAL_MS = 500
 
 type OnFire = () => Promise<boolean>
 
-let running = false
+let started = false
+let attached = false
+let unsubPref: (() => void) | null = null
 let release: (() => void) | null = null
 let unsubMove: (() => void) | null = null
 let unsubKey: (() => void) | null = null
@@ -93,10 +95,9 @@ async function tick(): Promise<void> {
   }
 }
 
-export function startIdleTrigger(fire: OnFire): void {
-  if (running) return
-  running = true
-  onFire = fire
+function attach(): void {
+  if (attached) return
+  attached = true
   lastMouseAt = Date.now()
   lastKeyAt = Date.now()
   lastFireOrStartAt = lastMouseAt
@@ -119,10 +120,9 @@ export function startIdleTrigger(fire: OnFire): void {
   }, CHECK_INTERVAL_MS)
 }
 
-export function stopIdleTrigger(): void {
-  if (!running) return
-  running = false
-  onFire = null
+function detach(): void {
+  if (!attached) return
+  attached = false
   if (timer) {
     clearInterval(timer)
     timer = null
@@ -135,6 +135,28 @@ export function stopIdleTrigger(): void {
   release = null
 }
 
+function syncAttachment(): void {
+  if (started && ACTION_PREFS.getEnabled() && ACTION_PREFS.getIdleEnabled()) attach()
+  else detach()
+}
+
+export function startIdleTrigger(fire: OnFire): void {
+  if (started) return
+  started = true
+  onFire = fire
+  unsubPref = ACTION_PREFS.onChange(syncAttachment)
+  syncAttachment()
+}
+
+export function stopIdleTrigger(): void {
+  if (!started) return
+  started = false
+  onFire = null
+  unsubPref?.()
+  unsubPref = null
+  detach()
+}
+
 export function isIdleTriggerRunning(): boolean {
-  return running
+  return attached
 }

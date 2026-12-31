@@ -9,7 +9,16 @@ vi.mock('node:os', async (orig) => ({
   homedir: () => home
 }))
 
-const { detectMcpClients, configureMcpClient, codexRelayArgs } = await import('../mcp-clients')
+const {
+  detectMcpClients,
+  configureMcpClient,
+  codexRelayArgs,
+  directMcpUrl,
+  directMcpHeaders,
+  claudeDirectRelayArgs,
+  codexDirectRelayArgs,
+  opencodeRelayEnv
+} = await import('../mcp-clients')
 
 // Mirrors the real files closely enough to catch a clobbering merge: an
 // existing server in each, plus surrounding keys/tables that must survive.
@@ -120,5 +129,61 @@ describe('Codex relay environment', () => {
     expect(args[1]).toContain('"TMUX_PANE"')
     expect(args[1]).toContain('"CODEX_THREAD_ID"')
     expect(readFileSync(join(home, '.codex', 'config.toml'), 'utf8')).toBe(raw)
+  })
+})
+
+describe('direct HTTP MCP relay args', () => {
+  it('builds identity headers with optional sessionId', () => {
+    const withoutSession = directMcpHeaders({ from: 'claude', cwd: '/repo' })
+    expect(withoutSession).toEqual({
+      'x-mightymouse-from': 'claude',
+      'x-mightymouse-cwd': '/repo'
+    })
+    const withSession = directMcpHeaders({ from: 'claude', cwd: '/repo', sessionId: 'sess-1' })
+    expect(withSession['x-mightymouse-session']).toBe('sess-1')
+  })
+
+  it('claudeDirectRelayArgs emits a valid --mcp-config JSON payload targeting directMcpUrl', () => {
+    const args = claudeDirectRelayArgs({ from: 'claude', cwd: '/repo', sessionId: 's-42' })
+    expect(args[0]).toBe('--mcp-config')
+    const cfg = JSON.parse(args[1])
+    expect(cfg.mcpServers['mightymouse-code']).toEqual({
+      type: 'http',
+      url: directMcpUrl(),
+      headers: directMcpHeaders({ from: 'claude', cwd: '/repo', sessionId: 's-42' })
+    })
+  })
+
+  it('codexDirectRelayArgs disables existing mightymouse-code table only when present in config.toml', () => {
+    const withoutTable = codexDirectRelayArgs({ from: 'codex', cwd: '/repo' })
+    expect(withoutTable).toHaveLength(2)
+    expect(withoutTable[0]).toBe('-c')
+    expect(withoutTable[1]).toContain(`url=${JSON.stringify(directMcpUrl())}`)
+    expect(withoutTable[1]).toContain('"x-mightymouse-from"="codex"')
+
+    writeFileSync(
+      join(home, '.codex', 'config.toml'),
+      CODEX_TOML + '\n[mcp_servers.mightymouse-code]\ncommand = "npx"\n'
+    )
+    const withTable = codexDirectRelayArgs({ from: 'codex', cwd: '/repo', sessionId: 't-1' })
+    expect(withTable).toHaveLength(4)
+    expect(withTable.slice(0, 2)).toEqual(['-c', 'mcp_servers.mightymouse-code.enabled=false'])
+    expect(withTable[3]).toContain('"x-mightymouse-session"="t-1"')
+  })
+
+  it('opencodeRelayEnv switches between local command and remote HTTP entry when direct identity is passed', () => {
+    const localCfg = JSON.parse(opencodeRelayEnv({ theme: 'dark' }).OPENCODE_CONFIG_CONTENT)
+    expect(localCfg.theme).toBe('dark')
+    expect(localCfg.mcp['mightymouse-code'].type).toBe('local')
+
+    const remoteCfg = JSON.parse(
+      opencodeRelayEnv({}, { from: 'opencode', cwd: '/repo' }).OPENCODE_CONFIG_CONTENT
+    )
+    expect(remoteCfg.mcp['mightymouse-code']).toEqual({
+      type: 'remote',
+      url: directMcpUrl(),
+      headers: directMcpHeaders({ from: 'opencode', cwd: '/repo' }),
+      enabled: true
+    })
   })
 })

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Archive, ArchiveRestore, ArrowLeftRight, ChevronLeft, ExternalLink, Paintbrush, Maximize2, MessageSquare, SquareTerminal, X } from 'lucide-react'
 import { ThemePicker } from './ThemePicker'
 import { TactileSingleHost } from './TactileCommandOverlay'
+import { PaneWorldLayer } from './PaneWorldLayer'
 import { CONFIG } from '../../../shared/config'
 import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
 import { useRailBrowserShortcut, useRailMode } from '../hooks/useRailMode'
@@ -558,6 +559,13 @@ export function SessionDetail(props: {
     />
   )
 
+  const soloSlot = (() => {
+    const seed = session.sessionId || session.label
+    let h = 0
+    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0
+    return Math.abs(h) % 6
+  })()
+
   return (
     <div
       ref={sheetRef}
@@ -565,9 +573,11 @@ export function SessionDetail(props: {
       data-rail={withRail ? '' : undefined}
       data-rail-mode={withRail ? railMode : undefined}
       data-terminal={terminal ? '' : undefined}
+      data-pane-slot={props.headActions ? undefined : soloSlot}
       style={railResize.style}
     >
       <div ref={scrollColRef} className="code-detail-scroll">
+        {!props.headActions && <PaneWorldLayer slot={soloSlot} health={row.health} />}
         <div className="session-detail-head">
           {props.backTo && (
             <Button

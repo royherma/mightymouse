@@ -1,16 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, ArrowUp, Loader2, MessageSquare, Paintbrush, SquareTerminal } from 'lucide-react'
+import {
+  ArrowRight,
+  ArrowUp,
+  Loader2,
+  MessageSquare,
+  Paintbrush,
+  SquareTerminal
+} from 'lucide-react'
 import { Button } from './Button'
 import { BranchPicker } from './BranchPicker'
 import { CONFIG } from '../../../shared/config'
 import { ProjectScopePicker } from './ProjectScopePicker'
-import { AgentPermissionsButton, AgentSettingsChip, HARNESS_NAME, triggerLabel, useAgentModels } from './AgentModelPicker'
+import {
+  AgentPermissionsButton,
+  AgentSettingsChip,
+  HARNESS_NAME,
+  triggerLabel,
+  useAgentModels
+} from './AgentModelPicker'
 import type { ReasoningEffort } from '../../../shared/model-sources'
 import { DraftRail } from './agent-context-rail'
 import { McpSummaryLine } from './mcp-connections'
 import type { SessionEntry } from '../../../shared/relay-sessions'
 import { RailEdgeToggle, RailModeSwitch, SideBrowser } from './side-browser'
-import { draftBrowserKey, releaseDraftBrowserKey, useRailBrowserShortcut, useRailMode } from '../hooks/useRailMode'
+import {
+  draftBrowserKey,
+  releaseDraftBrowserKey,
+  useRailBrowserShortcut,
+  useRailMode
+} from '../hooks/useRailMode'
 import { useRailResize } from '../hooks/useRailResize'
 import './SessionSheet.css'
 import { ProjectAvatar } from './ProjectIcon'
@@ -66,7 +84,14 @@ export function AgentDraftPane({
 }: {
   draft: AgentDraft
   projects: MightyProject[]
-  onSend: (message: string, paths: string[], model: AgentModelChoice | null, effort?: ReasoningEffort, count?: number, plan?: boolean) => Promise<void | false>
+  onSend: (
+    message: string,
+    paths: string[],
+    model: AgentModelChoice | null,
+    effort?: ReasoningEffort,
+    count?: number,
+    plan?: boolean
+  ) => Promise<void | false>
   resume?: SessionEntry[]
   onContinue?: (session: AgentRelaySessionInfo) => void
   onProjectChange?: (projectId: string | undefined) => void
@@ -106,7 +131,14 @@ export function AgentDraftPane({
   const appendText = useCallback((t: string) => setText((prev) => prev + t), [])
   usePasteToComposer(inputRef, att.paste, appendText)
   useComposerInbox(inputRef, att.addPaths)
-  const slash = useSlashMenu({ draft: text, setDraft: setText, inputRef, cwd: draft.cwd, claude: models.selected?.harness === 'claude', newSession: true })
+  const slash = useSlashMenu({
+    draft: text,
+    setDraft: setText,
+    inputRef,
+    cwd: draft.cwd,
+    harness: models.selected?.harness,
+    newSession: true
+  })
   const L = CONFIG.UI_LABELS
 
   const seededPathsRef = useRef<string | undefined>(undefined)
@@ -123,6 +155,7 @@ export function AgentDraftPane({
 
   const submit = async (overrideMessage?: string): Promise<boolean> => {
     const message = (overrideMessage ?? text).trim()
+    if (slash.intercept(message)) return true
     const files = att.attachments
     // An attachment on its own is a message: the agent opens the file itself.
     if ((!message && files.length === 0) || sending) return false
@@ -154,14 +187,16 @@ export function AgentDraftPane({
 
   const effectiveAnything = anything && !terminal
   const headline = effectiveAnything
-    ? draft.projectId ? L.ONE_APP_HEADLINE : L.ONE_APP_HEADLINE_NO_PROJECT
-    : draft.projectId ? L.CODE_AGENTS_DRAFT_HEADLINE : L.CODE_AGENTS_DRAFT_HEADLINE_NO_PROJECT
+    ? draft.projectId
+      ? L.ONE_APP_HEADLINE
+      : L.ONE_APP_HEADLINE_NO_PROJECT
+    : draft.projectId
+      ? L.CODE_AGENTS_DRAFT_HEADLINE
+      : L.CODE_AGENTS_DRAFT_HEADLINE_NO_PROJECT
   const [before, after] = headline.split('{name}')
   const placeholder = effectiveAnything ? L.ONE_APP_PLACEHOLDER : L.CODE_AGENTS_DRAFT_PLACEHOLDER
   const empty = text.trim() === '' && att.attachments.length === 0
-  const modelLabel = models.selected
-    ? triggerLabel(models.options, models.selected)
-    : undefined
+  const modelLabel = models.selected ? triggerLabel(models.options, models.selected) : undefined
 
   return (
     <div
@@ -195,7 +230,12 @@ export function AgentDraftPane({
               <>
                 <span className="agent-draft-head-title">New terminal</span>
                 <span className="session-detail-chip" title={draft.name}>
-                  <ProjectAvatar icon={draft.icon} imagePath={draft.imagePath} size={13} className="rounded-sm" />
+                  <ProjectAvatar
+                    icon={draft.icon}
+                    imagePath={draft.imagePath}
+                    size={13}
+                    className="rounded-sm"
+                  />
                   {draft.name}
                 </span>
               </>
@@ -226,7 +266,9 @@ export function AgentDraftPane({
             }}
           >
             <div className="agent-draft-term-banner">
-              <pre className="agent-draft-term-art" aria-hidden>{TERMINAL_MOUSE_ART}</pre>
+              <pre className="agent-draft-term-art" aria-hidden>
+                {TERMINAL_MOUSE_ART}
+              </pre>
               <div className="agent-draft-term-meta">
                 <div className="agent-draft-term-name">MightyMouse Terminal</div>
                 <div className="agent-draft-term-line">
@@ -234,9 +276,7 @@ export function AgentDraftPane({
                   {models.effort !== 'default' ? ` (${models.effort})` : ''}
                   {models.plan ? ' · plan' : ''}
                 </div>
-                {draft.cwd && (
-                  <div className="agent-draft-term-path">{displayCwd}</div>
-                )}
+                {draft.cwd && <div className="agent-draft-term-path">{displayCwd}</div>}
               </div>
             </div>
             <div className="agent-draft-term-spacer" />
@@ -251,7 +291,9 @@ export function AgentDraftPane({
               )}
               <div className="agent-draft-term-prompt">
                 {slash.menu}
-                <span className="agent-draft-term-gt" aria-hidden>&gt;</span>
+                <span className="agent-draft-term-gt" aria-hidden>
+                  &gt;
+                </span>
                 <div className="agent-draft-term-input-wrap">
                   {slash.highlight}
                   <textarea
@@ -266,7 +308,11 @@ export function AgentDraftPane({
                       }
                     }}
                     rows={1}
-                    placeholder={att.attachments.length > 0 ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER : placeholder}
+                    placeholder={
+                      att.attachments.length > 0
+                        ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER
+                        : placeholder
+                    }
                     readOnly={sending}
                     aria-label={placeholder}
                     className="agent-draft-term-input"
@@ -287,7 +333,11 @@ export function AgentDraftPane({
                     disabled={empty || sending}
                     aria-label="Start agent"
                   >
-                    {sending ? <Loader2 size={15} className="animate-spin" /> : <ArrowUp size={15} />}
+                    {sending ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <ArrowUp size={15} />
+                    )}
                   </Button>
                 )}
               </div>
@@ -315,10 +365,17 @@ export function AgentDraftPane({
         ) : (
           <>
             <div className="agent-draft-stage">
-              <ProjectAvatar icon={draft.icon} imagePath={draft.imagePath} size={48} className="rounded-xl" />
+              <ProjectAvatar
+                icon={draft.icon}
+                imagePath={draft.imagePath}
+                size={48}
+                className="rounded-xl"
+              />
               <h2 className="agent-draft-title">
                 {before}
-                {after !== undefined && <span className="agent-draft-title-name">{draft.name}</span>}
+                {after !== undefined && (
+                  <span className="agent-draft-title-name">{draft.name}</span>
+                )}
                 {after}
               </h2>
             </div>
@@ -342,7 +399,11 @@ export function AgentDraftPane({
                     }
                   }}
                   rows={2}
-                  placeholder={att.attachments.length > 0 ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER : placeholder}
+                  placeholder={
+                    att.attachments.length > 0
+                      ? CONFIG.UI_LABELS.CODE_ATTACHED_PLACEHOLDER
+                      : placeholder
+                  }
                   readOnly={sending}
                   aria-label={placeholder}
                   className="agent-draft-input"
@@ -361,7 +422,11 @@ export function AgentDraftPane({
                   {draft.projectId && <BranchPicker cwd={draft.cwd} />}
                   <AgentSettingsChip
                     models={models}
-                    agents={compact ? undefined : { count: agents, max: MAX_AGENTS, onChange: setAgents, onOpenSideBySide }}
+                    agents={
+                      compact
+                        ? undefined
+                        : { count: agents, max: MAX_AGENTS, onChange: setAgents, onOpenSideBySide }
+                    }
                   />
                   <span className="agent-draft-row-gap" />
                   {failed && (
@@ -380,7 +445,11 @@ export function AgentDraftPane({
                       disabled={empty || sending}
                       aria-label={anything ? L.CODE_PROJECT_HOME_SEND : 'Start agent'}
                     >
-                      {sending ? <Loader2 size={16} className="animate-spin" /> : <ArrowUp size={16} />}
+                      {sending ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        <ArrowUp size={16} />
+                      )}
                     </Button>
                   )}
                 </div>
@@ -398,13 +467,21 @@ export function AgentDraftPane({
                   <ul>
                     {resume.map(({ session, row }) => (
                       <li key={session.sessionId ?? session.stated ?? session.label}>
-                        <Button variant="bare" className="agent-draft-resume-row" onClick={() => onContinue?.(session)}>
+                        <Button
+                          variant="bare"
+                          className="agent-draft-resume-row"
+                          onClick={() => onContinue?.(session)}
+                        >
                           <span className="agent-draft-resume-icon">
                             <MessageSquare size={15} />
                           </span>
                           <span className="agent-draft-resume-text">
                             <b>{row.name ?? row.tldr ?? session.stated}</b>
-                            <span>{row.label ? [row.label, row.waitAge].filter(Boolean).join(' · ') : row.started}</span>
+                            <span>
+                              {row.label
+                                ? [row.label, row.waitAge].filter(Boolean).join(' · ')
+                                : row.started}
+                            </span>
                           </span>
                           <span className="agent-draft-resume-go">
                             {L.CODE_DRAFT_RESUME_CONTINUE}
@@ -416,7 +493,9 @@ export function AgentDraftPane({
                   </ul>
                 </section>
               )}
-              {!compact && <SponsorCard seed={draft.cwd ?? 'home'} row className="agent-draft-resume" />}
+              {!compact && (
+                <SponsorCard seed={draft.cwd ?? 'home'} row className="agent-draft-resume" />
+              )}
             </div>
           </>
         )}
@@ -430,13 +509,22 @@ export function AgentDraftPane({
         )}
       </div>
       {withRail && (
-        <div {...rail.gripProps}>{onToggleRail && <RailEdgeToggle open onToggle={onToggleRail} />}</div>
+        <div {...rail.gripProps}>
+          {onToggleRail && <RailEdgeToggle open onToggle={onToggleRail} />}
+        </div>
       )}
       {!withRail && onToggleRail && <RailEdgeToggle open={false} onToggle={onToggleRail} />}
       {withRail && railMode === 'browser' && (
         <SideBrowser
           conversationKey={browserKey}
-          head={<RailModeSwitch mode={railMode} onMode={setRailMode} focus={rail.focus} onToggleFocus={rail.toggleFocus} />}
+          head={
+            <RailModeSwitch
+              mode={railMode}
+              onMode={setRailMode}
+              focus={rail.focus}
+              onToggleFocus={rail.toggleFocus}
+            />
+          }
           focus={rail.focus}
           onToggleFocus={rail.toggleFocus}
           cwd={draft.cwd}
@@ -445,7 +533,14 @@ export function AgentDraftPane({
       )}
       {withRail && railMode === 'details' && (
         <DraftRail
-          head={<RailModeSwitch mode={railMode} onMode={setRailMode} focus={rail.focus} onToggleFocus={rail.toggleFocus} />}
+          head={
+            <RailModeSwitch
+              mode={railMode}
+              onMode={setRailMode}
+              focus={rail.focus}
+              onToggleFocus={rail.toggleFocus}
+            />
+          }
           focus={rail.focus}
           projectName={draft.name}
           cwd={draft.cwd}

@@ -652,7 +652,8 @@ const api = {
   // Quick-action CRUD
   actionsLoad: () => ipcRenderer.invoke(CHANNELS.actionsLoad),
   actionsSave: (actions: QuickAction[]) => ipcRenderer.invoke(CHANNELS.actionsSave, actions),
-  skillsList: () => ipcRenderer.invoke(CHANNELS.skillsList),
+  skillsList: (opts?: { harness?: string; cwd?: string }) =>
+    ipcRenderer.invoke(CHANNELS.skillsList, opts),
 
   // Settings / permissions window
   settingsGet: () => ipcRenderer.invoke(CHANNELS.settingsGet),

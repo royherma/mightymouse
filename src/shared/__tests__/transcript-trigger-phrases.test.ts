@@ -8,10 +8,17 @@ import {
 } from '../transcript-format'
 
 describe('matchStartPhrase', () => {
-  it('fires on a start phrase said on its own or at the end of a sentence', () => {
+  it('fires on a start phrase said on its own or after a short lead-in', () => {
     expect(matchStartPhrase('start typing', START_PHRASES_DEFAULT)).toBe(true)
     expect(matchStartPhrase('Okay, start typing.', START_PHRASES_DEFAULT)).toBe(true)
-    expect(matchStartPhrase('  Dictate!  ', START_PHRASES_DEFAULT)).toBe(true)
+    expect(matchStartPhrase('  Type this!  ', START_PHRASES_DEFAULT)).toBe(true)
+  })
+
+  it('does not fire when negated or tacked onto a longer sentence', () => {
+    expect(matchStartPhrase("don't start typing", START_PHRASES_DEFAULT)).toBe(false)
+    expect(matchStartPhrase('please never start talking', START_PHRASES_DEFAULT)).toBe(false)
+    expect(matchStartPhrase('I am about to start talking', START_PHRASES_DEFAULT)).toBe(false)
+    expect(matchStartPhrase('dictate', START_PHRASES_DEFAULT)).toBe(false)
   })
 
   it('tolerates a hyphen or extra spaces between the words', () => {

@@ -37,7 +37,10 @@ export interface TranscribeResult {
 /** Count words in a transcript. Whisper emits markers like [BLANK_AUDIO] for
  *  silence — those aren't spoken words, so they don't count. */
 export function countWords(text: string): number {
-  const cleaned = text.replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, ' ').replace(/[^\p{L}\p{N}\s']/gu, ' ').trim()
+  const cleaned = text
+    .replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, ' ')
+    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
+    .trim()
   if (!cleaned) return 0
   return cleaned.split(/\s+/).filter(Boolean).length
 }
@@ -162,7 +165,12 @@ function transcribeWithParakeet(
         // Unreadable output is the same outcome as empty: whisper gets the clip.
       }
       if (!text)
-        return resolve({ ok: false, tookMs, engine: 'parakeet', error: 'parakeet produced no text' })
+        return resolve({
+          ok: false,
+          tookMs,
+          engine: 'parakeet',
+          error: 'parakeet produced no text'
+        })
       resolve({
         ok: true,
         tookMs,
@@ -184,25 +192,38 @@ export async function transcribeDraft(wavPath: string, outBase: string): Promise
   return res.ok ? (res.text ?? '').trim() : ''
 }
 
-export async function transcribeDraftBuffer(wavBytes: Buffer): Promise<string> {
-  if (!isParakeetServerReady()) return ''
+export async function transcribeDraftBufferResult(
+  wavBytes: Buffer,
+  opts?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<{ ok: boolean; text: string }> {
+  if (!isParakeetServerReady()) return { ok: false, text: '' }
   const lang = SETTINGS.get().whisperLang || CONFIG.WHISPER_LANG
-  if (!parakeetEligible(lang)) return ''
+  if (!parakeetEligible(lang)) return { ok: false, text: '' }
   try {
     const form = new FormData()
     form.append('file', new Blob([new Uint8Array(wavBytes)]), 'audio.wav')
     form.append('language', lang)
+    const timeout = AbortSignal.timeout(opts?.timeoutMs ?? 5_000)
+    const signal = opts?.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
     const res = await fetch(`${parakeetServerUrl}/v1/audio/transcriptions`, {
       method: 'POST',
       body: form,
-      signal: AbortSignal.timeout(5_000)
+      signal
     })
-    if (!res.ok) return ''
+    if (!res.ok) return { ok: false, text: '' }
     const body = (await res.json()) as { text?: string }
-    return (body.text ?? '').trim()
+    return { ok: true, text: (body.text ?? '').trim() }
   } catch {
-    return ''
+    return { ok: false, text: '' }
   }
+}
+
+export async function transcribeDraftBuffer(
+  wavBytes: Buffer,
+  opts?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<string> {
+  const res = await transcribeDraftBufferResult(wavBytes, opts)
+  return res.ok ? res.text : ''
 }
 
 export async function transcribe(wavPath: string, outBase: string): Promise<TranscribeResult> {
@@ -285,10 +306,20 @@ function transcribeWithWhisper(wavPath: string, outBase: string): Promise<Transc
     const modelPath =
       lang === 'en' ? englishWhisperModelPath() : whisperModelPathFor(whisperModelFor(lang))
     if (!existsSync(modelPath)) {
-      return resolve({ ok: false, tookMs: 0, engine: 'whisper', error: `model not found at ${modelPath}` })
+      return resolve({
+        ok: false,
+        tookMs: 0,
+        engine: 'whisper',
+        error: `model not found at ${modelPath}`
+      })
     }
     if (!existsSync(wavPath)) {
-      return resolve({ ok: false, tookMs: 0, engine: 'whisper', error: `audio not found at ${wavPath}` })
+      return resolve({
+        ok: false,
+        tookMs: 0,
+        engine: 'whisper',
+        error: `audio not found at ${wavPath}`
+      })
     }
 
     // NO -nt (--no-timestamps): it only strips timestamps from STDOUT, and on the

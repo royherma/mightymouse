@@ -301,6 +301,7 @@
   width: 14px;
   height: 12px;
   margin-left: auto;
+  animation: agent-live-wave 1.8s steps(3, end) infinite;
 }
 
 .agent-projects-live > span {
@@ -308,41 +309,37 @@
   height: 100%;
   border-radius: 999px;
   background: var(--muted);
-  transform-origin: center;
-  animation: agent-live-wave 1.05s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 .agent-projects-live > span:nth-child(1) {
-  animation-delay: 0s;
+  height: 55%;
 }
 
 .agent-projects-live > span:nth-child(2) {
-  animation-delay: 0.16s;
+  height: 100%;
 }
 
 .agent-projects-live > span:nth-child(3) {
-  animation-delay: 0.32s;
+  height: 70%;
 }
 
 @keyframes agent-live-wave {
   0%, 100% {
-    transform: scaleY(0.32);
-    opacity: 0.55;
+    opacity: 0.45;
   }
-  45% {
-    transform: scaleY(1);
+  50% {
     opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-projects-live > span {
+  .agent-projects-live {
     animation: none;
-    transform: scaleY(0.65);
     opacity: 0.9;
   }
 }
 
+body.mm-window-inactive .agent-projects-live,
 body.mm-window-inactive .agent-projects-live > span,
 body.mm-window-inactive .mighty-chat-sidebar .animate-pulse,
 body.mm-window-inactive .mighty-chat-sidebar .animate-spin,

@@ -39,20 +39,21 @@ export function humanSize(bytes: number): string {
   return `${mb.toFixed(0)} MB`
 }
 
-export async function getBinaryStatuses(): Promise<BinaryStatus[]> {
-  const s = SETTINGS.get()
+const BINARY_CACHE_TTL_MS = 30_000
+let binaryStatusCache: BinaryStatus[] | null = null
+let binaryStatusCacheAt = 0
+let binaryStatusInFlight: Promise<BinaryStatus[]> | null = null
 
-  const ffmpegFound = existsSync(s.ffmpegPath)
-  const whisperFound = existsSync(s.whisperPath)
+function modelSizes(): {
+  modelPath: string
+  modelFound: boolean
+  modelDetail: string | undefined
+  parakeetModelPath: string
+  parakeetModelFound: boolean
+  parakeetDetail: string | undefined
+} {
   const modelPath = englishWhisperModelPath()
   const modelFound = existsSync(modelPath)
-
-  const [ffmpegVer, whisperVer] = await Promise.all([
-    ffmpegFound ? version(s.ffmpegPath, ['-version']) : Promise.resolve(undefined),
-    // whisper-cli prints usage/version to stderr; --help is safest
-    whisperFound ? version(s.whisperPath, ['--help']) : Promise.resolve(undefined)
-  ])
-
   let modelDetail: string | undefined
   if (modelFound) {
     try {
@@ -61,7 +62,6 @@ export async function getBinaryStatuses(): Promise<BinaryStatus[]> {
       modelDetail = undefined
     }
   }
-
   const parakeetModelPath = whisperModelPathFor(CONFIG.PARAKEET_MODEL_NAME)
   const parakeetModelFound = existsSync(parakeetModelPath)
   let parakeetDetail: string | undefined
@@ -72,42 +72,122 @@ export async function getBinaryStatuses(): Promise<BinaryStatus[]> {
       console.error('[binaries] could not size the parakeet model:', err)
     }
   }
+  return {
+    modelPath,
+    modelFound,
+    modelDetail,
+    parakeetModelPath,
+    parakeetModelFound,
+    parakeetDetail
+  }
+}
 
+function fastBinaryStatuses(): BinaryStatus[] {
+  const s = SETTINGS.get()
+  const ffmpegFound = existsSync(s.ffmpegPath)
+  const whisperFound = existsSync(s.whisperPath)
+  const m = modelSizes()
   return [
-    {
-      key: 'ffmpeg',
-      label: 'ffmpeg',
-      path: s.ffmpegPath,
-      // A brew ffmpeg with a stranded dylib exists on disk and dies in dyld;
-      // `existsSync` alone read it as installed and hid the download button.
-      found: ffmpegFound && ffmpegVer !== undefined,
-      detail: ffmpegVer
-    },
+    { key: 'ffmpeg', label: 'ffmpeg', path: s.ffmpegPath, found: ffmpegFound },
     {
       key: 'whisper',
       label: 'whisper-cli',
       path: s.whisperPath,
-      found: whisperFound && whisperVer !== undefined,
-      detail: whisperVer ? 'installed' : undefined
+      found: whisperFound,
+      detail: whisperFound ? 'installed' : undefined
     },
     {
       key: 'whisperModel',
       label: 'Whisper model',
-      path: modelPath,
-      found: modelFound,
-      detail: modelDetail
+      path: m.modelPath,
+      found: m.modelFound,
+      detail: m.modelDetail
     },
-    // One row, not two: the engine and its model are separate downloads but a
-    // user has no use for that distinction — either fast transcription is here
-    // or it isn't. Ready needs BOTH, so a half-download never reads as installed.
     {
       key: 'parakeet',
       label: 'Fast transcription',
-      path: parakeetModelPath,
-      found: hasManagedParakeet() && parakeetModelFound,
-      detail: parakeetDetail
+      path: m.parakeetModelPath,
+      found: hasManagedParakeet() && m.parakeetModelFound,
+      detail: m.parakeetDetail
     }
   ]
+}
+
+async function probeBinaryStatuses(): Promise<BinaryStatus[]> {
+  if (binaryStatusInFlight) return binaryStatusInFlight
+  const run = (async (): Promise<BinaryStatus[]> => {
+    const s = SETTINGS.get()
+    const ffmpegFound = existsSync(s.ffmpegPath)
+    const whisperFound = existsSync(s.whisperPath)
+    const [ffmpegVer, whisperVer] = await Promise.all([
+      ffmpegFound ? version(s.ffmpegPath, ['-version']) : Promise.resolve(undefined),
+      whisperFound ? version(s.whisperPath, ['--help']) : Promise.resolve(undefined)
+    ])
+    const m = modelSizes()
+    const statuses: BinaryStatus[] = [
+      {
+        key: 'ffmpeg',
+        label: 'ffmpeg',
+        path: s.ffmpegPath,
+        found: ffmpegFound && ffmpegVer !== undefined,
+        detail: ffmpegVer
+      },
+      {
+        key: 'whisper',
+        label: 'whisper-cli',
+        path: s.whisperPath,
+        found: whisperFound && whisperVer !== undefined,
+        detail: whisperVer ? 'installed' : undefined
+      },
+      {
+        key: 'whisperModel',
+        label: 'Whisper model',
+        path: m.modelPath,
+        found: m.modelFound,
+        detail: m.modelDetail
+      },
+      {
+        key: 'parakeet',
+        label: 'Fast transcription',
+        path: m.parakeetModelPath,
+        found: hasManagedParakeet() && m.parakeetModelFound,
+        detail: m.parakeetDetail
+      }
+    ]
+    binaryStatusCache = statuses
+    binaryStatusCacheAt = Date.now()
+    return statuses
+  })()
+  binaryStatusInFlight = run
+  try {
+    return await run
+  } finally {
+    if (binaryStatusInFlight === run) binaryStatusInFlight = null
+  }
+}
+
+export function invalidateBinaryStatusCache(): void {
+  binaryStatusCache = null
+  binaryStatusCacheAt = 0
+}
+
+export function prewarmBinaryStatusCache(): Promise<BinaryStatus[]> {
+  return probeBinaryStatuses()
+}
+
+export async function getBinaryStatuses(opts?: { fresh?: boolean }): Promise<BinaryStatus[]> {
+  if (opts?.fresh) {
+    invalidateBinaryStatusCache()
+    return probeBinaryStatuses()
+  }
+  if (binaryStatusCache) {
+    if (Date.now() - binaryStatusCacheAt > BINARY_CACHE_TTL_MS) {
+      void probeBinaryStatuses()
+    }
+    return binaryStatusCache
+  }
+  void probeBinaryStatuses()
+  return fastBinaryStatuses()
 }
 
 /**

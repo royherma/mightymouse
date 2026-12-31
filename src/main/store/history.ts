@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, appendFileSync, copyFileSync, renameSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, appendFileSync, copyFileSync, renameSync, writeFileSync, openSync, readSync, closeSync } from 'fs'
 import { join } from 'path'
+import { StringDecoder } from 'string_decoder'
 import { PATHS } from './paths'
 import { PREFS } from './prefs'
-import { encryptLine, decryptLine, isEncryptedLine, isEncryptionAvailable } from './safe-storage'
+import { encryptLine, decryptLine, decodeJsonLine, isEncryptedLine, isEncryptionAvailable } from './safe-storage'
 import {
   HistoryEntry,
   HistoryItem,
@@ -59,15 +60,7 @@ let _onAppend: (() => void) | null = null
 
 /** Decode one stored line to a HistoryEntry, or null if it can't be read. */
 function decodeLine(line: string): HistoryEntry | null {
-  const plain = decryptLine(line) // legacy plaintext passes through; encrypted decrypts
-  if (plain === null) return null // decrypt failed (wrong machine / corrupt) → skip row
-  const t = plain.trim()
-  if (t === '') return null
-  try {
-    return JSON.parse(t) as HistoryEntry
-  } catch {
-    return null
-  }
+  return decodeJsonLine<HistoryEntry>(line)
 }
 
 /** Load + parse the whole history file into the cache (idempotent within a session). */
@@ -102,15 +95,42 @@ function invalidateCache(): void {
 // the original. ANY error leaves the original untouched and the backup in place.
 
 /** Is the on-disk file already in the desired encryption state? Samples the first data line. */
-function fileMatchesEncryptionState(wantEncrypted: boolean): boolean {
-  if (!existsSync(PATHS.HISTORY)) return true // nothing to convert
+const FIRST_LINE_CHUNK_BYTES = 64 * 1024
+
+function readFirstNonEmptyLine(path: string): string | null {
+  const fd = openSync(path, 'r')
   try {
-    const lines = readFileSync(PATHS.HISTORY, 'utf-8').split('\n')
-    const firstData = lines.find((l) => l.trim() !== '')
-    if (!firstData) return true // empty file — no rows to convert
+    const buf = Buffer.allocUnsafe(FIRST_LINE_CHUNK_BYTES)
+    const decoder = new StringDecoder('utf8')
+    let pending = ''
+    let offset = 0
+    for (;;) {
+      const bytesRead = readSync(fd, buf, 0, buf.length, offset)
+      if (bytesRead === 0) break
+      offset += bytesRead
+      pending += decoder.write(buf.subarray(0, bytesRead))
+      let nl: number
+      while ((nl = pending.indexOf('\n')) !== -1) {
+        const line = pending.slice(0, nl).trim()
+        pending = pending.slice(nl + 1)
+        if (line !== '') return line
+      }
+    }
+    const tail = (pending + decoder.end()).trim()
+    return tail !== '' ? tail : null
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function fileMatchesEncryptionState(wantEncrypted: boolean): boolean {
+  if (!existsSync(PATHS.HISTORY)) return true
+  try {
+    const firstData = readFirstNonEmptyLine(PATHS.HISTORY)
+    if (!firstData) return true
     return isEncryptedLine(firstData) === wantEncrypted
   } catch {
-    return true // can't read → don't attempt a destructive convert
+    return true
   }
 }
 

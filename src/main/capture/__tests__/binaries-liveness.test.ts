@@ -55,7 +55,7 @@ describe('getBinaryStatuses liveness', () => {
     execFile.mockImplementation((_bin: string, _a: string[], _o: unknown, cb: Cb) =>
       cb(null, 'ffmpeg version 7.1\n', '')
     )
-    const [ffmpeg, whisper] = await getBinaryStatuses()
+    const [ffmpeg, whisper] = await getBinaryStatuses({ fresh: true })
     expect(ffmpeg.found).toBe(true)
     expect(whisper.found).toBe(true)
   })
@@ -66,7 +66,7 @@ describe('getBinaryStatuses liveness', () => {
     execFile.mockImplementation((_bin: string, _a: string[], _o: unknown, cb: Cb) =>
       cb(null, '', '\nusage: whisper-cli [options] file0 file1 ...\n')
     )
-    const [, whisper] = await getBinaryStatuses()
+    const [, whisper] = await getBinaryStatuses({ fresh: true })
     expect(whisper.found).toBe(true)
   })
 
@@ -74,7 +74,7 @@ describe('getBinaryStatuses liveness', () => {
     execFile.mockImplementation((_bin: string, _a: string[], _o: unknown, cb: Cb) =>
       cb(new Error('dyld: Library not loaded: libx265.215.dylib'), '', '')
     )
-    const [ffmpeg, whisper] = await getBinaryStatuses()
+    const [ffmpeg, whisper] = await getBinaryStatuses({ fresh: true })
     expect(ffmpeg.found).toBe(false)
     expect(whisper.found).toBe(false)
   })

@@ -25,8 +25,13 @@ const MENU_WIDTH = 180
 
 function when(ts: number): string {
   const d = new Date(ts)
-  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined })
-  return ts - Date.now() < DAY_MS ? time : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`
+  const time = d.toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: d.getMinutes() ? '2-digit' : undefined
+  })
+  return ts - Date.now() < DAY_MS
+    ? time
+    : `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`
 }
 
 function barColor(pct: number): string {
@@ -38,8 +43,14 @@ function UsageCell({ w }: { w?: PlanWindow }): JSX.Element {
   if (!w) return <span className="text-xs text-muted">-</span>
   const left = Math.max(0, PLAN_LOGINS.FULL_PCT - w.usedPct)
   return (
-    <div className="min-w-0" title={`${w.usedPct}% used, ${left}% left · resets ${when(w.resetsAt)}`}>
-      <div className="text-xs mb-1 truncate" style={{ color: left === 0 ? 'var(--red-light)' : undefined }}>
+    <div
+      className="min-w-0"
+      title={`${w.usedPct}% used, ${left}% left · resets ${when(w.resetsAt)}`}
+    >
+      <div
+        className="text-xs mb-1 truncate"
+        style={{ color: left === 0 ? 'var(--red-light)' : undefined }}
+      >
         <span className="font-semibold">{left === 0 ? 'Used up' : `${left}% left`}</span>
       </div>
       <ProgressBar pct={left} color={barColor(w.usedPct)} height="h-1.5" />
@@ -57,7 +68,12 @@ export async function pickFromMenu(
   return window.api.popoverMenu({
     items,
     width: MENU_WIDTH,
-    anchor: { x: align === 'left' ? r.left : Math.max(0, r.right - MENU_WIDTH), y: r.top, width: MENU_WIDTH, height: r.height }
+    anchor: {
+      x: align === 'left' ? r.left : Math.max(0, r.right - MENU_WIDTH),
+      y: r.top,
+      width: MENU_WIDTH,
+      height: r.height
+    }
   })
 }
 
@@ -90,7 +106,7 @@ function LoginRow({
     ? `Used up until ${when(Math.max(login.limitedUntil ?? 0, ...login.windows.filter((w) => w.usedPct >= PLAN_LOGINS.FULL_PCT).map((w) => w.resetsAt)))}`
     : next
       ? 'Runs next'
-      : idle ?? 'Standing by'
+      : (idle ?? 'Standing by')
   const groups = [...new Set(login.windows.map((w) => w.label ?? ''))]
   const labelled = groups.some((g) => g !== '')
   const find = (group: string, name: PlanWindowName): PlanWindow | undefined =>
@@ -106,10 +122,14 @@ function LoginRow({
         <div className="flex items-center gap-2.5 min-w-0">
           <ProviderIcon id={icon} size={16} />
           <div className="min-w-0">
-            <div className="text-sm font-semibold truncate">{login.email || `${name} (not signed in)`}</div>
+            <div className="text-sm font-semibold truncate">
+              {login.email || `${name} (not signed in)`}
+            </div>
             <div className="flex items-center gap-1.5 text-xs min-w-0">
               {login.plan && (
-                <span className="shrink-0 rounded-full bg-surface2 px-1.5 font-semibold capitalize text-muted">{login.plan}</span>
+                <span className="shrink-0 rounded-full bg-surface2 px-1.5 font-semibold capitalize text-muted">
+                  {login.plan}
+                </span>
               )}
               <span
                 className="truncate"
@@ -121,7 +141,9 @@ function LoginRow({
           </div>
         </div>
         {login.windows.length === 0 ? (
-          <span className="col-span-2 text-xs text-muted">Shows how much is left after its next run.</span>
+          <span className="col-span-2 text-xs text-muted">
+            Shows how much is left after its next run.
+          </span>
         ) : labelled ? (
           <span className="col-span-2" />
         ) : (
@@ -155,7 +177,8 @@ function LoginRow({
   )
 }
 
-export function PlanLogins(): JSX.Element {
+export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' }): JSX.Element {
+  const prioritize = props?.prioritize
   const [logins, setLogins] = useState<PlanLogin[]>([])
   const [picks, setPicks] = useState<Partial<PlanLoginPicks>>({})
   const [checking, setChecking] = useState(false)
@@ -214,8 +237,12 @@ export function PlanLogins(): JSX.Element {
   }
 
   const remove = async (login: PlanLogin): Promise<void> => {
-    const keep = login.dir === null ? ` You stay signed in to ${PLAN_BACKEND_LABEL[login.backend]} on this computer.` : ''
-    if (!window.confirm(`Remove ${login.email}? MightyMouse stops using this account.${keep}`)) return
+    const keep =
+      login.dir === null
+        ? ` You stay signed in to ${PLAN_BACKEND_LABEL[login.backend]} on this computer.`
+        : ''
+    if (!window.confirm(`Remove ${login.email}? MightyMouse stops using this account.${keep}`))
+      return
     setLogins(await window.api.planLoginsRemove(login.id))
     setPicks(await window.api.planLoginPicks())
   }
@@ -268,7 +295,8 @@ export function PlanLogins(): JSX.Element {
         </Button>
       </div>
       <p className="text-muted text-sm mb-2">
-        Add every Claude and ChatGPT account you pay for. When one runs out, the next one picks up the work.
+        Add every Claude and ChatGPT account you pay for. When one runs out, the next one picks up
+        the work.
       </p>
       {(logins.length > 0 || agyRows.length > 0) && (
         <div className={`${COLS} text-xs text-muted pb-1`}>
@@ -278,44 +306,93 @@ export function PlanLogins(): JSX.Element {
           <span />
         </div>
       )}
-      {PLAN_BACKENDS.map((backend) => {
-        const mine = logins.filter((l) => l.backend === backend && !l.paused)
-        const nextId = nextPlanLogin(mine, picks[backend], now)?.id
-        return (
-          <div key={backend} className="flex flex-col">
-            {mine.map((l) => (
-              <LoginRow
-                key={l.id}
-                login={l}
-                icon={backend}
-                name={PLAN_BACKEND_LABEL[backend]}
-                next={l.id === nextId}
-                busy={busy}
-                onRemove={() => void remove(l)}
-                onReconnect={() => void reconnect(l)}
-              />
-            ))}
-          </div>
-        )
-      })}
-      {agyRows.map((a) => (
-        <LoginRow
-          key={a.id}
-          login={{ email: a.email, plan: 'Antigravity', dir: a.main ? null : a.id, windows: a.windows, limitedUntil: null }}
-          icon="gemini"
-          name="Antigravity"
-          next={false}
-          idle={a.windows.length === 0 ? 'Signed out. Click Reconnect.' : a.credits === null ? 'Runs your Antigravity agents' : `${a.credits.toLocaleString()} credits left`}
-          busy={busy}
-          onRemove={() => void removeAgy(a)}
-          onReconnect={() => void reconnectAgy(a)}
-          onMoreCredits={a.upgradeUrl ? () => void window.api.openExternal(a.upgradeUrl) : undefined}
-        />
-      ))}
+      {prioritize === 'antigravity' &&
+        agyRows.map((a) => (
+          <LoginRow
+            key={a.id}
+            login={{
+              email: a.email,
+              plan: 'Antigravity',
+              dir: a.main ? null : a.id,
+              windows: a.windows,
+              limitedUntil: null
+            }}
+            icon="gemini"
+            name="Antigravity"
+            next={false}
+            idle={
+              a.windows.length === 0
+                ? 'Signed out. Click Reconnect.'
+                : a.credits === null
+                  ? 'Runs your Antigravity agents'
+                  : `${a.credits.toLocaleString()} credits left`
+            }
+            busy={busy}
+            onRemove={() => void removeAgy(a)}
+            onReconnect={() => void reconnectAgy(a)}
+            onMoreCredits={
+              a.upgradeUrl ? () => void window.api.openExternal(a.upgradeUrl) : undefined
+            }
+          />
+        ))}
+      {[...PLAN_BACKENDS]
+        .sort((a, b) => (a === prioritize ? -1 : b === prioritize ? 1 : 0))
+        .map((backend) => {
+          const mine = logins.filter((l) => l.backend === backend && !l.paused)
+          const nextId = nextPlanLogin(mine, picks[backend], now)?.id
+          return (
+            <div key={backend} className="flex flex-col">
+              {mine.map((l) => (
+                <LoginRow
+                  key={l.id}
+                  login={l}
+                  icon={backend}
+                  name={PLAN_BACKEND_LABEL[backend]}
+                  next={l.id === nextId}
+                  busy={busy}
+                  onRemove={() => void remove(l)}
+                  onReconnect={() => void reconnect(l)}
+                />
+              ))}
+            </div>
+          )
+        })}
+      {prioritize !== 'antigravity' &&
+        agyRows.map((a) => (
+          <LoginRow
+            key={a.id}
+            login={{
+              email: a.email,
+              plan: 'Antigravity',
+              dir: a.main ? null : a.id,
+              windows: a.windows,
+              limitedUntil: null
+            }}
+            icon="gemini"
+            name="Antigravity"
+            next={false}
+            idle={
+              a.windows.length === 0
+                ? 'Signed out. Click Reconnect.'
+                : a.credits === null
+                  ? 'Runs your Antigravity agents'
+                  : `${a.credits.toLocaleString()} credits left`
+            }
+            busy={busy}
+            onRemove={() => void removeAgy(a)}
+            onReconnect={() => void reconnectAgy(a)}
+            onMoreCredits={
+              a.upgradeUrl ? () => void window.api.openExternal(a.upgradeUrl) : undefined
+            }
+          />
+        ))}
       <div className="flex items-center gap-2 mt-2 flex-wrap">
         {agyBusy === 'signing-in' ? (
           <>
-            <span className="text-sm">Finish signing in to Antigravity in the Terminal window. Use a different Google account from the ones above.</span>
+            <span className="text-sm">
+              Finish signing in to Antigravity in the Terminal window. Use a different Google
+              account from the ones above.
+            </span>
             <Button variant="ghost" onClick={() => setAgyBusy(null)}>
               Cancel
             </Button>
@@ -335,10 +412,14 @@ export function PlanLogins(): JSX.Element {
             variant="ghost"
             disabled={busy}
             onClick={async (e) => {
-              const picked = await pickFromMenu(e, [
-                ...PLAN_BACKENDS.map((b) => ({ id: b, label: PLAN_BACKEND_LABEL[b] })),
-                { id: 'antigravity', label: 'Antigravity' }
-              ], 'left')
+              const picked = await pickFromMenu(
+                e,
+                [
+                  ...PLAN_BACKENDS.map((b) => ({ id: b, label: PLAN_BACKEND_LABEL[b] })),
+                  { id: 'antigravity', label: 'Antigravity' }
+                ],
+                'left'
+              )
               if (picked === 'antigravity') void addAgy()
               else if (picked) void add(picked as PlanBackend)
             }}

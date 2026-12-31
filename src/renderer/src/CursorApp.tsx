@@ -132,10 +132,8 @@ export default function CursorApp(): React.ReactElement {
   // Once the user drags the bubble it pins to this window-local point and stops
   // following the cursor. null = still anchored next to the cursor.
   const [dropPos, setDropPos] = useState<{ x: number; y: number } | null>(null)
-  // Live cursor position the bubble trails WHILE LOADING (so the "thinking" bubble
-  // hovers along with the mouse). Frozen the instant the chips arrive so the user
-  // can aim at them; null until the first position lands.
-  const [followPos, setFollowPos] = useState<{ x: number; y: number } | null>(null)
+  const followPosRef = useRef<{ x: number; y: number } | null>(null)
+  const bubblePosRef = useRef<HTMLDivElement>(null)
   // HUD-style two-step cancel: bare Esc (from main) arms this + reveals the
   // "⏎ to cancel" hint; Enter then confirms (main dismisses the bubble).
   const [cancelArmed, setCancelArmed] = useState(false)
@@ -195,11 +193,9 @@ export default function CursorApp(): React.ReactElement {
 
   useEffect(() => {
     const off = window.api.onCursorSuggest((next) => {
-      // Seed the follow anchor to the cursor's spot the instant a bubble opens, so
-      // the loading bubble appears AT the mouse even before any movement frame.
       setSuggest((prev) => {
         if (prev.phase === 'hidden' && next.phase !== 'hidden') {
-          setFollowPos({ ...target.current })
+          followPosRef.current = { ...target.current }
         }
         return next
       })
@@ -207,15 +203,17 @@ export default function CursorApp(): React.ReactElement {
     return off
   }, [])
 
-  // While LOADING, the bubble trails the cursor live (re-render on each position).
-  // Other phases freeze followPos so 'ready' chips stay put to be aimed at/dragged.
-  // Esc (cancelArmed) also freezes it mid-load: the bubble parks where it is so the
-  // user can aim at it / hit Enter / click ✕ without it chasing the cursor away.
   useEffect(() => {
-    if (suggest.phase !== 'loading' || cancelArmed) return
-    const off = window.api.onCursorPos((p) => setFollowPos({ x: p.x, y: p.y }))
+    if (suggest.phase !== 'loading' || cancelArmed || dropPos) return
+    const off = window.api.onCursorPos((p) => {
+      followPosRef.current = { x: p.x, y: p.y }
+      const el = bubblePosRef.current
+      if (el) {
+        el.style.transform = `translate3d(${p.x + BUBBLE_OFFSET_X}px, ${p.y + BUBBLE_OFFSET_Y}px, 0)`
+      }
+    })
     return off
-  }, [suggest.phase, cancelArmed])
+  }, [suggest.phase, cancelArmed, dropPos])
 
   // Esc (from main) arms the cancel hint; reset whenever the bubble changes phase
   // or goes away so a stale arm can't linger into the next bubble.
@@ -255,7 +253,7 @@ export default function CursorApp(): React.ReactElement {
   useEffect(() => {
     if (suggest.phase === 'hidden') {
       setDropPos(null)
-      setFollowPos(null)
+      followPosRef.current = null
     }
   }, [suggest.phase])
 
@@ -402,7 +400,7 @@ export default function CursorApp(): React.ReactElement {
     const tint = mix(BLUE, CYAN, speedN)
     head.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${headScale})`
     head.style.background = tint
-    head.style.filter = `drop-shadow(0 0 ${glow}px ${tint}) drop-shadow(0 0 ${glow * 0.5}px ${tint})`
+    head.style.filter = `drop-shadow(0 0 ${Math.round(glow * 0.75)}px ${tint})`
     if (tail) {
       // Exaggerated gradient tail: long base length so it always reads, growing
       // hard with speed. Base bar is 40px wide; scaleX stretches it well past that.
@@ -435,7 +433,7 @@ export default function CursorApp(): React.ReactElement {
     const eyes = mouseEyesRef.current
     if (eyes) {
       const glow = 4 + wave * 4 + speedN * 12
-      eyes.style.filter = `drop-shadow(0 0 ${glow}px ${CYAN}) drop-shadow(0 0 ${glow * 0.5}px ${CYAN})`
+      eyes.style.filter = `drop-shadow(0 0 ${Math.round(glow)}px ${CYAN})`
       eyes.style.opacity = String(0.85 + speedN * 0.15)
     }
 
@@ -451,7 +449,7 @@ export default function CursorApp(): React.ReactElement {
       const dist = Math.hypot(toPointerX, toPointerY)
       const beamLen = Math.min(36 + dist * 2.2, 220)
       laser.style.opacity = String(fire) // hidden entirely when still
-      laser.style.filter = `drop-shadow(0 0 ${2 + fire * 9}px ${CYAN})`
+      laser.style.filter = fire > 0 ? `drop-shadow(0 0 ${Math.round(2 + fire * 8)}px ${CYAN})` : 'none'
       // Eye anchor points in viewBox units (must match the rect x and the eye art).
       const EYES = [
         { x: 36, y: 54 },
@@ -516,7 +514,7 @@ export default function CursorApp(): React.ReactElement {
     if (head) {
       head.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${1 + wave * 0.12})`
       head.style.background = BLUE
-      head.style.filter = `drop-shadow(0 0 ${6 + wave * 5}px ${BLUE})`
+      head.style.filter = `drop-shadow(0 0 ${Math.round(6 + wave * 4)}px ${BLUE})`
     }
   }
 
@@ -587,7 +585,7 @@ export default function CursorApp(): React.ReactElement {
       const core = heatColor(0)
       head.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${1 + wave * 0.12})`
       head.style.background = core
-      head.style.filter = `drop-shadow(0 0 8px ${core}) drop-shadow(0 0 16px ${heatColor(0.3)})`
+      head.style.filter = `drop-shadow(0 0 10px ${heatColor(0.2)})`
     }
   }
 
@@ -714,7 +712,7 @@ export default function CursorApp(): React.ReactElement {
         cursor={target.current}
         state={suggest}
         dropPos={dropPos}
-        followPos={followPos}
+        bubblePosRef={bubblePosRef}
         cancelArmed={cancelArmed}
         onDrop={setDropPos}
       />
@@ -730,20 +728,18 @@ function SuggestionBubble({
   cursor,
   state,
   dropPos,
-  followPos,
+  bubblePosRef,
   cancelArmed,
   onDrop
 }: {
   cursor: { x: number; y: number }
   state: SuggestState
   dropPos: { x: number; y: number } | null
-  followPos: { x: number; y: number } | null
+  bubblePosRef: React.RefObject<HTMLDivElement | null>
   cancelArmed: boolean
   onDrop: (pos: { x: number; y: number }) => void
 }): React.ReactElement | null {
-  // Drag bookkeeping: where in the bubble we grabbed, and whether the pointer has
-  // moved past the click threshold yet (so a tap still picks a chip).
-  const grab = useRef<{ dx: number; dy: number; moved: boolean } | null>(null)
+  const grab = useRef<{ dx: number; dy: number; startX: number; startY: number; moved: boolean } | null>(null)
 
   // The bubble's hover claim on the overlay's clickable state (refcounted — see
   // claimClickable). Held while hovered/dragging, released on leave; a preview's
@@ -791,9 +787,7 @@ function SuggestionBubble({
   const showRing = state.phase === 'loading' && ringEta > 0
   const ringOvertime = showRing && ringPct >= CONFIG.ESTIMATOR.BAR_CAP_PCT
 
-  // Position priority: dragged-and-dropped wins; else the live follow anchor
-  // (trails the cursor while loading, frozen on ready); else the raw cursor ref.
-  const anchor = dropPos ?? followPos ?? cursor
+  const anchor = dropPos ?? cursor
   const left = dropPos ? anchor.x : anchor.x + BUBBLE_OFFSET_X
   const top = dropPos ? anchor.y : anchor.y + BUBBLE_OFFSET_Y
 
@@ -801,15 +795,15 @@ function SuggestionBubble({
     // Don't hijack a click on the ✕ or a suggestion chip — those handle their own.
     if ((e.target as HTMLElement).closest('[data-no-drag]')) return
     const rect = e.currentTarget.getBoundingClientRect()
-    grab.current = { dx: e.clientX - rect.left, dy: e.clientY - rect.top, moved: false }
+    grab.current = { dx: e.clientX - rect.left, dy: e.clientY - rect.top, startX: e.clientX, startY: e.clientY, moved: false }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>): void {
     const g = grab.current
     if (!g) return
-    if (!g.moved && Math.hypot(e.clientX - (left + g.dx), e.clientY - (top + g.dy)) < DRAG_THRESHOLD_PX) {
-      return // still within the click slop — not a drag yet
+    if (!g.moved && Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < DRAG_THRESHOLD_PX) {
+      return
     }
     g.moved = true
     onDrop({ x: e.clientX - g.dx, y: e.clientY - g.dy })
@@ -856,48 +850,52 @@ function SuggestionBubble({
 
   return (
     <div
-      // Make the overlay catch clicks ONLY while the pointer is over the bubble,
-      // then release on leave — so the fullscreen window never blocks clicks or
-      // typing elsewhere. Move events keep flowing (forward:true) so these fire
-      // even while the window is click-through.
-      onMouseEnter={acquireHover}
-      onMouseLeave={() => {
-        if (!grab.current) releaseHover() // keep capturing mid-drag
-      }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
+      ref={bubblePosRef}
       style={{
         position: 'absolute',
-        left,
-        top,
-        width: BUBBLE_W,
-        padding: BUBBLE_PAD,
-        borderRadius: BUBBLE_RADIUS,
-        border: `1px solid ${BORDER}`,
-        background: SURFACE,
-        boxShadow: `0 12px 34px rgba(${CONFIG.THEME_TOKENS.accentRgb}, 0.18), 0 4px 16px rgba(0, 0, 0, 0.14)`,
-        color: TEXT,
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif',
-        fontSize: 12,
-        lineHeight: 1.25,
-        backdropFilter: 'blur(16px)',
-        opacity: 1,
-        animation: floating ? 'mm-float 2.4s ease-in-out infinite' : undefined,
-        transition: 'opacity 140ms ease',
-        // Always interactive now: the ✕ is clickable AND the whole bubble (any
-        // phase, incl. loading) can be grabbed and dragged.
-        pointerEvents: 'auto',
-        cursor: grab.current?.moved ? 'grabbing' : 'grab',
-        userSelect: 'none',
-        touchAction: 'none'
+        left: 0,
+        top: 0,
+        transform: `translate3d(${left}px, ${top}px, 0)`,
+        willChange: 'transform',
+        pointerEvents: 'none'
       }}
     >
-      {showRing && <LoadingRing pct={ringPct} overtime={ringOvertime} />}
-      <CloseButton onClose={() => window.api.cursorDismiss()} />
-      {body}
-      {cancelArmed && <CancelHint />}
+      <div
+        onMouseEnter={acquireHover}
+        onMouseLeave={() => {
+          if (!grab.current) releaseHover()
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        style={{
+          position: 'relative',
+          width: BUBBLE_W,
+          padding: BUBBLE_PAD,
+          borderRadius: BUBBLE_RADIUS,
+          border: `1px solid ${BORDER}`,
+          background: SURFACE,
+          boxShadow: `0 12px 34px rgba(${CONFIG.THEME_TOKENS.accentRgb}, 0.18), 0 4px 16px rgba(0, 0, 0, 0.14)`,
+          color: TEXT,
+          fontFamily:
+            '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif',
+          fontSize: 12,
+          lineHeight: 1.25,
+          backdropFilter: 'blur(16px)',
+          opacity: 1,
+          animation: floating ? 'mm-float 2.4s ease-in-out infinite' : undefined,
+          transition: 'opacity 140ms ease',
+          pointerEvents: 'auto',
+          cursor: grab.current?.moved ? 'grabbing' : 'grab',
+          userSelect: 'none',
+          touchAction: 'none'
+        }}
+      >
+        {showRing && <LoadingRing pct={ringPct} overtime={ringOvertime} />}
+        <CloseButton onClose={() => window.api.cursorDismiss()} />
+        {body}
+        {cancelArmed && <CancelHint />}
+      </div>
     </div>
   )
 }

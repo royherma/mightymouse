@@ -6,6 +6,7 @@
   background: var(--surface-solid);
   box-shadow: var(--shadow-popover);
   border: 1px solid var(--border-subtle);
+  font-family: -apple-system, "SF Pro Display", system-ui, sans-serif;
 }
 
 .theme-picker-title {
@@ -140,6 +141,28 @@
   padding-top: 6px;
   margin-top: 2px;
   border-top: 1px solid var(--border-subtle);
+}
+
+.theme-layers {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 4px 2px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.theme-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-layer-label {
+  flex: none;
+  width: 78px;
+  padding: 0 4px;
 }
 
 .theme-footer-left {

@@ -8,7 +8,7 @@ import { KokoroVoiceCard } from '../KokoroVoiceCard'
 import { ThemeOptions } from '../ThemePicker'
 import { SECTIONS, BUCKETS, SECTION_ANCHOR_ID } from './registry'
 import { Section, SettingRow } from './sections'
-import { TRANSCRIPT_FORMATS } from '../../../../shared/transcript-format'
+import { TRANSCRIPT_FORMATS, SOUND_TRIGGER_THRESHOLDS } from '../../../../shared/transcript-format'
 import { cardCls, bucketCls, inputCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
 import { useOneAppSwitch } from '../../mighty/one-app'
@@ -161,7 +161,9 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             title={CONFIG.UI_LABELS.SIDEBAR_PINNED_PROJECT_ICONS}
             control={<Switch on={showPinnedProjectIcons} onChange={setShowPinnedProjectIcons} />}
           >
-            <div className="text-muted text-sm">{CONFIG.UI_LABELS.SIDEBAR_PINNED_PROJECT_ICONS_HINT}</div>
+            <div className="text-muted text-sm">
+              {CONFIG.UI_LABELS.SIDEBAR_PINNED_PROJECT_ICONS_HINT}
+            </div>
           </SettingRow>
         </div>
       </Section>
@@ -178,7 +180,10 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             title={CONFIG.UI_LABELS.MAX_PANES}
             control={
               <SegmentedControl<`${MaxPanesCount}`>
-                items={MAX_PANES_OPTIONS.map((n) => ({ id: `${n}` as `${MaxPanesCount}`, label: String(n) }))}
+                items={MAX_PANES_OPTIONS.map((n) => ({
+                  id: `${n}` as `${MaxPanesCount}`,
+                  label: String(n)
+                }))}
                 active={`${maxPanes}` as `${MaxPanesCount}`}
                 onChange={(id) => void pickMaxPanes(Number(id) as MaxPanesCount)}
                 textSize="text-xs"
@@ -199,7 +204,10 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
           collapse={collapse}
         >
           <div className={cardCls}>
-            <SettingRow title={CONFIG.UI_LABELS.ONE_APP_TITLE} control={<Switch on={oneApp} onChange={setOneApp} />}>
+            <SettingRow
+              title={CONFIG.UI_LABELS.ONE_APP_TITLE}
+              control={<Switch on={oneApp} onChange={setOneApp} />}
+            >
               <div className="text-muted text-sm">{CONFIG.UI_LABELS.ONE_APP_HINT}</div>
             </SettingRow>
           </div>
@@ -307,12 +315,12 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
 
             <div className="mt-4 pt-4 border-t border-surface3">
               <SettingRow
-                title="Hide until you say &quot;Hey Mighty&quot;"
+                title='Hide until you say "Hey Mighty"'
                 control={<Switch on={companionQuiet} onChange={toggleCompanionQuiet} />}
               >
                 <div className="text-muted text-sm">
-                  Always ready while {CONFIG.PRODUCT_NAME} is open. Nothing on screen until you
-                  call it.
+                  Always ready while {CONFIG.PRODUCT_NAME} is open. Nothing on screen until you call
+                  it.
                 </div>
               </SettingRow>
             </div>
@@ -471,9 +479,12 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
                   />
                   <div className="mt-3 pt-3 border-t border-line flex items-center justify-between gap-3">
                     <div>
-                      <div className="text-sm font-medium text-ink">Stop recording when you say it</div>
+                      <div className="text-sm font-medium text-ink">
+                        Stop recording when you say it
+                      </div>
                       <div className="text-muted text-xs">
-                        Stops the mic as soon as it hears your phrase, so you never have to press again.
+                        Stops the mic as soon as it hears your phrase, so you never have to press
+                        again.
                       </div>
                     </div>
                     <Switch on={sendPhraseAutoStop} onChange={toggleSendPhraseAutoStop} />
@@ -487,7 +498,9 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={startPhraseEnabled} onChange={toggleStartPhraseEnabled} />}
           >
             <div className="text-muted text-sm">
-              Starts voice typing hands-free when it hears one of these phrases. Pair with &ldquo;Stop recording when you say it&rdquo; above to start and send without touching the keyboard.
+              Starts voice typing hands-free when it hears one of these phrases. Pair with
+              &ldquo;Stop recording when you say it&rdquo; above to start and send without touching
+              the keyboard.
             </div>
             {startPhraseEnabled && (
               <div className="mt-2 space-y-2">
@@ -495,7 +508,7 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
                   className={inputCls}
                   value={startPhrases}
                   aria-label="Words that start recording"
-                  placeholder="start typing, dictate, type this"
+                  placeholder="start typing, start dictating, type this"
                   onChange={(e) => setStartPhrases(e.target.value)}
                   onBlur={() => void saveStartPhrases()}
                   onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
@@ -522,7 +535,8 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             control={<Switch on={soundTriggerEnabled} onChange={toggleSoundTriggerEnabled} />}
           >
             <div className="text-muted text-sm">
-              Train a quick signature sound (beatbox, tongue click, lip pop, whistle). Record 3 to 5 takes and it will trigger locally without waiting for speech-to-text.
+              Train a quick signature sound (beatbox, tongue click, lip pop, whistle). Record 3 to 5
+              takes and it will trigger locally without waiting for speech-to-text.
             </div>
             {soundTriggerEnabled && (
               <div className="mt-3 space-y-2">
@@ -552,16 +566,18 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
                 {soundTriggerMsg && <div className="text-xs text-muted">{soundTriggerMsg}</div>}
                 <SegmentedControl
                   items={[
-                    { id: '0.62', label: 'Strict' },
-                    { id: '0.46', label: 'Balanced' },
-                    { id: '0.36', label: 'Loose' }
+                    { id: String(SOUND_TRIGGER_THRESHOLDS.strict), label: 'Strict' },
+                    { id: String(SOUND_TRIGGER_THRESHOLDS.balanced), label: 'Balanced' },
+                    { id: String(SOUND_TRIGGER_THRESHOLDS.loose), label: 'Loose' }
                   ]}
                   active={
-                    soundTriggerThreshold >= 0.54
-                      ? '0.62'
-                      : soundTriggerThreshold <= 0.4
-                        ? '0.36'
-                        : '0.46'
+                    soundTriggerThreshold >=
+                    (SOUND_TRIGGER_THRESHOLDS.strict + SOUND_TRIGGER_THRESHOLDS.balanced) / 2
+                      ? String(SOUND_TRIGGER_THRESHOLDS.strict)
+                      : soundTriggerThreshold <=
+                          (SOUND_TRIGGER_THRESHOLDS.balanced + SOUND_TRIGGER_THRESHOLDS.loose) / 2
+                        ? String(SOUND_TRIGGER_THRESHOLDS.loose)
+                        : String(SOUND_TRIGGER_THRESHOLDS.balanced)
                   }
                   onChange={(v) => void pickSoundTriggerThreshold(Number(v))}
                   className="max-w-[300px]"
