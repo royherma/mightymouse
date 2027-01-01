@@ -100,7 +100,7 @@ function SuggestionStrip({
 
 const REMARK_PLUGINS = [remarkGfm]
 const MARKDOWN_COMPONENTS: Components = {
-  a: ({ href, children }) => (
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
     </a>

@@ -7,6 +7,7 @@ import { promisify } from 'util'
 import type { BuiltRunResult, BuiltItem, BuiltKind } from '../../shared/built'
 import type { MightyProject } from '../../shared/types'
 import { mightyProjectForCwd } from '../../shared/relay-sessions'
+import { claudeConfigRoots } from '../agent-relay/session-transcript'
 import { MIGHTY } from '../store/mighty'
 import { PATHS } from '../store/paths'
 
@@ -173,7 +174,15 @@ function transcriptDirsFor(projects: MightyProject[], dirs: string[]): string[] 
 }
 
 async function scanTranscripts(idx: BuiltIndex, projects: MightyProject[]): Promise<void> {
-  const root = join(homedir(), '.claude', 'projects')
+  for (const root of claudeConfigRoots(homedir()))
+    await scanTranscriptRoot(join(root, 'projects'), idx, projects)
+}
+
+async function scanTranscriptRoot(
+  root: string,
+  idx: BuiltIndex,
+  projects: MightyProject[]
+): Promise<void> {
   if (!existsSync(root)) return
   const since = Date.now() - LOOKBACK_MS
   for (const dir of transcriptDirsFor(projects, await readdir(root))) {

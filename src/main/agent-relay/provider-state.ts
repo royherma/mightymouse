@@ -5,6 +5,7 @@ import { ACTIVITY_MAX_MS, BUSY_MAX_MS } from '../../shared/relay-status'
 import { antigravityFacts, clearAntigravityFactsCache } from './antigravity-transcript'
 import { codexThreadFor, codexThreadRows } from './codex-threads'
 import { cursorFacts } from './cursor-transcript'
+import { grokFacts } from './grok-transcript'
 import { liveAgentSessions, syncAgentSessionActivity, type AgentSession } from './mcp/http-listener'
 import { opencodeFacts } from './opencode-transcript'
 
@@ -31,6 +32,7 @@ export function providerFacts(session: AgentSession, home = homedir()): Provider
   if (agent === 'antigravity') return antigravityFacts(session, home)
   if (agent.includes('opencode')) return opencodeFacts(session, home)
   if (agent.includes('cursor')) return cursorFacts(session, home)
+  if (agent.includes('grok')) return grokFacts(session, home)
   if (agent.includes('codex')) {
     const chat = session.sessionId ? codexThreadFor(session.sessionId) : undefined
     if (!chat) return undefined
@@ -46,7 +48,7 @@ export function providerFacts(session: AgentSession, home = homedir()): Provider
 
 function isFileBackedAgent(session: AgentSession): boolean {
   const agent = session.facts?.agent?.toLowerCase() ?? ''
-  return agent === 'antigravity' || agent.includes('opencode') || agent.includes('cursor') || agent.includes('codex')
+  return agent === 'antigravity' || agent.includes('opencode') || agent.includes('cursor') || agent.includes('codex') || agent.includes('grok')
 }
 
 function liveActivityAt(
@@ -152,6 +154,11 @@ export function watchProviderStates(onChange: () => void, home = homedir()): voi
       dir: join(home, '.cursor', 'chats'),
       recursive: true,
       match: (name) => name.endsWith('.db') || name.endsWith('.db-wal')
+    },
+    {
+      dir: join(home, '.grok', 'agent-host', 'sessions'),
+      recursive: true,
+      match: (name) => name === 'meta.json' || name === 'usage.json' || name.endsWith('.sqlite') || name.endsWith('.sqlite-wal')
     }
   ]
 

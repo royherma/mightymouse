@@ -617,7 +617,7 @@ export function SessionPanes(props: {
           className="session-pane-view-toggle"
           aria-pressed={terminal}
           onClick={() => setTerminal(!terminal)}
-          title={terminal ? 'Showing terminals - click for chat' : 'Showing chat - click for terminals'}
+          title={terminal ? 'Showing terminals - click for chat (⌘⇧E)' : 'Showing chat - click for terminals (⌘⇧E)'}
           aria-label={terminal ? 'Switch panes to chat' : 'Switch panes to terminal'}
         >
           {terminal ? <MessageSquare size={14} strokeWidth={2.25} /> : <SquareTerminal size={14} strokeWidth={2.25} />}
@@ -641,15 +641,14 @@ export function SessionPanes(props: {
           if (tactileOn) tactile.unlockPane()
         }}
       >
-        {tactileOn && (
-          <TactileXyLayer
-            hostRef={gridRef}
-            pulse={tactile.pulse}
-            soundOn={tactile.soundOn}
-            onToggleSound={tactile.toggleSound}
-            onClose={() => setTactileMode(false)}
-          />
-        )}
+        <TactileXyLayer
+          hostRef={gridRef}
+          active={tactileOn}
+          pulse={tactileOn ? tactile.pulse : null}
+          soundOn={tactile.soundOn}
+          onToggleSound={tactile.toggleSound}
+          onClose={() => setTactileMode(false)}
+        />
         {shown.map((session, index) => {
           const key = paneKey(session)
           const slot = index % 6

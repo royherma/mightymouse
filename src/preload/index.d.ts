@@ -1,6 +1,7 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
   AntigravityPlan,
+  GrokPlan,
   PlanBackend,
   PlanLogin,
   PlanLoginPicks,
@@ -14,6 +15,8 @@ import type {
 } from '../shared/broadcast-patterns'
 import type { ReasoningEffort } from '../shared/model-sources'
 import {
+  AudioRewindSaveResult,
+  AudioRewindStatus,
   HistoryItem,
   MaxPanesCount,
   SettingsState,
@@ -298,6 +301,7 @@ interface CustomAPI {
   codeStartupAnswer: (pane: string, index: number) => Promise<boolean>
   codeStartupReveal: (pane: string) => Promise<boolean>
   onIncognitoChanged: (callback: (on: boolean) => void) => () => void
+  onAudioRewindChanged: (callback: (status: AudioRewindStatus) => void) => () => void
   onBroadcastModeChanged: (callback: (on: boolean) => void) => () => void
   onMaxPanesChanged: (callback: (count: MaxPanesCount) => void) => () => void
   onViewAsUserChanged: (callback: (on: boolean) => void) => () => void
@@ -693,6 +697,10 @@ interface CustomAPI {
   settingsSetBackend: (backend: string) => Promise<BackendId>
   settingsSetMaxRec: (min: number) => Promise<number>
   settingsSetSound: (on: boolean) => Promise<boolean>
+  settingsGetAudioRewind: () => Promise<AudioRewindStatus>
+  settingsSetAudioRewind: (on: boolean) => Promise<AudioRewindStatus>
+  audioRewindSave: (minutes: number) => Promise<AudioRewindSaveResult>
+  audioRewindClear: () => Promise<AudioRewindStatus>
   settingsSetCaptureHud: (on: boolean) => Promise<boolean>
   settingsSetListenAutoPaste: (on: boolean) => Promise<boolean>
   settingsSetListenScreenshot: (on: boolean) => Promise<boolean>
@@ -1081,7 +1089,7 @@ interface CustomAPI {
   codeStartAgent: (input: {
     project: string
     cwd: string
-    harness?: 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'ollama' | 'tmux'
+    harness?: 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'grok' | 'ollama' | 'tmux'
     inApp?: boolean
     message?: string
     paths?: string[]
@@ -1149,9 +1157,10 @@ interface CustomAPI {
     claude: string
     codex: string
     antigravity: string
+    grok: string
   }>
   chatSetModelPick: (
-    backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity',
+    backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity' | 'grok',
     model: string
   ) => Promise<void>
   chatSourceModels: () => Promise<import('../shared/model-sources').SourceModel[]>
@@ -1275,6 +1284,7 @@ interface CustomAPI {
   planLoginsCancel: () => Promise<void>
   planLoginsRemove: (id: string) => Promise<PlanLogin[]>
   planAntigravity: () => Promise<AntigravityPlan[]>
+  planGrok: () => Promise<GrokPlan | null>
   planAntigravityAdd: () => Promise<{
     plans: AntigravityPlan[]
     error: string | null

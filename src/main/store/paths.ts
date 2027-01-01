@@ -86,6 +86,8 @@ export const PATHS = {
   // write (history, events, analytics/cloud, feedback, captures side-logs, last-
   // instruction, run log, tmp dumps) early-returns at its store chokepoint.
   INCOGNITO_PREF: join(ROOT_DIR, 'incognito-toggle.txt'),
+  AUDIO_REWIND_PREF: join(ROOT_DIR, 'audio-rewind-toggle.txt'),
+  AUDIO_REWIND: join(ROOT_DIR, 'audio-rewind'),
   BROADCAST_MODE_PREF: join(ROOT_DIR, 'broadcast-mode-toggle.txt'),
   BROADCAST_DISPLAY_SHIELD_PREF: join(ROOT_DIR, 'broadcast-display-shield.txt'),
   BROADCAST_AUTO_DETECT_PREF: join(ROOT_DIR, 'broadcast-auto-detect.txt'),
@@ -135,6 +137,7 @@ export const PATHS = {
   CLAUDE_CHAT_MODEL_FILE: join(ROOT_DIR, 'chat-claude-model.txt'),
   CODEX_CHAT_MODEL_FILE: join(ROOT_DIR, 'chat-codex-model.txt'),
   ANTIGRAVITY_CHAT_MODEL_FILE: join(ROOT_DIR, 'chat-antigravity-model.txt'),
+  GROK_CHAT_MODEL_FILE: join(ROOT_DIR, 'chat-grok-model.txt'),
   // Whether a thinking-capable Ollama model reasons before answering. Default OFF
   // (file-absent = off): measured 6.4x slower and scoring worse on short tasks.
   THINKING_FILE: join(ROOT_DIR, 'rewrite-thinking.txt'),
@@ -229,6 +232,7 @@ export const PATHS = {
   // When each session's clock started, so an app restart doesn't re-stamp a
   // long-running agent as brand new. A cache: a miss costs an accurate age.
   AGENT_RELAY_SESSION_STARTS: join(ROOT_DIR, 'agent-relay-session-starts.json'),
+  AGENT_RELAY_LAUNCHED_SESSIONS: join(ROOT_DIR, 'agent-relay-launched-sessions.json'),
   AGENT_RELAY_SESSION_ARCHIVE: join(ROOT_DIR, 'agent-relay-session-archive.json'),
   // Ring buffer of connect/reject/evict/pair transitions. Survives restart and
   // is written in packaged builds, which is the point: devLog is IS_DEV-only

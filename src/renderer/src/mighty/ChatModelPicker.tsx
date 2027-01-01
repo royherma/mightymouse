@@ -25,7 +25,7 @@ import type { AgentModelOption, AgentSetupProgress, BackendId, ModelInfo } from 
 const ACCOUNTS = 'accounts'
 const OPENCODE = 'opencode' satisfies BackendId
 const OPENROUTER = 'openrouter' satisfies BackendId
-const PLANS = ['claude', 'codex', 'antigravity'] as const satisfies readonly BackendId[]
+const PLANS = ['claude', 'codex', 'antigravity', 'grok'] as const satisfies readonly BackendId[]
 type Plan = (typeof PLANS)[number]
 const isPlan = (b: string): b is Plan => PLANS.some((p) => p === b)
 const planIcon = (p: Plan): ProviderIconId => (p === 'antigravity' ? 'gemini' : p)
@@ -70,7 +70,7 @@ export const ChatModelPicker = memo(function ChatModelPicker({
     selectedModel: '',
     opencodeModel: '',
     openrouterModel: '',
-    planModels: { claude: '', codex: '', antigravity: '' },
+    planModels: { claude: '', codex: '', antigravity: '', grok: '' },
     think: false
   })
   const [planOptions, setPlanOptions] = useState<AgentModelOption[]>([])
@@ -91,7 +91,7 @@ export const ChatModelPicker = memo(function ChatModelPicker({
       window.api.settingsGetPrefs(),
       window.api.settingsListLocalModels(),
       window.api.settingsListMlxModels().catch(() => []),
-      window.api.chatModelPicks().catch(() => ({ opencode: '', openrouter: '', claude: '', codex: '', antigravity: '' })),
+      window.api.chatModelPicks().catch(() => ({ opencode: '', openrouter: '', claude: '', codex: '', antigravity: '', grok: '' })),
       window.api.chatSourceModels().catch(() => [])
     ])
     const names = l.filter((x) => x.tools).map((x) => x.name)
@@ -101,7 +101,7 @@ export const ChatModelPicker = memo(function ChatModelPicker({
       selectedModel: p.selectedModel,
       opencodeModel: picks.opencode,
       openrouterModel: picks.openrouter,
-      planModels: { claude: picks.claude, codex: picks.codex, antigravity: picks.antigravity },
+      planModels: { claude: picks.claude, codex: picks.codex, antigravity: picks.antigravity, grok: picks.grok },
       think: p.thinkingEnabled
     })
     void window.api.codeAgentModels().then((r) => setPlanOptions(r.options.filter((o) => isPlan(o.harness)))).catch(() => undefined)
@@ -336,7 +336,7 @@ export const ChatModelPicker = memo(function ChatModelPicker({
         trigger={
           <>
             <ProviderIcon
-              id={MODELS.find((m) => m.value === backend)?.icon ?? 'mightymouse'}
+              id={isPlan(backend) ? planIcon(backend) : (MODELS.find((m) => m.value === backend)?.icon ?? 'mightymouse')}
               size={13}
             />
             <span className="min-w-0 truncate">

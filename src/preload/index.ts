@@ -288,6 +288,14 @@ const api = {
     ipcRenderer.on(CHANNELS.incognitoChanged, handler)
     return () => ipcRenderer.removeListener(CHANNELS.incognitoChanged, handler)
   },
+  onAudioRewindChanged: (
+    callback: (status: import('../shared/types').AudioRewindStatus) => void
+  ) => {
+    const handler = (_: unknown, status: import('../shared/types').AudioRewindStatus): void =>
+      callback(status)
+    ipcRenderer.on(CHANNELS.audioRewindChanged, handler)
+    return () => ipcRenderer.removeListener(CHANNELS.audioRewindChanged, handler)
+  },
   onBroadcastModeChanged: (callback: (on: boolean) => void) => {
     const handler = (_: unknown, on: boolean): void => callback(on)
     ipcRenderer.on(CHANNELS.broadcastModeChanged, handler)
@@ -1032,6 +1040,10 @@ const api = {
   settingsSetBackend: (backend: string) => ipcRenderer.invoke(CHANNELS.settingsSetBackend, backend),
   settingsSetMaxRec: (min: number) => ipcRenderer.invoke(CHANNELS.settingsSetMaxRec, min),
   settingsSetSound: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetSound, on),
+  settingsGetAudioRewind: () => ipcRenderer.invoke(CHANNELS.settingsGetAudioRewind),
+  settingsSetAudioRewind: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetAudioRewind, on),
+  audioRewindSave: (minutes: number) => ipcRenderer.invoke(CHANNELS.audioRewindSave, minutes),
+  audioRewindClear: () => ipcRenderer.invoke(CHANNELS.audioRewindClear),
   settingsSetCaptureHud: (on: boolean) => ipcRenderer.invoke(CHANNELS.settingsSetCaptureHud, on),
   settingsSetListenAutoPaste: (on: boolean) =>
     ipcRenderer.invoke(CHANNELS.settingsSetListenAutoPaste, on),
@@ -1448,7 +1460,7 @@ const api = {
   codeStartAgent: (input: {
     project: string
     cwd: string
-    harness?: 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'ollama' | 'tmux'
+    harness?: 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'grok' | 'ollama' | 'tmux'
     inApp?: boolean
     message?: string
     paths?: string[]
@@ -1499,7 +1511,7 @@ const api = {
     ipcRenderer.invoke(CHANNELS.codeSetModelPref, pref),
   chatModelPicks: () => ipcRenderer.invoke(CHANNELS.chatModelPicks),
   chatSetModelPick: (
-    backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity',
+    backend: 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity' | 'grok',
     model: string
   ) => ipcRenderer.invoke(CHANNELS.chatSetModelPick, backend, model),
   chatSourceModels: () => ipcRenderer.invoke(CHANNELS.chatSourceModels),
@@ -1622,6 +1634,7 @@ const api = {
   planLoginsCancel: () => ipcRenderer.invoke(CHANNELS.planLoginsCancel),
   planLoginsRemove: (id: string) => ipcRenderer.invoke(CHANNELS.planLoginsRemove, id),
   planAntigravity: () => ipcRenderer.invoke(CHANNELS.planAntigravity),
+  planGrok: () => ipcRenderer.invoke(CHANNELS.planGrok),
   planAntigravityAdd: () => ipcRenderer.invoke(CHANNELS.planAntigravityAdd),
   planAntigravityRemove: (id: string) => ipcRenderer.invoke(CHANNELS.planAntigravityRemove, id),
   planAntigravityReconnect: (id: string) =>

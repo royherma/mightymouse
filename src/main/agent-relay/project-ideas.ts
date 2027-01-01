@@ -33,6 +33,7 @@ import { runBackend } from '../backend/runner'
 import { projectBrief, projectBusiness } from './factory/execution'
 import { PATHS } from '../store/paths'
 import { PREFS } from '../store/prefs'
+import { claudeConfigRoots } from './session-transcript'
 
 const run = promisify(execFile)
 const IDEAS = CONFIG.AGENT_RELAY.PROJECT_IDEAS
@@ -119,8 +120,8 @@ function firstAsk(path: string): string | undefined {
 }
 
 function transcriptDirs(cwd: string): string[] {
-  const root = join(homedir(), '.claude', 'projects')
-  return [...new Set([cwd.replace(/[/_.]/g, '-'), cwd.replace(/\//g, '-')])].map((slug) => join(root, slug))
+  const slugs = [...new Set([cwd.replace(/[/_.]/g, '-'), cwd.replace(/\//g, '-')])]
+  return claudeConfigRoots(homedir()).flatMap((root) => slugs.map((slug) => join(root, 'projects', slug)))
 }
 
 const askBySession = new Map<string, string>()

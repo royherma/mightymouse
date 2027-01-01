@@ -20,8 +20,8 @@ function work(rel: string): string {
   return dir
 }
 
-function claudeSession(project: string, name: string, cwd: string, ageMs = 0): void {
-  const dir = join(h.home, '.claude', 'projects', project)
+function claudeSession(project: string, name: string, cwd: string, ageMs = 0, login = '.claude'): void {
+  const dir = join(h.home, login, 'projects', project)
   mkdirSync(dir, { recursive: true })
   const file = join(dir, `${name}.jsonl`)
   writeFileSync(file, `{"type":"summary"}\n{"type":"user","cwd":${JSON.stringify(cwd)},"message":"hi"}\n`)
@@ -52,6 +52,13 @@ describe('discoverAgentFolders', () => {
     claudeSession('-code-app', 'a', app)
     claudeSession('-code-app', 'b', app)
     expect(await discoverAgentFolders()).toEqual([expect.objectContaining({ folder: app, sessions: 2, harnesses: ['claude'] })])
+  })
+
+  it('counts sessions from every Claude login', async () => {
+    const app = work('code/app')
+    claudeSession('-code-app', 'a', app)
+    claudeSession('-code-app', 'b', app, 0, '.claude-work')
+    expect(await discoverAgentFolders()).toEqual([expect.objectContaining({ folder: app, sessions: 2 })])
   })
 
   it('a single session is not enough to offer the folder', async () => {

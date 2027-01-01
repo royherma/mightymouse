@@ -20,7 +20,8 @@ vi.mock('../backend/plan-logins', () => ({
     h.probeCalls++
     return h.probed
   },
-  antigravityPlans: async () => []
+  antigravityPlans: async () => [],
+  grokPlan: async () => null
 }))
 
 type Plans = typeof import('../hideout-plans')

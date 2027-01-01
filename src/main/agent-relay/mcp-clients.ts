@@ -105,7 +105,15 @@ export function codexRelayArgs(): string[] {
 const CLIENTS: Client[] = [
   jsonClient('claude-code', 'Claude Code', () => join(homedir(), '.claude.json'), 'mcpServers'),
   jsonClient('cursor', 'Cursor', () => join(homedir(), '.cursor', 'mcp.json'), 'mcpServers'),
-  jsonClient('grok-build', 'Grok Build', () => join(homedir(), '.grok', 'mcp.json'), 'mcpServers'),
+  {
+    id: 'grok-build',
+    label: 'Grok Build',
+    path: () => join(homedir(), '.grok', 'config.toml'),
+    isConfigured: (raw) => new RegExp(`^\\[mcp_servers\\.(?:"${SERVER_KEY}"|${SERVER_KEY})\\]`, 'm').test(raw),
+    merge: (raw) =>
+      (raw.endsWith('\n') ? raw : raw + '\n') +
+      `\n[mcp_servers.${SERVER_KEY}]\ncommand = "${COMMAND}"\nargs = [${ARGS.map((a) => `"${a}"`).join(', ')}]\nenabled = true\n`
+  },
   jsonClient(
     'vscode',
     'VS Code',
@@ -137,6 +145,40 @@ export function relayCommand(): string[] {
 export function antigravityHasRelay(home: string): boolean {
   const path = join(home, '.gemini', 'config', 'mcp_config.json')
   return existsSync(path) && !!safeParseJson(readFileSync(path, 'utf8'))?.mcpServers?.[SERVER_KEY]
+}
+
+export function grokHasRelay(home: string): boolean {
+  const toml = join(home, '.grok', 'config.toml')
+  if (existsSync(toml) && new RegExp(`\\[mcp_servers\\.(?:"${SERVER_KEY}"|${SERVER_KEY})\\]`).test(readFileSync(toml, 'utf8'))) return true
+  const json = join(home, '.grok', 'mcp.json')
+  return existsSync(json) && !!safeParseJson(readFileSync(json, 'utf8'))?.mcpServers?.[SERVER_KEY]
+}
+
+const GROK_PROGRESS_EVENTS = [
+  'UserPromptSubmit',
+  'PreToolUse',
+  'PostToolUse',
+  'PreCompact',
+  'PostCompact',
+  'Stop',
+  'StopCancelled',
+  'StopFailure',
+  'SessionEnd'
+] as const
+
+export function ensureGrokHooks(home: string): void {
+  const dir = join(home, '.grok', 'hooks')
+  const file = join(dir, 'mightymouse-progress.json')
+  const url = `http://127.0.0.1:${CONFIG.AGENT_RELAY.MCP_PORT}${CONFIG.AGENT_RELAY.ACTIVE_ROUTE}`
+  const entry = [{ hooks: [{ type: 'http', url, timeout: 2 }] }]
+  const next = JSON.stringify({ hooks: Object.fromEntries(GROK_PROGRESS_EVENTS.map((ev) => [ev, entry])) }, null, 2) + '\n'
+  try {
+    if (existsSync(file) && readFileSync(file, 'utf8') === next) return
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(file, next, 'utf8')
+  } catch {
+    return
+  }
 }
 
 export function addCursorRelay(home: string): void {

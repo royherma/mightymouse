@@ -5,7 +5,7 @@ import { homedir } from 'os'
 import { dirname, join, sep } from 'path'
 import type { AgentSink } from './agent-sinks'
 import { codexRolloutPath } from '../agent-relay/codex-threads'
-import { codexTranscriptPath } from '../agent-relay/session-transcript'
+import { claudeTranscriptPaths, codexTranscriptPath } from '../agent-relay/session-transcript'
 
 export interface PageOwner {
   sinkId: string
@@ -22,7 +22,6 @@ const SHARED_HOSTS = new Set(['github.com', 'google.com', 'www.google.com', 'x.c
 const LSOF_TIMEOUT_MS = 1200
 const FOLDER_CACHE_MS = 60_000
 const TRANSCRIPT_TAIL_BYTES = 1024 * 1024
-const CLAUDE_TRANSCRIPTS = join(homedir(), '.claude', 'projects')
 const AGY_TRANSCRIPTS = join(homedir(), '.gemini', 'antigravity-cli', 'brain')
 
 export function repoRootOf(cwd: string): string {
@@ -82,7 +81,7 @@ function transcriptPath(session: AgentSink['session']): string {
   const codex = isCodex ? codexRolloutPath(session.sessionId) || codexTranscriptPath(homedir(), session.sessionId) : ''
   if (codex && existsSync(codex)) return codex
   if (!session.cwd) return ''
-  return join(CLAUDE_TRANSCRIPTS, session.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${session.sessionId}.jsonl`)
+  return claudeTranscriptPaths(homedir(), session.cwd, session.sessionId).find((f) => existsSync(f)) ?? ''
 }
 
 async function readTail(path: string): Promise<string> {

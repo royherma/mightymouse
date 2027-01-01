@@ -24,7 +24,8 @@ const WINDOW_MS: Record<HideoutPlanWindow['name'], number> = {
 const PROVIDER_ICON: Record<HideoutPlanProvider, ProviderIconId> = {
   claude: 'claude',
   codex: 'codex',
-  antigravity: 'gemini'
+  antigravity: 'gemini',
+  grok: 'grok'
 }
 
 function clampPct(n: number): number {

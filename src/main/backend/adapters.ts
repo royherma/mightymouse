@@ -1032,6 +1032,87 @@ const antigravity: BackendAdapter = {
   loginAdvice: 'Not logged in. Run `agy` in a terminal once to sign in with Google.'
 }
 
+const grok: BackendAdapter = {
+  id: 'grok',
+  label: CONFIG.BACKEND_META.grok.label,
+  capabilities: { vision: false, fileAttachments: false, toolCalls: true, deniableTools: true, thinking: true },
+  transport: 'shell',
+  get binPath() {
+    return resolveBinary('grok') ?? ''
+  },
+  modelName: CONFIG.GROK_MODEL,
+  fastModelName: CONFIG.GROK_FAST_MODEL || undefined,
+  hasEnvelope: false,
+
+  buildCommand({ promptFile, addDirs, shellQuote, fast, noTools, modelOverride, resumeSessionId, forkSession }) {
+    const bin = resolveBinary('grok')
+    if (!bin) throw new BinaryNotFoundError('grok')
+    const model = modelOverride || (fast && CONFIG.GROK_FAST_MODEL !== '' ? CONFIG.GROK_FAST_MODEL : CONFIG.GROK_MODEL)
+    const dirFlags = addDirs.map((d) => ` --add-dir ${shellQuote(d)}`).join('')
+    const resumeFlag = resumeSessionId ? ` --resume ${shellQuote(resumeSessionId)}${forkSession ? ' --fork-session' : ''}` : ''
+    const toolFlag = noTools ? " --tools ''" : ''
+    return `${shellQuote(bin)} -p --prompt-file ${shellQuote(promptFile)} --output-format stream-json --model ${shellQuote(model)}${resumeFlag}${dirFlags}${toolFlag} --always-approve --no-memory`
+  },
+
+  parseSessionId(line, parsed) {
+    return claude.parseSessionId!(line, parsed)
+  },
+
+  parseOutput(stdout) {
+    return claude.parseOutput(stdout)
+  },
+
+  parsePhase(line, obj) {
+    return claude.parsePhase(line, obj)
+  },
+
+  parseStep(line, parsed) {
+    return claude.parseStep!(line, parsed)
+  },
+
+  parseEvent(line, parsed) {
+    const e = parseJsonLine<{
+      type?: string
+      subtype?: string
+      text?: string
+      duration_ms?: number
+      usage?: {
+        inputTokens?: number
+        outputTokens?: number
+        cacheReadTokens?: number
+        cacheWriteTokens?: number
+      }
+    }>(line, parsed)
+    if (!e) return []
+    if (e.type === 'thinking' && e.subtype === 'delta' && typeof e.text === 'string' && e.text !== '') {
+      return [{ kind: RUN_EVENT.thinking, text: e.text }]
+    }
+    if (e.type === 'result' && e.usage) {
+      return [
+        {
+          kind: RUN_EVENT.usage,
+          inputTokens: e.usage.inputTokens ?? 0,
+          outputTokens: e.usage.outputTokens ?? 0,
+          cacheReadTokens: e.usage.cacheReadTokens,
+          cacheCreationTokens: e.usage.cacheWriteTokens,
+          durationMs: e.duration_ms
+        }
+      ]
+    }
+    return claude.parseEvent!(line, parsed)
+  },
+
+  versionArgs: ['--version'],
+  authArgs: ['whoami'],
+
+  parseAuth(out, ok) {
+    const m = /Logged in as\s+([^\r\n]+)/i.exec(out)
+    return { loggedIn: ok && !!m, detail: m ? m[1].trim() : 'Not logged in' }
+  },
+
+  loginAdvice: 'Not logged in. Run `grok login` in a terminal to sign in with your Grok account.'
+}
+
 const mightymouse: BackendAdapter = {
   id: 'mightymouse',
   label: CONFIG.BACKEND_META.mightymouse.label,
@@ -1641,7 +1722,7 @@ const mlx: BackendAdapter = {
 }
 
 /** The registry. Add a provider by appending its adapter here — nothing else changes. */
-export const BACKENDS = { claude, codex, mightymouse, opencode, gemini, antigravity, local, mlx, openrouter } as const
+export const BACKENDS = { claude, codex, mightymouse, opencode, gemini, antigravity, grok, local, mlx, openrouter } as const
 
 /** The provider id union, derived from the registry keys. Single source of truth. */
 export type BackendId = keyof typeof BACKENDS

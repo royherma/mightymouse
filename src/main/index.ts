@@ -139,6 +139,16 @@ import {
 } from './capture/screen-permission'
 import { startContextLogging, stopContextLogging } from './capture/context-logger'
 import {
+  AUDIO_REWIND_PRESETS,
+  clearAudioRewindBuffer,
+  getAudioRewindStatus,
+  restartAudioRewindIfRunning,
+  saveAudioRewindClip,
+  setAudioRewindChangeListener,
+  stopAudioRewind,
+  syncAudioRewind
+} from './capture/audio-rewind'
+import {
   applySelectionWatcher,
   stopSelectionWatcher,
   summonSelectionBar
@@ -466,6 +476,8 @@ function startAppTail(welcome?: WelcomeVariant): void {
   if (PREFS.getDynamicIsland()) setIslandWindow(true)
   if (PREFS.getLiveMode()) setCompanionWindow(true)
   if (PREFS.getContextLog()) startContextLogging()
+  setAudioRewindChangeListener(broadcastAudioRewind)
+  syncAudioRewind()
   applySelectionWatcher()
   if (PREFS.getExperimentalSuggestions()) startInsightsManager()
   if (PREFS.getPhoneRemoteEnabled()) void startPhoneRemoteServerDefault()
@@ -813,6 +825,7 @@ function buildTrayMenu(): Menu {
   const chosenMic = SETTINGS.get().audioDevice
   const pickMic = (audioDevice: string): void => {
     SETTINGS.set({ audioDevice })
+    restartAudioRewindIfRunning()
     refreshTrayMenu()
   }
   const micItem: Electron.MenuItemConstructorOptions = {
@@ -831,6 +844,46 @@ function buildTrayMenu(): Menu {
         checked: chosenMic === d.name,
         click: () => pickMic(d.name)
       }))
+    ]
+  }
+
+  const rewind = getAudioRewindStatus()
+  const audioRewindItem: Electron.MenuItemConstructorOptions = {
+    label: rewind.recording
+      ? 'Audio Rewind (On)'
+      : rewind.pausedByIncognito
+        ? 'Audio Rewind (Paused)'
+        : 'Audio Rewind',
+    submenu: [
+      {
+        label: 'Keep last 60 min',
+        type: 'checkbox' as const,
+        checked: rewind.enabled,
+        click: (): void => {
+          const next = !PREFS.getAudioRewind()
+          PREFS.setAudioRewind(next)
+          syncAudioRewind()
+          track(ANALYTICS_EVENT.setting_toggled, { key: 'audio_rewind', value: String(next) })
+          broadcastAudioRewind()
+        }
+      },
+      ...(rewind.minutesAvailable > 0
+        ? [
+            { type: 'separator' as const },
+            ...AUDIO_REWIND_PRESETS.map((min) => ({
+              label: `Save last ${min} min`,
+              click: () => void saveAudioRewindClip(min)
+            })),
+            { type: 'separator' as const },
+            {
+              label: 'Clear saved buffer',
+              click: () => {
+                clearAudioRewindBuffer()
+                broadcastAudioRewind()
+              }
+            }
+          ]
+        : [])
     ]
   }
 
@@ -1163,6 +1216,7 @@ function buildTrayMenu(): Menu {
               ]
             : []),
           micItem,
+          audioRewindItem,
           {
             label: 'Tutorial…',
             click: () => {
@@ -1220,6 +1274,15 @@ function buildTrayMenu(): Menu {
 export function broadcastIncognito(on: boolean): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) win.webContents.send(CHANNELS.incognitoChanged, on)
+  }
+  syncAudioRewind()
+  refreshTrayMenu()
+}
+
+export function broadcastAudioRewind(): void {
+  const status = getAudioRewindStatus()
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send(CHANNELS.audioRewindChanged, status)
   }
   refreshTrayMenu()
 }
@@ -1806,6 +1869,7 @@ if (!gotTheLock) {
     globalShortcut.unregister('CommandOrControl+Alt+Shift+B')
     stopBroadcastShield()
     stopContextLogging()
+    stopAudioRewind()
     stopActiveCopy()
     stopAgentRelayMcp()
     disconnectPtyDaemon()

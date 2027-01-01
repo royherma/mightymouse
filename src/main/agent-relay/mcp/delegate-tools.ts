@@ -14,10 +14,10 @@ import { claudeTranscriptPaths, codexTranscriptPath, readSessionTranscript } fro
 import { listedAgentSessions, liveAgentSessions, setAgentSessionTldr, type AgentSession } from './http-listener'
 import type { VerbHandler, VerbToolResult } from './verbs'
 
-const HELPERS = ['claude', 'codex', 'ollama', 'opencode', 'cursor', 'antigravity'] as const
+const HELPERS = ['claude', 'codex', 'ollama', 'opencode', 'cursor', 'antigravity', 'grok'] as const
 type Helper = (typeof HELPERS)[number]
-const HELPER_NAMES: Record<Helper, string> = { claude: 'Claude Code', codex: 'Codex', ollama: 'Local model', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity' }
-const HELPER_ICONS: Record<Helper, string> = { claude: 'claude', codex: 'codex', ollama: 'local', opencode: 'opencode', cursor: '', antigravity: '' }
+const HELPER_NAMES: Record<Helper, string> = { claude: 'Claude Code', codex: 'Codex', ollama: 'Local model', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', grok: 'Grok' }
+const HELPER_ICONS: Record<Helper, string> = { claude: 'claude', codex: 'codex', ollama: 'local', opencode: 'opencode', cursor: '', antigravity: '', grok: 'grok' }
 // Claude Code and Codex both end an MCP call at ~60s, so a longer wait comes back as an error.
 const WAIT_DEFAULT_S = 50
 const WAIT_MAX_S = 55
@@ -119,7 +119,7 @@ async function screenSettled(task: HelperTask, origin: AgentOrigin): Promise<str
 async function check(task: HelperTask): Promise<void> {
   if (task.doneAt || !task.pane) return
   const session = childSession(task)
-  if (task.agent === 'opencode' || task.agent === 'cursor' || task.agent === 'antigravity') {
+  if (task.agent === 'opencode' || task.agent === 'cursor' || task.agent === 'antigravity' || task.agent === 'grok') {
     const reply = await screenSettled(task, session?.origin ?? { tmuxPane: task.pane })
     if (reply !== undefined) finish(task, reply)
     return
@@ -196,7 +196,7 @@ function report(task: HelperTask): string {
     return `${name} is still working on task ${task.id} (${seconds}s so far). Its pane is open beside yours. Call \`task\` with this id to check again.`
   }
   if (!task.answer) return `${name} finished task ${task.id} in ${seconds}s, but its reply could not be read. Ask the user to look at its pane.`
-  const what = task.agent === 'opencode' || task.agent === 'cursor' || task.agent === 'antigravity' ? 'The end of its window' : 'Its reply'
+  const what = task.agent === 'opencode' || task.agent === 'cursor' || task.agent === 'antigravity' || task.agent === 'grok' ? 'The end of its window' : 'Its reply'
   return `${name} finished task ${task.id} in ${seconds}s. ${what}:\n\n${task.answer}`
 }
 
@@ -409,7 +409,7 @@ const sessionsListHandler: VerbHandler<{ project: z.ZodOptional<z.ZodString> }> 
       const who = [agentLabel(s.facts?.agent?.split('_')[0]) ?? s.facts?.agent, s.facts?.model].filter(Boolean).join(' ')
       const where = s.facts?.repo ? `${s.facts.repo}${s.facts.branch ? `/${s.facts.branch}` : ''}` : (s.cwd ? basename(s.cwd) : s.label)
       const state = s.busySince !== undefined ? 'busy' : 'idle'
-      const topic = s.tldr ? ` — ${s.tldr}` : ''
+      const topic = s.tldr ? ` - ${s.tldr}` : ''
       return `- [${ref}] ${who || 'agent'} · ${where} · ${state}${topic}`
     })
     return textResult(lines.join('\n'))

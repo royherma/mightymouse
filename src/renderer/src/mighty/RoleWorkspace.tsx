@@ -54,6 +54,7 @@ const BACKEND_OPTIONS: Array<{ id: RoleBackend; label: string }> = [
   { id: 'claude', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
   { id: 'antigravity', label: 'Antigravity' },
+  { id: 'grok', label: 'Grok' },
   { id: 'opencode', label: 'OpenCode' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'local', label: 'Local (Ollama)' },
@@ -83,6 +84,7 @@ function roleBackendIcon(backend: RoleBackend, model?: string): ProviderIconId {
   if (backend === 'claude') return 'claude'
   if (backend === 'codex') return 'codex'
   if (backend === 'antigravity') return 'gemini'
+  if (backend === 'grok') return 'grok'
   if (backend === 'opencode') return 'opencode'
   if (backend === 'openrouter') return 'openrouter'
   if (backend === 'local') return MODEL_SOURCES.ollama.icon
@@ -202,7 +204,7 @@ export function RoleWorkspace({
         out.push(p)
       }
       for (const o of plans.options) {
-        if (o.harness !== 'claude' && o.harness !== 'codex' && o.harness !== 'antigravity') continue
+        if (o.harness !== 'claude' && o.harness !== 'codex' && o.harness !== 'antigravity' && o.harness !== 'grok') continue
         const group = MODEL_SOURCES[o.harness]?.name ?? o.harness
         push({
           key: `${o.harness}:${o.model}`,

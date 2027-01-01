@@ -244,7 +244,7 @@ export function AgentDraftPane({
             <Button
               variant="icon"
               onClick={() => setTerminalView(!terminalView)}
-              title={terminal ? 'Chat view for all agents' : 'Terminal view for all agents'}
+              title={terminal ? 'Chat view for all agents (⌘⇧E)' : 'Terminal view for all agents (⌘⇧E)'}
               aria-label={terminal ? 'Chat view for all agents' : 'Terminal view for all agents'}
               aria-pressed={terminal}
             >

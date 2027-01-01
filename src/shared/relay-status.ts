@@ -322,6 +322,8 @@ const AGENT_LABELS: Record<string, string> = {
   windsurf: 'Windsurf',
   aider: 'Aider',
   antigravity: 'Antigravity',
+  grok: 'Grok',
+  'grok-build': 'Grok',
   opencode: 'OpenCode'
 }
 
@@ -363,6 +365,8 @@ const AGENT_VENDORS: Record<string, string> = {
   'claude-code': 'claude',
   codex: 'codex',
   antigravity: 'gemini',
+  grok: 'grok',
+  'grok-build': 'grok',
   opencode: 'opencode'
 }
 

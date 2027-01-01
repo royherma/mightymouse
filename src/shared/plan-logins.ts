@@ -17,6 +17,12 @@ export interface AntigravityPlan {
   upgradeUrl: string
 }
 
+export interface GrokPlan {
+  email: string
+  tier: string
+  windows: PlanWindow[]
+}
+
 export interface PlanLogin {
   id: string
   backend: PlanBackend

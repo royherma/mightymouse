@@ -4,7 +4,7 @@ import { Row } from './components/Layout'
 import { Button } from './components/Button'
 import { Modal } from './components/Modal'
 import { UpdateNudge } from './components/UpdateNudge'
-import { ViewModeMenu } from './components/ViewModeMenu'
+import { useTerminalView, ViewModeMenu } from './components/ViewModeMenu'
 import { CodePanel, codeViewTitle } from './components/CodePanel'
 import { dispatchThreadFind } from './hooks/useThreadFind'
 import { useAgentRelay } from './hooks/useAgentRelay'
@@ -272,6 +272,7 @@ export default function MightyApp(): JSX.Element {
   }, [])
 
   const [nerdMode, setNerdModeState] = useState(readNerdMode)
+  const [terminalView, setTerminalView] = useTerminalView()
   const [agentsOnScreen, setAgentsOnScreen] = useState<string[]>([])
   const setNerdMode = useCallback((on: boolean) => {
     rememberNerdMode(on)
@@ -404,6 +405,11 @@ export default function MightyApp(): JSX.Element {
         setNerdMode(!nerdMode)
         return
       }
+      if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.code === 'KeyE' && tab === 'code') {
+        e.preventDefault()
+        if (!e.repeat) setTerminalView(!terminalView)
+        return
+      }
       if (e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey && e.code === 'KeyB' && isAdmin && BUBBA_ON) {
         e.preventDefault()
         setTab(tab === 'bubba' ? mode : 'bubba')
@@ -462,7 +468,7 @@ export default function MightyApp(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [tabs, nerdMode, setNerdMode, tab, mode, isAdmin, simple, toggleSidebar, toggleMiddlePane, toggleActiveRightRail, nav])
+  }, [tabs, nerdMode, setNerdMode, terminalView, setTerminalView, tab, mode, isAdmin, simple, toggleSidebar, toggleMiddlePane, toggleActiveRightRail, nav])
 
   const backLabel = nav.back && !(oneApp && (nav.back === 'chat' || nav.back === 'code')) ? tabLabel(nav.back) : null
   const broadcastMode = useSyncExternalStore(subscribeStreamer, getBroadcastMode, getBroadcastMode)

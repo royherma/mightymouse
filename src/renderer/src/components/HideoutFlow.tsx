@@ -71,6 +71,7 @@ const PROVIDER_META: Record<string, { label: string; color: string; planKey?: Hi
   codex: { label: 'Codex', color: 'var(--green)', planKey: 'codex', glyph: { kind: 'provider', id: 'codex' } },
   cursor: { label: 'Cursor', color: 'var(--cyan)', glyph: { kind: 'lucide', name: 'terminal', color: 'var(--cyan)' } },
   antigravity: { label: 'Antigravity', color: 'var(--violet)', planKey: 'antigravity', glyph: { kind: 'provider', id: 'gemini' } },
+  grok: { label: 'Grok', color: 'var(--on-surface)', planKey: 'grok', glyph: { kind: 'provider', id: 'grok' } },
   opencode: { label: 'OpenCode', color: 'var(--amber)', glyph: { kind: 'provider', id: 'opencode' } },
   other: { label: 'Agent', color: 'var(--cyan)', glyph: { kind: 'provider', id: 'auto' } }
 }

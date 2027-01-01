@@ -53,12 +53,18 @@ const HARNESS_COMMANDS: Record<string, Command[]> = {
   cursor: [
     { name: 'compact', description: L.SLASH_COMPACT, midSession: true },
     { name: 'clear', description: L.SLASH_CLEAR, midSession: true }
+  ],
+  grok: [
+    { name: 'compact', description: L.SLASH_COMPACT, midSession: true },
+    { name: 'clear', description: L.SLASH_CLEAR, midSession: true },
+    { name: 'plan', description: L.SLASH_PLAN },
+    { name: 'review', description: L.SLASH_REVIEW }
   ]
 }
 
-function usageProvider(harness: string | undefined): PlanBackend | 'antigravity' | undefined {
+function usageProvider(harness: string | undefined): PlanBackend | 'antigravity' | 'grok' | undefined {
   const h = harness?.toLowerCase()
-  if (h === 'claude' || h === 'codex' || h === 'antigravity') return h
+  if (h === 'claude' || h === 'codex' || h === 'antigravity' || h === 'grok') return h
   return undefined
 }
 

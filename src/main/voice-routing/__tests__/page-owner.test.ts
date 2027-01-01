@@ -27,6 +27,9 @@ beforeAll(async () => {
   agy('late', [{ source: 'MODEL', created_at: '2026-12-14T02:00:00Z', content: 'Serving on http://Tools.localhost:4800/queue now' }])
   claude('reader', [{ type: 'user', timestamp: '2026-12-14T03:00:00Z', message: 'look at http://tools.localhost:4800/queue' }])
   claude('other', [{ type: 'assistant', timestamp: '2026-12-14T04:00:00Z', message: 'http://localhost:48001/ and https://acme.dev.evil.com and https://github.com/me/x' }])
+  write(join(H.home, '.claude-work', 'projects', '-work-second', 'second.jsonl'), [
+    { type: 'assistant', timestamp: '2026-12-14T05:00:00Z', message: 'open http://second.localhost:4900/' }
+  ])
   ;({ findPageOwner } = await import('../page-owner'))
 })
 
@@ -36,6 +39,10 @@ describe('which agent the page on screen belongs to', () => {
   it('the agent that named it last, whichever tool it runs in, and never one that was only told about it', async () => {
     expect(await owner('http://tools.localhost:4800/queue', ['early', 'late', 'reader'])).toBe('late')
     expect(await owner('http://localhost:4800/queue', ['early', 'reader'])).toBe('early')
+  })
+
+  it('an agent on a second Claude login owns the page it opened', async () => {
+    expect(await owner('http://second.localhost:4900/', ['early', 'second'])).toBe('second')
   })
 
   it('a longer port, a longer domain or a shared site is not the same page', async () => {

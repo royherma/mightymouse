@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -101,6 +101,18 @@ describe('model lists: one shared 5-minute expiring cache', () => {
     expect(await models('antigravity')).toEqual(['gemini-3-pro=Gemini 3 Pro'])
     clearAntigravityModelCache()
     expect(await models('antigravity')).toEqual(['gemini-3-ultra=Gemini 3 Ultra'])
+  })
+})
+
+describe('Claude model versions', () => {
+  it('reads the newest version used on any Claude login', async () => {
+    h.harnesses = ['claude']
+    for (const [login, model] of [['.claude', 'claude-opus-5-5'], ['.claude-work', 'claude-opus-5-6']]) {
+      const dir = join(h.home, login, 'projects', '-app')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 's.jsonl'), JSON.stringify({ message: { model } }))
+    }
+    expect(await models('claude')).toContain('opus=Opus 5.6')
   })
 })
 

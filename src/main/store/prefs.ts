@@ -256,14 +256,15 @@ function writeRelayPushFile(fields: Record<string, unknown>): void {
   )
 }
 
-export type ChatModelBackend = 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity'
+export type ChatModelBackend = 'opencode' | 'openrouter' | 'claude' | 'codex' | 'antigravity' | 'grok'
 
 const CHAT_MODEL_FILES: Record<ChatModelBackend, string> = {
   opencode: PATHS.OPENCODE_MODEL_FILE,
   openrouter: PATHS.OPENROUTER_MODEL_FILE,
   claude: PATHS.CLAUDE_CHAT_MODEL_FILE,
   codex: PATHS.CODEX_CHAT_MODEL_FILE,
-  antigravity: PATHS.ANTIGRAVITY_CHAT_MODEL_FILE
+  antigravity: PATHS.ANTIGRAVITY_CHAT_MODEL_FILE,
+  grok: PATHS.GROK_CHAT_MODEL_FILE
 }
 
 const chatModelFile = (backend: ChatModelBackend): string => CHAT_MODEL_FILES[backend]
@@ -2301,6 +2302,23 @@ export const PREFS = {
       writeFileSync(PATHS.INCOGNITO_PREF, on ? '1' : '0', 'utf-8')
     } catch (err) {
       console.error('Failed to write incognito toggle:', err)
+    }
+  },
+
+  getAudioRewind(): boolean {
+    if (!existsSync(PATHS.AUDIO_REWIND_PREF)) return true
+    try {
+      return readFileSync(PATHS.AUDIO_REWIND_PREF, 'utf-8').trim() !== '0'
+    } catch {
+      return true
+    }
+  },
+
+  setAudioRewind(on: boolean): void {
+    try {
+      writeFileSync(PATHS.AUDIO_REWIND_PREF, on ? '1' : '0', 'utf-8')
+    } catch (err) {
+      console.error('Failed to write audio rewind toggle:', err)
     }
   },
 

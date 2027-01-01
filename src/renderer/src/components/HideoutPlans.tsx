@@ -28,7 +28,8 @@ interface PaceMetrics {
 const PROVIDER_ICON: Record<HideoutPlanProvider, ProviderIconId> = {
   claude: 'claude',
   codex: 'codex',
-  antigravity: 'gemini'
+  antigravity: 'gemini',
+  grok: 'grok'
 }
 
 const TONE_COLOR: Record<PaceTone, string> = {

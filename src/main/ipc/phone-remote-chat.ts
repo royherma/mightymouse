@@ -720,7 +720,9 @@ export async function tactileSuggestForSession(
   const { paneTail, lastUser, lastAgent, filesTouched, recentCards } = signals
 
   const now = Date.now()
-  const awaitingReply = signals.lastUserAt > signals.lastAgentAt
+  const awaitingReply =
+    signals.lastUserAt > signals.lastAgentAt &&
+    !(session.lastTurnEndedAt !== undefined && session.lastTurnEndedAt >= signals.lastUserAt)
   const working = sessionIsWorking(session, now) || awaitingReply
   const health = signals.pendingCount > 0 ? 'waiting' : working ? 'working' : 'idle'
   const workingMs = working && session.busySince ? Math.max(0, now - session.busySince) : undefined

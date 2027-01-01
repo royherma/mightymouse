@@ -6,6 +6,7 @@
  */
 
 import { execFile } from 'child_process'
+import { readFileSync, writeFileSync } from 'fs'
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'http'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CONFIG } from '../../../shared/config'
@@ -25,7 +26,7 @@ import { handleLocalOAuthHandoff } from '../../phone-remote/cloud-mcp'
 import { codexThreadIdForAgent } from '../codex-threads'
 import { resolveBinary } from '../../platform'
 import { isPtyAlive } from '../../pty/pty-manager'
-import { daemonIsPtyAliveSync, isDaemonConnected } from '../../pty/pty-daemon-client'
+import { daemonIsPtyAliveSync, initPtyDaemon, isDaemonConnected } from '../../pty/pty-daemon-client'
 
 export { TLDR_MAX }
 
@@ -258,6 +259,37 @@ const isLaunchedKey = (key: unknown): key is string =>
 const directHttpPanes = new Set<string>()
 let reapingLaunched = false
 
+function saveLaunchedSessions(): void {
+  const rows = [...sessions].filter(([key]) => isLaunchedKey(key)).map(([, session]) => session)
+  try {
+    writeFileSync(PATHS.AGENT_RELAY_LAUNCHED_SESSIONS, JSON.stringify(rows), { mode: 0o600 })
+  } catch (err) {
+    devLog.warn('[agent-relay] could not save launched sessions', err)
+  }
+}
+
+async function restoreLaunchedSessions(): Promise<void> {
+  let rows: AgentSession[]
+  try {
+    const saved: unknown = JSON.parse(readFileSync(PATHS.AGENT_RELAY_LAUNCHED_SESSIONS, 'utf8'))
+    rows = Array.isArray(saved) ? saved.filter((r) => r?.label && r.sessionId && r.origin) : []
+  } catch {
+    return
+  }
+  if (rows.length === 0) return
+  const daemonUp = rows.some((r) => r.origin?.ptyId) && (await initPtyDaemon())
+  if (!httpServer) return
+  for (const row of rows) {
+    const { ptyId, tmuxPane } = row.origin ?? {}
+    const pane = ptyId ?? tmuxPane
+    if (!pane || (ptyId && !(daemonUp && daemonIsPtyAliveSync(ptyId)))) continue
+    if ([...sessions.values()].some((s) => s.sessionId === row.sessionId && !s.staleSince)) continue
+    sessions.set(`${LAUNCHED_PREFIX}${pane}`, { ...row, busySince: undefined })
+  }
+  reapDeadLaunchedPanes()
+  onSessionsChanged?.()
+}
+
 function markDirectHttpActivity(
   sessionId: string | undefined,
   cwd: string | undefined,
@@ -297,7 +329,10 @@ function reapDeadLaunchedPanes(): void {
       hasTmux = true
     }
   }
-  if (ptyChanged) onSessionsChanged?.()
+  if (ptyChanged) {
+    saveLaunchedSessions()
+    onSessionsChanged?.()
+  }
   if (!hasTmux) return
   const tmux = resolveBinary('tmux')
   if (!tmux) return
@@ -325,7 +360,10 @@ function reapDeadLaunchedPanes(): void {
           changed = true
         }
       }
-      if (changed) onSessionsChanged?.()
+      if (changed) {
+        saveLaunchedSessions()
+        onSessionsChanged?.()
+      }
     }
   )
 }
@@ -336,6 +374,7 @@ export function registerLaunchedSession(input: {
   cwd: string
   project: string
   agent: string
+  model?: string
   busy?: boolean
   named?: Pick<AgentSession, 'label' | 'stated' | 'tldr'>
 }): void {
@@ -371,11 +410,12 @@ export function registerLaunchedSession(input: {
     derived: label,
     cwd: input.cwd,
     sessionId: input.sessionId,
-    facts: { repo: input.project, agent: input.agent },
+    facts: { repo: input.project, agent: input.agent, ...(input.model ? { model: input.model } : {}) },
     origin,
     busySince: input.busy ? now : undefined,
     lastActivityAt: input.busy ? now : undefined
   })
+  saveLaunchedSessions()
   onSessionsChanged?.()
 }
 
@@ -402,7 +442,9 @@ function takePendingBusyPane(pane: string | undefined): number | undefined {
 export function forgetLaunchedPane(pane: string): void {
   pendingBusyPanes.delete(pane)
   directHttpPanes.delete(pane)
-  if (sessions.delete(`${LAUNCHED_PREFIX}${pane}`)) onSessionsChanged?.()
+  if (!sessions.delete(`${LAUNCHED_PREFIX}${pane}`)) return
+  saveLaunchedSessions()
+  onSessionsChanged?.()
 }
 
 export function hasRegisteredShim(pane: string): boolean {
@@ -881,17 +923,23 @@ export function setAgentSessionBusy(
     if (session.sessionId !== full) continue
     matched = true
     if (!busy) {
-      // Turn over: both stamps go. Leaving activity behind would keep the row
-      // claiming "Responding..." after Stop already said otherwise.
-      if (session.busySince === undefined && session.lastActivityAt === undefined) continue
+      const ended = Math.max(session.lastTurnEndedAt ?? 0, session.lastActivityAt ?? 0, at)
+      if (
+        session.busySince === undefined &&
+        session.lastActivityAt === undefined &&
+        (session.lastTurnEndedAt ?? 0) >= ended
+      ) {
+        continue
+      }
+      const wasBusy = session.busySince !== undefined
       sessions.set(key, {
         ...session,
         busySince: undefined,
         lastActivityAt: undefined,
-        lastTurnEndedAt: session.lastActivityAt ?? at
+        lastTurnEndedAt: ended
       })
       changed = true
-      turnEnded = true
+      if (wasBusy) turnEnded = true
       continue
     }
     // A second `--on` inside one turn must NOT restamp `busySince`: the age of
@@ -950,8 +998,16 @@ export function syncAgentSessionActivity(
     const hit = full ? session.sessionId === full : session.facts?.pid === pid
     if (!hit) continue
     if (patch.busySince !== undefined) {
+      const activityAt = patch.lastActivityAt ?? patch.busySince
+      if (
+        session.busySince === undefined &&
+        session.lastTurnEndedAt !== undefined &&
+        activityAt <= session.lastTurnEndedAt
+      ) {
+        continue
+      }
       const busySince = session.busySince ?? patch.busySince
-      const lastActivityAt = patch.lastActivityAt ?? patch.busySince
+      const lastActivityAt = activityAt
       if (session.busySince === undefined) turnStarted = true
       if (session.busySince !== busySince || session.lastActivityAt !== lastActivityAt) {
         sessions.set(key, { ...session, busySince, lastActivityAt })
@@ -1123,6 +1179,41 @@ export async function startAgentRelayMcp(
         res.end(JSON.stringify({ ok: matched }))
         return
       }
+      if (req.method === 'POST' && req.url?.startsWith(CONFIG.AGENT_RELAY.ACTIVE_ROUTE)) {
+        let raw = ''
+        req.on('data', (chunk: Buffer) => {
+          if (raw.length < 65_536) raw += chunk.toString('utf8')
+        })
+        req.on('end', () => {
+          let id = ''
+          let ev = ''
+          try {
+            const body = JSON.parse(raw) as { session_id?: unknown; hook_event_name?: unknown }
+            id = typeof body.session_id === 'string' ? body.session_id : ''
+            ev = typeof body.hook_event_name === 'string' ? body.hook_event_name : ''
+          } catch {
+            id = /"session_id"\s*:\s*"([^"]+)"/.exec(raw)?.[1] ?? ''
+            ev = /"hook_event_name"\s*:\s*"([^"]+)"/.exec(raw)?.[1] ?? ''
+          }
+          if (id) {
+            if (ev === 'PreCompact') setAgentSessionCompacting(id, true, false)
+            else if (ev === 'PostCompact') setAgentSessionCompacting(id, false, false)
+            else if (
+              ev === 'Stop' ||
+              ev === 'StopCancelled' ||
+              ev === 'StopFailure' ||
+              ev === 'SessionEnd'
+            ) {
+              setAgentSessionBusy(id, false)
+            } else if (ev === 'UserPromptSubmit' || ev === 'PreToolUse' || ev === 'PostToolUse') {
+              setAgentSessionBusy(id, true)
+            }
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end('{}')
+        })
+        return
+      }
       if (req.method === 'GET' && req.url?.startsWith(CONFIG.AGENT_RELAY.COMPACT_ROUTE)) {
         const params = new URL(req.url, 'http://x').searchParams
         const id = params.get('session') ?? ''
@@ -1210,6 +1301,7 @@ export async function startAgentRelayMcp(
     })
     server.listen(port, '127.0.0.1', () => {
       httpServer = server
+      void restoreLaunchedSessions()
       // An orphaned shim never closes its socket, so nothing else would ever
       // fire the check that removes it -- reapStale otherwise only runs when
       // some OTHER session connects or drops.

@@ -11,7 +11,7 @@
 import { liveAgentSessions, type AgentSession } from '../agent-relay/mcp/http-listener'
 import { providerFacts } from '../agent-relay/provider-state'
 import { codexRolloutPath } from '../agent-relay/codex-threads'
-import { codexTranscriptPath } from '../agent-relay/session-transcript'
+import { claudeTranscriptPaths, codexTranscriptPath } from '../agent-relay/session-transcript'
 import { sessionAiTitle } from '../agent-relay/project-ideas'
 import type { JevSink } from './jev-client'
 import { repoRootOf } from './page-owner'
@@ -25,7 +25,6 @@ const MAX_PROJECT_SUMMARY = 160
 const TRANSCRIPT_TAIL_BYTES = 32 * 1024
 const MAX_SNIPPET_CHARS = 180
 const AGY_BRAIN_DIR = join(homedir(), '.gemini', 'antigravity-cli', 'brain')
-const CLAUDE_PROJECTS_DIR = join(homedir(), '.claude', 'projects')
 const snippetCache = new Map<string, { mtime: number; text: string }>()
 
 function readTailSync(path: string): string {
@@ -47,15 +46,13 @@ function latestReplySnippet(session: AgentSession): string {
   const agyPath = join(AGY_BRAIN_DIR, session.sessionId, '.system_generated', 'logs', 'transcript.jsonl')
   const codexPath = isCodex ? codexRolloutPath(session.sessionId) || codexTranscriptPath(homedir(), session.sessionId) : ''
   const claudePath = session.cwd
-    ? join(CLAUDE_PROJECTS_DIR, session.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${session.sessionId}.jsonl`)
-    : ''
+    ? claudeTranscriptPaths(homedir(), session.cwd, session.sessionId).find((f) => existsSync(f))
+    : undefined
   const file = existsSync(agyPath)
     ? agyPath
     : codexPath && existsSync(codexPath)
       ? codexPath
-      : claudePath && existsSync(claudePath)
-        ? claudePath
-        : ''
+      : (claudePath ?? '')
   if (!file) return ''
   try {
     const mtime = statSync(file).mtimeMs

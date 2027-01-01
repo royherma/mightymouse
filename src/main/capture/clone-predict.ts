@@ -57,7 +57,7 @@ const MIN_EXAMPLE_WORDS = 4
 const MAX_OCR_CHARS = 1400
 const MAX_MOVES = 3
 const CLONE_ETA_MS = 3500
-const FALLBACK_BACKENDS: BackendId[] = ['claude', 'codex', 'antigravity', 'mightymouse', 'gemini', 'openrouter']
+const FALLBACK_BACKENDS: BackendId[] = ['claude', 'codex', 'antigravity', 'grok', 'mightymouse', 'gemini', 'openrouter']
 
 function candidateBackends(primary: BackendId): BackendId[] {
   const ordered = [primary, ...FALLBACK_BACKENDS.filter((b) => b !== primary)]

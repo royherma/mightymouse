@@ -20,7 +20,9 @@ import { homedir, tmpdir } from 'os'
 import { dirname, join } from 'path'
 import { isAgentMarkerEnv, resolveBinary } from '../platform'
 import { cmuxPath } from '../agent-relay/origin-resolver'
+import { CONFIG } from '../../shared/config'
 import { devLog } from '../../shared/env'
+import { formatGrokModel } from '../agent-relay/grok-transcript'
 import { projectIdentityPhrase, type AgentSink } from './agent-sinks'
 import { scheduleHibernateIdleSessions } from './session-hibernate'
 import { spawnPty, writePtyText } from '../pty/pty-manager'
@@ -34,6 +36,8 @@ import {
   SERVER_KEY,
   addCursorRelay,
   antigravityHasRelay,
+  ensureGrokHooks,
+  grokHasRelay,
   claudeDirectRelayArgs,
   codexDirectRelayArgs,
   codexRelayArgs,
@@ -190,6 +194,7 @@ const HARNESS_BINARY: Record<AgentHarness, string> = {
   opencode: 'opencode',
   cursor: 'cursor-agent',
   antigravity: 'agy',
+  grok: 'grok',
   tmux: ''
 }
 
@@ -250,6 +255,16 @@ function addAntigravityRelay(bin: string, home: string): Promise<void> {
   return new Promise((resolve) => {
     execFile(bin, ['mcp', 'add', SERVER_KEY, '--', command, ...args], { env: { ...process.env, HOME: home }, timeout: SPAWN_TIMEOUT_MS }, (err) => {
       if (err) devLog.warn('[routing] could not add the MightyMouse server to Antigravity', err.message)
+      resolve()
+    })
+  })
+}
+
+function addGrokRelay(bin: string, home: string): Promise<void> {
+  const [command, ...args] = relayCommand()
+  return new Promise((resolve) => {
+    execFile(bin, ['mcp', 'add', SERVER_KEY, '--', command, ...args], { env: { ...process.env, HOME: home }, timeout: SPAWN_TIMEOUT_MS }, (err) => {
+      if (err) devLog.warn('[routing] could not add the MightyMouse server to Grok', err.message)
       resolve()
     })
   })
@@ -317,6 +332,11 @@ export async function startNewAgent(
     trustAntigravityFolder(sink.cwd, home)
     if (!antigravityHasRelay(home)) await addAntigravityRelay(binary as string, home)
   }
+  if (harness === 'grok') {
+    const home = opts?.env?.HOME || homedir()
+    ensureGrokHooks(home)
+    if (!grokHasRelay(home)) await addGrokRelay(binary as string, home)
+  }
   if (harness === 'cursor') {
     const home = opts?.env?.HOME || homedir()
     trustCursorFolder(sink.cwd, home)
@@ -331,9 +351,10 @@ export async function startNewAgent(
   const effort = harness === 'tmux' ? [] : reasoningArgs(harness, opts?.effort, opts?.think)
   const directHttp = isAgentRelayMcpRunning()
   const directSessionId =
-    directHttp && harness === 'claude' ? opts?.resume || randomUUID() : opts?.resume || ''
+    (directHttp && harness === 'claude') || harness === 'grok' ? opts?.resume || randomUUID() : opts?.resume || ''
   const sessionIdArg =
-    directHttp && harness === 'claude' && !opts?.resume ? ['--session-id', directSessionId] : []
+    ((directHttp && harness === 'claude') || harness === 'grok') && !opts?.resume ? ['--session-id', directSessionId] : []
+  const trustArg = harness === 'grok' ? ['--trust'] : []
   const relay =
     harness === 'claude' && directHttp
       ? claudeDirectRelayArgs({ from: sink.project, cwd: sink.cwd, sessionId: directSessionId })
@@ -353,17 +374,26 @@ export async function startNewAgent(
   // Settings, not --add-dir: --add-dir stops the agent on a "trust this folder?" screen before it starts.
   const readDirs = harness === 'claude' ? (opts?.readDirs ?? []) : []
   const readable = readDirs.length > 0 ? ['--settings', JSON.stringify({ permissions: { additionalDirectories: readDirs } })] : []
-  const agentArgs = [...relay, ...sessionIdArg, ...fullAccess, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
+  const agentArgs = [...relay, ...trustArg, ...sessionIdArg, ...fullAccess, ...resume, ...readable, ...modelArgs(harness, opts?.model ?? ''), ...effort, ...plan, ...prompt]
 
+  const launchEnv = harness === 'grok' ? { GROK_SIDEBAR: '0', ...opts?.env } : opts?.env
+  const launchedModel = opts?.model
+    ? harness === 'grok'
+      ? formatGrokModel(opts.model)
+      : opts.model
+    : harness === 'grok'
+      ? formatGrokModel(CONFIG.GROK_MODEL)
+      : ''
   const registerIfDirect = (pane: string): void => {
-    if (!directHttp || !pane) return
-    if (harness !== 'claude' && harness !== 'codex' && harness !== 'opencode') return
+    if (!pane) return
+    if (harness !== 'grok' && (!directHttp || (harness !== 'claude' && harness !== 'codex' && harness !== 'opencode'))) return
     registerLaunchedSession({
       sessionId: directSessionId || pane,
       pane,
       cwd: sink.cwd,
       project: sink.project,
       agent: harness,
+      model: launchedModel || undefined,
       busy: text !== ''
     })
   }
@@ -376,13 +406,13 @@ export async function startNewAgent(
       cwd: sink.cwd,
       file: binary,
       args: binary === '' ? undefined : agentArgs,
-      env: opts?.env,
+      env: launchEnv,
       keep: binary === ''
     }
     const spawned = useDaemon ? await daemonSpawnPty(ptyInput) : spawnPty(ptyInput)
     if (!spawned.ok) {
       if (!tmux && process.platform === 'darwin') {
-        const envArgs = Object.entries(opts?.env ?? {}).map(([k, v]) => `${k}=${v}`)
+        const envArgs = Object.entries(launchEnv ?? {}).map(([k, v]) => `${k}=${v}`)
         const launcher = envArgs.length > 0 ? ['/usr/bin/env', ...envArgs] : []
         const command = binary === '' ? [] : [...launcher, binary, ...agentArgs]
         return startInTerminal(sink, command, opts)
@@ -397,7 +427,7 @@ export async function startNewAgent(
     return { ok: true, pane: spawned.ptyId, session: spawned.ptyId, host: '', tab: '' }
   }
 
-  const envArgs = Object.entries(opts?.env ?? {}).map(([k, v]) => `${k}=${v}`)
+  const envArgs = Object.entries(launchEnv ?? {}).map(([k, v]) => `${k}=${v}`)
   const unset = binary !== '' ? (await inheritedAgentVars(tmux, sink.cwd)).flatMap((name) => ['-u', name]) : []
   const launcher = envArgs.length + unset.length > 0 ? ['/usr/bin/env', ...unset, ...envArgs] : []
   const command = binary === '' ? [] : [...launcher, binary, ...agentArgs]
@@ -540,14 +570,14 @@ function resumeArgs(harness: AgentHarness, sessionId: string): string[] {
   if (sessionId === '') return []
   if (harness === 'claude') return ['--resume', sessionId]
   if (harness === 'codex') return [codexThreadLivesInApp(sessionId) ? 'fork' : 'resume', sessionId]
-  if (harness === 'cursor') return ['--resume', sessionId]
+  if (harness === 'cursor' || harness === 'grok') return ['--resume', sessionId]
   if (harness === 'antigravity') return sessionId.startsWith('agy-') ? [] : ['--conversation', sessionId]
   return []
 }
 
 function modelArgs(harness: AgentHarness, model: string): string[] {
   if (model === '') return []
-  if (harness === 'claude' || harness === 'cursor' || harness === 'antigravity') return ['--model', model]
+  if (harness === 'claude' || harness === 'cursor' || harness === 'antigravity' || harness === 'grok') return ['--model', model]
   if (harness === 'codex' || harness === 'opencode') return ['-m', model]
   return []
 }

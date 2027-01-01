@@ -40,10 +40,12 @@ import './TactileCommandOverlay.css'
 
 export function TactileXyLayer({
   hostRef,
-  pulse
+  pulse,
+  active = true
 }: {
   hostRef: RefObject<HTMLDivElement | null>
   pulse: { id: number; x: number; y: number; level?: number; emoji?: string; label?: string } | null
+  active?: boolean
   soundOn?: boolean
   hint?: string
   onToggleSound?: () => void
@@ -61,7 +63,7 @@ export function TactileXyLayer({
   const fxCanvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
-    if (!prefs.fx || !pulse) return
+    if (!active || !prefs.fx || !pulse) return
     if (!Number.isFinite(pulse.x) || !Number.isFinite(pulse.y)) return
     const canvas = fxCanvasRef.current
     const host = hostRef.current
@@ -199,10 +201,10 @@ export function TactileXyLayer({
       cancelAnimationFrame(raf)
       ctx.clearRect(0, 0, r.width, r.height)
     }
-  }, [pulse, prefs.fx, hostRef])
+  }, [active, pulse, prefs.fx, hostRef])
 
   useEffect(() => {
-    if (!prefs.crosshair) return
+    if (!active || !prefs.crosshair) return
     let raf = 0
     let pendingX = -1
     let pendingY = -1
@@ -251,29 +253,40 @@ export function TactileXyLayer({
       window.removeEventListener('blur', hide)
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [hostRef, prefs.crosshair])
+  }, [active, hostRef, prefs.crosshair])
 
-  if (!prefs.crosshair && !prefs.fx && !runtime.hold) return null
+  const hold =
+    runtime.hold && (!runtime.hold.hostRef || runtime.hold.hostRef === hostRef)
+      ? runtime.hold
+      : null
+  const dictatePulse =
+    runtime.dictatePulse &&
+    (!runtime.dictatePulse.hostRef || runtime.dictatePulse.hostRef === hostRef)
+      ? runtime.dictatePulse
+      : null
+
+  if ((!active || (!prefs.crosshair && !prefs.fx)) && !hold && !dictatePulse) return null
 
   const holdRadius = 15
   const holdCircumference = 2 * Math.PI * holdRadius
 
   return (
     <div className="tactile-xy-layer" aria-hidden>
-      {prefs.crosshair && (
+      {active && prefs.crosshair && (
         <>
           <div ref={hRef} className="tactile-xy-h" />
           <div ref={vRef} className="tactile-xy-v" />
           <div ref={coordRef} className="tactile-xy-coord" />
         </>
       )}
-      {runtime.hold && (
+      {hold && (
         <svg
           className="tactile-hold-ring"
+          data-kind={hold.kind ?? 'deck'}
           width={38}
           height={38}
           viewBox="0 0 38 38"
-          style={{ left: runtime.hold.x, top: runtime.hold.y }}
+          style={{ left: hold.x, top: hold.y }}
         >
           <circle className="tactile-hold-ring-track" cx={19} cy={19} r={holdRadius} />
           <circle
@@ -282,12 +295,26 @@ export function TactileXyLayer({
             cy={19}
             r={holdRadius}
             strokeDasharray={holdCircumference}
-            strokeDashoffset={holdCircumference * (1 - runtime.hold.pct / 100)}
+            strokeDashoffset={holdCircumference * (1 - hold.pct / 100)}
           />
+          {hold.kind === 'dictate' && (
+            <g className="tactile-hold-mic" transform="rotate(90 19 19)">
+              <rect x={16.75} y={12.5} width={4.5} height={7.5} rx={2.25} />
+              <path d="M14.5 18.5a4.5 4.5 0 0 0 9 0" />
+              <line x1={19} y1={23} x2={19} y2={25.5} />
+            </g>
+          )}
         </svg>
       )}
-      {prefs.fx && <canvas ref={fxCanvasRef} className="tactile-fx-canvas" />}
-      {prefs.fx && pulse?.label && (
+      {dictatePulse && (
+        <div
+          key={dictatePulse.id}
+          className="tactile-dictate-pulse"
+          style={{ left: dictatePulse.x, top: dictatePulse.y }}
+        />
+      )}
+      {active && prefs.fx && <canvas ref={fxCanvasRef} className="tactile-fx-canvas" />}
+      {active && prefs.fx && pulse?.label && (
         <div
           key={`stamp-${pulse.id}`}
           className="tactile-impact-stamp"
@@ -298,7 +325,7 @@ export function TactileXyLayer({
           {pulse.label}
         </div>
       )}
-      {!prefs.fx && pulse && (
+      {active && !prefs.fx && pulse && (
         <div key={pulse.id} className="tactile-xy-pulse" style={{ left: pulse.x, top: pulse.y }} />
       )}
     </div>
@@ -1553,7 +1580,7 @@ export function TactileSingleHost({
     }
   }, [tactileOn, hostRef])
 
-  if (!tactileOn) return null
+  if (!tactileOn) return <TactileXyLayer hostRef={hostRef} active={false} pulse={null} />
   const key = singleKey(session)
   const startAt = (
     idx: number,
@@ -1675,7 +1702,7 @@ export function TactileDraftHost({
     return () => host.removeAttribute('data-tactile')
   }, [tactileOn, hostRef])
 
-  if (!tactileOn) return null
+  if (!tactileOn) return <TactileXyLayer hostRef={hostRef} active={false} pulse={null} />
   const startAt = (
     idx: number,
     opt: TactileOption,

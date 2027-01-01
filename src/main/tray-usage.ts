@@ -259,6 +259,12 @@ function inGeminiMark(nx: number, ny: number): boolean {
   return Math.pow(x, 0.58) + Math.pow(y, 0.58) <= 0.98
 }
 
+function inGrokMark(nx: number, ny: number): boolean {
+  const px = (nx - 0.5) * 2
+  const py = (ny - 0.5) * 2
+  return segDist(px, py, -0.62, -0.66, 0.62, 0.66) <= 0.16 || segDist(px, py, 0.62, -0.66, -0.62, 0.66) <= 0.16
+}
+
 function inOpenAIMark(nx: number, ny: number): boolean {
   const px = (nx - 0.5) * 2
   const py = (ny - 0.5) * 2
@@ -328,7 +334,9 @@ function drawProviderTile(
               ? inClaudeMark(nx, ny)
               : provider === 'antigravity'
                 ? inGeminiMark(nx, ny)
-                : inOpenAIMark(nx, ny)
+                : provider === 'grok'
+                  ? inGrokMark(nx, ny)
+                  : inOpenAIMark(nx, ny)
           if (hit) hits++
         }
       }
@@ -640,7 +648,7 @@ function accountTitle(plan: HideoutPlanUsage, showHandle: boolean): string {
   return handle ? `${base} (${handle})` : base
 }
 
-const PROVIDER_ORDER: readonly HideoutPlanProvider[] = ['claude', 'codex', 'antigravity']
+const PROVIDER_ORDER: readonly HideoutPlanProvider[] = ['claude', 'codex', 'antigravity', 'grok']
 
 export function buildTrayUsageItems(
   plans: HideoutPlanUsage[],

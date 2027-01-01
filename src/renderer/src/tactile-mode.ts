@@ -285,10 +285,21 @@ function updateTactilePrefs(patch: Partial<TactilePrefs>): void {
   notifyTactile()
 }
 
+export type TactileHoldKind = 'deck' | 'dictate'
+
 export interface TactileHoldState {
   x: number
   y: number
   pct: number
+  kind?: TactileHoldKind
+  hostRef?: RefObject<HTMLElement | null>
+}
+
+export interface TactileDictatePulse {
+  id: number
+  x: number
+  y: number
+  hostRef?: RefObject<HTMLElement | null>
 }
 
 export interface TactileRuntime {
@@ -297,6 +308,7 @@ export interface TactileRuntime {
   arriveSeq: number
   altHeld: boolean
   hold: TactileHoldState | null
+  dictatePulse: TactileDictatePulse | null
 }
 
 interface TactileRuntimeStore {
@@ -312,7 +324,14 @@ function getRuntimeStore(): TactileRuntimeStore {
   if (existing) return existing
   const created: TactileRuntimeStore = {
     listeners: new Set<() => void>(),
-    state: { deckOpen: false, refreshing: false, arriveSeq: 0, altHeld: false, hold: null }
+    state: {
+      deckOpen: false,
+      refreshing: false,
+      arriveSeq: 0,
+      altHeld: false,
+      hold: null,
+      dictatePulse: null
+    }
   }
   g[RUNTIME_STORE_KEY] = created
   return created
@@ -335,12 +354,15 @@ function updateTactileRuntime(patch: Partial<TactileRuntime>): void {
   const nextSeq = patch.arriveSeq ?? cur.arriveSeq
   const nextAlt = patch.altHeld ?? cur.altHeld
   const nextHold = patch.hold !== undefined ? patch.hold : cur.hold
+  const nextDictatePulse =
+    patch.dictatePulse !== undefined ? patch.dictatePulse : cur.dictatePulse
   if (
     nextDeck === cur.deckOpen &&
     nextRef === cur.refreshing &&
     nextSeq === cur.arriveSeq &&
     nextAlt === cur.altHeld &&
-    nextHold === cur.hold
+    nextHold === cur.hold &&
+    nextDictatePulse === cur.dictatePulse
   ) {
     return
   }
@@ -349,7 +371,8 @@ function updateTactileRuntime(patch: Partial<TactileRuntime>): void {
     refreshing: nextRef,
     arriveSeq: nextSeq,
     altHeld: nextAlt,
-    hold: nextHold
+    hold: nextHold,
+    dictatePulse: nextDictatePulse
   }
   notifyRuntime()
 }
@@ -2122,23 +2145,36 @@ const LONG_PRESS_CLICK_GUARD_MS = 120
 const LONG_PRESS_CLICK_GUARD_MAX_MS = 5000
 const LONG_PRESS_IGNORE_SELECTOR =
   '.tactile-bar-wrap, .tactile-deck-backdrop, button, a, input, textarea, select, [role="button"], [contenteditable="true"]'
+const LONG_PRESS_DICTATE_IGNORE_SELECTOR = `${LONG_PRESS_IGNORE_SELECTOR}, [data-link="url"]`
+const DICTATE_PULSE_MS = 420
+
+function focusDictationTarget(host: HTMLElement, target: Element): void {
+  const scope = target.closest<HTMLElement>('.session-pane') ?? host
+  const focusable =
+    target.closest<HTMLElement>('.agent-screen') ??
+    scope.querySelector<HTMLElement>('.agent-screen, textarea')
+  focusable?.focus({ preventScroll: true })
+}
 
 export function useTactileLongPressDeck(
   hostRef: RefObject<HTMLElement | null>,
   enabled: boolean,
   onBeforeOpen?: (target: Element) => void
 ): void {
+  const enabledRef = useRef(enabled)
   const onBeforeOpenRef = useRef(onBeforeOpen)
   useEffect(() => {
+    enabledRef.current = enabled
     onBeforeOpenRef.current = onBeforeOpen
   })
 
   useEffect(() => {
     const host = hostRef.current
-    if (!enabled || !host) return
+    if (!host) return
 
     let raf = 0
     let activeTarget: Element | null = null
+    let activeKind: TactileHoldKind | null = null
     let startedAt = 0
     let startX = 0
     let startY = 0
@@ -2147,6 +2183,9 @@ export function useTactileLongPressDeck(
     let triggeredPointerId = -1
     let clickGuardTimer = 0
     let clickGuardActive = false
+    let contextGuardTimer = 0
+    let contextGuardActive = false
+    let dictatePulseTimer = 0
 
     const clearClickGuard = (): void => {
       if (!clickGuardActive) return
@@ -2157,6 +2196,15 @@ export function useTactileLongPressDeck(
         clickGuardTimer = 0
       }
       window.removeEventListener('click', swallowClick, true)
+    }
+
+    const clearContextGuard = (): void => {
+      if (!contextGuardActive) return
+      contextGuardActive = false
+      if (contextGuardTimer) {
+        window.clearTimeout(contextGuardTimer)
+        contextGuardTimer = 0
+      }
     }
 
     const swallowClick = (e: MouseEvent): void => {
@@ -2171,23 +2219,53 @@ export function useTactileLongPressDeck(
         raf = 0
       }
       activeTarget = null
+      activeKind = null
       pointerId = -1
       if (runtimeStore.state.hold) updateTactileRuntime({ hold: null })
     }
 
     const tick = (): void => {
-      if (!activeTarget) return
+      if (!activeTarget || !activeKind) return
       const elapsed = performance.now() - startedAt
-      if (!tactilePrefs.enabled || Boolean(host.querySelector('.tactile-deck-backdrop'))) {
+      if (
+        activeKind === 'deck' &&
+        (!enabledRef.current || !tactilePrefs.enabled || Boolean(host.querySelector('.tactile-deck-backdrop')))
+      ) {
         cancel()
         return
       }
       if (elapsed >= LONG_PRESS_DECK_MS) {
         const target = activeTarget
+        const kind = activeKind
         const activeId = pointerId
+        const r = host.getBoundingClientRect()
+        const hx = Math.round(startX - r.left)
+        const hy = Math.round(startY - r.top)
         raf = 0
         activeTarget = null
+        activeKind = null
         pointerId = -1
+        if (kind === 'dictate') {
+          const pulseId = Date.now()
+          updateTactileRuntime({
+            hold: null,
+            dictatePulse: { id: pulseId, x: hx, y: hy, hostRef }
+          })
+          if (dictatePulseTimer) window.clearTimeout(dictatePulseTimer)
+          dictatePulseTimer = window.setTimeout(() => {
+            dictatePulseTimer = 0
+            if (runtimeStore.state.dictatePulse?.id === pulseId) {
+              updateTactileRuntime({ dictatePulse: null })
+            }
+          }, DICTATE_PULSE_MS)
+          playTick('arrive', tactilePrefs.sound)
+          focusDictationTarget(host, target)
+          void window.api?.navigator?.run?.('shortcut:listen')
+          contextGuardActive = true
+          if (contextGuardTimer) window.clearTimeout(contextGuardTimer)
+          contextGuardTimer = window.setTimeout(clearContextGuard, LONG_PRESS_CLICK_GUARD_MS)
+          return
+        }
         onBeforeOpenRef.current?.(target)
         openTactileDeck()
         clearClickGuard()
@@ -2206,7 +2284,13 @@ export function useTactileLongPressDeck(
           )
         )
         updateTactileRuntime({
-          hold: { x: Math.round(startX - r.left), y: Math.round(startY - r.top), pct }
+          hold: {
+            x: Math.round(startX - r.left),
+            y: Math.round(startY - r.top),
+            pct,
+            kind: activeKind,
+            hostRef
+          }
         })
         const notch = Math.floor(elapsed / LONG_PRESS_TICK_MS)
         if (notch > lastNotch) {
@@ -2218,19 +2302,30 @@ export function useTactileLongPressDeck(
     }
 
     const onPointerDown = (e: PointerEvent): void => {
-      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+      const isDeck = e.button === 0 && enabledRef.current
+      const isDictate = e.button === 2
+      if (!isDeck && !isDictate) return
       if (host.querySelector('.tactile-deck-backdrop')) return
       const target = e.target instanceof Element ? e.target : null
-      if (!target || target.closest(LONG_PRESS_IGNORE_SELECTOR)) return
+      if (!target) return
+      if (target.closest(isDictate ? LONG_PRESS_DICTATE_IGNORE_SELECTOR : LONG_PRESS_IGNORE_SELECTOR)) return
 
       cancel()
       activeTarget = target
+      activeKind = isDictate ? 'dictate' : 'deck'
       startedAt = performance.now()
       startX = e.clientX
       startY = e.clientY
       lastNotch = 0
       pointerId = e.pointerId
       raf = requestAnimationFrame(tick)
+    }
+
+    const onContextMenu = (e: MouseEvent): void => {
+      if (activeKind === 'dictate' || contextGuardActive) {
+        e.preventDefault()
+      }
     }
 
     const onPointerMove = (e: PointerEvent): void => {
@@ -2247,6 +2342,7 @@ export function useTactileLongPressDeck(
     }
 
     host.addEventListener('pointerdown', onPointerDown, true)
+    host.addEventListener('contextmenu', onContextMenu, true)
     window.addEventListener('pointermove', onPointerMove, { passive: true })
     window.addEventListener('pointerup', onPointerEnd, true)
     window.addEventListener('pointercancel', onPointerEnd, true)
@@ -2256,7 +2352,10 @@ export function useTactileLongPressDeck(
     return () => {
       cancel()
       clearClickGuard()
+      clearContextGuard()
+      if (dictatePulseTimer) window.clearTimeout(dictatePulseTimer)
       host.removeEventListener('pointerdown', onPointerDown, true)
+      host.removeEventListener('contextmenu', onContextMenu, true)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerEnd, true)
       window.removeEventListener('pointercancel', onPointerEnd, true)
@@ -2264,5 +2363,5 @@ export function useTactileLongPressDeck(
       window.removeEventListener('keydown', cancel, true)
       window.removeEventListener('blur', cancel)
     }
-  }, [hostRef, enabled])
+  }, [hostRef])
 }

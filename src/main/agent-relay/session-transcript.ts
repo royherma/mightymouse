@@ -4,9 +4,11 @@ import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { splitAgentMessage } from '../../shared/attachments'
 import { CONFIG } from '../../shared/config'
+import { PATHS } from '../store/paths'
 import { readAntigravityTranscript } from './antigravity-transcript'
 import { readOpencodeTranscript } from './opencode-transcript'
 import { readCursorTranscript } from './cursor-transcript'
+import { readGrokTranscript, readGrokUsage } from './grok-transcript'
 import { agentLabel } from '../../shared/relay-status'
 import {
   askedEnvs,
@@ -57,15 +59,21 @@ export function claudeConfigRoots(home: string): string[] {
   } catch {
     // Home unreadable: the default account is all there is.
   }
+  try {
+    const logins = join(PATHS.ROOT, 'plan-logins')
+    for (const name of readdirSync(logins)) if (name.startsWith('claude-')) roots.push(join(logins, name))
+  } catch {
+    // No second login added in this app.
+  }
   const live = [...new Set(roots)].filter((root, i) => i === 0 || existsSync(join(root, 'projects')))
   configRootsByHome.set(home, { at: Date.now(), roots: live })
   return live
 }
 
-// Two cwd encodings are live on disk; trying one reads as "no transcript".
+// Three cwd encodings are live on disk; trying one reads as "no transcript".
 export function claudeTranscriptPaths(home: string, cwd: string, sessionId: string): string[] {
   if (!home || !cwd || !sessionId || !SAFE_ID.test(sessionId)) return []
-  const slugs = [...new Set([cwd.replace(/[/_.]/g, '-'), cwd.replace(/\//g, '-')])]
+  const slugs = [...new Set([/[^a-zA-Z0-9]/g, /[/_.]/g, /\//g].map((re) => cwd.replace(re, '-')))]
   return claudeConfigRoots(home).flatMap((root) =>
     slugs.map((slug) => join(root, 'projects', slug, `${sessionId}.jsonl`))
   )
@@ -323,7 +331,7 @@ function push(turns: AgentTranscriptTurn[], turn: AgentTranscriptTurn): void {
   turns.push({ ...turn, text })
 }
 
-const SAID_MEDIA_PATH = /(?:^|[\s`(\['"])((?:~|\/)[^\s`)\]'"]+\.(?:png|jpe?g|webp|gif|mp4|mov|m4v|webm))(?=$|[\s`)\]'"]|[.,:;](?:$|[\s`)\]'"]))/gim
+const SAID_MEDIA_PATH = /(?:^|[\s`(['"])((?:~|\/)[^\s`)\]'"]+\.(?:png|jpe?g|webp|gif|mp4|mov|m4v|webm))(?=$|[\s`)\]'"]|[.,:;](?:$|[\s`)\]'"]))/gim
 
 function mediaNamedIn(body: string): string[] {
   const found = [...body.matchAll(SAID_MEDIA_PATH)].map((m) => (m[1].startsWith('~') ? join(homedir(), m[1].slice(1)) : m[1]))
@@ -781,7 +789,7 @@ export function readSessionTranscriptHeader(session: TranscriptSession, home = h
       continue
     }
   }
-  const other = readOpencodeTranscript(session, home) ?? readAntigravityTranscript(session, home) ?? readCursorTranscript(session, home) ?? []
+  const other = readOpencodeTranscript(session, home) ?? readAntigravityTranscript(session, home) ?? readCursorTranscript(session, home) ?? readGrokTranscript(session, home) ?? []
   return other.length > 0 ? headerFromTurns(other) : EMPTY_TRANSCRIPT_HEADER
 }
 
@@ -797,7 +805,7 @@ export function sessionTranscriptStamp(session: TranscriptSession, home = homedi
 export function readSessionTranscript(session: TranscriptSession, home = homedir()): AgentTranscriptTurn[] {
   const cursor = sessionCursor(session, home)
   if (cursor) return withOpening(cursor.turns.slice(-MAX_TURNS), cursor.opening)
-  const other = readOpencodeTranscript(session, home) ?? readAntigravityTranscript(session, home) ?? readCursorTranscript(session, home) ?? []
+  const other = readOpencodeTranscript(session, home) ?? readAntigravityTranscript(session, home) ?? readCursorTranscript(session, home) ?? readGrokTranscript(session, home) ?? []
   return other.length > MAX_TURNS ? [other[0], ...other.slice(-MAX_TURNS)] : other
 }
 
@@ -810,7 +818,7 @@ export async function readSessionTools(session: TranscriptSession, home = homedi
 
 export async function readSessionUsage(session: TranscriptSession, home = homedir()): Promise<AgentSessionUsage | null> {
   const cursor = sessionCursor(session, home)
-  if (!cursor) return null
+  if (!cursor) return readGrokUsage(session, home)
   await ensureTallied(cursor)
   const usage = cursor.seen.usage
   return usage.output > 0 || usage.context ? usage : null

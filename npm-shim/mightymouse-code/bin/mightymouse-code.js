@@ -267,6 +267,7 @@ function detectAgent() {
     const [, exe = '', script = ''] = line.trim().split(/\s+/)
     const program = /^(node|bun|deno)$/.test(exe.split('/').pop()) ? [exe, script] : [exe]
     if (program.some((p) => p.split('/').pop() === 'agy')) return 'antigravity'
+    if (program.some((p) => p.split('/').pop() === 'grok' || p.includes('/.grok/'))) return 'grok'
     for (const [needle, agent] of AGENTS) {
       if (program.some((p) => p.includes(needle))) return agent
     }

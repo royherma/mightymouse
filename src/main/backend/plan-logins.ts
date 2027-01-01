@@ -13,6 +13,7 @@ import {
   isPlanLoginOpen,
   nextPlanLogin,
   type AntigravityPlan,
+  type GrokPlan,
   type PlanBackend,
   type PlanLogin,
   type PlanLoginPicks,
@@ -652,4 +653,35 @@ export async function removeAntigravityAccount(id: string): Promise<AntigravityP
   const home = join(AGY_ACCOUNTS_DIR, id)
   if (id !== AGY_DEFAULT_ID && /^[a-z0-9]+$/.test(id) && existsSync(home)) rmSync(home, { recursive: true, force: true })
   return antigravityPlans()
+}
+
+const GROK_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
+function parseGrokReset(raw: string, now: number): number {
+  const m = /^Next reset:\s*([A-Za-z]+)\s+(\d+),\s*(\d{1,2}):(\d{2})/m.exec(raw)
+  if (!m) return 0
+  const month = GROK_MONTHS.indexOf(m[1].toLowerCase())
+  if (month < 0) return 0
+  const base = new Date(now)
+  const year = base.getFullYear()
+  let ts = new Date(year, month, Number(m[2]), Number(m[3]), Number(m[4])).getTime()
+  if (ts < now - 24 * 60 * 60 * 1000) ts = new Date(year + 1, month, Number(m[2]), Number(m[3]), Number(m[4])).getTime()
+  return Number.isFinite(ts) ? ts : 0
+}
+
+export async function grokPlan(): Promise<GrokPlan | null> {
+  const bin = resolveBinary('grok')
+  if (!bin) return null
+  const home = homedir()
+  const [whoami, usage] = await Promise.all([runAgy(bin, home, ['whoami']), runAgy(bin, home, ['usage'])])
+  const email = /Logged in as\s+([^\r\n]+)/i.exec(whoami)?.[1]?.trim() ?? ''
+  const pct = /^Weekly limit:\s*(\d+(?:\.\d+)?)%/m.exec(usage)?.[1]
+  if (!email || pct === undefined) return null
+  const tier = /^Plan:\s*(.+)$/m.exec(usage)?.[1]?.trim() ?? ''
+  const resetsAt = parseGrokReset(usage, Date.now())
+  return {
+    email,
+    tier,
+    windows: [{ name: 'week', usedPct: Number(pct), resetsAt }]
+  }
 }

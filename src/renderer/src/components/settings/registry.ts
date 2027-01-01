@@ -75,6 +75,10 @@ export const SECTIONS = {
   darkMode: { title: 'Themes', keywords: 'dark mode light theme appearance black night color terminal colours paper midnight ocean' },
   oneApp: { title: CONFIG.UI_LABELS.ONE_APP_TITLE, keywords: 'one app chat code everything menu sidebar together merge unified new box' },
   sound: { title: 'Sound effects', keywords: 'sound chime audio noise beep' },
+  audioRewind: {
+    title: 'Audio Rewind',
+    keywords: 'audio rewind backup safety buffer mic forgot record recover last 60 minutes clip'
+  },
   captureHud: {
     title: CONFIG.UI_LABELS.CAPTURE_HUD,
     keywords: 'hud capture card overlay recording indicator position corner top left right bottom'
@@ -185,6 +189,7 @@ export const SIMPLE_SECTIONS: SectionKey[] = [
   'credits',
   'aiPlans',
   'dictation',
+  'audioRewind',
   'fnListen',
   'cursorBoost',
   'autoPaste',
@@ -227,7 +232,7 @@ export const BUCKETS = {
     'suggestions'
   ],
   // Everyday app behavior — how it looks and sounds, not what it captures.
-  general: ['darkMode', 'conversationEmojis', 'panes', 'oneApp', 'sound', 'island', 'voice', 'dockIcon', 'fnListen', 'cursorBoost', 'autoPaste'],
+  general: ['darkMode', 'conversationEmojis', 'panes', 'oneApp', 'sound', 'audioRewind', 'island', 'voice', 'dockIcon', 'fnListen', 'cursorBoost', 'autoPaste'],
   // What gets remembered, logged, or written to disk.
   privacy: ['broadcastMode', 'feedback', 'agentPhotos', 'decisionCards', 'incognito', 'privacy'],
   advanced: [

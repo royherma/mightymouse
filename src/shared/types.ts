@@ -101,6 +101,24 @@ export interface CursorState {
   pointerEnabled: boolean
 }
 
+export interface AudioRewindStatus {
+  enabled: boolean
+  recording: boolean
+  pausedByIncognito: boolean
+  minutesAvailable: number
+  bytesOnDisk: number
+  micName: string
+  error: string | null
+}
+
+export interface AudioRewindSaveResult {
+  ok: boolean
+  path?: string
+  minutes?: number
+  chunkCount?: number
+  error?: string
+}
+
 export interface UsageEvent {
   id: number
   /** ISO-8601 timestamp the call was recorded. */
@@ -4020,11 +4038,11 @@ export interface VoiceRoutePickPayload {
 
 /** Where a new agent can be started. A preference about the user's own setup,
  *  which is why they pick it on the row rather than the model choosing. */
-export type AgentHarness = 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'tmux'
+export type AgentHarness = 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'grok' | 'tmux'
 
 /** model '' = the CLI's own default. */
 export interface AgentModelChoice {
-  harness: 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'ollama'
+  harness: 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'grok' | 'ollama'
   model: string
 }
 

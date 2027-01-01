@@ -175,6 +175,9 @@ export const CONFIG = {
   ANTIGRAVITY_MODEL: 'gemini-3.8-flash-high',
   ANTIGRAVITY_FAST_MODEL: 'gemini-3.8-flash-low',
   ANTIGRAVITY_INSTALL_URL: 'https://antigravity.google/cli/install.sh',
+  GROK_MODEL: 'grok-4.7',
+  GROK_FAST_MODEL: 'grok-4.5',
+  GROK_INSTALL_URL: 'https://x.ai/cli/install.sh',
   // Ollama has no CLI binary to resolve — it's a background HTTP service. Base
   // URL is fixed (Ollama always binds 11434 locally, no auth); OLLAMA_MODEL is
   // the user's chosen pulled model, empty until they pick one in Settings.
@@ -195,6 +198,7 @@ export const CONFIG = {
     opencode: 'Use almost any model',
     cursor: 'Use your Cursor plan',
     antigravity: 'Gemini and Claude on your Google plan',
+    grok: 'Grok Build on your X / Grok plan',
     ollama: 'Free and private, runs on this Mac',
     installing: 'Installing',
     starting: 'Starting',
@@ -255,6 +259,7 @@ export const CONFIG = {
     },
     gemini: { label: 'Gemini', tip: 'You’re using your own Gemini. The AI behind your answers.' },
     antigravity: { label: 'Antigravity', tip: 'You’re using your own Google AI plan through Antigravity. The AI behind your answers.' },
+    grok: { label: 'Grok', tip: 'You’re using your own Grok plan through Grok Build. The AI behind your answers.' },
     local: {
       label: 'Local',
       tip: 'Runs fully offline on your machine via Ollama. Nothing leaves your computer.'

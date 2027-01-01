@@ -126,7 +126,7 @@ export const Markdown = memo(function Markdown({ children, cwd }: { children: st
   )
   const components = useMemo<Components>(
     () => ({
-      img: ({ src, alt }) => {
+      img: ({ src, alt }: { src?: string; alt?: string }) => {
         const local = typeof src === 'string' ? hrefToPath(src, cwd) : undefined
         return (
           <img
@@ -137,7 +137,7 @@ export const Markdown = memo(function Markdown({ children, cwd }: { children: st
           />
         )
       },
-      a: ({ href, children }) => {
+      a: ({ href, children }: { href?: string; children?: ReactNode }) => {
         const local = hrefToPath(href, cwd)
         const text = codeText(children)
         if (local) {
@@ -167,8 +167,8 @@ export const Markdown = memo(function Markdown({ children, cwd }: { children: st
           </a>
         )
       },
-      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-      p: ({ children }) => {
+      pre: ({ children }: { children?: ReactNode }) => <CodeBlock>{children}</CodeBlock>,
+      p: ({ children }: { children?: ReactNode }) => {
         if (!highlightBlocks) return <p>{children}</p>
         const first = codeText(children).split('\n')[0] ?? ''
         const hl = classifyScreenLines([first])[0]
@@ -181,7 +181,7 @@ export const Markdown = memo(function Markdown({ children, cwd }: { children: st
           <p>{body}</p>
         )
       },
-      li: ({ children }) => {
+      li: ({ children }: { children?: ReactNode }) => {
         if (!highlightBlocks) return <li>{children}</li>
         const first = codeText(children).split('\n')[0] ?? ''
         const hl = classifyScreenLines([first])[0]
@@ -194,7 +194,7 @@ export const Markdown = memo(function Markdown({ children, cwd }: { children: st
           <li>{body}</li>
         )
       },
-      blockquote: ({ children }) => {
+      blockquote: ({ children }: { children?: ReactNode }) => {
         if (!highlightBlocks) return <blockquote>{children}</blockquote>
         const first = codeText(children).trim().split('\n')[0] ?? ''
         const hl = classifyScreenLines([`│ ${first}`])[0] ?? classifyScreenLines([first])[0]

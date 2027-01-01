@@ -292,6 +292,7 @@ function isAgentHarness(value: unknown): value is AgentHarness {
     value === 'opencode' ||
     value === 'cursor' ||
     value === 'antigravity' ||
+    value === 'grok' ||
     value === 'tmux'
   )
 }
@@ -369,7 +370,7 @@ export function currentStatus(): AgentRelayStatus {
       // agent is running" -- no protocol change, no shim republish.
       agent: s.facts?.agent,
       effort: s.facts?.effort,
-      model: s.facts?.model ?? provider?.model,
+      model: provider?.model ?? s.facts?.model,
       entrypoint: s.facts?.entrypoint,
       sessionId: s.sessionId,
       origin: s.origin,
@@ -873,7 +874,8 @@ export async function startCodeSession(
     harness !== 'claude' &&
     harness !== 'codex' &&
     harness !== 'cursor' &&
-    harness !== 'antigravity'
+    harness !== 'antigravity' &&
+    harness !== 'grok'
   ) {
     return { ok: false as const, reason: 'This agent cannot pick up where it left off.' }
   }
@@ -1557,7 +1559,11 @@ export function registerAgentRelayHandlers(): void {
     if (typeof ref !== 'string' || !Array.isArray(keys) || keys.length > 200) return false
     const session = resolveSessionRef(ref)
     if (!session || session.staleSince !== undefined) return false
-    const interrupt = keys.some((k) => 'key' in k && k.key === 'Escape')
+    const interrupt = keys.some(
+      (k) =>
+        ('key' in k && (k.key === 'Escape' || k.key === 'C-c')) ||
+        ('text' in k && k.text === '\x03')
+    )
     if (interrupt) endAgentDriving(session.sessionId, true)
     const sent = await sendPaneKeys(session.origin, keys)
     if (sent && interrupt) setAgentSessionBusy(session.sessionId, false)
@@ -1785,7 +1791,8 @@ export function registerAgentRelayHandlers(): void {
     openrouter: PREFS.getChatModel('openrouter'),
     claude: PREFS.getChatModel('claude'),
     codex: PREFS.getChatModel('codex'),
-    antigravity: PREFS.getChatModel('antigravity')
+    antigravity: PREFS.getChatModel('antigravity'),
+    grok: PREFS.getChatModel('grok')
   }))
 
   ipcMain.handle(CHANNELS.chatSetModelPick, (_e, backend: unknown, model: unknown) => {
@@ -1794,7 +1801,8 @@ export function registerAgentRelayHandlers(): void {
         backend === 'openrouter' ||
         backend === 'claude' ||
         backend === 'codex' ||
-        backend === 'antigravity') &&
+        backend === 'antigravity' ||
+        backend === 'grok') &&
       typeof model === 'string'
     ) {
       PREFS.setChatModel(backend, model)

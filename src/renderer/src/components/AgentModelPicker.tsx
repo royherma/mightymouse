@@ -57,6 +57,7 @@ export const HARNESS_NAME: Record<Harness, string> = {
   opencode: 'OpenCode',
   cursor: 'Cursor',
   antigravity: 'Antigravity',
+  grok: 'Grok',
   ollama: 'Local (Ollama)'
 }
 
@@ -351,7 +352,7 @@ export function useAgentModels(): {
 }
 
 export function triggerLabel(options: AgentModelOption[], value: AgentModelChoice): string {
-  if (value.model === '') return HARNESS_NAME[value.harness]
+  if (value.model === '') return `${HARNESS_NAME[value.harness]} (default)`
   return (
     options.find((o) => o.harness === value.harness && o.model === value.model)?.label ??
     value.model

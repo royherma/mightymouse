@@ -1,6 +1,10 @@
 import { JSX, useEffect, useState } from 'react'
 import { CONFIG } from '../../../../shared/config'
-import { MAX_PANES_OPTIONS, type MaxPanesCount } from '../../../../shared/types'
+import {
+  MAX_PANES_OPTIONS,
+  type AudioRewindStatus,
+  type MaxPanesCount
+} from '../../../../shared/types'
 import { Switch } from '../Switch'
 import { SegmentedControl } from '../SegmentedControl'
 import { Button } from '../Button'
@@ -13,6 +17,106 @@ import { cardCls, bucketCls, inputCls } from './settings-consts'
 import type { SettingsCtx } from './settings-state'
 import { useOneAppSwitch } from '../../mighty/one-app'
 import { useShowModelIcons, useShowPinnedProjectIcons } from '../../hooks/useFolded'
+
+const REWIND_PRESETS = [5, 15, 60] as const
+
+function AudioRewindCard(): JSX.Element {
+  const [status, setStatus] = useState<AudioRewindStatus>({
+    enabled: false,
+    recording: false,
+    pausedByIncognito: false,
+    minutesAvailable: 0,
+    bytesOnDisk: 0,
+    micName: '',
+    error: null
+  })
+  const [busyMin, setBusyMin] = useState<number | 'clear' | null>(null)
+  const [feedback, setFeedback] = useState<string | null>(null)
+
+  useEffect(() => {
+    void window.api.settingsGetAudioRewind().then(setStatus)
+    return window.api.onAudioRewindChanged(setStatus)
+  }, [])
+
+  const toggle = async (next: boolean): Promise<void> => {
+    setFeedback(null)
+    setStatus((prev) => ({ ...prev, enabled: next }))
+    setStatus(await window.api.settingsSetAudioRewind(next))
+  }
+
+  const save = async (minutes: number): Promise<void> => {
+    setBusyMin(minutes)
+    setFeedback(null)
+    try {
+      const res = await window.api.audioRewindSave(minutes)
+      setFeedback(
+        res.ok
+          ? `Saved last ${res.minutes ?? minutes} min to Downloads.`
+          : (res.error ?? 'Could not save clip.')
+      )
+    } finally {
+      setBusyMin(null)
+    }
+  }
+
+  const clear = async (): Promise<void> => {
+    setBusyMin('clear')
+    setFeedback(null)
+    try {
+      setStatus(await window.api.audioRewindClear())
+      setFeedback('Cleared saved audio.')
+    } finally {
+      setBusyMin(null)
+    }
+  }
+
+  const mb = (status.bytesOnDisk / (1024 * 1024)).toFixed(1)
+
+  return (
+    <div className={cardCls}>
+      <SettingRow title="Audio Rewind" control={<Switch on={status.enabled} onChange={toggle} />}>
+        <div className="text-muted text-sm">
+          Never lose what you just said. Keeps the last 60 minutes on your computer so you can save
+          a clip if your mic was off. Nothing leaves your computer.
+        </div>
+      </SettingRow>
+
+      {(status.enabled || status.minutesAvailable > 0) && (
+        <div className="mt-4 pt-4 border-t border-surface3 flex flex-col gap-3">
+          <div className="text-xs text-muted">
+            {status.pausedByIncognito
+              ? 'Paused while Incognito is on.'
+              : status.error
+                ? status.error
+                : status.recording
+                  ? `Recording on ${status.micName || 'your mic'} · ${status.minutesAvailable} min ready (${mb} MB)`
+                  : `${status.minutesAvailable} min ready (${mb} MB)`}
+          </div>
+
+          {status.minutesAvailable > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {REWIND_PRESETS.map((min) => (
+                <Button
+                  key={min}
+                  variant="secondary"
+                  disabled={busyMin !== null}
+                  onClick={() => void save(min)}
+                >
+                  {busyMin === min ? 'Saving…' : `Save last ${min} min`}
+                </Button>
+              ))}
+              <Button variant="ghost" disabled={busyMin !== null} onClick={() => void clear()}>
+                {busyMin === 'clear' ? 'Clearing…' : 'Clear'}
+              </Button>
+            </div>
+          )}
+
+          {feedback && <div className="text-xs text-muted">{feedback}</div>}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function OpenAtLoginRow(): JSX.Element {
   const [on, setOn] = useState(false)
@@ -229,6 +333,16 @@ export function GeneralPage({ s }: { s: SettingsCtx }): JSX.Element {
             <div className="text-muted text-sm">A soft chime when things finish.</div>
           </SettingRow>
         </div>
+      </Section>
+
+      <Section
+        sectionKey="audioRewind"
+        title={SECTIONS.audioRewind.title}
+        keywords={SECTIONS.audioRewind.keywords}
+        query={query}
+        collapse={collapse}
+      >
+        <AudioRewindCard />
       </Section>
 
       {/* Dynamic Island */}

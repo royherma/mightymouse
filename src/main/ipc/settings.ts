@@ -17,6 +17,7 @@ import {
   addAntigravityAccount,
   addPlanLogin,
   antigravityPlans,
+  grokPlan,
   cancelPlanSignIn,
   checkPlanUsage,
   isPlanBackend,
@@ -81,6 +82,13 @@ import { SETTINGS } from '../store/settings'
 import { isRecording } from '../capture'
 import { isAwayModeHeld } from '../phone-remote/away-mode'
 import { startContextLogging, stopContextLogging } from '../capture/context-logger'
+import {
+  clearAudioRewindBuffer,
+  getAudioRewindStatus,
+  restartAudioRewindIfRunning,
+  saveAudioRewindClip,
+  syncAudioRewind
+} from '../capture/audio-rewind'
 import { setFnListenEnabled } from '../capture/capture-hotkey'
 import { sendToSettingsRenderer, takePendingSettingsFocus } from '../settings-window'
 import { applyMightyAppearance } from '../mighty/mighty-window'
@@ -660,6 +668,7 @@ export function registerSettingsHandlers(): void {
     ) {
       syncStartTriggerWatch()
     }
+    if (next.audioDevice !== undefined) restartAudioRewindIfRunning()
     if (next.webAccess !== undefined) scheduleChatSync()
     for (const key of Object.keys(patch)) {
       track(ANALYTICS_EVENT.setting_saved, { key })
@@ -788,6 +797,25 @@ export function registerSettingsHandlers(): void {
     PREFS.setSoundEnabled(next)
     track(ANALYTICS_EVENT.setting_toggled, { key: 'sound', value: String(next) })
     return next
+  })
+
+  ipcMain.handle(CHANNELS.settingsGetAudioRewind, () => getAudioRewindStatus())
+
+  ipcMain.handle(CHANNELS.settingsSetAudioRewind, async (_, on: boolean) => {
+    const next = on === true
+    PREFS.setAudioRewind(next)
+    syncAudioRewind()
+    track(ANALYTICS_EVENT.setting_toggled, { key: 'audio_rewind', value: String(next) })
+    return getAudioRewindStatus()
+  })
+
+  ipcMain.handle(CHANNELS.audioRewindSave, async (_, minutes: number) =>
+    saveAudioRewindClip(Number(minutes))
+  )
+
+  ipcMain.handle(CHANNELS.audioRewindClear, () => {
+    clearAudioRewindBuffer()
+    return getAudioRewindStatus()
   })
 
   ipcMain.handle(CHANNELS.settingsSetCaptureHud, async (_, on: boolean) => {
@@ -1344,6 +1372,7 @@ export function registerSettingsHandlers(): void {
     clearAntigravityModelCache()
     return antigravityPlans()
   })
+  ipcMain.handle(CHANNELS.planGrok, () => grokPlan())
   ipcMain.handle(CHANNELS.planAntigravityAdd, () => addAntigravityAccount())
   ipcMain.handle(CHANNELS.planAntigravityRemove, (_, id: string) =>
     removeAntigravityAccount(String(id))

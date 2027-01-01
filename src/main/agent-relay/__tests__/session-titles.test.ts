@@ -9,6 +9,8 @@ vi.mock('../../backend/runner', () => ({ runBackend: vi.fn() }))
 vi.mock('../factory/execution', () => ({ projectBrief: vi.fn(), projectBusiness: vi.fn() }))
 
 env.home = mkdtempSync(join(tmpdir(), 'mm-titles-'))
+const secondLogin = join(env.home, '.claude-work', 'projects', '-Users-me-my-app-v2')
+mkdirSync(secondLogin, { recursive: true })
 afterAll(() => rmSync(env.home, { recursive: true, force: true }))
 const { sessionAiTitle, sessionFirstAsk } = await import('../project-ideas')
 
@@ -36,6 +38,11 @@ describe('sessionAiTitle', () => {
   it('has no title for a transcript without one, or a session with no transcript', () => {
     expect(sessionAiTitle(cwd, transcript([{ type: 'user', message: { content: 'hi' } }]))).toBeUndefined()
     expect(sessionAiTitle(cwd, 'no-such-session')).toBeUndefined()
+  })
+
+  it('finds the title of a chat run on a second Claude login', () => {
+    writeFileSync(join(secondLogin, 'second-login.jsonl'), JSON.stringify({ type: 'ai-title', aiTitle: 'Terminal shortcut' }))
+    expect(sessionAiTitle(cwd, 'second-login')).toBe('Terminal shortcut')
   })
 
   it('ignores a blank title', () => {

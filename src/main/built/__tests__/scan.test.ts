@@ -37,8 +37,8 @@ const transcript = join(env.home, '.claude', 'projects', env.repo.replace(/[/_.]
 
 const row = (type: string, ts: string, content: unknown[], extra: Record<string, unknown> = {}): string =>
   JSON.stringify({ type, timestamp: ts, sessionId: 's1', cwd: env.repo, message: { content }, ...extra })
-const write = (id: string, file: string) => ({ type: 'tool_use', id, name: 'Write', input: { file_path: file } })
-const text = (t: string) => ({ type: 'text', text: t })
+const write = (id: string, file: string): object => ({ type: 'tool_use', id, name: 'Write', input: { file_path: file } })
+const text = (t: string): object => ({ type: 'text', text: t })
 
 mkdirSync(join(env.repo, 'site'), { recursive: true })
 mkdirSync(join(env.repo, 'src'), { recursive: true })
@@ -64,9 +64,22 @@ writeFileSync(
   ].join('\n') + '\n'
 )
 
+const secondPage = join(env.repo, 'site', 'second.html')
+writeFileSync(secondPage, '<html><head><title>Second login page</title></head></html>')
+const secondLogin = join(env.home, '.claude-work', 'projects', env.repo.replace(/[/_.]/g, '-'))
+mkdirSync(secondLogin, { recursive: true })
+writeFileSync(
+  join(secondLogin, 'session-2.jsonl'),
+  [
+    JSON.stringify({ type: 'ai-title', sessionId: 's2', aiTitle: 'Chat on the second login' }),
+    row('assistant', at(DAY), [write('x1', secondPage)], { sessionId: 's2' })
+  ].join('\n') + '\n'
+)
+
 afterAll(() => rmSync(env.home, { recursive: true, force: true }))
 
-const byId = (items: Awaited<ReturnType<typeof scanBuilt>>) => new Map(items.map((i) => [i.id, i]))
+type Items = Awaited<ReturnType<typeof scanBuilt>>
+const byId = (items: Items): Map<string, Items[number]> => new Map(items.map((i) => [i.id, i]))
 
 describe('Made scan from Claude Code transcripts', () => {
   it('turns Write/Artifact/localhost lines into items with versions, titles and the chat name', async () => {
@@ -76,6 +89,11 @@ describe('Made scan from Claude Code transcripts', () => {
     expect(items.has(`file:${deck}`)).toBe(false)
     expect(items.has(`file:${join(env.repo, 'src', 'component.html')}`)).toBe(false)
     expect(items.get('port:3000')).toMatchObject({ kind: 'stopped', url: 'http://127.0.0.1:3000/health' })
+  })
+
+  it('includes what was made on a second Claude login', async () => {
+    const items = byId(await scanBuilt())
+    expect(items.get(`file:${secondPage}`)).toMatchObject({ title: 'Second login page', chat: 'Chat on the second login' })
   })
 
   it('drops a stopped server unseen for over 7 days', async () => {

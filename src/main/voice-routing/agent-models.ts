@@ -10,9 +10,11 @@ import { availableHarnesses, defaultCodeUiHarness } from './new-agent-sink'
 import { installCliPackage } from '../capture/binaries'
 import { ensureAgentModel, isOllamaRunning, listCodingModels, pullOllamaModel } from '../backend/local-models'
 import { setUpLocalBackend } from '../backend/local-setup'
+import { claudeConfigRoots } from '../agent-relay/session-transcript'
 import { CONFIG } from '../../shared/config'
 import { opencodeProblem } from '../backend/opencode-errors'
 import { claudeModelLabel, prettyOllamaModel } from '../../shared/model-label'
+import { formatGrokModel } from '../agent-relay/grok-transcript'
 import { CLAUDE_REASONING_EFFORTS, isReasoningEffort, opencodeSourceModels, showsOn, type ReasoningEffort, type SourceModel } from '../../shared/model-sources'
 import { hasOpenRouterKey, listOpenRouterModels, openRouterMeta, openRouterThinks } from '../backend/openrouter'
 import type { AgentModelChoice, AgentModelOption, AgentModelsState, AgentSetupProgress, ModelInfo } from '../../shared/types'
@@ -26,7 +28,6 @@ const CLAUDE_MODELS: ReadonlyArray<{ model: string; label: string }> = [
 
 const CODEX_MODELS_CACHE = join(homedir(), '.codex', 'models_cache.json')
 
-const CLAUDE_TRANSCRIPTS = join(homedir(), '.claude', 'projects')
 const CLAUDE_SEEN_FILES = 300
 const CLAUDE_SEEN_TAIL_BYTES = 256 * 1024
 const CLAUDE_SEEN_TTL_MS = 30 * 60 * 1000
@@ -35,12 +36,19 @@ let claudeSeen: { at: number; ids: Promise<Map<string, string>> } | null = null
 // The aliases (opus, fable…) carry no version, so read what they resolved to in the CLI's own recent transcripts.
 async function scanClaudeVersions(): Promise<Map<string, string>> {
   const best = new Map<string, { id: string; rank: number }>()
-  const dirs = await readdir(CLAUDE_TRANSCRIPTS).catch(() => [] as string[])
+  const roots = claudeConfigRoots(homedir()).map((root) => join(root, 'projects'))
+  const dirs = (
+    await Promise.all(
+      roots.map(async (root) =>
+        (await readdir(root).catch(() => [] as string[])).map((d) => join(root, d))
+      )
+    )
+  ).flat()
   const files: Array<{ path: string; mtime: number }> = []
   await Promise.all(dirs.map(async (d) => {
-    const names = await readdir(join(CLAUDE_TRANSCRIPTS, d)).catch(() => [] as string[])
+    const names = await readdir(d).catch(() => [] as string[])
     await Promise.all(names.filter((n) => n.endsWith('.jsonl')).map(async (n) => {
-      const path = join(CLAUDE_TRANSCRIPTS, d, n)
+      const path = join(d, n)
       const st = await stat(path).catch(() => null)
       if (st) files.push({ path, mtime: st.mtimeMs })
     }))
@@ -139,6 +147,7 @@ function readCodexModels(): CodexCatalog {
 export function agentReasoningEfforts(harness: string, model: string): ReasoningEffort[] {
   if (harness === 'codex') return codexModels().find((m) => m.model === model)?.reasoningEfforts ?? []
   if (harness === 'claude' && ['fable', 'opus', 'sonnet'].includes(model)) return CLAUDE_REASONING_EFFORTS
+  if (harness === 'grok') return CLAUDE_REASONING_EFFORTS
   return []
 }
 
@@ -197,6 +206,16 @@ export function clearAntigravityModelCache(): void {
 
 const antigravityModels = agyList.get
 
+const grokModels = cliModelList<CliModel>(
+  'grok',
+  () => readCliLines('grok', ['models'], (line) => {
+    const m = /^\s*[-*]\s+([\w.-]+)(?:\s+\(default\))?\s*$/.exec(line)
+    if (!m || m[1] === 'default') return []
+    return [{ model: m[1], label: formatGrokModel(claudeModelLabel(m[1])) }]
+  }),
+  isCliModel
+).get
+
 // OpenCode keeps the models.dev catalog here: release dates, makers, context and prices for every provider.
 const MODELS_DEV_CACHE = join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'opencode', 'models.json')
 const LABS = ['anthropic', 'openai', 'google', 'xai', 'deepseek', 'moonshotai', 'zai', 'alibaba', 'mistral', 'minimax', 'meta']
@@ -242,7 +261,7 @@ function devLookup(db: DevCatalog, provider: string | undefined, key: string): M
   }
 }
 
-const PLAN_PRICED = new Set(['claude', 'codex', 'cursor', 'antigravity'])
+const PLAN_PRICED = new Set(['claude', 'codex', 'cursor', 'antigravity', 'grok'])
 
 function openRouterInfo(db: DevCatalog, key: string): ModelInfo | undefined {
   const m = openRouterMeta(key)
@@ -313,7 +332,7 @@ export async function chatModelInfo(ids: string[]): Promise<Record<string, Model
 }
 
 export function isModelHarness(value: unknown): value is AgentModelChoice['harness'] {
-  return value === 'claude' || value === 'codex' || value === 'opencode' || value === 'cursor' || value === 'antigravity' || value === 'ollama'
+  return value === 'claude' || value === 'codex' || value === 'opencode' || value === 'cursor' || value === 'antigravity' || value === 'grok' || value === 'ollama'
 }
 
 export async function listAgentModels(): Promise<AgentModelOption[]> {
@@ -329,20 +348,24 @@ export async function listAgentModels(): Promise<AgentModelOption[]> {
     options.push({ harness: 'codex', model: '', label: 'Default' })
     for (const m of codexModels()) options.push({ harness: 'codex', ...m })
   }
+  if (installed.includes('antigravity') && showsOn('antigravity', 'code')) {
+    options.push({ harness: 'antigravity', model: '', label: 'Default' })
+    for (const m of await antigravityModels()) options.push({ harness: 'antigravity', ...m })
+  }
+  if (installed.includes('grok') && showsOn('grok', 'code')) {
+    options.push({ harness: 'grok', model: '', label: 'Default' })
+    for (const m of await grokModels()) options.push({ harness: 'grok', ...m, reasoningEfforts: agentReasoningEfforts('grok', m.model) })
+  }
+  if (installed.includes('cursor') && showsOn('cursor', 'code')) {
+    options.push({ harness: 'cursor', model: '', label: 'Default' })
+    for (const m of await cursorModels()) options.push({ harness: 'cursor', ...m })
+  }
   if (installed.includes('opencode') && showsOn('opencode', 'code')) {
     options.push({ harness: 'opencode', model: '', label: 'Default' })
     const listed = await opencodeModels()
     const newer = (await newerOpenRouterModels(listed)).map((id) => `openrouter/${id}`)
     for (const m of opencodeSourceModels([...listed, ...newer], 'code'))
       options.push({ harness: 'opencode', model: m.model, label: m.label })
-  }
-  if (installed.includes('cursor') && showsOn('cursor', 'code')) {
-    options.push({ harness: 'cursor', model: '', label: 'Default' })
-    for (const m of await cursorModels()) options.push({ harness: 'cursor', ...m })
-  }
-  if (installed.includes('antigravity') && showsOn('antigravity', 'code')) {
-    options.push({ harness: 'antigravity', model: '', label: 'Default' })
-    for (const m of await antigravityModels()) options.push({ harness: 'antigravity', ...m })
   }
   if (installed.includes('claude') && showsOn('ollama', 'code')) {
     for (const model of await listCodingModels()) options.push({ harness: 'ollama', model, label: prettyOllamaModel(model) })
@@ -384,7 +407,7 @@ export async function setUpAgentProvider(
     onProgress({ harness, message, percent })
   const cli = harness === 'ollama' ? 'claude' : harness
   if (!availableHarnesses().includes(cli)) {
-    if (cli === 'cursor' || cli === 'antigravity') return { ok: false }
+    if (cli === 'cursor' || cli === 'antigravity' || cli === 'grok') return { ok: false }
     tell(copy.installing)
     const res = await installCliPackage(CONFIG.CODE_PROVIDER_NPM[cli])
     clearBinaryCache()

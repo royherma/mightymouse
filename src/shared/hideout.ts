@@ -106,7 +106,7 @@ export function voiceHop(provider: string, ms: number): HideoutHop | null {
   return { ...hop, ms, ...(free ? { usd: 0 } : {}) }
 }
 
-export type HideoutPlanProvider = 'claude' | 'codex' | 'antigravity'
+export type HideoutPlanProvider = 'claude' | 'codex' | 'antigravity' | 'grok'
 
 export interface HideoutPlanWindow {
   name: 'five_hour' | 'week'

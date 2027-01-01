@@ -3,7 +3,7 @@ import type { ProviderIconId } from './provider-icon'
 
 export type PickerSurface = 'chat' | 'code'
 
-export type ModelSourceId = 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'openrouter' | 'ollama'
+export type ModelSourceId = 'claude' | 'codex' | 'opencode' | 'cursor' | 'antigravity' | 'grok' | 'openrouter' | 'ollama'
 
 export interface ModelSource {
   name: string
@@ -21,13 +21,15 @@ export const MODEL_SOURCES: Record<ModelSourceId, ModelSource> = {
   opencode: { name: 'OpenCode', icon: 'opencode', runs: 'harness', chat: true, code: true },
   cursor: { name: 'Cursor', icon: 'letter:C', runs: 'harness', chat: false, code: true },
   antigravity: { name: 'Antigravity', icon: 'letter:A', runs: 'harness', chat: false, code: true },
+  grok: { name: 'Grok', icon: 'grok', runs: 'harness', chat: false, code: true },
   ollama: { name: 'Local (Ollama)', icon: 'local', runs: 'harness', chat: true, code: true }
 }
 
 // OpenCode takes --variant only on `opencode run`, not the interactive app, so it gets no chip.
 export const THINK_ARGS: Partial<Record<ModelSourceId, Record<'fast' | 'think', string[]>>> = {
   claude: { fast: ['--effort', 'low'], think: ['--effort', 'high'] },
-  codex: { fast: ['-c', 'model_reasoning_effort=low'], think: ['-c', 'model_reasoning_effort=high'] }
+  codex: { fast: ['-c', 'model_reasoning_effort=low'], think: ['-c', 'model_reasoning_effort=high'] },
+  grok: { fast: ['--reasoning-effort', 'low'], think: ['--reasoning-effort', 'high'] }
 }
 
 // Codex has no plan flag on its interactive app, so it gets no Plan chip.
@@ -35,10 +37,11 @@ export const PLAN_ARGS: Partial<Record<ModelSourceId, string[]>> = {
   claude: ['--permission-mode', 'plan'],
   opencode: ['--agent', 'plan'],
   cursor: ['--plan'],
-  antigravity: ['--mode', 'plan']
+  antigravity: ['--mode', 'plan'],
+  grok: ['--permission-mode', 'plan']
 }
 
-export const FULL_ACCESS_PROVIDERS = ['claude', 'codex', 'antigravity', 'cursor'] as const
+export const FULL_ACCESS_PROVIDERS = ['claude', 'codex', 'antigravity', 'cursor', 'grok'] as const
 export type FullAccessProvider = (typeof FULL_ACCESS_PROVIDERS)[number]
 
 export function isFullAccessProvider(value: string): value is FullAccessProvider {
@@ -49,7 +52,8 @@ export const FULL_ACCESS_ARGS: Record<FullAccessProvider, string[]> = {
   claude: ['--dangerously-skip-permissions'],
   codex: ['--dangerously-bypass-approvals-and-sandbox'],
   antigravity: ['--dangerously-skip-permissions'],
-  cursor: ['--force']
+  cursor: ['--force'],
+  grok: ['--always-approve']
 }
 
 export const REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
@@ -79,6 +83,7 @@ export function reasoningArgs(source: ModelSourceId, effort?: ReasoningEffort, t
   if (effort !== undefined) {
     if (source === 'codex') return ['-c', `model_reasoning_effort=${effort}`]
     if (source === 'claude' && CLAUDE_REASONING_EFFORTS.includes(effort)) return ['--effort', effort]
+    if (source === 'grok' && CLAUDE_REASONING_EFFORTS.includes(effort)) return ['--reasoning-effort', effort]
     return []
   }
   return think === undefined ? [] : THINK_ARGS[source]?.[think ? 'think' : 'fast'] ?? []

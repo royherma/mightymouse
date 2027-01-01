@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { claudeConfigRoots } from './session-transcript'
 
 export interface DiscoveredFolder {
   folder: string
@@ -59,7 +60,16 @@ function count(tally: Tally, folder: string, at: number, harness: 'claude' | 'co
 }
 
 async function scanClaude(tally: Tally, since: number, deadline: number): Promise<void> {
-  const root = join(homedir(), '.claude', 'projects')
+  for (const root of claudeConfigRoots(homedir()))
+    await scanClaudeProjects(join(root, 'projects'), tally, since, deadline)
+}
+
+async function scanClaudeProjects(
+  root: string,
+  tally: Tally,
+  since: number,
+  deadline: number
+): Promise<void> {
   for (const dir of await list(root)) {
     if (Date.now() > deadline) return
     if (dir.startsWith('-private-') || dir.startsWith('-tmp')) continue

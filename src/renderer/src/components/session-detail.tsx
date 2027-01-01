@@ -65,7 +65,9 @@ function useZoomOutKeys(
   onZoomTo: ((index: number) => boolean) | undefined
 ): void {
   const latest = useRef({ onZoomOut, onZoomTo })
-  latest.current = { onZoomOut, onZoomTo }
+  useEffect(() => {
+    latest.current = { onZoomOut, onZoomTo }
+  })
   const on = Boolean(onZoomOut)
   usePanePrefixKeys(on ? root : NO_ROOT, (cmd) => {
     if (cmd.kind === 'zoom') latest.current.onZoomOut?.()
@@ -282,7 +284,7 @@ export function SessionDetail(props: {
   const startingTerminal = terminalView && Boolean(starting) && !canStepIn
   const vendor = agentVendor(session.agent)
   const resumeHarness =
-    vendor === 'claude' || vendor === 'codex'
+    vendor === 'claude' || vendor === 'codex' || vendor === 'grok'
       ? vendor
       : session.agent === 'antigravity' && !session.sessionId?.startsWith('agy-')
         ? 'antigravity'
@@ -624,7 +626,7 @@ export function SessionDetail(props: {
                 setTerminalView(next)
                 if (next && canWake) wakeNow()
               }}
-              title={terminalView ? 'Chat view for all agents' : 'Terminal view for all agents'}
+              title={terminalView ? 'Chat view for all agents (⌘⇧E)' : 'Terminal view for all agents (⌘⇧E)'}
               aria-label={terminalView ? 'Chat view for all agents' : 'Terminal view for all agents'}
               aria-pressed={terminalView}
             >

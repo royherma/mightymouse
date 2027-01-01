@@ -26,6 +26,7 @@ export type SettingKey =
   | 'cursor_companion'
   | 'cursor_style'
   | 'sound'
+  | 'audio_rewind'
   | 'capture_hud'
   | 'listen_auto_paste'
   | 'listen_screenshot'

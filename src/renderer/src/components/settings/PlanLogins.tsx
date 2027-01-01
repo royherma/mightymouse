@@ -7,6 +7,7 @@ import {
   isPlanLoginOpen,
   nextPlanLogin,
   type AntigravityPlan,
+  type GrokPlan,
   type PlanBackend,
   type PlanLogin,
   type PlanLoginPicks,
@@ -177,7 +178,7 @@ function LoginRow({
   )
 }
 
-export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' }): JSX.Element {
+export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' | 'grok' }): JSX.Element {
   const prioritize = props?.prioritize
   const [logins, setLogins] = useState<PlanLogin[]>([])
   const [picks, setPicks] = useState<Partial<PlanLoginPicks>>({})
@@ -186,6 +187,7 @@ export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' })
   const [reconnecting, setReconnecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [agy, setAgy] = useState<AntigravityPlan[]>([])
+  const [grok, setGrok] = useState<GrokPlan | null>(null)
   const [agyBusy, setAgyBusy] = useState<'setting-up' | 'signing-in' | null>(null)
   const agySignedIn = agy.filter((a) => a.windows.length > 0)
   const agyRows = agy.filter((a) => a.email !== '')
@@ -195,6 +197,7 @@ export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' })
     void window.api.planLoginsList().then((l) => !cancelled && setLogins(l))
     void window.api.planLoginPicks().then((p) => !cancelled && setPicks(p))
     void window.api.planAntigravity().then((a) => !cancelled && setAgy(a))
+    void window.api.planGrok().then((g) => !cancelled && setGrok(g))
     return () => {
       cancelled = true
     }
@@ -216,9 +219,14 @@ export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' })
   const check = async (): Promise<void> => {
     setChecking(true)
     try {
-      const [l, a] = await Promise.all([window.api.planLoginsCheck(), window.api.planAntigravity()])
+      const [l, a, g] = await Promise.all([
+        window.api.planLoginsCheck(),
+        window.api.planAntigravity(),
+        window.api.planGrok()
+      ])
       setLogins(l)
       setAgy(a)
+      setGrok(g)
     } finally {
       setChecking(false)
     }
@@ -298,13 +306,32 @@ export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' })
         Add every Claude and ChatGPT account you pay for. When one runs out, the next one picks up
         the work.
       </p>
-      {(logins.length > 0 || agyRows.length > 0) && (
+      {(logins.length > 0 || agyRows.length > 0 || grok !== null) && (
         <div className={`${COLS} text-xs text-muted pb-1`}>
           <span />
           <span>Left this 5 hours</span>
           <span>Left this week</span>
           <span />
         </div>
+      )}
+      {prioritize === 'grok' && grok && (
+        <LoginRow
+          key="grok"
+          login={{
+            email: grok.email,
+            plan: grok.tier || 'Grok',
+            dir: null,
+            windows: grok.windows,
+            limitedUntil: null
+          }}
+          icon="grok"
+          name="Grok"
+          next={false}
+          idle="Runs your Grok agents"
+          busy={busy}
+          onRemove={() => undefined}
+          onReconnect={() => void check()}
+        />
       )}
       {prioritize === 'antigravity' &&
         agyRows.map((a) => (
@@ -357,6 +384,25 @@ export function PlanLogins(props?: { prioritize?: PlanBackend | 'antigravity' })
             </div>
           )
         })}
+      {prioritize !== 'grok' && grok && (
+        <LoginRow
+          key="grok"
+          login={{
+            email: grok.email,
+            plan: grok.tier || 'Grok',
+            dir: null,
+            windows: grok.windows,
+            limitedUntil: null
+          }}
+          icon="grok"
+          name="Grok"
+          next={false}
+          idle="Runs your Grok agents"
+          busy={busy}
+          onRemove={() => undefined}
+          onReconnect={() => void check()}
+        />
+      )}
       {prioritize !== 'antigravity' &&
         agyRows.map((a) => (
           <LoginRow

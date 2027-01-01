@@ -82,8 +82,8 @@ function pickedModel(id: unknown): AgentModelChoice | null {
   return isModelHarness(harness) && model ? { harness, model } : null
 }
 
-const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', ollama: 'Local' }
-const HARNESS_ICONS: Record<string, string> = { claude: 'claude', codex: 'codex', opencode: 'opencode', cursor: 'letter:C', antigravity: 'letter:A', ollama: 'local' }
+const HARNESS_NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor', antigravity: 'Antigravity', grok: 'Grok', ollama: 'Local' }
+const HARNESS_ICONS: Record<string, string> = { claude: 'claude', codex: 'codex', opencode: 'opencode', cursor: 'letter:C', antigravity: 'letter:A', grok: 'grok', ollama: 'local' }
 
 function codePlanAccounts(): { accounts: Record<string, Array<{ id: string; label: string }>>; accountPicks: Record<string, string> } {
   const byBackend = new Map<string, Array<{ id: string; label: string }>>()

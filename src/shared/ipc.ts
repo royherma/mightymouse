@@ -191,6 +191,10 @@ export const CHANNELS = Object.freeze({
   settingsSetBackend: 'settings-set-backend',
   settingsSetMaxRec: 'settings-set-max-rec',
   settingsSetSound: 'settings-set-sound',
+  settingsGetAudioRewind: 'settings-get-audio-rewind',
+  settingsSetAudioRewind: 'settings-set-audio-rewind',
+  audioRewindSave: 'audio-rewind-save',
+  audioRewindClear: 'audio-rewind-clear',
   settingsSetCaptureHud: 'settings-set-capture-hud',
   settingsSetListenAutoPaste: 'settings-set-listen-autopaste',
   settingsSetListenScreenshot: 'settings-set-listen-screenshot',
@@ -531,6 +535,7 @@ export const CHANNELS = Object.freeze({
   planLoginsCancel: 'plan-logins-cancel',
   planLoginsRemove: 'plan-logins-remove',
   planAntigravity: 'plan-antigravity',
+  planGrok: 'plan-grok',
   planAntigravityAdd: 'plan-antigravity-add',
   planAntigravityRemove: 'plan-antigravity-remove',
   planAntigravityReconnect: 'plan-antigravity-reconnect',
@@ -990,6 +995,7 @@ export const CHANNELS = Object.freeze({
   // Main → renderer push when Incognito mode flips (tray or Settings), so the
   // panel's "not logging" badge updates live without a reseed/remount.
   incognitoChanged: 'incognito-changed',
+  audioRewindChanged: 'audio-rewind-changed',
   broadcastModeChanged: 'broadcast-mode-changed',
   // Main → renderer push when "View as user" flips (tray or Settings), so every
   // open window hides/shows its admin surfaces together instead of drifting.

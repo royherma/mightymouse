@@ -4,12 +4,14 @@ import {
   PLAN_BACKEND_LABEL,
   planTierLabel,
   type AntigravityPlan,
+  type GrokPlan,
   type PlanLogin
 } from '../shared/plan-logins'
 import {
   antigravityPlans,
   cachedPlanLogins,
   checkPlanUsage,
+  grokPlan,
   listPlanLogins
 } from './backend/plan-logins'
 
@@ -26,6 +28,7 @@ let polling = false
 let inFlight = false
 let lastAgy: AntigravityPlan[] = []
 let lastAgyAt = 0
+let lastGrok: GrokPlan | null = null
 let lastRefreshAt = 0
 
 function mapLogin(l: PlanLogin): HideoutPlanUsage {
@@ -65,7 +68,25 @@ function mapAgy(a: AntigravityPlan, checkedAt: number): HideoutPlanUsage {
   }
 }
 
-function combine(logins: PlanLogin[], agy: AntigravityPlan[]): HideoutPlanUsage[] {
+function mapGrok(g: GrokPlan, checkedAt: number): HideoutPlanUsage {
+  return {
+    id: `grok-${g.email}`,
+    provider: 'grok',
+    name: 'Grok',
+    tier: g.tier,
+    email: g.email,
+    windows: g.windows.map((w) => ({
+      name: w.name,
+      ...(w.label ? { label: w.label } : {}),
+      usedPct: w.usedPct,
+      resetsAt: w.resetsAt
+    })),
+    checkedAt,
+    limitedUntil: null
+  }
+}
+
+function combine(logins: PlanLogin[], agy: AntigravityPlan[], grok: GrokPlan | null = lastGrok): HideoutPlanUsage[] {
   const newest = new Map<string, PlanLogin>()
   for (const l of logins) {
     if (l.paused || (l.email === '' && !l.windows.length)) continue
@@ -75,7 +96,12 @@ function combine(logins: PlanLogin[], agy: AntigravityPlan[]): HideoutPlanUsage[
   }
   const activeLogins = logins.filter((l) => [...newest.values()].includes(l))
   const activeAgy = agy.filter((a) => a.email !== '' && (a.windows.length > 0 || a.credits !== null))
-  return [...activeLogins.map(mapLogin), ...activeAgy.map((a) => mapAgy(a, lastAgyAt || Date.now()))]
+  const checkedAt = lastAgyAt || Date.now()
+  return [
+    ...activeLogins.map(mapLogin),
+    ...activeAgy.map((a) => mapAgy(a, checkedAt)),
+    ...(grok ? [mapGrok(grok, checkedAt)] : [])
+  ]
 }
 
 function needsClaudeProbe(logins: PlanLogin[], now: number): boolean {
@@ -111,14 +137,16 @@ async function runRefresh(forceProbe: boolean): Promise<void> {
   inFlight = true
   emit(combine(cachedPlanLogins(), lastAgy), true)
   try {
-    const [listed, agy] = await Promise.all([
+    const [listed, agy, grok] = await Promise.all([
       forceProbe ? checkPlanUsage() : listPlanLogins(),
-      antigravityPlans().catch(() => lastAgy)
+      antigravityPlans().catch(() => lastAgy),
+      grokPlan().catch(() => lastGrok)
     ])
     lastAgy = agy
+    lastGrok = grok
     lastAgyAt = Date.now()
     lastRefreshAt = lastAgyAt
-    const snapshot = combine(listed, agy)
+    const snapshot = combine(listed, agy, grok)
     const shouldProbe = !forceProbe && needsClaudeProbe(listed, lastAgyAt)
     emit(snapshot, shouldProbe)
     if (shouldProbe) {
